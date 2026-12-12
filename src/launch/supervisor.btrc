@@ -26,41 +26,64 @@ struct SemuInputDevice SemuControllerDevices[SEMU_SUPERVISOR_DEVICES];  // GameC
 unsigned int SemuControllerButtons[SEMU_SUPERVISOR_DEVICES];  // last polled button bits per pad
 void* SemuControllerIdentities[SEMU_SUPERVISOR_DEVICES];  // the GameController object each slot belongs to, null when free
 
-class SemuInputEvents {  // evdev events to Semu actions and the quit chord
-	class bool held(struct SemuInputDevice* device, int left, int right) { return device->down[left] != 0 || device->down[right] != 0; }
+class SemuDeviceWatch {  // semu_evdev.h's /dev/input watch, called where no managed value is alive
+	class int open() { return (int)semu_input_watch_open(); }
 
-	class string keyboardAction(SemuLaunchPlan launch, struct SemuInputDevice* device, int code) {  // fires on the chord's own key with exactly its modifiers held
+	class bool changed(int watch) { return (int)semu_input_watch_drain(watch) != 0; }
+}
+
+class SemuKeyChords {  // "action=Ctrl+S" entries parsed once per launch, not on every key press
+	class void compile(SemuLaunchPlan launch) {
+		if (launch.keyChordActions.length > 0 || launch.actionChords.isEmpty()) { return; }
+		int leftCtrl = KEY_LEFTCTRL;
+		int leftShift = KEY_LEFTSHIFT;
+		int leftAlt = KEY_LEFTALT;
+		int leftMeta = KEY_LEFTMETA;
 		for entry in launch.actionChords {
 			int equals = SemuSupervisor.indexOf(entry, "=");
 			if (equals < 0) { continue; }
-			string action = entry.substring(0, equals);
-			string chord = entry.substring(equals + 1, entry.length - equals - 1);
-			Vector<int> codes = SemuKeyNames.chord(chord);
-			if (codes.isEmpty() || !SemuKeyNames.same(codes.get(codes.length - 1), code)) { continue; }
-			int leftControlKey = KEY_LEFTCTRL;
-			int rightControlKey = KEY_RIGHTCTRL;
-			int leftShiftKey = KEY_LEFTSHIFT;
-			int rightShiftKey = KEY_RIGHTSHIFT;
-			int leftAltKey = KEY_LEFTALT;
-			int rightAltKey = KEY_RIGHTALT;
-			int leftMetaKey = KEY_LEFTMETA;
-			int rightMetaKey = KEY_RIGHTMETA;
-			bool control = SemuInputEvents.held(device, leftControlKey, rightControlKey);
-			bool shift = SemuInputEvents.held(device, leftShiftKey, rightShiftKey);
-			bool alternate = SemuInputEvents.held(device, leftAltKey, rightAltKey);
-			bool meta = SemuInputEvents.held(device, leftMetaKey, rightMetaKey);
-			bool wantControl = false;
-			bool wantShift = false;
-			bool wantAlternate = false;
-			bool wantMeta = false;
+			Vector<int> codes = SemuKeyNames.chord(entry.substring(equals + 1, entry.length - equals - 1));
+			if (codes.isEmpty()) { continue; }
+			int mask = 0;
 			for (int index = 0; index < codes.length - 1; index++) {
 				int modifier = codes.get(index);
-				if (modifier == leftControlKey) { wantControl = true; }
-				if (modifier == leftShiftKey) { wantShift = true; }
-				if (modifier == leftAltKey) { wantAlternate = true; }
-				if (modifier == leftMetaKey) { wantMeta = true; }
+				if (modifier == leftCtrl) { mask = mask | 1; }
+				if (modifier == leftShift) { mask = mask | 2; }
+				if (modifier == leftAlt) { mask = mask | 4; }
+				if (modifier == leftMeta) { mask = mask | 8; }
 			}
-			if (control == wantControl && shift == wantShift && alternate == wantAlternate && meta == wantMeta) { return action; }
+			launch.keyChordActions.push(entry.substring(0, equals));
+			launch.keyChordKeys.push(codes.get(codes.length - 1));
+			launch.keyChordModifiers.push(mask);
+		}
+	}
+}
+
+class SemuInputEvents {  // evdev events to Semu actions and the quit chord
+	class bool held(struct SemuInputDevice* device, int left, int right) { return device->down[left] != 0 || device->down[right] != 0; }
+
+	class int heldModifiers(struct SemuInputDevice* device) {  // SemuKeyChords' mask of the modifiers held now
+		int leftCtrl = KEY_LEFTCTRL;
+		int leftShift = KEY_LEFTSHIFT;
+		int leftAlt = KEY_LEFTALT;
+		int leftMeta = KEY_LEFTMETA;
+		int rightCtrl = KEY_RIGHTCTRL;
+		int rightShift = KEY_RIGHTSHIFT;
+		int rightAlt = KEY_RIGHTALT;
+		int rightMeta = KEY_RIGHTMETA;
+		int mask = 0;
+		if (SemuInputEvents.held(device, leftCtrl, rightCtrl)) { mask = mask | 1; }
+		if (SemuInputEvents.held(device, leftShift, rightShift)) { mask = mask | 2; }
+		if (SemuInputEvents.held(device, leftAlt, rightAlt)) { mask = mask | 4; }
+		if (SemuInputEvents.held(device, leftMeta, rightMeta)) { mask = mask | 8; }
+		return mask;
+	}
+
+	class string keyboardAction(SemuLaunchPlan launch, struct SemuInputDevice* device, int code) {  // fires on the chord's own key with exactly its modifiers held
+		SemuKeyChords.compile(launch);
+		int modifiers = SemuInputEvents.heldModifiers(device);
+		for (int index = 0; index < launch.keyChordKeys.length; index++) {
+			if (launch.keyChordModifiers.get(index) == modifiers && SemuKeyNames.same(launch.keyChordKeys.get(index), code)) { return launch.keyChordActions.get(index); }
 		}
 		if (SemuSupervisorRuntime.menu_visible != 0) {  // bare keys steer the open menu too
 			int upward = KEY_UP;
@@ -261,6 +284,7 @@ class SemuSupervisor {  // one action vocabulary for every emulator, until exit 
 		if (getenv("SEMU_RENDER_DEBUG") != null) {
 			for (int player0 = 0; player0 < launch.players.count; player0++) { Console.error("semu: player " + launch.players.row(player0)); }  // the pads dealt at launch
 		}
+		SemuSupervisorRuntime.device_watch = SemuDeviceWatch.open();  // before the scan: a pad plugged in between is still seen
 		SemuInputDevices.scan(launch);
 		SemuSupervisorRuntime.last_rescan_ms = SemuClock.milliseconds();
 		SemuSupervisor.keySource();
@@ -283,7 +307,7 @@ class SemuSupervisor {  // one action vocabulary for every emulator, until exit 
 	}
 
 	class void pollDevices(SemuLaunchPlan launch) {  // one bounded wait for evdev devices and the key source, then drain them and update the menu's hold on the pads
-		struct pollfd polls[SEMU_SUPERVISOR_DEVICES + 1];
+		struct pollfd polls[SEMU_SUPERVISOR_DEVICES + 2];
 		int count = SemuSupervisorRuntime.device_count;
 		int open = 0;
 		for (int index = 0; index < count; index++) {
@@ -298,13 +322,18 @@ class SemuSupervisor {  // one action vocabulary for every emulator, until exit 
 		polls[count].events = POLLIN;
 		polls[count].revents = 0;
 		if (keys) { open++; }
+		polls[count + 1].fd = SemuSupervisorRuntime.device_watch > 0 ? SemuSupervisorRuntime.device_watch : -1;  // a hotplug ends the wait like a press; 0 is a runtime never begun
+		polls[count + 1].events = POLLIN;
+		polls[count + 1].revents = 0;
+		if (SemuSupervisorRuntime.device_watch > 0) { open++; }
 		long long pollNow = SemuClock.milliseconds();
 		SemuKeyScheduler.tick(pollNow);  // dispatch any scheduled key edges already due before waiting
 		int timeoutMs = SemuKeyScheduler.pollTimeoutMs(pollNow, SEMU_POLL_MS);
 		int ready = 0;
-		nfds_t total = (nfds_t)(count + 1);
+		nfds_t total = (nfds_t)(count + 2);
 		if (open > 0) { ready = poll(polls, total, timeoutMs); } else if (timeoutMs > 0 && !SemuGameControllerFramework.wait(timeoutMs)) { usleep((unsigned int)(timeoutMs * 1000)); }  // macOS waits on the run loop, which a pad's change ends
 		if (ready > 0) { SemuSupervisor.drainReady(launch, polls, count, keys); }
+		if (ready > 0 && ((int)polls[count + 1].revents & (int)POLLIN) != 0 && SemuDeviceWatch.changed(SemuSupervisorRuntime.device_watch)) { SemuInputDevices.scan(launch); }  // only nodes not yet open are probed
 		long long afterPoll = SemuClock.milliseconds();
 		SemuKeyScheduler.tick(afterPoll);  // fire any non-blocking scheduled key release now due
 		SemuPadModal.update(afterPoll);  // grabs once every pad is at rest, releases once the closing press is up
@@ -331,6 +360,8 @@ class SemuSupervisor {  // one action vocabulary for every emulator, until exit 
 		}
 		SemuX11KeyListener.disconnect(&SemuSupervisorRuntime.key_source);
 		SemuVirtualKeyboard.removeDevice();
+		if (SemuSupervisorRuntime.device_watch > 0) { close(SemuSupervisorRuntime.device_watch); }
+		SemuSupervisorRuntime.device_watch = -1;
 	}
 
 	class bool relaunching() { return SemuSupervisorRuntime.relaunch != 0; }  // the last run stopped the game to start it again on a new choice
@@ -360,7 +391,7 @@ class SemuSupervisor {  // one action vocabulary for every emulator, until exit 
 			long long loopNow = SemuClock.milliseconds();
 			if (loopNow - SemuSupervisorRuntime.last_rescan_ms >= (long long)SEMU_SUPERVISOR_RESCAN_MS) {
 				SemuSupervisorRuntime.last_rescan_ms = loopNow;
-				SemuInputDevices.scan(launch);
+				if (SemuSupervisorRuntime.device_watch <= 0) { SemuInputDevices.scan(launch); }  // no watch: the timed scan stands in
 				SemuX11KeyListener.connect(&SemuSupervisorRuntime.key_source);  // a no-op while connected or without DISPLAY
 			}
 			SemuSupervisor.pollDevices(launch);

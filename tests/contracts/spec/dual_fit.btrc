@@ -248,7 +248,7 @@ class DualFitSpecNotice {  // FIT: INTEGER GAME (SAME) once the geometry shows t
 		int game = Strings.find(library, "status = RendererCompositor.game(&SemuRenderer.gl,", 0);
 		int notice = Strings.find(library, "SemuRendererLiveVariants.notice(frame);", 0);
 		contract.expect(game > 0 && notice > game, "semu_render_game_gl asks for the Fit notice once this frame's geometry is resolved and drawn");
-		string applied = library.substring(Strings.find(library, "class void apply() {  // in the game phase", 0), 1200);
+		string applied = library.substring(Strings.find(library, "contextGeneration) {  // in the game phase", 0), 2400);
 		contract.contains(applied, "RendererPlacementNotice.remember(&SemuRenderer.live);", "an applied placement select arms the notice");
 		string noticed = library.substring(Strings.find(library, "class void notice(struct SemuRenderFrameGl* frame) {", 0), 1400);
 		contract.contains(noticed, "SemuRenderer.config.placement = SemuRenderer.live.placement_before;", "the notice resolves the same frame in the state the press left");

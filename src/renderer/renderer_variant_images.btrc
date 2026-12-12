@@ -37,6 +37,7 @@ class RendererVariantImages {
 		if (variantIndex < 0 || variantIndex >= 4) { return true; }
 		if (resources->variant_loaded[variantIndex] != 0) { return true; }
 		struct RendererVariantConfig* variant = &config->variants[variantIndex];
+		resources->underlay_key = 0ULL;  // new images may reuse an old texture's name
 		graphics->active_texture((unsigned int)(RGL_TEXTURE0 + 1));
 		resources->art_loaded[variantIndex] = RendererResources.loadImage(graphics, variant->art.value, &resources->bezel_textures[variantIndex], &resources->art_width[variantIndex], &resources->art_height[variantIndex]) ? 1 : 0;
 		for (int layerIndex = 0; layerIndex < 8; layerIndex++) {

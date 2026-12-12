@@ -190,6 +190,15 @@ class AuditFixesSpecContract {
 		contract.contains(chained, "copy.pWaitSemaphores = &frame->ready;", "G2: the present waits on the blit out's semaphore");
 		contract.contains(chained, "device->frameIndex = (device->frameIndex + 1) % SEMU_VULKAN_FRAMES;", "G2: a ring of frames, each fence waited on only when it comes round again");
 		contract.contains(vkLayer, "glImportSemaphoreFdEXT", "G2: the Linux layer imports Vulkan's semaphores into OpenGL (GL_EXT_semaphore_fd)");
+		int underlayAt = compositor.indexOf("class RendererUnderlay {");
+		string underlay = underlayAt < 0 ? "" : compositor.substring(underlayAt, compositor.length - underlayAt);
+		contract.contains(underlay, "if (current != resources->underlay_key) {", "G4: the background and the layers under the screens redraw only when what they show changed");
+		contract.contains(underlay, "gl->blit_framebuffer(0, 0, frame->framebuffer_width, frame->framebuffer_height,", "G4: otherwise the underlay reaches the composition in one copy");
+		contract.contains(compositor, "if (!(layered && underlay && RendererUnderlay.draw(", "G4: a layered look draws its under-screen stack through the underlay");
+		contract.contains(compositor, "RendererUnderlay.worth(resources, variant, variantIndex) && RendererUnderlay.prepare(gl, resources, frame);", "G4: only a stack deep enough to gain from the copy allocates an underlay");
+		contract.contains(variants, "resources->underlay_key = 0ULL;", "G4: images loaded on the frame path redraw the underlay");
+		contract.contains(FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_async_switch.btrc")), "resources->underlay_key = 0ULL;", "G4: images a worker loaded redraw the underlay");
+		contract.expect(compositor.indexOf("fullFramebufferState") < 0, "G5: the compositor sets its viewport and never reads it back");
 
 		// Rewind frameDirection live unit check
 		struct RendererPostUiState postState;

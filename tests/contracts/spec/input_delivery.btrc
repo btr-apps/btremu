@@ -4,6 +4,9 @@ import Library.System.FileSystem;
 
 #include <stdio.h>
 #include <string.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
 import ../support.btrc;
@@ -291,6 +294,57 @@ class InputDeliverySeam {  // synthetic XI raw key bytes through one real pollDe
 	}
 }
 
+class InputDeliveryHotplug {  // chords parsed once, hotplug from a directory watch, one command socket
+	class void run(Contract contract, Fixture fixture) {
+		InputDeliveryTools.fresh();
+		SemuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, "delivery/compiled"), ["visual.bezels.toggle=Ctrl+B", "visual.bezel.next=Ctrl+Shift+B", "nonsense=Ctrl+NoSuchKey"], InputDeliveryTools.none());
+		Vector<string> first = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_B]);
+		contract.expect(first.length == 1 && first.get(0) == "visual.bezels.toggle" && launch.keyChordKeys.length == 2 && launch.keyChordModifiers.get(0) == 1 && launch.keyChordModifiers.get(1) == 3, "the first press compiles the chords into key codes and modifier masks; an unknown key is dropped");
+		launch.actionChords.push("visual.shader.next=Ctrl+M");
+		Vector<string> second = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_M]);
+		contract.expect(second.isEmpty() && launch.keyChordKeys.length == 2, "later presses read the compiled table, never the chord strings");
+		string watched = PathTools.join(fixture.scratch, "delivery/hotplug");
+		FileSystem.mkdirp(watched);
+		char* watchedPath = InputDeliveryCalls.raw(watched);
+		int watch = InputDeliveryCalls.watch(watchedPath);
+		free(watchedPath);
+		if (watch > 0) {
+			contract.expect(!SemuDeviceWatch.changed(watch), "a fresh watch reports nothing");
+			FileSystem.writeText(PathTools.join(watched, "event7"), "");
+			contract.expect(SemuDeviceWatch.changed(watch) && !SemuDeviceWatch.changed(watch), "a new node wakes the watch once");
+			close(watch);
+		}
+		int receiver = socket(AF_INET, SOCK_DGRAM, 0);
+		struct sockaddr_in address;
+		memset(&address, 0, sizeof(address));
+		address.sin_family = AF_INET;
+		address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		socklen_t length = (socklen_t)sizeof(address);
+		bool bound = receiver >= 0 && bind(receiver, (struct sockaddr*)&address, length) == 0 && getsockname(receiver, (struct sockaddr*)&address, &length) == 0;
+		int port = (int)ntohs(address.sin_port);
+		bool sent = bound && SemuCommandPort.send(port, "PAUSE_TOGGLE");
+		int handle = SemuCommandPortHandle;
+		sent = sent && SemuCommandPort.send(port, "PAUSE_TOGGLE");
+		char buffer[64];
+		long received = -1L;
+		if (bound) { received = (long)recv(receiver, buffer, sizeof(buffer), 0); }
+		contract.expect(sent && handle >= 0 && SemuCommandPortHandle == handle && received == 12L, "two commands go out on one socket");
+		if (receiver >= 0) { close(receiver); }
+		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+	}
+}
+
+class InputDeliveryCalls {  // a managed path as the C string the watch takes
+	class char* raw(string path) {
+		char* copy = (char*)malloc((size_t)(path.length + 1));
+		for (int index = 0; index < path.length; index++) { copy[index] = path.charAt(index); }
+		copy[path.length] = 0;
+		return copy;
+	}
+
+	class int watch(char* path) { return (int)semu_input_watch_open_at(path); }
+}
+
 class InputDeliverySpecContract {
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
@@ -300,6 +354,7 @@ class InputDeliverySpecContract {
 		InputDeliveryOnce.run(contract, fixture);
 		InputDeliveryRoutes.run(contract, fixture);
 		InputDeliverySeam.run(contract, fixture);
+		InputDeliveryHotplug.run(contract, fixture);
 		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
 	}
 }

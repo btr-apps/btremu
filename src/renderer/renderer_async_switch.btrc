@@ -100,6 +100,7 @@ class RendererStagedImages {
 
 	class void install(struct RendererGlResources* resources, int variantIndex) {  // the staged textures become the variant's; the old ones are already deleted
 		struct RendererStagedImage* slots = RendererStaged.slots;
+		resources->underlay_key = 0ULL;  // new images may reuse an old texture's name
 		resources->bezel_textures[variantIndex] = slots[0].texture;
 		resources->art_loaded[variantIndex] = slots[0].state == 1 && slots[0].texture != 0u ? 1 : 0;
 		resources->art_width[variantIndex] = slots[0].width;

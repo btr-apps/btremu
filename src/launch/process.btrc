@@ -43,10 +43,20 @@ class SemuClock {
 	}
 }
 
+int SemuCommandPortHandle = -1;  // one UDP socket for the launch, opened at the first command
+
 class SemuCommandPort {  // one loopback UDP datagram, e.g. RetroArch's network commands
+	class int handle() {
+		if (SemuCommandPortHandle < 0) {
+			SemuCommandPortHandle = socket(AF_INET, SOCK_DGRAM, 0);
+			if (SemuCommandPortHandle >= 0) { fcntl(SemuCommandPortHandle, F_SETFD, FD_CLOEXEC); }  // emulators spawned later never inherit it
+		}
+		return SemuCommandPortHandle;
+	}
+
 	class bool send(int port, string command) {
 		if (port <= 0 || port > 65535 || command.isEmpty()) { return false; }
-		int handle = socket(AF_INET, SOCK_DGRAM, 0);
+		int handle = SemuCommandPort.handle();
 		if (handle < 0) { return false; }
 		struct sockaddr_in target;
 		memset(&target, 0, sizeof(target));
@@ -59,7 +69,13 @@ class SemuCommandPort {  // one loopback UDP datagram, e.g. RetroArch's network 
 		buffer[length] = 0;
 		size_t targetSize = sizeof(target);
 		ssize_t sent = sendto(handle, buffer, (size_t)length, 0, (struct sockaddr*)&target, targetSize);
-		close(handle);
+		if (sent != (ssize_t)length) {  // a broken socket is replaced once, never retried forever
+			close(handle);
+			SemuCommandPortHandle = -1;
+			handle = SemuCommandPort.handle();
+			if (handle < 0) { return false; }
+			sent = sendto(handle, buffer, (size_t)length, 0, (struct sockaddr*)&target, targetSize);
+		}
 		return sent == (ssize_t)length;
 	}
 }

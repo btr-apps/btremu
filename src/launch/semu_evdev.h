@@ -149,4 +149,27 @@ struct uinput_abs_setup { uint16_t code; struct input_absinfo absinfo; };
 #define SYN_REPORT 0
 #endif
 
+// Hotplug: a watch on /dev/input wakes the supervisor when a node appears or udev opens it to us.
+#if defined(__linux__)
+#include <sys/inotify.h>
+#include <unistd.h>
+static inline int semu_input_watch_open_at(const char *directory) {
+    int watch = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (watch < 0) return -1;
+    if (inotify_add_watch(watch, directory, IN_CREATE | IN_ATTRIB | IN_MOVED_TO) < 0) { close(watch); return -1; }
+    return watch;
+}
+static inline int semu_input_watch_open(void) { return semu_input_watch_open_at("/dev/input"); }
+static inline int semu_input_watch_drain(int watch) {  /* 1 when anything changed since the last drain */
+    char events[4096];
+    int changed = 0;
+    while (read(watch, events, sizeof(events)) > 0) changed = 1;
+    return changed;
+}
+#else
+static inline int semu_input_watch_open_at(const char *directory) { (void)directory; return -1; }
+static inline int semu_input_watch_open(void) { return -1; }
+static inline int semu_input_watch_drain(int watch) { (void)watch; return 0; }
+#endif
+
 #endif

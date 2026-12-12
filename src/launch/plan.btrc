@@ -37,6 +37,9 @@ class SemuLaunchPlan {
 	public Vector<string> chordButtons;
 	public Vector<string> chordActions;
 	public Vector<string> actionChords;  // "action=Ctrl+S" for every action with a keyboard chord
+	public Vector<string> keyChordActions;  // actionChords compiled once: the action,
+	public Vector<int> keyChordKeys;  // its key code,
+	public Vector<int> keyChordModifiers;  // and its modifier mask (SemuKeyChords)
 	public Vector<string> emulatorActions;  // emulator.json input.actions: only these reach the emulator
 	public Vector<string> xpadLayoutIds;  // vendor:product pads whose top face button is BTN_WEST
 	public Vector<string> nativeChords;  // "action=Shift+F1": the emulator's own key, not Semu's chord
@@ -72,6 +75,9 @@ class SemuLaunchPlan {
 		self.chordButtons = [];
 		self.chordActions = [];
 		self.actionChords = [];
+		self.keyChordActions = [];
+		self.keyChordKeys = [];
+		self.keyChordModifiers = [];
 		self.emulatorActions = [];
 		self.xpadLayoutIds = [];
 		self.nativeChords = [];

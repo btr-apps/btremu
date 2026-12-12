@@ -71,6 +71,7 @@ struct SemuSupervisorState {
 	int uinput_descriptor;
 	long long uinput_ready_ms;  // monotonic settle timestamp after uinput device creation (no blocking usleep)
 	long long last_rescan_ms;  // monotonic timestamp of last /dev/input + X11 rescan
+	int device_watch;  // inotify on /dev/input, -1 without one (then a timed rescan)
 	int child_pid;
 	int process_paused;  // 1 when paused via SIGSTOP while overlay menu is open
 	struct SemuScheduledKey scheduled_keys[SEMU_SCHEDULED_KEYS];

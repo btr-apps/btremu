@@ -210,6 +210,9 @@ struct RendererGlResources {
 	int variant_images_stale;  // a live choice changed the config: reload those images, nothing else
 	struct RendererScaledTextures scaled;  // each lane's picture above native, under a render scale
 	struct RendererFadeFrame fade;  // the old look over the new one for a moment after a live switch
+	struct RendererGlAtomicTarget underlay;  // the background and the layers under the screens, drawn once per look
+	unsigned long long underlay_key;  // what the underlay was drawn from (RendererUnderlay.key), 0 when never
+	int underlay_draws;  // times it was drawn, for SEMU_RENDER_DEBUG
 	int lane_chain_pending[2];  // a worker is building this lane's chain: draw it unfiltered meanwhile, never build here
 	int staging_images;  // a worker is loading the variant's images: they are not missing, only not here yet
 };
@@ -416,12 +419,14 @@ class RendererResources {
 			gl->delete_textures(1, &resources->menu_texture);
 			gl->delete_textures(1, &resources->cursor_texture);
 			gl->delete_textures(1, &resources->composition.texture);
+			if (resources->underlay.texture != 0u) { gl->delete_textures(1, &resources->underlay.texture); }
 			RendererScaledLane.discard(gl, &resources->scaled);
 			RendererCrossFade.discard(gl, &resources->fade);
 		}
 		if (gl->delete_framebuffers != null) {
 			gl->delete_framebuffers(1, &resources->extraction_framebuffer);
 			gl->delete_framebuffers(1, &resources->composition.framebuffer);
+			if (resources->underlay.framebuffer != 0u) { gl->delete_framebuffers(1, &resources->underlay.framebuffer); }
 		}
 		if (gl->delete_vertex_arrays != null) {
 			gl->delete_vertex_arrays(1, &resources->vertex_array);
@@ -906,12 +911,6 @@ class RendererAssetContract {  // a missing asset degrades the frame and is logg
 }
 
 class RendererCompositor {
-	class bool fullFramebufferState(struct RendererGlApi* gl, struct SemuRenderFrameGl* frame) {
-		int viewport[4] = {0, 0, 0, 0};
-		gl->get_integer((unsigned int)RGL_VIEWPORT, viewport);
-		return viewport[0] == 0 && viewport[1] == 0 && viewport[2] == frame->framebuffer_width && viewport[3] == frame->framebuffer_height && gl->is_enabled((unsigned int)RGL_SCISSOR_TEST) == 0;
-	}
-
 	class void setRect(struct RendererGlApi* gl, int location, int x, int y, int width, int height) {
 		if (location >= 0) {
 			gl->uniform_4f(location, (float)x, (float)y, (float)width, (float)height);
@@ -1056,6 +1055,7 @@ class RendererCompositor {
 			return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "composition_target_failed");
 		}
 
+		bool underlay = config->bezels_enabled != 0 && variant->layout == SEMU_LAYOUT_FIXED && RendererUnderlay.worth(resources, variant, variantIndex) && RendererUnderlay.prepare(gl, resources, frame);  // allocated only for a deep stack, before the texture units are set: sizing it binds unit 0
 		int second = geometry->lane_count > 1 ? 1 : 0;
 		unsigned int pictures[2];  // what an unshaded lane draws and mirrors: the picture above native when one is kept, else the native one
 		for (int index = 0; index < 2; index++) {
@@ -1097,10 +1097,7 @@ class RendererCompositor {
 		gl->depth_mask(0);
 		gl->stencil_mask_separate((unsigned int)RGL_FRONT, 0xffffffffu);
 		gl->stencil_mask_separate((unsigned int)RGL_BACK, 0xffffffffu);
-		gl->viewport(0, 0, frame->framebuffer_width, frame->framebuffer_height);
-		if (!RendererCompositor.fullFramebufferState(gl, frame)) {
-			return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "framebuffer_state_invalid");
-		}
+		gl->viewport(0, 0, frame->framebuffer_width, frame->framebuffer_height);  // set, never read back: a query syncs the driver thread
 		if (resources->hot_reload_shaders != 0) {  // dev-only hot reload (SEMU_HOT_RELOAD_SHADERS=1); production never polls disk
 			long long nowMs = RendererClock.milliseconds();
 			if (nowMs - resources->compositor_checked_ms >= 1000LL) { resources->compositor_checked_ms = nowMs; RendererResources.relinkIfChanged(gl, resources); }
@@ -1136,8 +1133,10 @@ class RendererCompositor {
 		if (resources->uniform_menu_on >= 0) {
 			gl->uniform_1f(resources->uniform_menu_on, 0.0f);
 		}
-		RendererCompositor.drawPass(gl, resources, SEMU_RENDER_PASS_BACKGROUND, false);
-		if (layered) { RendererCompositor.drawLayers(gl, resources, variant, geometry, variantIndex, frame, false); }  // the stack under the screens, in its own order
+		if (!(layered && underlay && RendererUnderlay.draw(gl, resources, variant, geometry, variantIndex, frame, background))) {
+			RendererCompositor.drawPass(gl, resources, SEMU_RENDER_PASS_BACKGROUND, false);
+			if (layered) { RendererCompositor.drawLayers(gl, resources, variant, geometry, variantIndex, frame, false); }  // the stack under the screens, in its own order
+		}
 		if (layered && RendererCompositor.paintedLens(variant, geometry)) { RendererCompositor.drawLensMirror(gl, resources); }  // an unfilled ring marks a lens painted on the plate
 		if (art || framed) {
 			RendererCompositor.drawPass(gl, resources, SEMU_RENDER_PASS_CHROME, true);  // plate and frames first, so the screen edge blends over them
@@ -1153,7 +1152,7 @@ class RendererCompositor {
 		bool drew = RendererGlErrors.none(gl);
 		if (getenv("SEMU_RENDER_DEBUG") != null && (frame->frame_id % 120ULL) == 1ULL) {
 			struct RendererLaneGeometry* lane0 = &geometry->lanes[0];
-			fprintf(stderr, "semu-renderer: frame %llu bezel %s fb %dx%d lane0 out %d,%d %dx%d tube %d,%d %dx%d native %dx%d scaled %dx%d source %dx%d art=%d bg=%d framed=%d bezelrect %.0f,%.0f %.0fx%.0f shaders=%d drew=%d\n", frame->frame_id, variant->bezel_id.value[0] != 0 ? variant->bezel_id.value : "none", frame->framebuffer_width, frame->framebuffer_height, lane0->output_x, lane0->output_y, lane0->output_width, lane0->output_height, lane0->tube_x, lane0->tube_y, lane0->tube_width, lane0->tube_height, lane0->native_width, lane0->native_height, lane0->scaled_width, lane0->scaled_height, lane0->source_width, lane0->source_height, art ? 1 : 0, background ? 1 : 0, framed ? 1 : 0, geometry->bezel_x, geometry->bezel_y, geometry->bezel_width, geometry->bezel_height, resources->shader_actual, drew ? 1 : 0);
+			fprintf(stderr, "semu-renderer: frame %llu bezel %s fb %dx%d lane0 out %d,%d %dx%d tube %d,%d %dx%d native %dx%d scaled %dx%d source %dx%d art=%d bg=%d framed=%d bezelrect %.0f,%.0f %.0fx%.0f shaders=%d drew=%d underlays=%d\n", frame->frame_id, variant->bezel_id.value[0] != 0 ? variant->bezel_id.value : "none", frame->framebuffer_width, frame->framebuffer_height, lane0->output_x, lane0->output_y, lane0->output_width, lane0->output_height, lane0->tube_x, lane0->tube_y, lane0->tube_width, lane0->tube_height, lane0->native_width, lane0->native_height, lane0->scaled_width, lane0->scaled_height, lane0->source_width, lane0->source_height, art ? 1 : 0, background ? 1 : 0, framed ? 1 : 0, geometry->bezel_x, geometry->bezel_y, geometry->bezel_width, geometry->bezel_height, resources->shader_actual, drew ? 1 : 0, resources->underlay_draws);
 			if (geometry->lane_count == 2) {  // the second screen: tests/visual/reflection-audit.sh measures each screen's mirror against its own picture
 				struct RendererLaneGeometry* lane1 = &geometry->lanes[1];
 				fprintf(stderr, "semu-renderer: frame %llu lane1 out %d,%d %dx%d tube %d,%d %dx%d native %dx%d\n", frame->frame_id, lane1->output_x, lane1->output_y, lane1->output_width, lane1->output_height, lane1->tube_x, lane1->tube_y, lane1->tube_width, lane1->tube_height, lane1->native_width, lane1->native_height);
@@ -1171,5 +1170,68 @@ class RendererCompositor {
 			return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "composition_commit_failed");
 		}
 		return SEMU_RENDER_APPLIED;
+	}
+}
+
+class RendererUnderlay {  // the background and the layers under the screens never read the game: drawn once per look, then one copy a frame
+	class bool prepare(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame) {  // sized with the composition; leaves the composition bound for drawing
+		if (resources->underlay.texture == 0u) { gl->gen_textures(1, &resources->underlay.texture); }
+		if (resources->underlay.framebuffer == 0u) { gl->gen_framebuffers(1, &resources->underlay.framebuffer); }
+		bool resized = resources->underlay.width != frame->framebuffer_width || resources->underlay.height != frame->framebuffer_height;
+		bool ready = RendererGlAtomicComposition.prepare(gl, &resources->underlay, frame->framebuffer_width, frame->framebuffer_height);
+		if (resized || !ready) { resources->underlay_key = 0ULL; }
+		return RendererGlAtomicComposition.prepare(gl, &resources->composition, frame->framebuffer_width, frame->framebuffer_height) && ready;
+	}
+
+	class bool worth(struct RendererGlResources* resources, struct RendererVariantConfig* variant, int variantIndex) {  // a copy costs about one full pass: it pays from three layers under the screens (measured: gba-shell's 7 gain, nds-shell's 2 lose)
+		int under = 0;
+		for (int index = 0; index < variant->layer_count; index++) {
+			struct RendererLayerConfig* layer = &variant->layers[index];
+			if (layer->above == 0 && resources->layer_loaded[variantIndex * 8 + index] != 0 && layer->opacity > 0.0f) { under++; }
+		}
+		return under >= 3;
+	}
+
+	class unsigned long long mix(unsigned long long hash, void* data, int size) {  // FNV-1a over the bytes the passes read
+		unsigned char* bytes = (unsigned char*)data;
+		for (int index = 0; index < size; index++) {
+			hash = hash ^ (unsigned long long)bytes[index];
+			hash = hash * 1099511628211ULL;
+		}
+		return hash;
+	}
+
+	class unsigned long long key(struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct SemuRenderFrameGl* frame, bool background) {
+		unsigned long long hash = 14695981039346656037ULL;
+		int header[6] = {variantIndex, frame->framebuffer_width, frame->framebuffer_height, background ? 1 : 0, (int)resources->program, (int)resources->background_textures[variantIndex]};
+		hash = RendererUnderlay.mix(hash, header, (int)sizeof(header));
+		float rects[8] = {geometry->bezel_x, geometry->bezel_y, geometry->bezel_width, geometry->bezel_height, geometry->background_x, geometry->background_y, geometry->background_width, geometry->background_height};
+		hash = RendererUnderlay.mix(hash, rects, (int)sizeof(rects));
+		for (int index = 0; index < variant->layer_count; index++) {
+			struct RendererLayerConfig* layer = &variant->layers[index];
+			int slot = variantIndex * 8 + index;
+			int identity[7] = {layer->above, layer->blend, layer->room, layer->cover, resources->layer_loaded[slot], (int)resources->layer_textures[slot], resources->layer_width[slot] * 65536 + resources->layer_height[slot]};
+			float look[7] = {layer->opacity, layer->lift, layer->tint[0], layer->tint[1], layer->tint[2], layer->tint[3], 0.0f};
+			hash = RendererUnderlay.mix(hash, identity, (int)sizeof(identity));
+			hash = RendererUnderlay.mix(hash, look, (int)sizeof(look));
+			hash = RendererUnderlay.mix(hash, &layer->rect, (int)sizeof(layer->rect));
+		}
+		return hash == 0ULL ? 1ULL : hash;
+	}
+
+	class bool draw(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct SemuRenderFrameGl* frame, bool background) {  // into the composition; redrawn only when what it shows changed
+		unsigned long long current = RendererUnderlay.key(resources, variant, geometry, variantIndex, frame, background);
+		if (current != resources->underlay_key) {
+			gl->bind_framebuffer((unsigned int)RGL_DRAW_FRAMEBUFFER, resources->underlay.framebuffer);
+			RendererCompositor.drawPass(gl, resources, SEMU_RENDER_PASS_BACKGROUND, false);
+			RendererCompositor.drawLayers(gl, resources, variant, geometry, variantIndex, frame, false);
+			resources->underlay_key = current;
+			resources->underlay_draws = resources->underlay_draws + 1;
+		}
+		gl->bind_framebuffer((unsigned int)RGL_READ_FRAMEBUFFER, resources->underlay.framebuffer);
+		gl->read_buffer((unsigned int)RGL_COLOR_ATTACHMENT0);
+		gl->bind_framebuffer((unsigned int)RGL_DRAW_FRAMEBUFFER, resources->composition.framebuffer);
+		gl->blit_framebuffer(0, 0, frame->framebuffer_width, frame->framebuffer_height, 0, 0, frame->framebuffer_width, frame->framebuffer_height, (unsigned int)RGL_COLOR_BUFFER_BIT, (unsigned int)RGL_NEAREST);
+		return true;
 	}
 }
