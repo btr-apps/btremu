@@ -7,7 +7,6 @@
 #include <string.h>
 #include <time.h>
 import ./renderer_abi.btrc;
-import ./renderer_file_hash.btrc;
 import ./renderer_layout.btrc;
 import ./renderer_variants.btrc;
 import ./variant_keys.btrc;
@@ -36,9 +35,7 @@ struct RendererVariantConfig {
 	float frame_b;
 	struct RendererScreenConfig screens[2];
 	int nominal_lines;  // SEMU_RENDER_SURFACE_0_NATIVE's lines less its crop: the frame a single screen's set is sized for (RendererNominalFrame), 0 the reported height
-	char shader_sha256[65];
-	char art_sha256[65];
-	int shader_available;
+	int shader_available;  // the preset file is there to read: a stat, never a read of the file on the frame path
 };
 
 struct RendererConfig {
@@ -146,8 +143,7 @@ class RendererConfiguration {
 			RendererConfigKeys.loadScreen(&variant->screens[index], index, suffix);
 		}
 		variant->nominal_lines = RendererNominalFrame.load();  // the system's, the same in every variant
-		variant->shader_available = RendererFileHash.sha256(variant->shader_preset.value, variant->shader_sha256) ? 1 : 0;
-		RendererFileHash.sha256(variant->art.value, variant->art_sha256);
+		variant->shader_available = RendererFileProbe.readable(variant->shader_preset.value) ? 1 : 0;
 		variant->declared = (variant->art.value[0] != 0 || variant->layer_count > 0 || variant->shader_preset.value[0] != 0 || variant->layout != SEMU_LAYOUT_FIXED || variant->screens[0].tube.set != 0) ? 1 : 0;
 	}
 
@@ -165,17 +161,6 @@ class RendererConfiguration {
 	}
 
 	class char* shaderPreset(struct RendererConfig* config) { return RendererConfiguration.lanePreset(config, 0); }
-
-	class char* shaderHash(struct RendererConfig* config) {
-		struct RendererVariantConfig* active = RendererConfiguration.active(config);
-		if (active->screens[0].shader.value[0] != 0 && active->screens[0].shader_available != 0) {
-			return active->screens[0].shader_sha256;
-		}
-		if (active->shader_preset.value[0] != 0) {
-			return active->shader_sha256;
-		}
-		return config->variants[0].shader_sha256;
-	}
 
 	class bool shaderAvailable(struct RendererConfig* config) {
 		if (config == null) { return false; }

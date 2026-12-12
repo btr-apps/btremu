@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-import ./renderer_file_hash.btrc;
+#include <unistd.h>
 import ./renderer_layout.btrc;
 import ./renderer_variants.btrc;
 import ./variant_keys.btrc;
@@ -56,7 +56,6 @@ struct RendererScreenConfig {
 	float reflect;
 	struct RendererPath glass;
 	struct RendererPath shader;
-	char shader_sha256[65];
 	int shader_available;
 };
 
@@ -78,6 +77,10 @@ struct RendererLookupState {  // while reloadVariants runs, a variant key comes 
 };
 
 struct RendererLookupState RendererLookup;
+
+class RendererFileProbe {  // whether a file can be read, without reading it: a live switch never hashes or loads a file on the frame path
+	class bool readable(char* path) { return path != null && path[0] != 0 && access(path, R_OK) == 0; }
+}
 
 class RendererConfigKeys {
 	class char* lookup(char* name) {  // a variant key comes only from the live section, never the launch's environment
@@ -189,7 +192,7 @@ class RendererConfigKeys {
 		RendererConfigKeys.copyEnvironment(&screen->glass, name);
 		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d_SHADER%s", index, suffix);
 		RendererConfigKeys.copyEnvironment(&screen->shader, name);
-		screen->shader_available = RendererFileHash.sha256(screen->shader.value, screen->shader_sha256) ? 1 : 0;
+		screen->shader_available = RendererFileProbe.readable(screen->shader.value) ? 1 : 0;
 	}
 
 	class bool parseLayer(struct RendererLayerConfig* layer, char* value) {  // file|x,y,w,h or cover|above|blend|opacity|tint|lift[|room]

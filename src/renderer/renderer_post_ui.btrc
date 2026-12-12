@@ -64,12 +64,8 @@ class RendererStateFiles {
 			RendererStateFiles.writeValue(file, config->emulator_id.value);
 			fprintf(file, " selected_variant=%d integer_policy=%s aspect_policy=%s shader_preset=", config->active_variant + 1, RendererConfiguration.wholeSteps(config->placement) ? "integer" : "fractional", frame != null && frame->presentation_aspect > 0.01f ? "live" : (config->display_aspect > 0.01f ? "configured" : "native"));
 			RendererStateFiles.writeValue(file, RendererConfiguration.shaderPreset(config));
-			fprintf(file, " shader_preset_sha256=");
-			RendererStateFiles.writeValue(file, RendererConfiguration.shaderHash(config));
 			fprintf(file, " bezel_art=");
 			RendererStateFiles.writeValue(file, variant->art.value);
-			fprintf(file, " bezel_art_sha256=");
-			RendererStateFiles.writeValue(file, variant->art_sha256);
 			fprintf(file, " background_art=");
 			RendererStateFiles.writeValue(file, variant->background.value);
 			fprintf(file, " glass_art=");

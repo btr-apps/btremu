@@ -1,5 +1,6 @@
 // Game Boy spec: display, shader and bezel inventory, pinned assets, input, and the 12-case visual matrix.
 
+import Library.Crypto.Hash.SHA256;
 import Library.System.FileSystem;
 
 import ../support.btrc;
@@ -10,8 +11,6 @@ import ../../../src/resolve.btrc;
 import ../../../src/emit/rendering.btrc;
 import ../../../src/launch/actions.btrc;
 import ../../../src/steam/input_document.btrc;
-import ../../../src/renderer/renderer_file_hash.btrc;
-#include <stdlib.h>
 
 class GameBoySpecJson {
 	class bool exactStrings(JSONValue values, Vector<string> expected) {
@@ -58,13 +57,7 @@ class GameBoySpecJson {
 }
 
 class GameBoySpecFiles {
-	class string sha256(string path) {
-		char* digest = (char*)malloc(65);
-		if (!RendererFileHash.sha256(path, digest)) { digest[0] = 0; }
-		string tracked = Strings.copy(digest);  // btrc no longer adopts a C allocation
-		free(digest);
-		return tracked;
-	}
+	class string sha256(string path) { return FileSystem.isFile(path) ? SHA256.digestBytes(FileSystem.readBytes(path)) : ""; }
 
 	class string wrapperText(JSONValue manifest, string logical) {  // the preset wrapper shaders.nix writes for this recipe
 		JSONValue recipe = manifest.get("assets").get(logical);
