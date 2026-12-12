@@ -20,7 +20,7 @@ class RendererPassthrough {
 		return variant->art.value[0] != 0 || variant->background.value[0] != 0 || variant->layer_count > 0 || variant->frame_set != 0 || variant->screens[0].tube.set != 0 || variant->screens[0].glass.value[0] != 0;
 	}
 
-	class bool pendingAction(struct RendererPostUiState* postUi, struct RendererLiveChoice* live) { return postUi->bezels_toggles != 0 || postUi->shaders_toggles != 0 || postUi->bezel_request >= 0 || postUi->shader_request >= 0 || postUi->placement_request >= 0 || live->placement_compare != 0; }
+	class bool pendingAction(struct RendererPostUiState* postUi, struct RendererLiveChoice* live) { return postUi->bezels_toggles != 0 || postUi->shaders_toggles != 0 || postUi->bezel_request >= 0 || postUi->shader_request >= 0 || postUi->placement_request >= 0 || live->placement_compare != 0 || live->staging != 0; }
 
 	class bool sameBareGeometry(struct SemuRenderFrameGl* frame, struct RendererConfig* config, int liveScale) {  // true when bare placement leaves the drawn picture pixel-identical
 		struct SemuRenderFrameGl scaled;

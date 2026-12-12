@@ -203,6 +203,10 @@ class RendererActionJournal {
 
 	class string fileName() { return "semu-render-actions.bin"; }
 
+	class string ringFileName() { return "semu-render-actions.ring"; }  // the shared-memory ring of the same records (shm_record_ring.h)
+
+	class int ringCapacity() { return 256; }
+
 	class string evidenceFileName() { return "semu-input-evidence.log"; }
 
 	class string variantsFileName() { return "semu-render-variants.env"; }  // every bezel x shader combination, written at launch

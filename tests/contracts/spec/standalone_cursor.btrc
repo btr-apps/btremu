@@ -59,13 +59,15 @@ class StandaloneCursorSpec {
 		string build = StandaloneCursorText.between(compose, "class void compose(", "class int unmap(");
 		contract.expect(StandaloneCursorText.ordered(build, ["memset(&frame, 0, sizeof(struct SemuRenderFrameGl));", "SemuCompose.cursor(&frame);", "int status = semu_render_game_gl(&frame);", "semu_render_post_ui_gl(&frame)"]), "every composed frame carries the last pointer sample before the renderer reads it");
 		string cursor = StandaloneCursorText.between(compose, "class void cursor(", "\n\t}\n");
-		contract.expect(StandaloneCursorText.ordered(cursor, ["pthread_mutex_lock(&SemuComposeSampleLock);", "memcpy(&pointer, &SemuComposeSample, sizeof(struct SemuComposePointerSample));", "pthread_mutex_unlock(&SemuComposeSampleLock);",
+		contract.expect(StandaloneCursorText.ordered(cursor, ["SemuCompose.lastSample(&pointer);",
 			"SemuCursorPolicy.fill(SemuComposition.touch_index, pointer.known && pointer.inside,", "(int)pointer.pointer_x, (int)pointer.pointer_y, pointer.pressed, SemuCursorPolicy.fresh(pointer.serial, &SemuComposition.cursor_serial),", "&frame->cursor.visible, &frame->cursor.x, &frame->cursor.y, &frame->cursor.pressed);"]),
-			"the frame's cursor is the sample copied under its lock, through the policy, shown only inside the window, marked fresh on the first frame after an event");
+			"the frame's cursor is the last published sample, through the policy, shown only inside the window, marked fresh on the first frame after an event");
+		string lastSample = StandaloneCursorText.between(compose, "class void lastSample(", "\n\t}\n");
+		contract.contains(lastSample, "semu_snapshot_read(&SemuComposeSamplePublished, pointer, sizeof(struct SemuComposePointerSample));", "G13: the render thread reads the sample without a lock");
 		string sample = StandaloneCursorText.between(compose, "class void sample(", "\n\t}\n");
-		contract.expect(StandaloneCursorText.ordered(sample, ["pthread_mutex_lock(&SemuComposeSampleLock);", "SemuComposeSample.known = true;", "SemuComposeSample.inside = inside;", "SemuComposeSample.pressed = pressed;",
-			"SemuComposeSample.pointer_x = pointerX;", "SemuComposeSample.pointer_y = pointerY;", "SemuComposeSample.serial = SemuComposeSample.serial + 1;", "pthread_mutex_unlock(&SemuComposeSampleLock);"]),
-			"a sample from the toolkit's input thread is written whole under its lock");
+		contract.expect(StandaloneCursorText.ordered(sample, ["SemuComposeSample.known = true;", "SemuComposeSample.inside = inside;", "SemuComposeSample.pressed = pressed;",
+			"SemuComposeSample.pointer_x = pointerX;", "SemuComposeSample.pointer_y = pointerY;", "SemuComposeSample.serial = SemuComposeSample.serial + 1;", "semu_snapshot_publish(&SemuComposeSamplePublished, &SemuComposeSample, sizeof(struct SemuComposePointerSample));"]),
+			"a sample from the toolkit's input thread is published whole, with no lock (G13)");
 	}
 
 	class void exports(Contract contract, Fixture fixture) {  // the layer and the stand-in hand Azahar's sample to the compositor

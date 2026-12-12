@@ -38,6 +38,17 @@ int RGL_ARRAY_BUFFER_BINDING = 0x8894;
 int RGL_ELEMENT_ARRAY_BUFFER_BINDING = 0x8895;
 int RGL_PIXEL_PACK_BUFFER = 0x88EB;
 int RGL_PIXEL_UNPACK_BUFFER = 0x88EC;
+int RGL_VERTEX_SHADER = 0x8B31;
+int RGL_FRAGMENT_SHADER = 0x8B30;
+int RGL_LINK_STATUS = 0x8B82;
+int RGL_TRIANGLES = 0x0004;
+int RGL_ZERO = 0;
+int RGL_ONE = 1;
+int RGL_SRC_ALPHA = 0x0302;
+int RGL_ONE_MINUS_SRC_ALPHA = 0x0303;
+int RGL_DST_COLOR = 0x0306;
+int RGL_ONE_MINUS_SRC_COLOR = 0x0301;
+int RGL_FUNC_ADD = 0x8006;
 int RGL_PIXEL_PACK_BUFFER_BINDING = 0x88ED;
 int RGL_PIXEL_UNPACK_BUFFER_BINDING = 0x88EF;
 int RGL_PACK_SWAP_BYTES = 0x0D00;
@@ -317,6 +328,8 @@ class RendererGlProcedures {
 	}
 }
 
+int RendererGlErrorsPerCall = -1;  // unknown until the first check
+
 class RendererGlErrors {
 	class void clear(struct RendererGlApi* gl) {
 		if (gl == null || gl->get_error == null) { return; }
@@ -324,6 +337,20 @@ class RendererGlErrors {
 	}
 
 	class bool none(struct RendererGlApi* gl) { return gl != null && gl->get_error != null && gl->get_error() == (unsigned int)RGL_NO_ERROR; }
+
+	class bool perCall() {  // SEMU_RENDER_GL_DEBUG: every step checked; otherwise once per frame, since each check syncs a threaded driver
+		if (RendererGlErrorsPerCall < 0) {
+			char* wanted = getenv("SEMU_RENDER_GL_DEBUG");
+			RendererGlErrorsPerCall = wanted != null && wanted[0] != 0 && wanted[0] != '0' ? 1 : 0;
+		}
+		return RendererGlErrorsPerCall == 1;
+	}
+
+	class void mark(struct RendererGlApi* gl) {  // a step's start: cleared only when steps are checked
+		if (RendererGlErrors.perCall()) { RendererGlErrors.clear(gl); }
+	}
+
+	class bool step(struct RendererGlApi* gl) { return !RendererGlErrors.perCall() || RendererGlErrors.none(gl); }  // the frame's one check catches it otherwise
 }
 
 class RendererGlShader {
@@ -396,7 +423,7 @@ class RendererGlAtomicComposition {
 		if (gl == null || !RendererGlAtomicComposition.allocated(target) || target->width != width || target->height != height || gl->bind_framebuffer == null || gl->framebuffer_texture_2d == null || gl->read_buffer == null || gl->draw_buffer == null || gl->check_framebuffer == null || gl->blit_framebuffer == null || gl->get_error == null) {
 			return false;
 		}
-		RendererGlErrors.clear(gl);
+		RendererGlErrors.mark(gl);
 		gl->bind_framebuffer((unsigned int)RGL_READ_FRAMEBUFFER, target->framebuffer);
 		gl->read_buffer((unsigned int)RGL_COLOR_ATTACHMENT0);
 		if (target->complete == 0) {
@@ -417,7 +444,7 @@ class RendererGlAtomicComposition {
 			target->dest_complete = 1;
 		}
 		gl->blit_framebuffer(0, 0, width, height, 0, 0, width, height, (unsigned int)RGL_COLOR_BUFFER_BIT, (unsigned int)RGL_NEAREST);
-		return RendererGlErrors.none(gl);
+		return RendererGlErrors.step(gl);
 	}
 }
 

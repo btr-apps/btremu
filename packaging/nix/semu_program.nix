@@ -36,7 +36,7 @@ stdenv.mkDerivation {
     mkdir -p build
     ln -s ${steamPackage} build/steam-cli  # where btrc.toml names the Steam package
     btrcpy src/semu.btrc -o semu.c --strict-imports --no-cache
-    $CC semu.c -std=c11 -O2 -Isrc/launch ${xcbDefines} -o semu-btrc -lm
+    $CC semu.c -std=c11 -O2 -Isrc/launch -Isrc/renderer ${xcbDefines} -o semu-btrc -lm
   '';
 
   installPhase = ''

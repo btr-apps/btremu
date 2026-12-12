@@ -162,6 +162,32 @@ class RendererMenuRaster {
 		return true;
 	}
 
+	class unsigned long long mix(unsigned long long hash, unsigned long long value) { return (hash ^ value) * 1099511628211ULL; }
+
+	class unsigned long long mixText(unsigned long long hash, char* text) {
+		unsigned long long mixed = hash;
+		for (int index = 0; text != null && text[index] != 0; index++) { mixed = RendererMenuRaster.mix(mixed, (unsigned long long)(unsigned char)text[index]); }
+		return RendererMenuRaster.mix(mixed, 0ULL);
+	}
+
+	class unsigned long long contentKey(struct RendererPostUiState* state, bool toastOnly, long long now) {  // everything render and renderToast draw from; never 0 or 1
+		unsigned long long hash = 1469598103934665603ULL;
+		hash = RendererMenuRaster.mix(hash, toastOnly ? 2ULL : 3ULL);
+		hash = RendererMenuRaster.mixText(hash, state->toast);
+		if (!toastOnly) {
+			hash = RendererMenuRaster.mix(hash, RendererToast.active(state, now) ? 1ULL : 0ULL);
+			int count = RendererMenuModel.itemCount(state);
+			int fields[7] = { state->selected, state->page, state->slot, state->first_slot, state->slot_count, count, RendererMenuRaster.height(state) };
+			for (int index = 0; index < 7; index++) { hash = RendererMenuRaster.mix(hash, (unsigned long long)(long long)fields[index]); }
+			char row[64];
+			for (int item = 0; item < count; item++) {
+				RendererMenuRaster.rowText(state, item, row, (int)sizeof(row));
+				hash = RendererMenuRaster.mixText(hash, row);
+			}
+		}
+		return hash < 2ULL ? hash + 2ULL : hash;
+	}
+
 	class bool renderToast(struct RendererPostUiState* state) {  // one band near the texture's top, the rest transparent
 		if (state == null || !RendererMenuRaster.buffer(state)) { return false; }
 		int width = RendererMenuRaster.textWidth(state->toast, 2) + 32;

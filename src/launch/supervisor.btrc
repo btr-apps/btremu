@@ -303,7 +303,7 @@ class SemuSupervisor {  // one action vocabulary for every emulator, until exit 
 		int timeoutMs = SemuKeyScheduler.pollTimeoutMs(pollNow, SEMU_POLL_MS);
 		int ready = 0;
 		nfds_t total = (nfds_t)(count + 1);
-		if (open > 0) { ready = poll(polls, total, timeoutMs); } else if (timeoutMs > 0) { usleep((unsigned int)(timeoutMs * 1000)); }
+		if (open > 0) { ready = poll(polls, total, timeoutMs); } else if (timeoutMs > 0 && !SemuGameControllerFramework.wait(timeoutMs)) { usleep((unsigned int)(timeoutMs * 1000)); }  // macOS waits on the run loop, which a pad's change ends
 		if (ready > 0) { SemuSupervisor.drainReady(launch, polls, count, keys); }
 		long long afterPoll = SemuClock.milliseconds();
 		SemuKeyScheduler.tick(afterPoll);  // fire any non-blocking scheduled key release now due

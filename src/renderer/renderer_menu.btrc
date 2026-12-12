@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "shm_record_ring.h"
 import ./renderer_abi.btrc;
 import ./renderer_config.btrc;
 import ./renderer_variants.btrc;
@@ -406,9 +407,47 @@ class RendererVariantRequests {  // when the game phase applies a select, and wh
 	}
 }
 
+struct SemuShmRecordRing RendererActionRing;  // the supervisor's ring, once mapped: the frame path's only reader of actions
+long long RendererActionRingProbeMs = -1000000LL;  // when the renderer last looked for the ring
+long long RendererActionFileScanMs = 0LL;  // when the ring is mapped, the journal file is read once a second for outside injectors
+
 class RendererActionConsumer {
+	class bool live() { return RendererActionRing.base != null; }  // an empty ring costs two atomic loads, so it is read every frame
+
 	class int consume(struct RendererPostUiState* state) {
 		if (state == null) { return 0; }
+		long long now = RendererClock.milliseconds();
+		if (RendererActionRing.base == null && now - RendererActionRingProbeMs >= 250LL) {  // four looks a second until the supervisor has made it
+			RendererActionRingProbeMs = now;
+			char ringPath[8192];
+			if (RendererStatePaths.path(ringPath, sizeof(ringPath), RendererActionJournal.ringFileName())) { semu_shm_record_ring_open(&RendererActionRing, ringPath, (unsigned int)sizeof(struct SemuActionRecord)); }
+		}
+		int consumed = 0;
+		if (RendererActionRing.base != null) {
+			struct SemuActionRecord record;
+			unsigned long long epoch = RendererActionRing.epoch;
+			while (semu_shm_record_ring_read(&RendererActionRing, &record) != 0) {
+				if (RendererActionRing.epoch != epoch) {  // a new session reset the ring: its sequences start over
+					epoch = RendererActionRing.epoch;
+					state->last_sequence = 0ULL;
+				}
+				consumed = consumed + RendererActionConsumer.apply(state, &record, now);
+			}
+			if (now - RendererActionFileScanMs < 1000LL) { return consumed; }
+			RendererActionFileScanMs = now;
+		}
+		return consumed + RendererActionConsumer.file(state, now);
+	}
+
+	class int apply(struct RendererPostUiState* state, struct SemuActionRecord* record, long long now) {
+		bool valid = record->abi == (unsigned int)RendererActionJournal.abi() && record->size == (unsigned int)sizeof(struct SemuActionRecord) && record->sequence > state->last_sequence && SemuActions.rendererOwned(record->action);
+		if (!valid) { return 0; }
+		state->last_sequence = record->sequence;
+		RendererMenuModel.apply(state, record, now);
+		return 1;
+	}
+
+	class int file(struct RendererPostUiState* state, long long now) {  // the journal file: the supervisor's evidence, and what a renderer reads with no ring
 		char path[8192];
 		if (!RendererStatePaths.path(path, sizeof(path), RendererActionJournal.fileName())) { return 0; }
 		FILE* file = fopen(path, "rb");
@@ -419,7 +458,7 @@ class RendererActionConsumer {
 		if (length < 0L) { fclose(file); return 0; }
 		if (state->journal_offset > length) {
 			state->journal_offset = 0L;
-			state->last_sequence = 0ULL;
+			if (RendererActionRing.base == null) { state->last_sequence = 0ULL; }  // with a ring, the ring's epoch says when a session starts over
 		}
 		if (fseek(file, state->journal_offset, SEEK_SET) != 0) {
 			fclose(file);
@@ -427,18 +466,12 @@ class RendererActionConsumer {
 		}
 
 		int consumed = 0;
-		long long now = RendererClock.milliseconds();
 		struct SemuActionRecord record;
 		long recordOffset = ftell(file);
 		size_t count = fread(&record, sizeof(struct SemuActionRecord), 1, file);
 		while (count == (size_t)1) {
 			state->journal_offset = ftell(file);
-			bool valid = record.abi == (unsigned int)RendererActionJournal.abi() && record.size == (unsigned int)sizeof(struct SemuActionRecord) && record.sequence > state->last_sequence && SemuActions.rendererOwned(record.action);
-			if (valid) {
-				state->last_sequence = record.sequence;
-				RendererMenuModel.apply(state, &record, now);
-				consumed++;
-			}
+			consumed = consumed + RendererActionConsumer.apply(state, &record, now);
 			recordOffset = ftell(file);
 			count = fread(&record, sizeof(struct SemuActionRecord), 1, file);
 		}

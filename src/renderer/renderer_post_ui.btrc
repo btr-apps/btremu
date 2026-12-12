@@ -110,16 +110,15 @@ class RendererPostUiCompositor {
 		*height = (int)((float)textureHeight * shrink);
 	}
 
-	class unsigned long long pixelHash(unsigned char* pixels, int width, int height) {
-		size_t bytes = (size_t)width * (size_t)height * (size_t)4;
-		unsigned long long hash = 1469598103934665603ULL;
-		for (size_t index = (size_t)0; index < bytes; index++) {
-			hash = (hash ^ (unsigned long long)pixels[index]) * 1099511628211ULL;
-		}
-		return hash;
+	class bool current(struct RendererGlApi* gl, struct RendererGlResources* resources, int width, int height, unsigned long long contentKey) {  // the texture already holds this content: bound, nothing rastered or uploaded
+		if (resources->menu_tex_configured == 0 || resources->menu_tex_width != width || resources->menu_tex_height != height || resources->menu_tex_hash != contentKey) { return false; }
+		gl->active_texture((unsigned int)(RGL_TEXTURE0 + 3));
+		gl->bind_sampler(3, 0);
+		gl->bind_texture((unsigned int)RGL_TEXTURE_2D, resources->menu_texture);
+		return true;
 	}
 
-	class bool upload(struct RendererGlApi* gl, struct RendererGlResources* resources, unsigned char* pixels, int width, int height) {  // the menu texture holds the menu, a toast or the cursor
+	class bool upload(struct RendererGlApi* gl, struct RendererGlResources* resources, unsigned char* pixels, int width, int height, unsigned long long contentKey) {  // the menu texture holds the menu or a toast; the cursor has its own
 		gl->active_texture((unsigned int)(RGL_TEXTURE0 + 3));
 		gl->bind_sampler(3, 0);
 		if (resources->menu_tex_configured == 0) {
@@ -128,9 +127,8 @@ class RendererPostUiCompositor {
 		} else {
 			gl->bind_texture((unsigned int)RGL_TEXTURE_2D, resources->menu_texture);
 		}
-		unsigned long long contentHash = RendererPostUiCompositor.pixelHash(pixels, width, height);
-		if (resources->menu_tex_width == width && resources->menu_tex_height == height && resources->menu_tex_hash == contentHash) {
-			return true;  // menu/toast/cursor pixels unchanged: skip GPU upload and texture reallocation
+		if (resources->menu_tex_width == width && resources->menu_tex_height == height && resources->menu_tex_hash == contentKey) {
+			return true;  // the same menu or toast: no upload and no reallocation
 		}
 		RendererResources.normalizeUnpack(gl);
 		RendererGlErrors.clear(gl);
@@ -142,7 +140,7 @@ class RendererPostUiCompositor {
 			resources->menu_tex_height = height;
 		}
 		bool uploaded = RendererGlErrors.none(gl);
-		if (uploaded) { resources->menu_tex_hash = contentHash; }
+		if (uploaded) { resources->menu_tex_hash = contentKey; }
 		return uploaded;
 	}
 
@@ -178,7 +176,7 @@ class RendererPostUiCompositor {
 		if (state->menu_warmed != 0) { return true; }
 		state->menu_warmed = 1;
 		if (!RendererMenuRaster.buffer(state)) { return false; }
-		if (!RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, SEMU_RENDER_MENU_WIDTH, RendererPostUiCompositor.toastHeight())) { return false; }
+		if (!RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, SEMU_RENDER_MENU_WIDTH, RendererPostUiCompositor.toastHeight(), 1ULL)) { return false; }  // whatever the buffer holds, drawn at alpha 0
 		RendererPostUiCompositor.quad(gl, resources, frame, 0, 0, 1, 1);
 		return true;
 	}
@@ -189,9 +187,12 @@ class RendererPostUiCompositor {
 		if (mode == SEMU_RENDER_POST_NOTHING) { return RendererPostUiCompositor.warm(gl, resources, frame, state); }
 		state->menu_warmed = 1;
 		bool toastOnly = mode == SEMU_RENDER_POST_TOAST;
-		if (toastOnly ? !RendererMenuRaster.renderToast(state) : !RendererMenuRaster.render(state, now)) { return false; }
 		int drawn = toastOnly ? RendererPostUiCompositor.toastHeight() : RendererMenuRaster.height(state);  // the texture's top rows: a longer menu grows downward
-		if (!RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, SEMU_RENDER_MENU_WIDTH, drawn)) { return false; }
+		unsigned long long contentKey = RendererMenuRaster.contentKey(state, toastOnly, now);  // what the raster draws from, hashed in place of its 700 KB of pixels
+		if (!RendererPostUiCompositor.current(gl, resources, SEMU_RENDER_MENU_WIDTH, drawn, contentKey)) {
+			if (toastOnly ? !RendererMenuRaster.renderToast(state) : !RendererMenuRaster.render(state, now)) { return false; }
+			if (!RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, SEMU_RENDER_MENU_WIDTH, drawn, contentKey)) { return false; }
+		}
 		int width = 0;
 		int height = 0;
 		RendererPostUiCompositor.menuSize(frame->framebuffer_width, frame->framebuffer_height, drawn, &width, &height);
@@ -203,8 +204,19 @@ class RendererPostUiCompositor {
 
 	class bool drawCursor(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererCursorState* cursor) {  // last, so it sits above the bezel, the menu and the toast
 		if (cursor == null) { return true; }
-		RendererCursor.raster(cursor->pixels);
-		if (!RendererPostUiCompositor.upload(gl, resources, cursor->pixels, SEMU_RENDER_CURSOR_WIDTH, SEMU_RENDER_CURSOR_HEIGHT)) { return false; }
+		gl->active_texture((unsigned int)(RGL_TEXTURE0 + 3));
+		gl->bind_sampler(3, 0);
+		if (resources->cursor_uploaded == 0) {  // the arrow never changes: rastered and uploaded once per context
+			RendererCursor.raster(cursor->pixels);
+			RendererResources.configureTexture(gl, resources->cursor_texture, RGL_NEAREST);
+			RendererResources.normalizeUnpack(gl);
+			RendererGlErrors.clear(gl);
+			gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, SEMU_RENDER_CURSOR_WIDTH, SEMU_RENDER_CURSOR_HEIGHT, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, cursor->pixels);
+			if (!RendererGlErrors.none(gl)) { return false; }
+			resources->cursor_uploaded = 1;
+		} else {
+			gl->bind_texture((unsigned int)RGL_TEXTURE_2D, resources->cursor_texture);
+		}
 		struct RendererPixelRect rectangle;
 		RendererCursor.placement(cursor, frame->framebuffer_height, &rectangle);
 		RendererPostUiCompositor.quad(gl, resources, frame, rectangle.x, rectangle.y, rectangle.width, rectangle.height);
@@ -352,9 +364,9 @@ class RendererPostUiPhase {
 		if (state == null || frame == null || consumed == null) { return false; }
 		RendererMenuModel.initialize(state);
 		*consumed = 0;
-		// Keep alternate ordinary frames off the filesystem with bounded
-		// two-frame polling latency; an open menu remains immediate.
-		if (RendererFrameSchedule.due(frame->frame_id, state->next_action_frame, state->visible)) {
+		// Every frame from the supervisor's ring (empty, it costs two atomic loads); without a ring,
+		// alternate ordinary frames stay off the filesystem and an open menu remains immediate.
+		if (RendererActionConsumer.live() || RendererFrameSchedule.due(frame->frame_id, state->next_action_frame, state->visible)) {
 			*consumed = RendererActionConsumer.consume(state);
 			state->next_action_frame = RendererFrameSchedule.after(frame->frame_id, (unsigned long long)SEMU_RENDER_ACTION_POLL_INTERVAL);
 		}

@@ -5,6 +5,7 @@
 #include <dlfcn.h>
 #include <string.h>
 #include "semu_evdev.h"
+#include "semu_gamecontroller_block.h"
 
 #define SEMU_GAMEPAD_BUTTONS 17
 
@@ -21,6 +22,8 @@ struct SemuGameControllerRuntime {
 };
 
 struct SemuGameControllerRuntime SemuGameControllerLoaded;
+void* SemuGameControllerHooked[16];  // pads whose valueChangedHandler is Semu's block
+unsigned long SemuGameControllerHookedTotal = 0UL;  // the controller count they were hooked at
 
 class SemuGameControllerFramework {
 	class void* selector(char* name) {
@@ -65,6 +68,31 @@ class SemuGameControllerFramework {
 		__fn_ptr<int, const void*, double, unsigned char> call;
 		memcpy(&call, &SemuGameControllerLoaded.runLoop, sizeof(call));
 		call(*SemuGameControllerLoaded.defaultMode, seconds, (unsigned char)1);
+	}
+
+	class bool wait(int milliseconds) {  // the supervisor's idle wait on the run loop: a pad's change handler ends it at once
+		if (SemuGameControllerLoaded.ready == 0) { return false; }
+		__fn_ptr<int, const void*, double, unsigned char> call;
+		memcpy(&call, &SemuGameControllerLoaded.runLoop, sizeof(call));
+		call(*SemuGameControllerLoaded.defaultMode, (double)milliseconds / 1000.0, (unsigned char)1);
+		return true;
+	}
+
+	class void hook(void* pad) {  // once per pad: GameController calls Semu's block on every change
+		for (int index = 0; index < 16; index++) {
+			if (SemuGameControllerHooked[index] == pad) { return; }
+		}
+		void* handler = semu_gamecontroller_handler();
+		if (handler == null) { return; }
+		__fn_ptr<void, void*, void*, void*> call;
+		memcpy(&call, &SemuGameControllerLoaded.send, sizeof(call));
+		call(pad, SemuGameControllerFramework.selector("setValueChangedHandler:"), handler);
+		for (int index = 0; index < 16; index++) {
+			if (SemuGameControllerHooked[index] == null) {
+				SemuGameControllerHooked[index] = pad;
+				return;
+			}
+		}
 	}
 
 	class void* poolPush() {
@@ -157,11 +185,16 @@ class SemuGameControllerFramework {
 		SemuGameControllerFramework.pump(0.0);
 		void* list = SemuGameControllerFramework.message(SemuGameControllerFramework.named("GCController"), "controllers");
 		unsigned long total = list == null ? 0UL : SemuGameControllerFramework.count(list);
+		if (total != SemuGameControllerHookedTotal) {  // a pad came or went: hook them all again, a reused address included
+			memset(SemuGameControllerHooked, 0, sizeof(SemuGameControllerHooked));
+			SemuGameControllerHookedTotal = total;
+		}
 		int found = 0;
 		for (unsigned long index = 0UL; index < total && found < capacity; index++) {
 			void* controller = SemuGameControllerFramework.item(list, index);
 			void* pad = SemuGameControllerFramework.message(controller, "extendedGamepad");
 			if (pad == null) { continue; }
+			SemuGameControllerFramework.hook(pad);
 			void* directions = SemuGameControllerFramework.message(pad, "dpad");
 			unsigned int bits = 0u;
 			for (int bit = 0; bit < SEMU_GAMEPAD_BUTTONS; bit++) {

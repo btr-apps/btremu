@@ -40,7 +40,13 @@ struct SemuVulkanEglState {  // one surfaceless OpenGL context for every composi
 	__fn_ptr<void, unsigned int, unsigned int, unsigned int, unsigned int, int> framebufferTexture;
 	__fn_ptr<unsigned int, unsigned int> framebufferStatus;
 	__fn_ptr<void> finish;
+	__fn_ptr<void> flush;
 	__fn_ptr<void, unsigned int> disable;
+	__fn_ptr<void, int, unsigned int*> generateSemaphores;  // GL_EXT_semaphore_fd: OpenGL waits on and signals Vulkan's semaphores
+	__fn_ptr<void, int, const unsigned int*> deleteSemaphores;
+	__fn_ptr<void, unsigned int, unsigned int, int> importSemaphoreFd;
+	__fn_ptr<void, unsigned int, unsigned int, const unsigned int*, unsigned int, const unsigned int*, const unsigned int*> waitSemaphore;
+	__fn_ptr<void, unsigned int, unsigned int, const unsigned int*, unsigned int, const unsigned int*, const unsigned int*> signalSemaphore;
 };
 
 struct SemuVulkanEglState SemuVulkanEgl;
@@ -87,6 +93,12 @@ class SemuVulkanLinux {
 		SemuVulkanCore.bind(&SemuVulkanEgl.framebufferStatus, SemuVulkanLinux.glProc("glCheckFramebufferStatus"));
 		SemuVulkanCore.bind(&SemuVulkanEgl.finish, SemuVulkanLinux.glProc("glFinish"));
 		SemuVulkanCore.bind(&SemuVulkanEgl.disable, SemuVulkanLinux.glProc("glDisable"));
+		SemuVulkanCore.bind(&SemuVulkanEgl.flush, SemuVulkanLinux.glProc("glFlush"));
+		SemuVulkanCore.bind(&SemuVulkanEgl.generateSemaphores, SemuVulkanLinux.glProc("glGenSemaphoresEXT"));
+		SemuVulkanCore.bind(&SemuVulkanEgl.deleteSemaphores, SemuVulkanLinux.glProc("glDeleteSemaphoresEXT"));
+		SemuVulkanCore.bind(&SemuVulkanEgl.importSemaphoreFd, SemuVulkanLinux.glProc("glImportSemaphoreFdEXT"));
+		SemuVulkanCore.bind(&SemuVulkanEgl.waitSemaphore, SemuVulkanLinux.glProc("glWaitSemaphoreEXT"));
+		SemuVulkanCore.bind(&SemuVulkanEgl.signalSemaphore, SemuVulkanLinux.glProc("glSignalSemaphoreEXT"));
 		SemuVulkanEgl.ready = SemuVulkanEgl.createMemoryObjects != null && SemuVulkanEgl.importMemoryFd != null && SemuVulkanEgl.textureStorageMemory != null;
 		if (SemuVulkan.debug) { fprintf(stderr, "semu-vulkan: OpenGL %s\n", SemuVulkanEgl.ready ? "ready" : "lacks GL_EXT_memory_object_fd"); }
 		return SemuVulkanEgl.ready;
@@ -115,6 +127,47 @@ class SemuVulkanLinux {
 
 	class void finish() {
 		SemuVulkanEgl.finish();
+		SemuVulkanLinux.restore();
+	}
+
+	class bool importSemaphores(int toGl, int fromGl, unsigned int* glToGl, unsigned int* glFromGl) {  // with the context current; OpenGL owns both fds after
+		if (SemuVulkanEgl.generateSemaphores == null || SemuVulkanEgl.importSemaphoreFd == null || SemuVulkanEgl.waitSemaphore == null || SemuVulkanEgl.signalSemaphore == null || SemuVulkanEgl.flush == null) { return false; }
+		__fn_ptr<void, unsigned int, int*> integers;
+		__fn_ptr<const unsigned char*, unsigned int, unsigned int> extensionAt;
+		SemuVulkanCore.bind(&integers, SemuVulkanLinux.glProc("glGetIntegerv"));
+		SemuVulkanCore.bind(&extensionAt, SemuVulkanLinux.glProc("glGetStringi"));
+		if (integers == null || extensionAt == null) { return false; }
+		int extensions = 0;
+		integers(0x821Du, &extensions);  // GL_NUM_EXTENSIONS
+		bool offered = false;
+		for (int index = 0; index < extensions && !offered; index++) {  // a driver hands out entry points it cannot run
+			const unsigned char* name = extensionAt(0x1F03u, (unsigned int)index);  // GL_EXTENSIONS
+			offered = name != null && strcmp((const char*)name, "GL_EXT_semaphore_fd") == 0;
+		}
+		if (!offered) { return false; }
+		SemuVulkanEgl.generateSemaphores(1, glToGl);
+		SemuVulkanEgl.generateSemaphores(1, glFromGl);
+		SemuVulkanEgl.importSemaphoreFd(*glToGl, 0x9586u, toGl);  // GL_HANDLE_TYPE_OPAQUE_FD_EXT
+		SemuVulkanEgl.importSemaphoreFd(*glFromGl, 0x9586u, fromGl);
+		return *glToGl != 0u && *glFromGl != 0u;
+	}
+
+	class void waitGl(unsigned int semaphore, unsigned int texture) {  // the blit in is done before OpenGL reads the image
+		unsigned int layout = 0x958Du;  // GL_LAYOUT_GENERAL_EXT, as the blit in left it
+		SemuVulkanEgl.waitSemaphore(semaphore, 0u, null, 1u, &texture, &layout);
+	}
+
+	class void signalGl(unsigned int semaphore, unsigned int texture) {  // after composing: signal, flush, and the caller's context back; no CPU wait
+		unsigned int layout = 0x958Du;
+		SemuVulkanEgl.signalSemaphore(semaphore, 0u, null, 1u, &texture, &layout);
+		SemuVulkanEgl.flush();
+		SemuVulkanLinux.restore();
+	}
+
+	class void deleteGlSemaphore(unsigned int semaphore) {
+		if (SemuVulkanEgl.deleteSemaphores == null) { return; }
+		SemuVulkanLinux.current();
+		SemuVulkanEgl.deleteSemaphores(1, &semaphore);
 		SemuVulkanLinux.restore();
 	}
 
@@ -179,6 +232,11 @@ class SemuVulkanLinux {
 		SemuVulkan.interop.unshare = SemuVulkanLinux.unshare;
 		SemuVulkan.interop.glProc = SemuVulkanLinux.glProc;
 		SemuVulkan.interop.finish = SemuVulkanLinux.finish;
+		SemuVulkan.interop.semaphoreExtension = "VK_KHR_external_semaphore_fd";
+		SemuVulkan.interop.importSemaphores = SemuVulkanLinux.importSemaphores;
+		SemuVulkan.interop.waitGl = SemuVulkanLinux.waitGl;
+		SemuVulkan.interop.signalGl = SemuVulkanLinux.signalGl;
+		SemuVulkan.interop.deleteGlSemaphore = SemuVulkanLinux.deleteGlSemaphore;
 	}
 }
 

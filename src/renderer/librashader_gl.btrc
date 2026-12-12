@@ -217,6 +217,25 @@ class SemuLibrashaderOpenGLChain {
 		return SEMU_LIBRASHADER_RENDERED;
 	}
 
+	// A chain another context built (a worker's, sharing this one's objects) and released: it makes its
+	// framebuffers and vertex array here, in the current context, and draws from the next render.
+	public bool adopt(libra_gl_filter_chain_t built) {
+		self.beginCall();
+		if ((void*)self.handle != (void*)0) {
+			self.failure = SEMU_LIBRASHADER_FAILURE_ALREADY_ACTIVE;
+			return false;
+		}
+		libra_gl_filter_chain_t chain = built;
+		if (!self.error.capture(libra_gl_filter_chain_adopt_context(&chain))) {
+			libra_error_t freeError = libra_gl_filter_chain_free(&chain);
+			if ((void*)freeError != (void*)0) { libra_error_free(&freeError); }
+			self.failure = SEMU_LIBRASHADER_FAILURE_LIBRARY;
+			return false;
+		}
+		self.handle = chain;
+		return true;
+	}
+
 	// A runtime parameter of the active chain (librashader's set_param): false when the preset declares no
 	// parameter by that name, which leaves the chain as it was.
 	public bool setParameter(const char* name, float value) {

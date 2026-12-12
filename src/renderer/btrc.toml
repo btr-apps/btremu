@@ -17,6 +17,7 @@ symbols = [
 	"libra_preset_create_with_options", "libra_preset_free",
 	"libra_gl_filter_chain_t", "libra_gl_loader_t", "libra_gl_filter_chain_create",
 	"libra_gl_filter_chain_frame", "libra_gl_filter_chain_free", "libra_gl_filter_chain_set_param",
+	"libra_gl_filter_chain_adopt_context",
 	"libra_image_gl_t", "libra_viewport_t",
 	"filter_chain_gl_opt_t", "frame_gl_opt_t",
 	"LIBRASHADER_CURRENT_VERSION"

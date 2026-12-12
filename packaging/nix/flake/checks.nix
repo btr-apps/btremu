@@ -21,7 +21,7 @@ forAllSystems (system:
         mkdir -p build
         ln -s ${steamPackage} build/steam-cli  # where btrc.toml names the Steam package
         btrcpy tests/contracts/main.btrc -o contracts.c --strict-imports --no-cache
-        $CC contracts.c -std=c11 -O1 -Isrc/launch -o contracts -lm
+        $CC contracts.c -std=c11 -O1 -Isrc/launch -Isrc/renderer -o contracts -lm
       '';
       installPhase = ''
         export HOME="$TMPDIR/home"

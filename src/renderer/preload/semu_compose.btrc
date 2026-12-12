@@ -21,6 +21,7 @@
 #include <string.h>
 #include "semu_renderer.h"
 #include "semu_renderer_internal.h"
+#include "semu_snapshot.h"
 import ./semu_frame_layout.btrc;
 import ../retroarch/cursor_policy.btrc;
 
@@ -56,10 +57,19 @@ struct SemuComposePointerSample {  // the window pointer the emulator last repor
 	int serial;  // bumped per reported event, so the first frame carrying one counts it as motion
 };
 
+struct SemuComposePointerFrame {  // one composed frame's map, its callback, the drawn rects and the size, published together
+	int framebuffer_width;
+	int framebuffer_height;
+	struct SemuComposeRect drawn[2];
+	bool mapped;
+	struct SemuRenderPointerMap pointer_map;
+	__fn_ptr<int, struct SemuRenderPointerMap*, struct SemuRenderPointerQuery*, struct SemuRenderPointerResult*> map_pointer;
+};
+
 struct SemuComposeState SemuComposition;
-pthread_mutex_t SemuComposePointerLock = PTHREAD_MUTEX_INITIALIZER;  // the map, its callback, the drawn rects, the size
-struct SemuComposePointerSample SemuComposeSample;
-pthread_mutex_t SemuComposeSampleLock = PTHREAD_MUTEX_INITIALIZER;  // written on the toolkit's input thread, read at present
+struct SemuSnapshot SemuComposePointerPublished;  // SemuComposePointerFrame: the render thread publishes, touch input reads, neither waits
+struct SemuComposePointerSample SemuComposeSample;  // the input thread's own; readers take SemuComposeSamplePublished
+struct SemuSnapshot SemuComposeSamplePublished;
 
 class SemuCompose {
 	class bool size(const char* name, int* width, int* height) {
@@ -90,21 +100,23 @@ class SemuCompose {
 	// The emulator's window pointer (Azahar's semu-touch patch, from its render window's mouse
 	// events): kept for the next composed frame's cursor.
 	class void sample(float pointerX, float pointerY, bool pressed, bool inside) {
-		pthread_mutex_lock(&SemuComposeSampleLock);
 		SemuComposeSample.known = true;
 		SemuComposeSample.inside = inside;
 		SemuComposeSample.pressed = pressed;
 		SemuComposeSample.pointer_x = pointerX;
 		SemuComposeSample.pointer_y = pointerY;
 		SemuComposeSample.serial = SemuComposeSample.serial + 1;
-		pthread_mutex_unlock(&SemuComposeSampleLock);
+		semu_snapshot_publish(&SemuComposeSamplePublished, &SemuComposeSample, sizeof(struct SemuComposePointerSample));
+	}
+
+	class void lastSample(struct SemuComposePointerSample* pointer) {  // the input thread's last sample, or none
+		memset(pointer, 0, sizeof(struct SemuComposePointerSample));
+		semu_snapshot_read(&SemuComposeSamplePublished, pointer, sizeof(struct SemuComposePointerSample));
 	}
 
 	class void cursor(struct SemuRenderFrameGl* frame) {  // the frame's cursor from the last sample, through the policy RetroArch's bridge uses
-		pthread_mutex_lock(&SemuComposeSampleLock);
 		struct SemuComposePointerSample pointer;
-		memcpy(&pointer, &SemuComposeSample, sizeof(struct SemuComposePointerSample));
-		pthread_mutex_unlock(&SemuComposeSampleLock);
+		SemuCompose.lastSample(&pointer);
 		SemuCursorPolicy.fill(SemuComposition.touch_index, pointer.known && pointer.inside, (int)pointer.pointer_x, (int)pointer.pointer_y, pointer.pressed, SemuCursorPolicy.fresh(pointer.serial, &SemuComposition.cursor_serial), frame->framebuffer_width, frame->framebuffer_height, &frame->cursor.visible, &frame->cursor.x, &frame->cursor.y, &frame->cursor.pressed);
 	}
 
@@ -130,10 +142,8 @@ class SemuCompose {
 	}
 
 	class void cursorPeek(struct SemuRenderFrameGl* frame, int* serial) {  // cursor sample without advancing the committed serial until accepted
-		pthread_mutex_lock(&SemuComposeSampleLock);
 		struct SemuComposePointerSample pointer;
-		memcpy(&pointer, &SemuComposeSample, sizeof(struct SemuComposePointerSample));
-		pthread_mutex_unlock(&SemuComposeSampleLock);
+		SemuCompose.lastSample(&pointer);
 		SemuCursorPolicy.fill(SemuComposition.touch_index, pointer.known && pointer.inside, (int)pointer.pointer_x, (int)pointer.pointer_y, pointer.pressed, SemuCursorPolicy.fresh(pointer.serial, serial), frame->framebuffer_width, frame->framebuffer_height, &frame->cursor.visible, &frame->cursor.x, &frame->cursor.y, &frame->cursor.pressed);
 	}
 
@@ -210,7 +220,6 @@ class SemuCompose {
 		}
 		int status = semu_render_game_gl(&frame);
 		int post = status == SEMU_RENDER_INVALID_FRAME ? status : semu_render_post_ui_gl(&frame);
-		pthread_mutex_lock(&SemuComposePointerLock);  // publish this frame's map in one step
 		SemuComposition.framebuffer_width = width;
 		SemuComposition.framebuffer_height = height;
 		memcpy(SemuComposition.drawn, drawn, sizeof(drawn));
@@ -219,7 +228,15 @@ class SemuCompose {
 			memcpy(&SemuComposition.pointer_map, &frame.pointer_map, sizeof(struct SemuRenderPointerMap));
 			SemuComposition.map_pointer = frame.map_pointer;
 		}
-		pthread_mutex_unlock(&SemuComposePointerLock);
+		struct SemuComposePointerFrame published;  // this frame's map in one step, without a lock
+		memset(&published, 0, sizeof(struct SemuComposePointerFrame));
+		published.framebuffer_width = width;
+		published.framebuffer_height = height;
+		memcpy(published.drawn, drawn, sizeof(drawn));
+		published.mapped = SemuComposition.mapped;
+		memcpy(&published.pointer_map, &SemuComposition.pointer_map, sizeof(struct SemuRenderPointerMap));
+		published.map_pointer = SemuComposition.map_pointer;
+		semu_snapshot_publish(&SemuComposePointerPublished, &published, sizeof(struct SemuComposePointerFrame));
 		if (!SemuComposition.reported && SemuCompose.debug()) {
 			SemuComposition.reported = true;
 			fprintf(stderr, "semu-compose: first frame %dx%d, %d screen(s), first at %d,%d %dx%d, game=%d post=%d\n", width, height, frame.surface_count, drawn[0].x, drawn[0].y, drawn[0].width, drawn[0].height, status, post);
@@ -243,16 +260,17 @@ class SemuCompose {
 
 	// unmap on one screen; a negative index is the composed frame's last screen.
 	class int unmapOn(int screen, float x, float y, bool clamp, float* emulatorX, float* emulatorY) {
-		pthread_mutex_lock(&SemuComposePointerLock);  // one frame's map, rects and size together
-		bool mapped = SemuComposition.mapped;
+		struct SemuComposePointerFrame published;  // one frame's map, rects and size together, read without a lock
+		memset(&published, 0, sizeof(struct SemuComposePointerFrame));
+		semu_snapshot_read(&SemuComposePointerPublished, &published, sizeof(struct SemuComposePointerFrame));
+		bool mapped = published.mapped;
 		struct SemuRenderPointerMap map;
-		memcpy(&map, &SemuComposition.pointer_map, sizeof(struct SemuRenderPointerMap));
-		__fn_ptr<int, struct SemuRenderPointerMap*, struct SemuRenderPointerQuery*, struct SemuRenderPointerResult*> mapPointer = SemuComposition.map_pointer;
+		memcpy(&map, &published.pointer_map, sizeof(struct SemuRenderPointerMap));
+		__fn_ptr<int, struct SemuRenderPointerMap*, struct SemuRenderPointerQuery*, struct SemuRenderPointerResult*> mapPointer = published.map_pointer;
 		struct SemuComposeRect rects[2];
-		memcpy(rects, SemuComposition.drawn, sizeof(rects));
-		int framebufferWidth = SemuComposition.framebuffer_width;
-		int framebufferHeight = SemuComposition.framebuffer_height;
-		pthread_mutex_unlock(&SemuComposePointerLock);
+		memcpy(rects, published.drawn, sizeof(rects));
+		int framebufferWidth = published.framebuffer_width;
+		int framebufferHeight = published.framebuffer_height;
 		int surface = screen >= 0 ? screen : map.surface_count - 1;
 		if (!mapped || mapPointer == null || surface < 0 || surface >= map.surface_count || surface > 1) { return -1; }
 		struct SemuRenderPointerQuery query;

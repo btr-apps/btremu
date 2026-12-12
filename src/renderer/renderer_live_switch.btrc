@@ -22,6 +22,7 @@ struct RendererLiveChoice {  // the variants-file section a select applied, and 
 	int placement;  // RendererConfig.placement a placement select set; -1 before any
 	int placement_compare;  // a placement applied this frame: once its geometry resolves it is compared with the state before
 	int placement_before;  // RendererConfig.placement when that select applied: what the press left
+	int staging;  // a select's images and shader chains are loading in the background; the old look still draws
 	struct RendererVariantOverlay overlay;  // that section's keys, re-applied over a freshly loaded config
 };
 
@@ -37,6 +38,18 @@ class RendererLiveSwitch {
 		int bezel = -1;
 		int shader = -1;
 		if (!RendererVariantRequests.due(state, live->bezel, live->shader, &bezel, &shader)) { return SEMU_RENDER_SWITCH_NONE; }
+		return RendererLiveSwitch.section(config, live, bezel, shader, imagesStale);
+	}
+
+	class int stage(struct RendererPostUiState* state, struct RendererConfig* current, struct RendererConfig* next, struct RendererLiveChoice* live, int* imagesStale) {  // the same select written into NEXT, a copy of CURRENT, which keeps drawing until NEXT has loaded
+		int bezel = -1;
+		int shader = -1;
+		if (!RendererVariantRequests.due(state, live->bezel, live->shader, &bezel, &shader)) { return SEMU_RENDER_SWITCH_NONE; }
+		memcpy(next, current, sizeof(struct RendererConfig));
+		return RendererLiveSwitch.section(next, live, bezel, shader, imagesStale);
+	}
+
+	class int section(struct RendererConfig* config, struct RendererLiveChoice* live, int bezel, int shader, int* imagesStale) {  // the variants file's section [BEZEL,SHADER] over CONFIG's variant keys
 		char path[8192];
 		struct RendererVariantOverlay next;
 		if (!RendererStatePaths.path(path, sizeof(path), RendererActionJournal.variantsFileName()) || !RendererVariantFile.section(path, bezel, shader, &next)) {

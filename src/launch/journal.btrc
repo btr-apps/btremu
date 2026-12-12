@@ -1,22 +1,34 @@
-// The action journal the renderer reads: fixed 56-byte records in the emulator's state directory,
-// emptied when a session starts, appended by every Semu action the renderer reflects.
+// The actions the renderer reads: fixed 56-byte records, written first to a shared-memory ring in the
+// emulator's state directory (the renderer reads it every frame without a system call), then appended
+// to the journal file as evidence. Both start empty when a session starts.
 
 #include <stdio.h>
 #include <string.h>
+#include "../renderer/shm_record_ring.h"
 import ../lib/paths.btrc;
 import ../renderer/action_abi.btrc;
 import ./input_state.btrc;
 import ./process.btrc;
 import ./plan.btrc;
 
+struct SemuShmRecordRing SemuActionRingWriter;  // the session's ring, mapped once
+char SemuActionRingPath[4096];
+
 class SemuActionJournal {  // the renderer reads these records; same ABI as action_abi
+	class bool create(char* path) { return semu_shm_record_ring_create(&SemuActionRingWriter, path, (unsigned int)RendererActionJournal.ringCapacity(), (unsigned int)sizeof(struct SemuActionRecord)) != 0; }  // no owned locals: the C result needs none
+
+	class bool ring(SemuLaunchPlan launch, bool reset) {  // the state directory's ring, made or reset in place
+		string path = PathTools.join(launch.stateDir, RendererActionJournal.ringFileName());
+		if (!reset && SemuActionRingWriter.base != null && strcmp(SemuActionRingPath, path) == 0) { return true; }
+		semu_shm_record_ring_close(&SemuActionRingWriter);
+		snprintf(SemuActionRingPath, sizeof(SemuActionRingPath), "%s", path);
+		return SemuActionJournal.create(SemuActionRingPath);  // the raw copy: a C call takes no managed string
+	}
+
 	class bool append(SemuLaunchPlan launch, int action, int slot) { return SemuActionJournal.appendWith(launch, action, slot, 0); }
 
 	class bool appendWith(SemuLaunchPlan launch, int action, int slot, int reserved) {  // RESERVED: a prompt (see SemuActions), 0 for a plain record
 		if (launch.stateDir.isEmpty() || action == SemuActions.none()) { return false; }
-		string path = PathTools.join(launch.stateDir, RendererActionJournal.fileName());
-		FILE* file = fopen(path, "ab");
-		if (file == null) { return false; }
 		struct SemuActionRecord record;
 		memset(&record, 0, sizeof(record));
 		record.abi = (unsigned int)RendererActionJournal.abi();
@@ -30,10 +42,15 @@ class SemuActionJournal {  // the renderer reads these records; same ABI as acti
 		record.reserved = reserved;
 		size_t sourceCapacity = sizeof(record.source);
 		snprintf(record.source, sourceCapacity, "%s", "semu");
+		bool rung = SemuActionJournal.ring(launch, false);
+		if (rung) { semu_shm_record_ring_write(&SemuActionRingWriter, &record); }  // the renderer sees it on its next frame
+		string path = PathTools.join(launch.stateDir, RendererActionJournal.fileName());
+		FILE* file = fopen(path, "ab");
+		if (file == null) { return rung; }
 		size_t recordSize = sizeof(record);
 		bool written = fwrite(&record, recordSize, 1, file) == (size_t)1;
 		fclose(file);
-		return written;
+		return rung || written;
 	}
 
 	class void reset(SemuLaunchPlan launch) {  // a fresh session starts an empty journal
@@ -41,6 +58,7 @@ class SemuActionJournal {  // the renderer reads these records; same ABI as acti
 		string path = PathTools.join(launch.stateDir, RendererActionJournal.fileName());
 		FILE* file = fopen(path, "wb");
 		if (file != null) { fclose(file); }
+		SemuActionJournal.ring(launch, true);
 		SemuSupervisorRuntime.sequence = 0ULL;
 	}
 }

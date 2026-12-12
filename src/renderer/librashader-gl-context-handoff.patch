@@ -1,0 +1,329 @@
+diff --git a/include/librashader.h b/include/librashader.h
+index ae0e8ec..6b68695 100644
+--- a/include/librashader.h
++++ b/include/librashader.h
+@@ -1645,6 +1645,19 @@ libra_error_t libra_gl_filter_chain_get_active_pass_count(const libra_gl_filter_
+                                                           uint32_t *out);
+ #endif
+ 
++#if defined(LIBRA_RUNTIME_OPENGL)
++/// Prepare a GL filter chain built on one context to be used on another context that shares
++/// its objects. Deletes, in the current context, the framebuffer and vertex array objects GL never
++/// shares. The chain must not draw until `libra_gl_filter_chain_adopt_context` runs.
++libra_error_t libra_gl_filter_chain_release_context_objects(libra_gl_filter_chain_t *chain);
++#endif
++
++#if defined(LIBRA_RUNTIME_OPENGL)
++/// Make the chain's framebuffer and vertex array objects in the current context, after
++/// `libra_gl_filter_chain_release_context_objects` ran on the context that built it.
++libra_error_t libra_gl_filter_chain_adopt_context(libra_gl_filter_chain_t *chain);
++#endif
++
+ #if defined(LIBRA_RUNTIME_OPENGL)
+ /// Free a GL filter chain.
+ ///
+diff --git a/librashader-capi/src/runtime/gl/filter_chain.rs b/librashader-capi/src/runtime/gl/filter_chain.rs
+index 5291405..b350b4a 100644
+--- a/librashader-capi/src/runtime/gl/filter_chain.rs
++++ b/librashader-capi/src/runtime/gl/filter_chain.rs
+@@ -338,6 +338,42 @@ extern_fn! {
+     }
+ }
+ 
++extern_fn! {
++    /// Prepare a GL filter chain built on one context to be used on another context that shares
++    /// its objects (a chain built on a worker thread's shared context, then drawn on the render
++    /// thread). Deletes, in the current context, the framebuffer and vertex array objects GL never
++    /// shares. The chain must not draw until `libra_gl_filter_chain_adopt_context` runs.
++    ///
++    /// ## Safety
++    /// - `chain` must be either null or a valid and aligned pointer to an initialized `libra_gl_filter_chain_t`.
++    /// - The context that built the chain must be current.
++    fn libra_gl_filter_chain_release_context_objects(
++        chain: *mut libra_gl_filter_chain_t
++    ) mut |chain| {
++        assert_some_ptr!(mut chain);
++        unsafe {
++            chain.release_context_objects();
++        }
++    }
++}
++
++extern_fn! {
++    /// Make the chain's framebuffer and vertex array objects in the current context, after
++    /// `libra_gl_filter_chain_release_context_objects` ran on the context that built it.
++    ///
++    /// ## Safety
++    /// - `chain` must be either null or a valid and aligned pointer to an initialized `libra_gl_filter_chain_t`.
++    /// - The current context must share objects with the context that built the chain.
++    fn libra_gl_filter_chain_adopt_context(
++        chain: *mut libra_gl_filter_chain_t
++    ) mut |chain| {
++        assert_some_ptr!(mut chain);
++        unsafe {
++            chain.adopt_context()?;
++        }
++    }
++}
++
+ extern_fn! {
+     /// Free a GL filter chain.
+     ///
+diff --git a/librashader-runtime-gl/src/filter_chain/chain.rs b/librashader-runtime-gl/src/filter_chain/chain.rs
+index 6fd71f8..5d05182 100644
+--- a/librashader-runtime-gl/src/filter_chain/chain.rs
++++ b/librashader-runtime-gl/src/filter_chain/chain.rs
+@@ -237,6 +237,40 @@ impl<T: GLInterface> FilterChainImpl<T> {
+         })
+     }
+ 
++    /// Delete the objects GL never shares between contexts (framebuffers, the vertex array) in the
++    /// current context, the one that built the chain, so a context sharing its objects can adopt it.
++    pub(crate) unsafe fn release_context_objects(&mut self) {
++        unsafe {
++            for framebuffer in self.output_framebuffers.iter() {
++                framebuffer.release_context_object();
++            }
++            for framebuffer in self.feedback_framebuffers.iter() {
++                framebuffer.release_context_object();
++            }
++            for framebuffer in self.history_framebuffers.iter() {
++                framebuffer.release_context_object();
++            }
++            self.render_target.release_context_object();
++        }
++        self.draw_quad.release_context_object(&self.common.context);
++    }
++
++    /// Make those objects again in the current context, which shares the building context's objects.
++    pub(crate) unsafe fn adopt_context(&mut self) -> error::Result<()> {
++        unsafe {
++            for framebuffer in self.output_framebuffers.iter_mut() {
++                framebuffer.adopt_context()?;
++            }
++            for framebuffer in self.feedback_framebuffers.iter_mut() {
++                framebuffer.adopt_context()?;
++            }
++            for framebuffer in self.history_framebuffers.iter_mut() {
++                framebuffer.adopt_context()?;
++            }
++        }
++        self.draw_quad.adopt_context(&self.common.context)
++    }
++
+     fn init_passes(
+         context: &glow::Context,
+         version: GlslVersion,
+diff --git a/librashader-runtime-gl/src/filter_chain/mod.rs b/librashader-runtime-gl/src/filter_chain/mod.rs
+index 2f036f8..430a9a7 100644
+--- a/librashader-runtime-gl/src/filter_chain/mod.rs
++++ b/librashader-runtime-gl/src/filter_chain/mod.rs
+@@ -90,6 +90,24 @@ impl FilterChainGL {
+         }
+     }
+ 
++    /// Hand the chain to another context that shares this one's objects: deletes, in the current
++    /// context (the one that built it), the objects GL never shares. Call
++    /// [`FilterChainGL::adopt_context`] with the other context current before the next frame.
++    pub unsafe fn release_context_objects(&mut self) {
++        match &mut self.filter {
++            FilterChainDispatch::DirectStateAccess(p) => unsafe { p.release_context_objects() },
++            FilterChainDispatch::Compatibility(p) => unsafe { p.release_context_objects() },
++        }
++    }
++
++    /// Take the chain over in the current context: makes its framebuffers and vertex array here.
++    pub unsafe fn adopt_context(&mut self) -> Result<()> {
++        match &mut self.filter {
++            FilterChainDispatch::DirectStateAccess(p) => unsafe { p.adopt_context() },
++            FilterChainDispatch::Compatibility(p) => unsafe { p.adopt_context() },
++        }
++    }
++
+     /// Get the GL context associated with this filter chain
+     pub fn get_context(&self) -> &Arc<glow::Context> {
+         match &self.filter {
+diff --git a/librashader-runtime-gl/src/gl/framebuffer.rs b/librashader-runtime-gl/src/gl/framebuffer.rs
+index eaf64cb..d885345 100644
+--- a/librashader-runtime-gl/src/gl/framebuffer.rs
++++ b/librashader-runtime-gl/src/gl/framebuffer.rs
+@@ -91,6 +91,34 @@ impl GLFramebuffer {
+     pub(crate) fn bind<T: FramebufferInterface>(&self) -> Result<()> {
+         T::bind(self)
+     }
++
++    /// Delete the FBO in the current context, the one that made it, before another context
++    /// sharing this one's objects takes the framebuffer over. The texture stays.
++    pub(crate) unsafe fn release_context_object(&self) {
++        unsafe { self.ctx.delete_framebuffer(self.fbo) }
++    }
++
++    /// Make a new FBO in the current context and attach the texture this framebuffer already has.
++    pub(crate) unsafe fn adopt_context(&mut self) -> Result<()> {
++        unsafe {
++            self.fbo = self
++                .ctx
++                .create_framebuffer()
++                .map_err(FilterChainError::GlError)?;
++            self.ctx.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
++            if let Some(image) = self.image {
++                self.ctx.framebuffer_texture_2d(
++                    glow::FRAMEBUFFER,
++                    glow::COLOR_ATTACHMENT0,
++                    glow::TEXTURE_2D,
++                    Some(image),
++                    0,
++                );
++            }
++            self.ctx.bind_framebuffer(glow::FRAMEBUFFER, None);
++        }
++        Ok(())
++    }
+ }
+ 
+ /// A state-checked wrapper around a raw framebuffer, used exclusively for output images.
+@@ -107,6 +135,14 @@ impl OutputFramebuffer {
+         }
+     }
+ 
++    /// Drop the cached FBO in the context that made it; the next frame makes one where it runs.
++    pub(crate) unsafe fn release_context_object(&mut self) {
++        if let Some(framebuffer) = self.framebuffer.take() {
++            unsafe { framebuffer.release_context_object() };
++            std::mem::forget(framebuffer);
++        }
++    }
++
+     /// Ensure that the renderbuffer is up to date.
+     pub fn ensure<T: FramebufferInterface>(&mut self, image: &GLImage) -> Result<&GLFramebuffer> {
+         let texture = image.handle;
+diff --git a/librashader-runtime-gl/src/gl/gl3/draw_quad.rs b/librashader-runtime-gl/src/gl/gl3/draw_quad.rs
+index 9ec4785..cbd773d 100644
+--- a/librashader-runtime-gl/src/gl/gl3/draw_quad.rs
++++ b/librashader-runtime-gl/src/gl/gl3/draw_quad.rs
+@@ -46,6 +46,18 @@ impl DrawQuad for Gl3DrawQuad {
+         Ok(Self { vbo, vao })
+     }
+ 
++    fn release_context_object(&self, ctx: &glow::Context) {
++        unsafe { ctx.delete_vertex_array(self.vao) }
++    }
++
++    fn adopt_context(&mut self, ctx: &glow::Context) -> error::Result<()> {
++        self.vao = unsafe {
++            ctx.create_vertex_array()
++                .map_err(FilterChainError::GlError)?
++        };
++        Ok(())
++    }
++
+     fn bind_vertices(&self, ctx: &glow::Context, quad_type: QuadType) {
+         let buffer_index = match quad_type {
+             QuadType::Offscreen => 0,
+diff --git a/librashader-runtime-gl/src/gl/gl46/draw_quad.rs b/librashader-runtime-gl/src/gl/gl46/draw_quad.rs
+index 1f768b8..fc08d35 100644
+--- a/librashader-runtime-gl/src/gl/gl46/draw_quad.rs
++++ b/librashader-runtime-gl/src/gl/gl46/draw_quad.rs
+@@ -11,6 +11,40 @@ pub struct Gl46DrawQuad {
+     vao: glow::VertexArray,
+ }
+ 
++impl Gl46DrawQuad {
++    unsafe fn vertex_array(context: &glow::Context) -> error::Result<glow::VertexArray> {
++        unsafe {
++            let vao;
++            vao = context
++                .create_named_vertex_array()
++                .map_err(FilterChainError::GlError)?;
++            context.enable_vertex_array_attrib(vao, 0);
++            context.enable_vertex_array_attrib(vao, 1);
++
++            context.vertex_array_attrib_format_f32(
++                vao,
++                0,
++                4,
++                glow::FLOAT,
++                false,
++                offset_of!(VertexInput, position) as u32,
++            );
++            context.vertex_array_attrib_format_f32(
++                vao,
++                1,
++                2,
++                glow::FLOAT,
++                false,
++                offset_of!(VertexInput, texcoord) as u32,
++            );
++
++            context.vertex_array_attrib_binding_f32(vao, 0, 0);
++            context.vertex_array_attrib_binding_f32(vao, 1, 0);
++            Ok(vao)
++        }
++    }
++}
++
+ impl DrawQuad for Gl46DrawQuad {
+     fn new(context: &glow::Context) -> error::Result<Self> {
+         let vbo;
+@@ -38,36 +72,21 @@ impl DrawQuad for Gl46DrawQuad {
+                 glow::STATIC_DRAW,
+             );
+ 
+-            vao = context
+-                .create_named_vertex_array()
+-                .map_err(FilterChainError::GlError)?;
+-            context.enable_vertex_array_attrib(vao, 0);
+-            context.enable_vertex_array_attrib(vao, 1);
+-
+-            context.vertex_array_attrib_format_f32(
+-                vao,
+-                0,
+-                4,
+-                glow::FLOAT,
+-                false,
+-                offset_of!(VertexInput, position) as u32,
+-            );
+-            context.vertex_array_attrib_format_f32(
+-                vao,
+-                1,
+-                2,
+-                glow::FLOAT,
+-                false,
+-                offset_of!(VertexInput, texcoord) as u32,
+-            );
+-
+-            context.vertex_array_attrib_binding_f32(vao, 0, 0);
+-            context.vertex_array_attrib_binding_f32(vao, 1, 0);
++            vao = Self::vertex_array(context)?;
+         }
+ 
+         Ok(Self { vbo, vao })
+     }
+ 
++    fn release_context_object(&self, context: &glow::Context) {
++        unsafe { context.delete_vertex_array(self.vao) }
++    }
++
++    fn adopt_context(&mut self, context: &glow::Context) -> error::Result<()> {
++        self.vao = unsafe { Self::vertex_array(context)? };
++        Ok(())
++    }
++
+     fn bind_vertices(&self, context: &glow::Context, quad_type: QuadType) {
+         let buffer_index = match quad_type {
+             QuadType::Offscreen => 0,
+diff --git a/librashader-runtime-gl/src/gl/mod.rs b/librashader-runtime-gl/src/gl/mod.rs
+index 6755793..c92419f 100644
+--- a/librashader-runtime-gl/src/gl/mod.rs
++++ b/librashader-runtime-gl/src/gl/mod.rs
+@@ -79,6 +79,10 @@ pub(crate) trait DrawQuad {
+         Self: Sized;
+     fn bind_vertices(&self, context: &glow::Context, quad_type: QuadType);
+     fn unbind_vertices(&self, context: &glow::Context);
++    /// Delete the vertex array in the current context, the one that made it.
++    fn release_context_object(&self, context: &glow::Context);
++    /// Make the vertex array again in the current context; the buffers are shared and stay.
++    fn adopt_context(&mut self, context: &glow::Context) -> Result<()>;
+ }
+ 
+ pub(crate) trait UboRing<const SIZE: usize> {

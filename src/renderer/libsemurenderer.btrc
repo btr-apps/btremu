@@ -11,6 +11,7 @@ import ./renderer_variants.btrc;
 import ./renderer_live_switch.btrc;
 import ./renderer_compositor.btrc;
 import ./renderer_variant_images.btrc;
+import ./renderer_async_switch.btrc;
 import ./renderer_menu.btrc;
 import ./renderer_cursor.btrc;
 import ./renderer_post_ui.btrc;
@@ -45,6 +46,7 @@ struct SemuRendererRuntime SemuRenderer;
 
 class SemuRendererLifecycle {
 	class void reset(bool contextIsCurrent, unsigned long long contextGeneration) {
+		RendererAsyncSwitch.cancel(&SemuRenderer.gl, contextIsCurrent);  // a select still loading starts over on the next context, from the live choice
 		if (contextIsCurrent) {
 			RendererResources.releaseCurrentContext(&SemuRenderer.gl, &SemuRenderer.resources, contextGeneration);
 		} else {
@@ -90,10 +92,12 @@ class SemuRendererReceipts {
 }
 
 class SemuRendererInitialization {  // a failed initialize backs off instead of rereading files every frame
-	class bool resources(unsigned long long contextGeneration) {
+	class bool resources(struct SemuRenderFrameGl* frame, unsigned long long contextGeneration) {
 		if (SemuRenderer.resources.ready == 0 && SemuRenderer.initialize_retry_ms != 0LL && RendererClock.milliseconds() < SemuRenderer.initialize_retry_ms) { return false; }
 		bool ready = RendererResources.initialize(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config, contextGeneration);
-		if (ready && RendererVariantImages.due(&SemuRenderer.resources) && !RendererVariantImages.load(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config)) {  // a GL error: start the context's resources over
+		if (ready) { RendererAsyncSwitch.share(frame, contextGeneration); }  // once per context: the worker's shared contexts, so chains build and images upload off this thread
+		bool staged = ready && SemuRenderer.resources.variant_images == 0 && RendererStaged.active == 0 && RendererAsyncSwitch.fresh(&SemuRenderer.resources, &SemuRenderer.config, frame, &SemuRenderer.geometry, contextGeneration);  // the plain picture now, the look once resident
+		if (ready && !staged && RendererVariantImages.due(&SemuRenderer.resources) && !RendererVariantImages.load(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config)) {  // a GL error: start the context's resources over
 			RendererResources.releaseCurrentContext(&SemuRenderer.gl, &SemuRenderer.resources, contextGeneration);
 			ready = false;
 		}
@@ -101,7 +105,7 @@ class SemuRendererInitialization {  // a failed initialize backs off instead of 
 			RendererResources.releaseCurrentContext(&SemuRenderer.gl, &SemuRenderer.resources, contextGeneration);
 			ready = false;
 		}
-		if (SemuRenderer.switch_started_ms != 0LL && SemuRenderer.switch_images_ms == 0LL) { SemuRenderer.switch_images_ms = RendererClock.milliseconds(); }
+		if (SemuRenderer.switch_started_ms != 0LL && SemuRenderer.switch_images_ms == 0LL && RendererStaged.active == 0) { SemuRenderer.switch_images_ms = RendererClock.milliseconds(); }
 		if (ready) {
 			SemuRenderer.initialize_retry_ms = 0LL;
 			SemuRenderer.initialize_backoff_ms = 0LL;
@@ -117,17 +121,37 @@ class SemuRendererInitialization {  // a failed initialize backs off instead of 
 }
 
 class SemuRendererLiveVariants {  // a select from the journal: its section replaces the variant keys, then only the images reload
-	class void apply() {  // in the game phase, once the toast has been on screen for two frames
+	class void apply(struct SemuRenderFrameGl* frame, unsigned long long contextGeneration) {  // in the game phase, once the toast has been on screen for two frames
 		long long started = RendererClock.milliseconds();
-		int switched = RendererLiveSwitch.apply(&SemuRenderer.post_ui, &SemuRenderer.config, &SemuRenderer.live, &SemuRenderer.resources.variant_images_stale);
+		bool ready = SemuRenderer.resources.ready != 0 && SemuRenderer.resources.owner_context_generation == contextGeneration;
+		RendererAsyncSwitch.reap(&SemuRenderer.gl, contextGeneration);
+		if (RendererStaged.active != 0 && RendererStaged.context_generation != contextGeneration) { RendererAsyncSwitch.cancel(&SemuRenderer.gl, false); }  // loaded for a context that is gone
+		int imagesStale = 0;
+		int switched = RendererLiveSwitch.stage(&SemuRenderer.post_ui, &SemuRenderer.config, &RendererStaged.next, &SemuRenderer.live, &imagesStale);
+		if (switched == SEMU_RENDER_SWITCH_APPLIED) {
+			RendererAsyncSwitch.cancel(&SemuRenderer.gl, ready);  // a newer select drops one still loading
+			if (ready) {
+				RendererAsyncSwitch.begin(&SemuRenderer.resources, frame, &SemuRenderer.geometry, imagesStale, contextGeneration);
+			} else {  // nothing drawn yet to keep: the config takes the select now and loads it with the context
+				memcpy(SemuRenderer.config.variants, RendererStaged.next.variants, sizeof(SemuRenderer.config.variants));
+				SemuRenderer.config.shaders_enabled = RendererStaged.next.shaders_enabled;
+				SemuRenderer.config.bezels_enabled = RendererStaged.next.bezels_enabled;
+				if (imagesStale != 0) { SemuRenderer.resources.variant_images_stale = 1; }
+			}
+		}
 		int placed = RendererLiveSwitch.applyPlacement(&SemuRenderer.post_ui, &SemuRenderer.config, &SemuRenderer.live);
 		if (placed == SEMU_RENDER_SWITCH_APPLIED) {
 			RendererPlacementNotice.remember(&SemuRenderer.live);  // the geometry follows on this frame, compared with Fit: Bezel's
 			if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: placement %d\n", SemuRenderer.config.placement); }
 		}
-		if (switched != SEMU_RENDER_SWITCH_APPLIED && placed != SEMU_RENDER_SWITCH_APPLIED) { return; }
-		SemuRenderer.switch_started_ms = started;  // the receipt and the toast count the switch from here
-		SemuRenderer.switch_images_ms = 0LL;
+		if (switched == SEMU_RENDER_SWITCH_APPLIED || placed == SEMU_RENDER_SWITCH_APPLIED) {
+			SemuRenderer.switch_started_ms = started;  // the receipt and the toast count the switch from here
+			SemuRenderer.switch_images_ms = 0LL;
+		}
+		if (RendererStaged.active != 0 && ready && RendererAsyncSwitch.poll(&SemuRenderer.gl, &SemuRenderer.resources, frame)) {  // everything the new look draws is resident: it draws from this frame
+			RendererAsyncSwitch.swap(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config, contextGeneration);
+		}
+		SemuRenderer.live.staging = RendererStaged.active;
 	}
 
 	class void notice(struct SemuRenderFrameGl* frame) {  // once a placement's geometry resolves: the same frame placed in the state the press left, what the toast compares it with
@@ -149,11 +173,11 @@ class SemuRendererLiveVariants {  // a select from the journal: its section repl
 	}
 
 	class void receipt(struct SemuRenderFrameGl* frame, unsigned long long contextGeneration, int status) {  // phase=switch with the new art, layout and lanes, and what the switch cost
-		if (SemuRenderer.switch_started_ms == 0LL) { return; }
+		if (SemuRenderer.switch_started_ms == 0LL || RendererStaged.active != 0) { return; }  // a select still loading has not switched yet
 		long long now = RendererClock.milliseconds();
 		long long images = SemuRenderer.switch_images_ms != 0LL ? SemuRenderer.switch_images_ms : now;
-		char extra[160];
-		snprintf(extra, sizeof(extra), " bezel_index=%d shader_index=%d reload_ms=%lld frame_ms=%lld", SemuRenderer.live.bezel, SemuRenderer.live.shader, images - SemuRenderer.switch_started_ms, now - SemuRenderer.switch_started_ms);
+		char extra[224];
+		snprintf(extra, sizeof(extra), " bezel_index=%d shader_index=%d reload_ms=%lld frame_ms=%lld decode_ms=%.1f build_ms=%.1f", SemuRenderer.live.bezel, SemuRenderer.live.shader, images - SemuRenderer.switch_started_ms, now - SemuRenderer.switch_started_ms, RendererStaged.decode_ms, RendererStaged.build_ms);
 		RendererStateFiles.appendReceiptWith("switch", frame, contextGeneration, 1, status, 0, 0ULL, -1, &SemuRenderer.config, &SemuRenderer.resources, &SemuRenderer.geometry, null, extra);
 		if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: switched to [%d,%d]:%s\n", SemuRenderer.live.bezel, SemuRenderer.live.shader, extra); }
 		RendererToast.finish(&SemuRenderer.post_ui, SemuRenderer.switch_started_ms, now);  // LOADING becomes the plain toast; a showing toast outlasts the stall
@@ -254,15 +278,16 @@ int semu_render_game_gl(struct SemuRenderFrameGl* frame) {
 	RendererFrameTiming.begin(frame);  // SEMU_RENDER_DEBUG: size changes, frame rate, the game phase's cost
 	RendererRenderScaling.apply(frame, &SemuRenderer.config.render_scale, SemuRenderer.post_ui.scale_live);  // a scale the emulator switched to live, then a scaled frame's size back to the game's, before the crop counts game pixels
 	RendererSurfaceCropping.apply(frame, SemuRenderer.config.surface_crops, SemuRenderer.config.display_aspect);  // the picture only, before anything places or mirrors it
-	SemuRendererLiveVariants.apply();  // a pending select replaces the variant keys before this frame's geometry
+	SemuRendererLiveVariants.apply(frame, contextGeneration);  // a select loads in the background; once resident it replaces the variant keys before this frame's geometry
 	RendererConfiguration.select(&SemuRenderer.config, frame);
 	int status = SEMU_RENDER_APPLIED;
-	if (!SemuRendererInitialization.resources(contextGeneration)) {
+	if (!SemuRendererInitialization.resources(frame, contextGeneration)) {
 		memset(&SemuRenderer.geometry, 0, sizeof(struct RendererCompositionGeometry));  // no stale rectangles for the post phase
 		status = RendererResourceFailure.set(&SemuRenderer.resources, SEMU_RENDER_PIPELINE_FAILED, "resource_initialization_failed");
 	} else if (!RendererGeometry.resolve(frame, &SemuRenderer.config, &SemuRenderer.resources, &SemuRenderer.geometry)) {
 		status = RendererResourceFailure.set(&SemuRenderer.resources, SEMU_RENDER_PIPELINE_FAILED, "geometry_resolution_failed");
 	} else {
+		RendererAsyncSwitch.sized(&SemuRenderer.resources, &SemuRenderer.geometry);  // a new context's chains build once its lanes have sizes
 		SemuRenderer.config.frame_direction = RendererToast.frameDirection(&SemuRenderer.post_ui, RendererClock.milliseconds());
 		status = RendererCompositor.game(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config, frame, &SemuRenderer.geometry);
 	}
@@ -306,6 +331,10 @@ int semu_render_post_ui_gl(struct SemuRenderFrameGl* frame) {
 	}
 	if ((SemuRenderer.post_ui.shaders_toggles & 1) != 0) {
 		SemuRenderer.config.shaders_enabled = SemuRenderer.config.shaders_enabled != 0 ? 0 : 1;
+	}
+	if (RendererStaged.active != 0) {  // a select still loading takes the toggles too, or its swap would undo them
+		if ((SemuRenderer.post_ui.bezels_toggles & 1) != 0) { RendererStaged.next.bezels_enabled = RendererStaged.next.bezels_enabled != 0 ? 0 : 1; }
+		if ((SemuRenderer.post_ui.shaders_toggles & 1) != 0) { RendererStaged.next.shaders_enabled = RendererStaged.next.shaders_enabled != 0 ? 0 : 1; }
 	}
 	SemuRenderer.post_ui.bezels_toggles = 0;
 	SemuRenderer.post_ui.shaders_toggles = 0;

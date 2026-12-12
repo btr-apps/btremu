@@ -19,8 +19,14 @@
       # Compiled into RetroArch's gl3 driver by the retroarch flake: the bridge's committed C and the header it names.
       retroarchBridge = lib.fileset.toSource { root = ./retroarch; fileset = lib.fileset.unions [ ./retroarch/generated ./retroarch/semu_render_abi.h ]; };
       packages = lib.genAttrs systems (system:
-        let pkgs = nixpkgs.legacyPackages.${system}; in {
-          default = pkgs.callPackage ./package.nix { btrcpy = btrc.packages.${system}.btrcpy; rendererRoot = ./.; };
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          # A filter chain built on a worker's shared context, then drawn on the emulator's: the two calls
+          # that hand its unshared objects (framebuffers, vertex array) from one context to the other.
+          librashader = pkgs.librashader.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ./librashader-gl-context-handoff.patch ]; });
+        in {
+          inherit librashader;
+          default = pkgs.callPackage ./package.nix { btrcpy = btrc.packages.${system}.btrcpy; rendererRoot = ./.; inherit librashader; };
           loader = pkgs.callPackage ./loader.nix { rendererRoot = ./.; };  # what emulators link
           generated = pkgs.callPackage ./generated.nix { btrcpy = btrc.packages.${system}.btrcpy; rendererRoot = ./.; };  # what the committed C must equal
         });

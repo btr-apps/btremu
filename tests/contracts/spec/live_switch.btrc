@@ -67,6 +67,14 @@ class LiveVariantSwitchSpec {  // the GL-free core of the renderer's live switch
 		bool gone = RendererToast.mode(&state, now) == SEMU_RENDER_POST_NOTHING;
 		state.visible = 1;
 		contract.expect(toast && gone && RendererToast.mode(&state, now) == SEMU_RENDER_POST_MENU && RendererToast.mode(null, now) == SEMU_RENDER_POST_NOTHING, "toast: a closed menu draws a live toast alone, nothing once it expires, and the open menu draws the menu");
+		struct RendererConfig next;
+		memset(&next, 0, sizeof(struct RendererConfig));
+		unsigned long long drawn = RendererConfiguration.imageSignature(&config);
+		LiveVariantSwitchSpec.select(&state, SemuActions.bezelSelect(), 1, 4ULL);
+		stale = 0;
+		int waited = RendererLiveSwitch.stage(&state, &config, &next, &live, &stale);
+		int staged = RendererLiveSwitch.stage(&state, &config, &next, &live, &stale);
+		contract.expect(waited == SEMU_RENDER_SWITCH_NONE && staged == SEMU_RENDER_SWITCH_APPLIED && RendererConfiguration.imageSignature(&config) == drawn && next.variants[0].layout == SEMU_LAYOUT_MAIN_RIGHT && live.bezel == 1 && stale == 1, "switch: a staged select writes its section into the copy and leaves the config that draws now as it was");
 		RendererVariantFile.discard(&live.overlay);
 		free(state.menu_pixels);
 	}

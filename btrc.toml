@@ -321,6 +321,7 @@ target = "host"
 [bin.semu]
 entry = "src/semu.btrc"
 
+# A design prototype (audit G9): no emulator, launch or save behind it yet.
 [bin.semu-ui]
 entry = "src/ui/Main.btrc"
 

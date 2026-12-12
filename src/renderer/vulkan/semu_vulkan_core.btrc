@@ -4,17 +4,22 @@
 // (SemuVulkanInterop): the Linux layer (VK_LAYER_SEMU_compositor, file-descriptor memory and EGL)
 // and the macOS stand-in for MoltenVK (IOSurface and CGL).
 //
-// At present the core waits for the app's rendering, blits each presented image into the shared
-// image (upside down, since OpenGL's rows start at the bottom), composes it through
-// libsemurenderer, and blits the result back. Fences on the CPU order the two APIs, which need no
-// shared semaphore support. The picture is never moved by the emulator: the renderer reads each
-// screen where the emulator drew it, and a touch hook maps clicks back (semu_compose.btrc).
+// At present the core blits each presented image into the shared image (upside down, since OpenGL's
+// rows start at the bottom), composes it through libsemurenderer, and blits the result back. Where the
+// platform shares semaphores (Linux: VK_KHR_external_semaphore_fd and GL_EXT_semaphore_fd) the GPU
+// orders the three steps and the CPU never waits: the app's semaphores, then the blit in, a semaphore
+// OpenGL waits on, the composition, a semaphore Vulkan waits on, the blit out, and a semaphore the
+// present waits on. A ring of three frames, each with its own command buffers and fence, is waited on
+// only when it comes round again. Without shared semaphores, fences on the CPU order the two APIs.
+// The picture is never moved by the emulator: the renderer reads each screen where the emulator drew
+// it, and a touch hook maps clicks back (semu_compose.btrc).
 import ../preload/semu_compose.btrc;
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <vulkan/vulkan.h>
 
 struct SemuVulkanInstance {
@@ -45,6 +50,20 @@ struct SemuVulkanSwapchain {
 	bool failed;
 };
 
+int SEMU_VULKAN_FRAMES = 3;  // frames in flight before a frame's fence is waited on
+
+struct SemuVulkanFrame {  // one present's commands and semaphores, reused every third present
+	void* commands[2];  // the blit in, and the blit out
+	void* fence;  // signalled when the blit out is done
+	bool submitted;
+	void* toGl;  // Vulkan signals it after the blit in; OpenGL waits on it
+	void* fromGl;  // OpenGL signals it after composing; Vulkan waits on it
+	void* ready;  // signalled after the blit out; the present waits on it
+	unsigned int glToGl;  // the two shared semaphores as OpenGL imported them
+	unsigned int glFromGl;
+	bool shared;  // all of the above made: this frame composes without a CPU wait
+};
+
 struct SemuVulkanDevice {
 	void* key;
 	void* handle;
@@ -60,6 +79,10 @@ struct SemuVulkanDevice {
 	void* fence;
 	int swapchainCount;
 	struct SemuVulkanSwapchain swapchains[8];
+	bool semaphores;  // VK_KHR_external_semaphore_fd enabled at creation
+	bool semaphoresFailed;  // making or importing them failed once: fences from then on
+	struct SemuVulkanFrame frames[3];
+	int frameIndex;
 	int queueCount;
 	void* queues[16];
 	uint32_t queueFamilies[16];
@@ -90,6 +113,9 @@ struct SemuVulkanDevice {
 	__fn_ptr<void, void*, void*, void*> freeMemory;
 	__fn_ptr<int, void*, void*, void*, uint64_t> bindImageMemory;
 	__fn_ptr<int, void*, void*, int*> memoryFd;
+	__fn_ptr<int, void*, void*, void*, void*> createSemaphore;
+	__fn_ptr<void, void*, void*, void*> destroySemaphore;
+	__fn_ptr<int, void*, void*, int*> semaphoreFd;
 };
 
 
@@ -101,6 +127,11 @@ struct SemuVulkanInterop {  // what a platform supplies
 	__fn_ptr<void, struct SemuVulkanDevice*, struct SemuVulkanSwapchain*> unshare;  // the OpenGL half of release
 	__fn_ptr<void*, const char*> glProc;
 	__fn_ptr<void> finish;
+	const char* semaphoreExtension;  // null: the platform shares no semaphores and fences order the APIs
+	__fn_ptr<bool, int, int, unsigned int*, unsigned int*> importSemaphores;  // two exported fds as OpenGL semaphores, the fds then OpenGL's
+	__fn_ptr<void, unsigned int, unsigned int> waitGl;  // OpenGL waits on the semaphore for the texture, in GENERAL layout
+	__fn_ptr<void, unsigned int, unsigned int> signalGl;  // OpenGL signals it after composing, flushes, and gives the context back
+	__fn_ptr<void, unsigned int> deleteGlSemaphore;
 };
 
 struct SemuVulkanState {
@@ -188,6 +219,9 @@ class SemuVulkanCore {
 		SemuVulkanCore.bind(&device->freeMemory, SemuVulkanCore.deviceFunction(device, "vkFreeMemory"));
 		SemuVulkanCore.bind(&device->bindImageMemory, SemuVulkanCore.deviceFunction(device, "vkBindImageMemory"));
 		SemuVulkanCore.bind(&device->memoryFd, SemuVulkanCore.deviceFunction(device, "vkGetMemoryFdKHR"));
+		SemuVulkanCore.bind(&device->createSemaphore, SemuVulkanCore.deviceFunction(device, "vkCreateSemaphore"));
+		SemuVulkanCore.bind(&device->destroySemaphore, SemuVulkanCore.deviceFunction(device, "vkDestroySemaphore"));
+		SemuVulkanCore.bind(&device->semaphoreFd, SemuVulkanCore.deviceFunction(device, "vkGetSemaphoreFdKHR"));
 	}
 
 	// ---- OpenGL side ----
@@ -216,6 +250,7 @@ class SemuVulkanCore {
 			if (device->queues[index] == queue) { family = device->queueFamilies[index]; }
 		}
 		if (device->command != null && device->commandFamily == family) { return true; }
+		SemuVulkanFrames.discard(device);  // their command buffers belong to the old pool
 		if (device->commandPool != null) { device->destroyCommandPool(device->handle, device->commandPool, null); }
 		device->command = null;
 		struct VkCommandPoolCreateInfo pool;
@@ -242,7 +277,7 @@ class SemuVulkanCore {
 		return true;
 	}
 
-	class void barrier(struct SemuVulkanDevice* device, void* image, int oldLayout, int newLayout, uint32_t sourceAccess, uint32_t targetAccess) {
+	class void barrier(struct SemuVulkanDevice* device, void* command, void* image, int oldLayout, int newLayout, uint32_t sourceAccess, uint32_t targetAccess) {
 		struct VkImageMemoryBarrier barrier;
 		memset(&barrier, 0, sizeof(struct VkImageMemoryBarrier));
 		barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -256,10 +291,10 @@ class SemuVulkanCore {
 		barrier.subresourceRange.aspectMask = (uint32_t)VK_IMAGE_ASPECT_COLOR_BIT;
 		barrier.subresourceRange.levelCount = 1u;
 		barrier.subresourceRange.layerCount = 1u;
-		device->pipelineBarrier(device->command, 0x10000u, 0x10000u, 0u, 0u, null, 0u, null, 1u, &barrier);  // ALL_COMMANDS both ways
+		device->pipelineBarrier(command, 0x10000u, 0x10000u, 0u, 0u, null, 0u, null, 1u, &barrier);  // ALL_COMMANDS both ways
 	}
 
-	class void blit(struct SemuVulkanDevice* device, void* source, int sourceLayout, void* target, int targetLayout, int width, int height) {  // flips rows
+	class void blit(struct SemuVulkanDevice* device, void* command, void* source, int sourceLayout, void* target, int targetLayout, int width, int height) {  // flips rows
 		struct VkImageBlit region;
 		memset(&region, 0, sizeof(struct VkImageBlit));
 		region.srcSubresource.aspectMask = (uint32_t)VK_IMAGE_ASPECT_COLOR_BIT;
@@ -272,7 +307,7 @@ class SemuVulkanCore {
 		region.dstOffsets[0].y = height;
 		region.dstOffsets[1].x = width;
 		region.dstOffsets[1].z = 1;
-		device->blitImage(device->command, source, sourceLayout, target, targetLayout, 1u, &region, 0);  // VK_FILTER_NEAREST
+		device->blitImage(command, source, sourceLayout, target, targetLayout, 1u, &region, 0);  // VK_FILTER_NEAREST
 	}
 
 	class bool submit(struct SemuVulkanDevice* device, void* queue, bool withCommands, uint32_t waitCount, const void* waits) {
@@ -296,34 +331,43 @@ class SemuVulkanCore {
 		return true;
 	}
 
-	class bool begin(struct SemuVulkanDevice* device) {
-		device->resetCommandBuffer(device->command, 0u);
+	class bool begin(struct SemuVulkanDevice* device, void* command) {
+		device->resetCommandBuffer(command, 0u);
 		struct VkCommandBufferBeginInfo info;
 		memset(&info, 0, sizeof(struct VkCommandBufferBeginInfo));
 		info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 		info.flags = (uint32_t)VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-		return device->beginCommandBuffer(device->command, &info) >= 0;
+		return device->beginCommandBuffer(command, &info) >= 0;
 	}
 
-	class void compose(struct SemuVulkanDevice* device, void* queue, struct SemuVulkanSwapchain* swapchain, uint32_t index) {
+	class void recordIn(struct SemuVulkanDevice* device, void* command, struct SemuVulkanSwapchain* swapchain, void* image) {  // the presented image into the shared one, left in GENERAL for OpenGL
+		int present = 1000001002;  // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
+		SemuVulkanCore.barrier(device, command, image, present, 6, 0x10000u, 0x800u);  // TRANSFER_SRC_OPTIMAL
+		SemuVulkanCore.barrier(device, command, swapchain->sharedImage, 0, 7, 0u, 0x1000u);  // UNDEFINED -> TRANSFER_DST_OPTIMAL
+		SemuVulkanCore.blit(device, command, image, 6, swapchain->sharedImage, 7, swapchain->width, swapchain->height);
+		SemuVulkanCore.barrier(device, command, swapchain->sharedImage, 7, 1, 0x1000u, 0x18000u);  // GENERAL for OpenGL
+	}
+
+	class void recordOut(struct SemuVulkanDevice* device, void* command, struct SemuVulkanSwapchain* swapchain, void* image) {  // the composition back into the presented image, ready to present
+		int present = 1000001002;
+		SemuVulkanCore.barrier(device, command, swapchain->sharedImage, 1, 6, 0x18000u, 0x800u);
+		SemuVulkanCore.barrier(device, command, image, 6, 7, 0x800u, 0x1000u);
+		SemuVulkanCore.blit(device, command, swapchain->sharedImage, 6, image, 7, swapchain->width, swapchain->height);
+		SemuVulkanCore.barrier(device, command, image, 7, present, 0x1000u, 0x8000u);
+	}
+
+	class void compose(struct SemuVulkanDevice* device, void* queue, struct SemuVulkanSwapchain* swapchain, uint32_t index) {  // fences: the CPU waits twice and OpenGL finishes
 		if (index >= swapchain->imageCount) { return; }
 		void* image = swapchain->images[index];
-		int present = 1000001002;  // VK_IMAGE_LAYOUT_PRESENT_SRC_KHR
-		if (!SemuVulkanCore.begin(device)) { return; }
-		SemuVulkanCore.barrier(device, image, present, 6, 0x10000u, 0x800u);  // TRANSFER_SRC_OPTIMAL
-		SemuVulkanCore.barrier(device, swapchain->sharedImage, 0, 7, 0u, 0x1000u);  // UNDEFINED -> TRANSFER_DST_OPTIMAL
-		SemuVulkanCore.blit(device, image, 6, swapchain->sharedImage, 7, swapchain->width, swapchain->height);
-		SemuVulkanCore.barrier(device, swapchain->sharedImage, 7, 1, 0x1000u, 0x18000u);  // GENERAL for OpenGL
+		if (!SemuVulkanCore.begin(device, device->command)) { return; }
+		SemuVulkanCore.recordIn(device, device->command, swapchain, image);
 		device->endCommandBuffer(device->command);
 		if (!SemuVulkanCore.submit(device, queue, true, 0u, null)) { return; }
 		SemuVulkan.interop.current();
 		SemuCompose.compose(swapchain->width, swapchain->height, SemuVulkan.interop.glProc, swapchain->glFramebuffer, 0x8CE0u);
 		SemuVulkan.interop.finish();
-		if (!SemuVulkanCore.begin(device)) { return; }
-		SemuVulkanCore.barrier(device, swapchain->sharedImage, 1, 6, 0x18000u, 0x800u);
-		SemuVulkanCore.barrier(device, image, 6, 7, 0x800u, 0x1000u);
-		SemuVulkanCore.blit(device, swapchain->sharedImage, 6, image, 7, swapchain->width, swapchain->height);
-		SemuVulkanCore.barrier(device, image, 7, present, 0x1000u, 0x8000u);
+		if (!SemuVulkanCore.begin(device, device->command)) { return; }
+		SemuVulkanCore.recordOut(device, device->command, swapchain, image);
 		device->endCommandBuffer(device->command);
 		SemuVulkanCore.submit(device, queue, true, 0u, null);
 	}
@@ -436,7 +480,7 @@ class SemuVulkanCore {
 		struct VkDeviceCreateInfo copy;
 		memcpy(&copy, create, sizeof(struct VkDeviceCreateInfo));
 		uint32_t requested = create->enabledExtensionCount;
-		char** extensions = (char**)calloc((size_t)(requested + 1u), sizeof(char*));
+		char** extensions = (char**)calloc((size_t)(requested + 3u), sizeof(char*));
 		if (extensions == null) { return nextCreate(physical, create, allocator, result); }
 		uint32_t count = 0u;
 		bool present = false;
@@ -448,6 +492,20 @@ class SemuVulkanCore {
 		if (interop && !present) {
 			extensions[count] = (char*)SemuVulkan.interop.deviceExtension;
 			count = count + 1u;
+		}
+		bool semaphores = interop && SemuVulkan.interop.semaphoreExtension != null && SemuVulkanCore.supports(instance, physical, SemuVulkan.interop.semaphoreExtension) && SemuVulkanCore.supports(instance, physical, "VK_KHR_external_semaphore");
+		char* semaphoreNames[2];
+		semaphoreNames[0] = (char*)"VK_KHR_external_semaphore";  // core since 1.1; named for an app that asked for 1.0
+		semaphoreNames[1] = (char*)SemuVulkan.interop.semaphoreExtension;
+		for (int name = 0; semaphores && name < 2; name++) {
+			bool listed = false;
+			for (uint32_t index = 0u; index < count; index++) {
+				if (strcmp(extensions[index], semaphoreNames[name]) == 0) { listed = true; }
+			}
+			if (!listed) {
+				extensions[count] = semaphoreNames[name];
+				count = count + 1u;
+			}
 		}
 		copy.enabledExtensionCount = count;
 		copy.ppEnabledExtensionNames = extensions;
@@ -464,12 +522,13 @@ class SemuVulkanCore {
 		record->physical = physical;
 		record->key = SemuVulkanCore.key(*result);
 		record->interop = interop;
+		record->semaphores = semaphores;
 		record->nextDeviceProcAddress = nextDevice;
 		record->surfaceCapabilities = instance->surfaceCapabilities;
 		if (setLoaderData != null) { SemuVulkanCore.bind(&record->setLoaderData, setLoaderData); }
 		instance->memoryProperties(physical, &record->memory);
 		SemuVulkanCore.bindDevice(record);
-		if (SemuVulkan.debug) { fprintf(stderr, "semu-vulkan: device %s\n", interop ? "composes at present" : "presents unchanged (no sharing extension or no SEMU_RENDER_SYSTEM_ID)"); }
+		if (SemuVulkan.debug) { fprintf(stderr, "semu-vulkan: device %s%s\n", interop ? "composes at present" : "presents unchanged (no sharing extension or no SEMU_RENDER_SYSTEM_ID)", semaphores ? ", ordered by shared semaphores" : ""); }
 		return status;
 	}
 
@@ -490,6 +549,7 @@ class SemuVulkanCore {
 		struct SemuVulkanDevice* record = SemuVulkanCore.device(device);
 		if (record == null) { return; }
 		for (int index = 0; index < record->swapchainCount; index++) { SemuVulkanCore.releaseSwapchain(record, &record->swapchains[index]); }
+		SemuVulkanFrames.discard(record);
 		if (record->fence != null) { record->destroyFence(record->handle, record->fence, null); }
 		if (record->commandPool != null) { record->destroyCommandPool(record->handle, record->commandPool, null); }
 		__fn_ptr<void, void*, const void*> destroy;
@@ -575,6 +635,13 @@ class SemuVulkanCore {
 			}
 		}
 		if (!SemuVulkanCore.commands(record, queue)) { return record->present(queue, info); }
+		if (SemuVulkanFrames.available(record, info)) {
+			struct SemuVulkanSwapchain* chained = SemuVulkanCore.swapchain(record, (void*)info->pSwapchains[0]);
+			if (chained != null && SemuVulkanCore.prepare(record, chained)) {
+				int result = SemuVulkanFrames.present(record, queue, info, chained);
+				if (result != 1) { return result; }
+			}
+		}
 		bool composed = false;
 		for (uint32_t index = 0u; index < info->swapchainCount; index++) {
 			struct SemuVulkanSwapchain* swapchain = SemuVulkanCore.swapchain(record, (void*)info->pSwapchains[index]);
@@ -604,4 +671,169 @@ class SemuVulkanCore {
 	// The emulator's window pointer on every mouse move, press, release and leave (Azahar's
 	// semu-touch patch), for the cursor Semu draws on the next composed frame.
 	class void samplePointer(float pointerX, float pointerY, int pressed, int inside) { SemuCompose.sample(pointerX, pointerY, pressed != 0, inside != 0); }
+}
+
+class SemuVulkanFrames {  // the semaphore-chained composition: three frames in flight, a CPU wait only when one comes round again
+	class void discard(struct SemuVulkanDevice* device) {
+		for (int index = 0; index < SEMU_VULKAN_FRAMES; index++) {
+			struct SemuVulkanFrame* frame = &device->frames[index];
+			if (frame->submitted && frame->fence != null) {
+				void* fences[1];
+				fences[0] = frame->fence;
+				device->waitForFences(device->handle, 1u, fences, 1u, 0xFFFFFFFFFFFFFFFFULL);  // teardown only: nothing it holds is in use after this
+			}
+			if (frame->fence != null) { device->destroyFence(device->handle, frame->fence, null); }
+			void* semaphores[3];
+			semaphores[0] = frame->toGl;
+			semaphores[1] = frame->fromGl;
+			semaphores[2] = frame->ready;
+			for (int which = 0; which < 3; which++) {
+				if (semaphores[which] != null && device->destroySemaphore != null) { device->destroySemaphore(device->handle, semaphores[which], null); }
+			}
+			if (SemuVulkan.interop.deleteGlSemaphore != null) {
+				if (frame->glToGl != 0u) { SemuVulkan.interop.deleteGlSemaphore(frame->glToGl); }
+				if (frame->glFromGl != 0u) { SemuVulkan.interop.deleteGlSemaphore(frame->glFromGl); }
+			}
+			memset(frame, 0, sizeof(struct SemuVulkanFrame));  // the command buffers go with their pool
+		}
+		device->frameIndex = 0;
+	}
+
+	class void* semaphore(struct SemuVulkanDevice* device, bool shared) {
+		struct VkExportSemaphoreCreateInfo exported;
+		memset(&exported, 0, sizeof(struct VkExportSemaphoreCreateInfo));
+		exported.sType = 1000077000;  // VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO
+		exported.handleTypes = 1u;  // VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT
+		struct VkSemaphoreCreateInfo info;
+		memset(&info, 0, sizeof(struct VkSemaphoreCreateInfo));
+		info.sType = 9;  // VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
+		if (shared) { info.pNext = &exported; }
+		void* made = null;
+		if (device->createSemaphore(device->handle, &info, null, &made) < 0) { return null; }
+		return made;
+	}
+
+	class int descriptor(struct SemuVulkanDevice* device, void* semaphore) {
+		struct VkSemaphoreGetFdInfoKHR info;
+		memset(&info, 0, sizeof(struct VkSemaphoreGetFdInfoKHR));
+		info.sType = 1000079001;  // VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR
+		info.semaphore = semaphore;
+		info.handleType = 1u;
+		int result = -1;
+		if (device->semaphoreFd(device->handle, &info, &result) < 0) { return -1; }
+		return result;
+	}
+
+	class bool prepare(struct SemuVulkanDevice* device, struct SemuVulkanFrame* frame) {  // once per frame slot: its command buffers, fence and the three semaphores, two shared with OpenGL
+		if (frame->shared) { return true; }
+		struct VkCommandBufferAllocateInfo allocate;
+		memset(&allocate, 0, sizeof(struct VkCommandBufferAllocateInfo));
+		allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+		allocate.commandPool = device->commandPool;
+		allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+		allocate.commandBufferCount = 2u;
+		if (frame->commands[0] == null) {
+			if (device->allocateCommandBuffers(device->handle, &allocate, frame->commands) < 0) { return false; }
+			for (int which = 0; which < 2; which++) {
+				if (device->setLoaderData != null) { device->setLoaderData(device->handle, frame->commands[which]); }
+			}
+		}
+		if (frame->fence == null) {
+			struct VkFenceCreateInfo fence;
+			memset(&fence, 0, sizeof(struct VkFenceCreateInfo));
+			fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+			if (device->createFence(device->handle, &fence, null, &frame->fence) < 0) { return false; }
+		}
+		frame->toGl = SemuVulkanFrames.semaphore(device, true);
+		frame->fromGl = SemuVulkanFrames.semaphore(device, true);
+		frame->ready = SemuVulkanFrames.semaphore(device, false);
+		if (frame->toGl == null || frame->fromGl == null || frame->ready == null) {
+			if (SemuVulkan.debug) { fprintf(stderr, "semu-vulkan: the driver made no exportable semaphore\n"); }
+			return false;
+		}
+		int toGl = SemuVulkanFrames.descriptor(device, frame->toGl);
+		int fromGl = SemuVulkanFrames.descriptor(device, frame->fromGl);
+		if (toGl < 0 || fromGl < 0) {
+			if (SemuVulkan.debug) { fprintf(stderr, "semu-vulkan: the driver exported no semaphore fd\n"); }
+			if (toGl >= 0) { close(toGl); }
+			if (fromGl >= 0) { close(fromGl); }
+			return false;
+		}
+		SemuVulkan.interop.current();
+		bool imported = SemuVulkan.interop.importSemaphores(toGl, fromGl, &frame->glToGl, &frame->glFromGl);
+		SemuVulkan.interop.finish();
+		if (!imported) {  // OpenGL took neither: the fds are still Semu's
+			if (SemuVulkan.debug) { fprintf(stderr, "semu-vulkan: OpenGL lacks GL_EXT_semaphore_fd\n"); }
+			close(toGl);
+			close(fromGl);
+		}
+		frame->shared = imported;
+		return imported;
+	}
+
+	class bool available(struct SemuVulkanDevice* device, const struct VkPresentInfoKHR* info) {
+		return device->semaphores && !device->semaphoresFailed && SemuVulkan.interop.importSemaphores != null && info->swapchainCount == 1u && device->createSemaphore != null && device->semaphoreFd != null;
+	}
+
+	// One swapchain's present with the GPU ordering every step: returns the present's result, or 1 when this
+	// frame could not be set up (the caller composes with fences instead).
+	class int present(struct SemuVulkanDevice* device, void* queue, const struct VkPresentInfoKHR* info, struct SemuVulkanSwapchain* swapchain) {
+		uint32_t index = info->pImageIndices[0];
+		if (index >= swapchain->imageCount) { return 1; }
+		struct SemuVulkanFrame* frame = &device->frames[device->frameIndex];
+		if (!SemuVulkanFrames.prepare(device, frame)) {
+			device->semaphoresFailed = true;
+			if (SemuVulkan.debug) { fprintf(stderr, "semu-vulkan: shared semaphores unavailable; composing with fences\n"); }
+			return 1;
+		}
+		void* fences[1];
+		fences[0] = frame->fence;
+		if (frame->submitted) {  // three presents ago: long done unless the GPU is three frames behind
+			device->waitForFences(device->handle, 1u, fences, 1u, 0xFFFFFFFFFFFFFFFFULL);
+			device->resetFences(device->handle, 1u, fences);
+			frame->submitted = false;
+		}
+		void* image = swapchain->images[index];
+		uint32_t stages[16];
+		for (int stage = 0; stage < 16; stage++) { stages[stage] = 0x10000u; }  // ALL_COMMANDS
+		if (!SemuVulkanCore.begin(device, frame->commands[0])) { return 1; }
+		SemuVulkanCore.recordIn(device, frame->commands[0], swapchain, image);
+		device->endCommandBuffer(frame->commands[0]);
+		struct VkSubmitInfo blitIn;
+		memset(&blitIn, 0, sizeof(struct VkSubmitInfo));
+		blitIn.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		blitIn.waitSemaphoreCount = info->waitSemaphoreCount > 16u ? 16u : info->waitSemaphoreCount;  // the app's rendering
+		blitIn.pWaitSemaphores = info->pWaitSemaphores;
+		blitIn.pWaitDstStageMask = stages;
+		blitIn.commandBufferCount = 1u;
+		blitIn.pCommandBuffers = &frame->commands[0];
+		blitIn.signalSemaphoreCount = 1u;
+		blitIn.pSignalSemaphores = &frame->toGl;
+		if (device->queueSubmit(queue, 1u, &blitIn, null) < 0) { return 1; }
+		SemuVulkan.interop.current();
+		SemuVulkan.interop.waitGl(frame->glToGl, swapchain->glTexture);
+		SemuCompose.compose(swapchain->width, swapchain->height, SemuVulkan.interop.glProc, swapchain->glFramebuffer, 0x8CE0u);
+		SemuVulkan.interop.signalGl(frame->glFromGl, swapchain->glTexture);  // flushed, never finished: the GPU orders the rest
+		if (!SemuVulkanCore.begin(device, frame->commands[1])) { return 1; }
+		SemuVulkanCore.recordOut(device, frame->commands[1], swapchain, image);
+		device->endCommandBuffer(frame->commands[1]);
+		struct VkSubmitInfo blitOut;
+		memset(&blitOut, 0, sizeof(struct VkSubmitInfo));
+		blitOut.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		blitOut.waitSemaphoreCount = 1u;
+		blitOut.pWaitSemaphores = &frame->fromGl;
+		blitOut.pWaitDstStageMask = stages;
+		blitOut.commandBufferCount = 1u;
+		blitOut.pCommandBuffers = &frame->commands[1];
+		blitOut.signalSemaphoreCount = 1u;
+		blitOut.pSignalSemaphores = &frame->ready;
+		if (device->queueSubmit(queue, 1u, &blitOut, frame->fence) < 0) { return -4; }  // VK_ERROR_DEVICE_LOST territory: the blit in already waited the app's semaphores
+		frame->submitted = true;
+		device->frameIndex = (device->frameIndex + 1) % SEMU_VULKAN_FRAMES;
+		struct VkPresentInfoKHR copy;
+		memcpy(&copy, info, sizeof(struct VkPresentInfoKHR));
+		copy.waitSemaphoreCount = 1u;
+		copy.pWaitSemaphores = &frame->ready;
+		return device->present(queue, &copy);
+	}
 }

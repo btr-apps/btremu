@@ -14,6 +14,8 @@ Semu is written in BTRC and builds every emulator, libretro core, RetroArch, ES-
 
 Windows is declared `"planned"` in flake metadata and is not yet supported.
 
+`semu-ui` (`ui/*.ui.toml`, `src/ui`) is a design prototype of a Semu-owned library and gameplay shell. Nothing runs behind it yet: it launches, saves and loads no game. ES-DE is the library until it is built on the library index and recyclable prefabs (`src/ui/prefabs.md`).
+
 ## Build and test
 
 `make` uses the flake's pinned `btrcpy` if none is on `PATH` and links the external `Steam` BTRC package (`schiffy91/steam-cli`) into `build/steam-cli`.

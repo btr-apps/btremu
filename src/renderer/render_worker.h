@@ -1,0 +1,485 @@
+/* The renderer's background work, off the emulator's render thread: PNG and JPEG decodes on one thread,
+ * librashader filter-chain builds on another that binds a context sharing the emulator's objects
+ * (gl_share.h). The render thread submits a job (a store and a signal, no lock) and polls its state
+ * with one atomic load per frame; it never waits for a job. Each job carries the generation it was
+ * asked for, so the caller drops a result a newer request has made stale.
+ *
+ * A finished chain has already given up the objects GL never shares (its framebuffers and vertex array,
+ * patched librashader: libra_gl_filter_chain_release_context_objects); the render thread adopts it in
+ * its own context with libra_gl_filter_chain_adopt_context before it draws. Decoded pixels stay with
+ * the job until the render thread has uploaded them and frees the job; at most two decoded images wait,
+ * so a bezel of twelve 4K layers never holds more than two in memory. */
+#ifndef SEMU_RENDER_WORKER_H
+#define SEMU_RENDER_WORKER_H
+
+#define LIBRA_RUNTIME_OPENGL 1
+#include <librashader/librashader.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "gl_share.h"
+
+/* stb_image's two calls, declared rather than included: the renderer's one C file already compiles
+ * stb_image.h with its implementation, and a second inclusion would define it twice. */
+extern unsigned char *stbi_load(char const *filename, int *x, int *y, int *comp, int req_comp);
+extern void stbi_image_free(void *retval_from_stbi_load);
+
+#define SEMU_WORKER_JOBS 32
+#define SEMU_WORKER_FREE 0
+#define SEMU_WORKER_QUEUED 1
+#define SEMU_WORKER_RUNNING 2
+#define SEMU_WORKER_DONE 3
+#define SEMU_WORKER_FAILED 4
+#define SEMU_WORKER_IMAGE 0
+#define SEMU_WORKER_CHAIN 1
+#define SEMU_WORKER_WAITING_IMAGES 2
+#define SEMU_WORKER_WARM 2 /* bind the shared context once, so the driver sets it up before the first switch */
+
+struct SemuWorkerJob {
+    _Atomic int state;
+    int kind;
+    unsigned long long generation;
+    int lane;
+    int sizes[4]; /* a chain: the lane's picture and output sizes, for the one frame it draws here first */
+    char path[4096];
+    unsigned char *pixels; /* an image: RGBA8, stbi's, freed by semu_worker_free (or once uploaded here) */
+    unsigned int texture; /* an image uploaded on the worker's own shared context, mipmapped: the render thread only takes it */
+    int width;
+    int height;
+    libra_gl_filter_chain_t chain; /* a chain: built, its unshared objects already released */
+    double milliseconds; /* how long the job ran on its thread */
+};
+
+struct SemuRenderWorker {
+    _Atomic int started; /* 1 running, -1 could not start: everything stays on the render thread */
+    _Atomic int stop;
+    pthread_t threads[2];
+    pthread_mutex_t lock;
+    pthread_cond_t wake;
+    struct SemuGlShare share;
+    struct SemuGlShare share_images; /* a second shared context, for the decode thread's uploads */
+    unsigned int staging_buffer; /* the decode thread's pixel buffer on share_images, grown to the largest image */
+    size_t staging_bytes;
+    _Atomic int share_state; /* 0 not made, 1 made, -1 this context cannot share */
+    unsigned long long share_generation; /* the emulator context the share was made from */
+    void *get_proc; /* the emulator's GL loader, for librashader on the worker */
+    _Atomic unsigned long long chain_builds; /* chain jobs running or queued: the share stays bound to its thread */
+    _Atomic unsigned long long image_jobs; /* image jobs running or queued: the image share stays bound to its thread */
+    struct SemuWorkerJob jobs[SEMU_WORKER_JOBS];
+};
+
+static inline int semu_worker_submit(struct SemuRenderWorker *worker, int kind, const char *path, unsigned long long generation, int lane);
+
+static inline double semu_worker_milliseconds(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
+}
+
+static inline int semu_worker_decoded_waiting(struct SemuRenderWorker *worker) {
+    int waiting = 0;
+    for (int index = 0; index < SEMU_WORKER_JOBS; index++) {
+        if (worker->jobs[index].kind == SEMU_WORKER_IMAGE && atomic_load_explicit(&worker->jobs[index].state, memory_order_acquire) == SEMU_WORKER_DONE && worker->jobs[index].pixels) waiting++;
+    }
+    return waiting;
+}
+
+static inline void *semu_worker_gl(struct SemuRenderWorker *worker, const char *name);
+
+/* One mip level from the one above: each pixel the average of the 2x2 (or 2x1, 1x2) block over it. */
+static inline void semu_worker_halve(const unsigned char *above, int width, int height, unsigned char *below, int belowWidth, int belowHeight) {
+    for (int row = 0; row < belowHeight; row++) {
+        int top = row * 2, bottom = top + 1 < height ? top + 1 : top;
+        for (int column = 0; column < belowWidth; column++) {
+            int left = column * 2, right = left + 1 < width ? left + 1 : left;
+            const unsigned char *a = above + ((size_t)top * width + left) * 4, *b = above + ((size_t)top * width + right) * 4;
+            const unsigned char *c = above + ((size_t)bottom * width + left) * 4, *d = above + ((size_t)bottom * width + right) * 4;
+            unsigned char *out = below + ((size_t)row * belowWidth + column) * 4;
+            for (int channel = 0; channel < 4; channel++) out[channel] = (unsigned char)((a[channel] + b[channel] + c[channel] + d[channel] + 2) / 4);
+        }
+    }
+}
+
+/* The decoded image as a mipmapped texture, made on the image share, so the render thread never copies a byte.
+ * The mips are averaged here on the CPU and every level goes through a staging buffer the worker maps and fills
+ * outside any GL call: the driver's lock, shared with the emulator's context, is held only to queue copies, and
+ * the GPU does no work for it but those copies. */
+static inline void semu_worker_upload(struct SemuRenderWorker *worker, struct SemuWorkerJob *job) {
+    if (worker->share_images.kind == SEMU_GL_SHARE_NONE) return;
+    size_t total = 0;
+    int levels = 0;
+    for (int width = job->width, height = job->height;; levels++) {
+        total += (size_t)width * (size_t)height * 4u;
+        if (width == 1 && height == 1) { levels++; break; }
+        width = width > 1 ? width / 2 : 1;
+        height = height > 1 ? height / 2 : 1;
+    }
+    unsigned char *mips = (unsigned char *)malloc(total - (size_t)job->width * (size_t)job->height * 4u + 4u);
+    if (!mips) return;
+    {
+        const unsigned char *above = job->pixels;
+        unsigned char *below = mips;
+        for (int width = job->width, height = job->height; width > 1 || height > 1;) {
+            int belowWidth = width > 1 ? width / 2 : 1, belowHeight = height > 1 ? height / 2 : 1;
+            semu_worker_halve(above, width, height, below, belowWidth, belowHeight);
+            above = below;
+            below += (size_t)belowWidth * (size_t)belowHeight * 4u;
+            width = belowWidth;
+            height = belowHeight;
+        }
+    }
+    if (!semu_gl_share_bind(&worker->share_images)) { free(mips); return; }
+    void (*gen)(int, unsigned int *) = (void (*)(int, unsigned int *))semu_worker_gl(worker, "glGenTextures");
+    void (*bind)(unsigned int, unsigned int) = (void (*)(unsigned int, unsigned int))semu_worker_gl(worker, "glBindTexture");
+    void (*parameter)(unsigned int, unsigned int, int) = (void (*)(unsigned int, unsigned int, int))semu_worker_gl(worker, "glTexParameteri");
+    void (*store)(unsigned int, int) = (void (*)(unsigned int, int))semu_worker_gl(worker, "glPixelStorei");
+    void (*storage)(unsigned int, int, unsigned int, int, int) = (void (*)(unsigned int, int, unsigned int, int, int))semu_worker_gl(worker, "glTexStorage2D");
+    void (*sub)(unsigned int, int, int, int, int, int, unsigned int, unsigned int, const void *) = (void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int, const void *))semu_worker_gl(worker, "glTexSubImage2D");
+    void (*image)(unsigned int, int, int, int, int, int, unsigned int, unsigned int, const void *) = (void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int, const void *))semu_worker_gl(worker, "glTexImage2D");
+    void (*genBuffers)(int, unsigned int *) = (void (*)(int, unsigned int *))semu_worker_gl(worker, "glGenBuffers");
+    void (*bindBuffer)(unsigned int, unsigned int) = (void (*)(unsigned int, unsigned int))semu_worker_gl(worker, "glBindBuffer");
+    void (*bufferData)(unsigned int, ptrdiff_t, const void *, unsigned int) = (void (*)(unsigned int, ptrdiff_t, const void *, unsigned int))semu_worker_gl(worker, "glBufferData");
+    void *(*map)(unsigned int, ptrdiff_t, ptrdiff_t, unsigned int) = (void *(*)(unsigned int, ptrdiff_t, ptrdiff_t, unsigned int))semu_worker_gl(worker, "glMapBufferRange");
+    unsigned char (*unmap)(unsigned int) = (unsigned char (*)(unsigned int))semu_worker_gl(worker, "glUnmapBuffer");
+    unsigned int (*error)(void) = (unsigned int (*)(void))semu_worker_gl(worker, "glGetError");
+    void (*finish)(void) = (void (*)(void))semu_worker_gl(worker, "glFinish");
+    void (*remove)(int, const unsigned int *) = (void (*)(int, const unsigned int *))semu_worker_gl(worker, "glDeleteTextures");
+    if (gen && bind && parameter && store && (storage || image) && sub && genBuffers && bindBuffer && bufferData && map && unmap && error && finish && remove) {
+        while (error() != 0) {}
+        if (!worker->staging_buffer) genBuffers(1, &worker->staging_buffer);
+        bindBuffer(0x88EC /* PIXEL_UNPACK_BUFFER */, worker->staging_buffer);
+        if (worker->staging_bytes < total) { /* grown once to the largest image; kept for the next */
+            bufferData(0x88EC, (ptrdiff_t)total, (const void *)0, 0x88E0 /* STREAM_DRAW */);
+            worker->staging_bytes = total;
+        }
+        unsigned char *staged = (unsigned char *)map(0x88EC, 0, (ptrdiff_t)total, 0x0002 | 0x0008 /* WRITE, INVALIDATE_BUFFER */);
+        unsigned int texture = 0;
+        if (staged) {
+            memcpy(staged, job->pixels, (size_t)job->width * (size_t)job->height * 4u); /* no GL call: the driver's lock is free */
+            memcpy(staged + (size_t)job->width * (size_t)job->height * 4u, mips, total - (size_t)job->width * (size_t)job->height * 4u);
+            unmap(0x88EC);
+            gen(1, &texture);
+            bind(0x0DE1, texture);
+            if (storage) storage(0x0DE1, levels, 0x8058 /* RGBA8 */, job->width, job->height); /* GL 4.2; macOS's 4.1 gets each level below */
+            parameter(0x0DE1, 0x813C /* BASE_LEVEL */, 0);
+            parameter(0x0DE1, 0x813D /* MAX_LEVEL */, levels - 1);
+            parameter(0x0DE1, 0x2801 /* MIN_FILTER */, 0x2703 /* LINEAR_MIPMAP_LINEAR: plates up to 4400 px shrink without aliasing */);
+            parameter(0x0DE1, 0x2800 /* MAG_FILTER */, 0x2601);
+            parameter(0x0DE1, 0x2802, 0x812F); /* clamped at the edges */
+            parameter(0x0DE1, 0x2803, 0x812F);
+            store(0x0CF5 /* UNPACK_ALIGNMENT */, 1);
+            size_t offset = 0;
+            for (int level = 0, width = job->width, height = job->height; level < levels; level++) {
+                if (storage) sub(0x0DE1, level, 0, 0, width, height, 0x1908, 0x1401, (const void *)(uintptr_t)offset);
+                else image(0x0DE1, level, 0x8058, width, height, 0, 0x1908, 0x1401, (const void *)(uintptr_t)offset);
+                offset += (size_t)width * (size_t)height * 4u;
+                width = width > 1 ? width / 2 : 1;
+                height = height > 1 ? height / 2 : 1;
+            }
+            bind(0x0DE1, 0);
+        }
+        bindBuffer(0x88EC, 0);
+        finish(); /* whole before the render thread binds it */
+        if (texture && error() == 0) job->texture = texture;
+        else if (texture) remove(1, &texture);
+    }
+    semu_gl_share_unbind(&worker->share_images);
+    free(mips);
+    if (job->texture) { stbi_image_free(job->pixels); job->pixels = 0; }
+}
+
+static inline void semu_worker_run_image(struct SemuRenderWorker *worker, struct SemuWorkerJob *job) {
+    int channels = 0;
+    double started = semu_worker_milliseconds();
+    job->pixels = stbi_load(job->path, &job->width, &job->height, &channels, 4);
+    int whole = job->pixels != 0 && job->width > 0 && job->height > 0;
+    if (!whole && job->pixels) { stbi_image_free(job->pixels); job->pixels = 0; }
+    if (whole) semu_worker_upload(worker, job);
+    job->milliseconds = semu_worker_milliseconds() - started;
+    atomic_fetch_sub_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
+    atomic_store_explicit(&job->state, whole ? SEMU_WORKER_DONE : SEMU_WORKER_FAILED, memory_order_release);
+}
+
+static inline void *semu_worker_gl(struct SemuRenderWorker *worker, const char *name) { return ((void *(*)(const char *))worker->get_proc)(name); }
+
+/* One frame of the new chain into scratch textures the lane's sizes, here: its pass framebuffers and history
+ * are allocated, and the driver has used every program once, before the render thread draws with it. */
+static inline void semu_worker_first_frame(struct SemuRenderWorker *worker, struct SemuWorkerJob *job) {
+    if (job->sizes[0] < 1 || job->sizes[1] < 1 || job->sizes[2] < 1 || job->sizes[3] < 1) return;
+    void (*gen)(int, unsigned int *) = (void (*)(int, unsigned int *))semu_worker_gl(worker, "glGenTextures");
+    void (*bind)(unsigned int, unsigned int) = (void (*)(unsigned int, unsigned int))semu_worker_gl(worker, "glBindTexture");
+    void (*image)(unsigned int, int, int, int, int, int, unsigned int, unsigned int, const void *) = (void (*)(unsigned int, int, int, int, int, int, unsigned int, unsigned int, const void *))semu_worker_gl(worker, "glTexImage2D");
+    void (*parameter)(unsigned int, unsigned int, int) = (void (*)(unsigned int, unsigned int, int))semu_worker_gl(worker, "glTexParameteri");
+    void (*remove)(int, const unsigned int *) = (void (*)(int, const unsigned int *))semu_worker_gl(worker, "glDeleteTextures");
+    if (!gen || !bind || !image || !parameter || !remove) return;
+    unsigned int textures[2] = { 0, 0 };
+    gen(2, textures);
+    for (int index = 0; index < 2; index++) {
+        bind(0x0DE1, textures[index]);
+        parameter(0x0DE1, 0x813D /* MAX_LEVEL */, 0);
+        parameter(0x0DE1, 0x2801, 0x2601);
+        parameter(0x0DE1, 0x2800, 0x2601);
+        image(0x0DE1, 0, 0x8058 /* RGBA8 */, job->sizes[index * 2], job->sizes[index * 2 + 1], 0, 0x1908, 0x1401, (const void *)0);
+    }
+    bind(0x0DE1, 0);
+    struct libra_image_gl_t input = { textures[0], 0x8058, (uint32_t)job->sizes[0], (uint32_t)job->sizes[1] };
+    struct libra_image_gl_t output = { textures[1], 0x8058, (uint32_t)job->sizes[2], (uint32_t)job->sizes[3] };
+    struct frame_gl_opt_t options;
+    memset(&options, 0, sizeof(options));
+    options.version = LIBRASHADER_CURRENT_VERSION;
+    options.frame_direction = 1;
+    options.total_subframes = 1;
+    options.current_subframe = 1;
+    options.aspect_ratio = (float)job->sizes[0] / (float)job->sizes[1];
+    options.frames_per_second = 60.0f;
+    options.frametime_delta = 16;
+    libra_error_t error = libra_gl_filter_chain_frame(&job->chain, 0, input, output, (const struct libra_viewport_t *)0, (const float *)0, &options);
+    if (error) libra_error_free(&error); /* the render thread's first frame reports a chain that cannot draw */
+    remove(2, textures);
+}
+
+static inline void semu_worker_run_chain(struct SemuRenderWorker *worker, struct SemuWorkerJob *job) {
+    double started = semu_worker_milliseconds();
+    int built = 0;
+    if (semu_gl_share_bind(&worker->share)) {
+        libra_shader_preset_t preset = 0;
+        struct libra_preset_opt_t presetOptions;
+        memset(&presetOptions, 0, sizeof(presetOptions));
+        presetOptions.version = LIBRASHADER_CURRENT_VERSION;
+        presetOptions.original_aspect_uniforms = 1; /* the same options SemuLibrashaderOpenGLChain.create passes */
+        presetOptions.frametime_uniforms = 1;
+        libra_error_t error = libra_preset_create_with_options(job->path, (libra_preset_ctx_t *)0, &presetOptions, &preset);
+        if (!error) {
+            struct filter_chain_gl_opt_t options;
+            memset(&options, 0, sizeof(options));
+            options.version = LIBRASHADER_CURRENT_VERSION;
+            options.glsl_version = 330;
+            libra_gl_loader_t loader;
+            memcpy(&loader, &worker->get_proc, sizeof(loader));
+            error = libra_gl_filter_chain_create(&preset, loader, &options, &job->chain);
+            if (!error) semu_worker_first_frame(worker, job);
+            if (!error) error = libra_gl_filter_chain_release_context_objects(&job->chain);
+            void (*finish)(void) = 0;
+            void *finishProc = ((void *(*)(const char *))worker->get_proc)("glFinish");
+            memcpy(&finish, &finishProc, sizeof(finish));
+            if (finish) finish(); /* every object the chain made is whole before another context binds it */
+            built = !error;
+            if (error) {
+                libra_error_print(error);
+                libra_error_free(&error);
+                if (job->chain) { libra_gl_filter_chain_free(&job->chain); job->chain = 0; }
+            }
+        } else {
+            libra_error_print(error);
+            libra_error_free(&error);
+        }
+        semu_gl_share_unbind(&worker->share);
+    }
+    job->milliseconds = semu_worker_milliseconds() - started;
+    atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
+    atomic_store_explicit(&job->state, built ? SEMU_WORKER_DONE : SEMU_WORKER_FAILED, memory_order_release);
+}
+
+static inline void semu_worker_run_warm(struct SemuRenderWorker *worker, struct SemuWorkerJob *job) {
+    double started = semu_worker_milliseconds();
+    struct SemuGlShare *shares[2] = { &worker->share, &worker->share_images };
+    for (int index = 0; index < 2; index++) { /* each context's first bind, while nothing else waits on this thread */
+        if (shares[index]->kind == SEMU_GL_SHARE_NONE || !semu_gl_share_bind(shares[index])) continue;
+        void (*finish)(void) = (void (*)(void))semu_worker_gl(worker, "glFinish");
+        if (finish) finish();
+        semu_gl_share_unbind(shares[index]);
+    }
+    job->milliseconds = semu_worker_milliseconds() - started;
+    atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
+    atomic_store_explicit(&job->state, SEMU_WORKER_FREE, memory_order_release); /* nobody waits on it: the slot frees itself */
+}
+
+static inline void *semu_worker_main(void *argument) {
+    struct SemuRenderWorker *worker = (struct SemuRenderWorker *)((uintptr_t)argument & ~(uintptr_t)1);
+    int kind = (int)((uintptr_t)argument & (uintptr_t)1); /* thread 0 decodes, thread 1 builds chains */
+    while (!atomic_load_explicit(&worker->stop, memory_order_acquire)) {
+        struct SemuWorkerJob *next = 0;
+        unsigned long long oldest = ~0ull;
+        int holding = kind == SEMU_WORKER_IMAGE && semu_worker_decoded_waiting(worker) >= SEMU_WORKER_WAITING_IMAGES;
+        for (int index = 0; !holding && index < SEMU_WORKER_JOBS; index++) {
+            struct SemuWorkerJob *job = &worker->jobs[index];
+            if ((kind == SEMU_WORKER_IMAGE) == (job->kind == SEMU_WORKER_IMAGE) && atomic_load_explicit(&job->state, memory_order_acquire) == SEMU_WORKER_QUEUED && job->generation <= oldest) { next = job; oldest = job->generation; }
+        }
+        if (next) {
+            atomic_store_explicit(&next->state, SEMU_WORKER_RUNNING, memory_order_release);
+            if (kind == SEMU_WORKER_IMAGE) semu_worker_run_image(worker, next);
+            else if (next->kind == SEMU_WORKER_WARM) semu_worker_run_warm(worker, next);
+            else semu_worker_run_chain(worker, next);
+            continue;
+        }
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += 4000000L; /* a signal the render thread sent between the scan and the wait costs at most 4 ms */
+        if (until.tv_nsec >= 1000000000L) { until.tv_sec += 1; until.tv_nsec -= 1000000000L; }
+        pthread_mutex_lock(&worker->lock);
+        pthread_cond_timedwait(&worker->wake, &worker->lock, &until);
+        pthread_mutex_unlock(&worker->lock);
+    }
+    return 0;
+}
+
+/* 1 once the threads run (started on first use); 0 when they could not start. */
+static inline int semu_worker_start(struct SemuRenderWorker *worker) {
+    int started = atomic_load_explicit(&worker->started, memory_order_acquire);
+    if (started != 0) return started > 0;
+    const char *disabled = getenv("SEMU_RENDER_ASYNC");
+    if (disabled && disabled[0] == '0') { atomic_store(&worker->started, -1); return 0; }
+    pthread_mutex_init(&worker->lock, 0);
+    pthread_cond_init(&worker->wake, 0);
+    for (int index = 0; index < 2; index++) {
+        pthread_attr_t attributes;
+        pthread_attr_init(&attributes);
+        pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+        int made = pthread_create(&worker->threads[index], &attributes, semu_worker_main, (void *)((uintptr_t)worker | (uintptr_t)index));
+        pthread_attr_destroy(&attributes);
+        if (made != 0) { atomic_store_explicit(&worker->stop, 1, memory_order_release); atomic_store(&worker->started, -1); return 0; }
+    }
+    atomic_store(&worker->started, 1);
+    return 1;
+}
+
+/* On the render thread with the emulator's context current: 1 when chain builds can run on the
+ * worker. A new emulator context (GENERATION) makes a new share, once no build holds the old one. */
+static inline int semu_worker_share(struct SemuRenderWorker *worker, unsigned long long generation, void *getProc) {
+    if (!semu_worker_start(worker)) return 0;
+    int state = atomic_load_explicit(&worker->share_state, memory_order_acquire);
+    if (state != 0 && worker->share_generation == generation) return state > 0;
+    if (atomic_load_explicit(&worker->chain_builds, memory_order_acquire) != 0 || atomic_load_explicit(&worker->image_jobs, memory_order_acquire) != 0) return 0; /* an old share is still bound on a worker */
+    if (state > 0) semu_gl_share_destroy(&worker->share);
+    if (worker->share_images.kind != SEMU_GL_SHARE_NONE) semu_gl_share_destroy(&worker->share_images); /* its staging buffer goes with it */
+    worker->staging_buffer = 0;
+    worker->staging_bytes = 0;
+    worker->share_generation = generation;
+    worker->get_proc = getProc;
+    const char *wanted = getenv("SEMU_RENDER_ASYNC_CHAINS");
+    int made = !(wanted && wanted[0] == '0') && semu_gl_share_create(&worker->share);
+    if (made && !semu_gl_share_create(&worker->share_images)) memset(&worker->share_images, 0, sizeof(worker->share_images)); /* uploads fall back to the render thread */
+    atomic_store_explicit(&worker->share_state, made ? 1 : -1, memory_order_release);
+    if (made) semu_worker_submit(worker, SEMU_WORKER_WARM, "", generation, 0); /* the driver's first bind of a context is slow: now, at the context's start, not at the first switch */
+    return made;
+}
+
+/* A job for KIND at PATH, or -1 when every slot is taken. No lock: the signal wakes a waiting thread. */
+static inline int semu_worker_submit_sized(struct SemuRenderWorker *worker, int kind, const char *path, unsigned long long generation, int lane, const int *sizes) {
+    if (!path || !semu_worker_start(worker) || (!path[0] && kind != SEMU_WORKER_WARM)) return -1;
+    for (int index = 0; index < SEMU_WORKER_JOBS; index++) {
+        struct SemuWorkerJob *job = &worker->jobs[index];
+        if (atomic_load_explicit(&job->state, memory_order_acquire) != SEMU_WORKER_FREE) continue;
+        job->kind = kind;
+        job->generation = generation;
+        job->lane = lane;
+        snprintf(job->path, sizeof(job->path), "%s", path);
+        job->pixels = 0;
+        job->width = 0;
+        job->height = 0;
+        job->chain = 0;
+        job->milliseconds = 0.0;
+        for (int size = 0; size < 4; size++) job->sizes[size] = sizes ? sizes[size] : 0;
+        job->texture = 0;
+        if (kind == SEMU_WORKER_IMAGE) atomic_fetch_add_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
+        if (kind != SEMU_WORKER_IMAGE) atomic_fetch_add_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
+        atomic_store_explicit(&job->state, SEMU_WORKER_QUEUED, memory_order_release);
+        pthread_cond_broadcast(&worker->wake);
+        return index;
+    }
+    return -1;
+}
+
+static inline int semu_worker_submit(struct SemuRenderWorker *worker, int kind, const char *path, unsigned long long generation, int lane) { return semu_worker_submit_sized(worker, kind, path, generation, lane, (const int *)0); }
+
+static inline int semu_worker_state(struct SemuRenderWorker *worker, int index) {
+    if (index < 0 || index >= SEMU_WORKER_JOBS) return SEMU_WORKER_FAILED;
+    return atomic_load_explicit(&worker->jobs[index].state, memory_order_acquire);
+}
+
+static inline struct SemuWorkerJob *semu_worker_job(struct SemuRenderWorker *worker, int index) { return index >= 0 && index < SEMU_WORKER_JOBS ? &worker->jobs[index] : (struct SemuWorkerJob *)0; }
+
+/* The slot back, with its pixels: a finished chain the caller did not take is the caller's to free in a
+ * context that adopted it (semu_worker_discard_chain). A job still queued is dropped; a running one
+ * finishes and is freed by the next call. 1 when the slot is free. */
+static inline int semu_worker_free(struct SemuRenderWorker *worker, int index) {
+    struct SemuWorkerJob *job = semu_worker_job(worker, index);
+    if (!job) return 1;
+    int state = atomic_load_explicit(&job->state, memory_order_acquire);
+    if (state == SEMU_WORKER_RUNNING) return 0;
+    if (state == SEMU_WORKER_QUEUED) {
+        int expected = SEMU_WORKER_QUEUED;
+        if (!atomic_compare_exchange_strong(&job->state, &expected, SEMU_WORKER_FREE)) return 0; /* the worker took it just now */
+        if (job->kind != SEMU_WORKER_IMAGE) atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
+        else atomic_fetch_sub_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
+        return 1;
+    }
+    if (job->pixels) { stbi_image_free(job->pixels); job->pixels = 0; }
+    atomic_store_explicit(&job->state, SEMU_WORKER_FREE, memory_order_release);
+    return 1;
+}
+
+/* A built chain nobody will draw: adopted in the current (render) context only to be freed there, so
+ * every name it deletes is one this context made. */
+static inline void semu_worker_discard_chain(libra_gl_filter_chain_t *chain) {
+    if (!chain || !*chain) return;
+    libra_error_t error = libra_gl_filter_chain_adopt_context(chain);
+    if (error) libra_error_free(&error);
+    error = libra_gl_filter_chain_free(chain);
+    if (error) libra_error_free(&error);
+    *chain = 0;
+}
+
+/* The renderer's one worker, and the calls its BTRC side makes: plain values in and out, never the struct. */
+static struct SemuRenderWorker semu_render_worker;
+
+static inline int semu_render_worker_running(void) { return semu_worker_start(&semu_render_worker); }
+static inline int semu_render_worker_shared(void) { return atomic_load_explicit(&semu_render_worker.share_state, memory_order_acquire) > 0; }
+static inline int semu_render_worker_share(unsigned long long generation, void *getProc) { return semu_worker_share(&semu_render_worker, generation, getProc); }
+static inline int semu_render_worker_submit(int kind, const char *path, unsigned long long generation, int lane) { return semu_worker_submit(&semu_render_worker, kind, path, generation, lane); }
+static inline int semu_render_worker_submit_chain(const char *path, unsigned long long generation, int lane, int nativeWidth, int nativeHeight, int outputWidth, int outputHeight) {
+    int sizes[4] = { nativeWidth, nativeHeight, outputWidth, outputHeight };
+    return semu_worker_submit_sized(&semu_render_worker, SEMU_WORKER_CHAIN, path, generation, lane, sizes);
+}
+static inline int semu_render_worker_state(int index) { return semu_worker_state(&semu_render_worker, index); }
+static inline int semu_render_worker_free(int index) { return semu_worker_free(&semu_render_worker, index); }
+static inline int semu_render_worker_kind(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->kind : -1; }
+static inline int semu_render_worker_width(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->width : 0; }
+static inline int semu_render_worker_height(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->height : 0; }
+static inline double semu_render_worker_milliseconds(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->milliseconds : 0.0; }
+
+/* ROWS rows of a decoded image, from row FIRST: where glTexSubImage2D reads them. */
+static inline void *semu_render_worker_rows(int index, int first) {
+    struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index);
+    return job && job->pixels ? (void *)(job->pixels + (size_t)first * (size_t)job->width * 4u) : (void *)0;
+}
+
+/* An image the worker uploaded itself, handed over (0 when it left the pixels for the render thread). */
+static inline unsigned int semu_render_worker_take_texture(int index) {
+    struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index);
+    if (!job) return 0;
+    unsigned int texture = job->texture;
+    job->texture = 0;
+    return texture;
+}
+
+/* A built chain, handed over: the job no longer frees it. */
+static inline libra_gl_filter_chain_t semu_render_worker_take_chain(int index) {
+    struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index);
+    if (!job) return (libra_gl_filter_chain_t)0;
+    libra_gl_filter_chain_t chain = job->chain;
+    job->chain = (libra_gl_filter_chain_t)0;
+    return chain;
+}
+
+/* A dropped job's built chain, freed in the current context (it shares the building one). */
+static inline void semu_render_worker_discard_chain(int index) {
+    libra_gl_filter_chain_t chain = semu_render_worker_take_chain(index);
+    semu_worker_discard_chain(&chain);
+}
+
+#endif

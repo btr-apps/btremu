@@ -274,16 +274,13 @@ class RightTrackpadSpecCores {  // every DS and 3DS core reads Semu's pointer an
 class RightTrackpadSpecCompose {  // standalone touch: the map is written at present and read on Qt's GUI thread
 	class void run(Contract contract, Fixture fixture) {
 		string compose = RightTrackpadSpecText.read(fixture, "src/renderer/preload/semu_compose.btrc");
-		contract.contains(compose, "pthread_mutex_t SemuComposePointerLock = PTHREAD_MUTEX_INITIALIZER;", "one mutex guards the composed pointer map");
+		contract.lacks(compose, "pthread_mutex", "G13: no lock between the render thread and touch input");
 		string publish = RightTrackpadSpecText.between(compose, "int post = status == SEMU_RENDER_INVALID_FRAME", "if (!SemuComposition.reported");
-		int locked = publish.indexOf("pthread_mutex_lock(&SemuComposePointerLock);");
-		int unlocked = publish.indexOf("pthread_mutex_unlock(&SemuComposePointerLock);");
-		contract.expect(locked >= 0 && unlocked > locked && publish.indexOf("memcpy(&SemuComposition.pointer_map") > locked && publish.indexOf("memcpy(&SemuComposition.pointer_map") < unlocked && publish.indexOf("memcpy(SemuComposition.drawn, drawn") > locked && publish.indexOf("SemuComposition.framebuffer_width = width;") > locked, "compose publishes the map, its callback, the drawn rects and the size inside the lock");
+		int published = publish.indexOf("semu_snapshot_publish(&SemuComposePointerPublished, &published, sizeof(struct SemuComposePointerFrame));");
+		contract.expect(published >= 0 && publish.indexOf("memcpy(&published.pointer_map, &SemuComposition.pointer_map") < published && publish.indexOf("memcpy(published.drawn, drawn") < published && publish.indexOf("published.framebuffer_width = width;") < published && publish.indexOf("published.map_pointer = SemuComposition.map_pointer;") < published, "compose publishes the map, its callback, the drawn rects and the size in one snapshot");
 		string unmap = RightTrackpadSpecText.between(compose, "class int unmapOn(", "\n\t}\n");
-		int readLock = unmap.indexOf("pthread_mutex_lock(&SemuComposePointerLock);");
-		int readUnlock = unmap.indexOf("pthread_mutex_unlock(&SemuComposePointerLock);");
-		string afterUnlock = readUnlock < 0 ? "" : unmap.substring(readUnlock, unmap.length - readUnlock);
-		contract.expect(readLock >= 0 && readUnlock > readLock && unmap.indexOf("memcpy(&map, &SemuComposition.pointer_map") > readLock && !afterUnlock.contains("SemuComposition."), "unmapOn reads one frame's map and rects under the lock and touches no shared state after it");
+		int read = unmap.indexOf("semu_snapshot_read(&SemuComposePointerPublished, &published, sizeof(struct SemuComposePointerFrame));");
+		contract.expect(read >= 0 && unmap.indexOf("memcpy(&map, &published.pointer_map") > read && !unmap.contains("SemuComposition."), "unmapOn reads one frame's map and rects from one snapshot and touches no shared state");
 		contract.lacks(compose, "SemuComposition.drawn[index] = rect;", "compose never writes a drawn rect outside the lock");
 	}
 }

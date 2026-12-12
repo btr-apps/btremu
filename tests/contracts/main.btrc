@@ -56,6 +56,7 @@ import ./spec/radial_choices.btrc;
 import ./spec/radial_render.btrc;
 import ./spec/players.btrc;
 import ./spec/controller_layouts.btrc;
+import ./spec/action_ring.btrc;
 import ./spec/performance.btrc;
 import ./spec/build_flags.btrc;
 import ./spec/playlist.btrc;
@@ -1099,6 +1100,7 @@ int main() {
 	RadialRenderSpecContract.run(contract);
 	PlayersSpecContract.run(contract);
 	ControllerLayoutsSpecContract.run(contract);
+	ActionRingSpecContract.run(contract);
 	PerformanceSpecContract.run(contract);
 	BuildFlagsSpecContract.run(contract);
 	ModsSpecContract.run(contract);

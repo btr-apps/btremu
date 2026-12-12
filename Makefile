@@ -5,7 +5,7 @@ BTRC_UI_PREVIEW ?= $(shell command -v btrc-ui-preview 2>/dev/null || echo "$(CUR
 BTRC_FORMAT ?= $(shell command -v btrc-format 2>/dev/null || echo "btrc-format")
 CC ?= cc
 CFLAGS ?= -std=c11 -O1 -Wno-unknown-warning-option -Wno-incompatible-pointer-types-discards-qualifiers -Wno-discarded-qualifiers
-INCLUDES := -I"$(CURDIR)/src/launch"
+INCLUDES := -I"$(CURDIR)/src/launch" -I"$(CURDIR)/src/renderer"
 LIBS ?= -lm
 TRANSPILE := $(BTRC) --strict-imports --no-cache
 
@@ -82,7 +82,7 @@ $(BUILD)/render-host.c: tests/visual/render_host.btrc $(RENDERER_SOURCES)
 	$(TRANSPILE) --no-dce "$(CURDIR)/tests/visual/render_host.btrc" -o "$(CURDIR)/$@"
 
 $(BUILD)/render-host: $(BUILD)/render-host.c
-	librashader="$$(nix build --no-warn-dirty --no-link --print-out-paths --inputs-from . nixpkgs#librashader)" && \
+	librashader="$$(nix build --no-warn-dirty --no-link --print-out-paths "path:$(CURDIR)/src/renderer#librashader")" && \
 	$(CC) -std=c11 -O2 -w -DGL_SILENCE_DEPRECATION -DLIBRA_RUNTIME_OPENGL=1 -DSTB_IMAGE_IMPLEMENTATION -DSTBI_ONLY_PNG -DSTBI_ONLY_JPEG \
 		-I"$(CURDIR)/src/renderer" -I"$$librashader/include" "$(CURDIR)/$<" -o "$(CURDIR)/$@" \
 		-L"$$librashader/lib" -Wl,-rpath,"$$librashader/lib" -lrashader -framework OpenGL -lm

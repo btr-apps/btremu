@@ -21,7 +21,7 @@ class SemuUiState {
 	/// Active game title bound to `{game.title}`.
 	@state public string gameTitle = "Chrono Trigger (SNES)";
 	/// Active system corner badge bound to `{system.badge}`.
-	@state public string systemBadge = "SNES · Slot 0";
+	@state public string systemBadge = "Prototype · Slot 0";
 	/// Library game titles displayed in the responsive box-art gallery.
 	@state
 	public Vector<string> libraryGames = [
@@ -90,10 +90,6 @@ class SemuUiState {
 	public int contextTriggerCount = 0;
 	/// Last action identifier invoked through buttons or shortcuts.
 	public string lastAction = "";
-	/// Count of save-state writes invoked in this session.
-	public int saveCount = 0;
-	/// Count of save-state loads invoked in this session.
-	public int loadCount = 0;
 
 	/// Initializes reactive state with Semu's portable defaults.
 	public SemuUiState() {}
@@ -128,25 +124,17 @@ class SemuUiState {
 		self.lastAction = "quick_menu.toggle";
 	}
 
-	/// Records a save-state action for the active slot and refreshes the corner badge.
-	public void saveState() {
-		self.saveCount++;
-		self.systemBadge = f"Saved · Slot {self.saveSlotIndex}";
-		self.lastAction = "state.save";
-	}
+	/// Records the save-state request; the prototype has no emulator to save, so it claims nothing.
+	public void saveState() { self.lastAction = "state.save"; }
 
-	/// Records a load-state action for the active slot and refreshes the corner badge.
-	public void loadState() {
-		self.loadCount++;
-		self.systemBadge = f"Loaded · Slot {self.saveSlotIndex}";
-		self.lastAction = "state.load";
-	}
+	/// Records the load-state request; the prototype has no emulator to load, so it claims nothing.
+	public void loadState() { self.lastAction = "state.load"; }
 
 	/// Advances the active save slot modulo 5.
 	public void nextSaveSlot() {
 		int nextSlot = (self.saveSlotIndex + 1) % 5;
 		self.saveSlotIndex = nextSlot;
-		self.systemBadge = f"SNES · Slot {nextSlot}";
+		self.systemBadge = f"Prototype · Slot {nextSlot}";
 		self.lastAction = "state.slot_next";
 	}
 

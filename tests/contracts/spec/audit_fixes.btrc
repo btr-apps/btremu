@@ -179,9 +179,17 @@ class AuditFixesSpecContract {
 		contract.contains(variants, "loadVariant(", "bezel variant textures lazy-load on demand per active variant");
 		contract.contains(windowShim, "!SemuWindowShim.isLive(", "macOS window shim reclaims closed window slots");
 		contract.contains(vkCore, "if (SemuVulkan.devices[index].key == null)", "Vulkan core reclaims destroyed device slots");
-		contract.contains(vkCore, "calloc((size_t)(requested + 1u), sizeof(char*))", "Vulkan core dynamically allocates extensions without 63-extension truncation");
+		contract.contains(vkCore, "calloc((size_t)(requested + 3u), sizeof(char*))", "Vulkan core dynamically allocates extensions (the app's, its sharing and semaphore extensions) without 63-extension truncation");
 		contract.contains(vkCore, "capabilities.supportedUsageFlags", "Vulkan core verifies swapchain surface supportedUsageFlags before adding transfer bits");
 		contract.contains(vkLayer, "eglGetCurrentContext()", "Vulkan Linux layer saves and restores caller EGL context");
+		int framesAt = vkCore.indexOf("class SemuVulkanFrames {");
+		string chained = framesAt < 0 ? "" : vkCore.substring(framesAt, vkCore.length - framesAt);
+		contract.contains(chained, "blitIn.pWaitSemaphores = info->pWaitSemaphores;", "G2: the blit in waits on the app's present semaphores on the GPU");
+		contract.contains(chained, "SemuVulkan.interop.waitGl(frame->glToGl, swapchain->glTexture);", "G2: OpenGL waits on Vulkan's blit through a shared semaphore");
+		contract.contains(chained, "SemuVulkan.interop.signalGl(frame->glFromGl, swapchain->glTexture);", "G2: OpenGL signals the blit out through a shared semaphore, with no glFinish");
+		contract.contains(chained, "copy.pWaitSemaphores = &frame->ready;", "G2: the present waits on the blit out's semaphore");
+		contract.contains(chained, "device->frameIndex = (device->frameIndex + 1) % SEMU_VULKAN_FRAMES;", "G2: a ring of frames, each fence waited on only when it comes round again");
+		contract.contains(vkLayer, "glImportSemaphoreFdEXT", "G2: the Linux layer imports Vulkan's semaphores into OpenGL (GL_EXT_semaphore_fd)");
 
 		// Rewind frameDirection live unit check
 		struct RendererPostUiState postState;

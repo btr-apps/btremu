@@ -20,18 +20,7 @@ import ./renderer_mirror.btrc;
 import ./renderer_scaled_lane.btrc;
 import ./renderer_scanline_pitch.btrc;
 import ./renderer_room_light.btrc;
-int RGL_VERTEX_SHADER = 0x8B31;
-int RGL_FRAGMENT_SHADER = 0x8B30;
-int RGL_LINK_STATUS = 0x8B82;
-int RGL_TRIANGLES = 0x0004;
-int RGL_ZERO = 0;
-int RGL_ONE = 1;
-int RGL_SRC_ALPHA = 0x0302;
-int RGL_ONE_MINUS_SRC_ALPHA = 0x0303;
-int RGL_DST_COLOR = 0x0306;
-int RGL_ONE_MINUS_SRC_COLOR = 0x0301;
-int RGL_FUNC_ADD = 0x8006;
-
+import ./renderer_cross_fade.btrc;
 int SEMU_SHAPE_NONE = 0;
 int SEMU_SHAPE_ROUNDED = 1;
 int SEMU_SHAPE_SQUIRCLE = 2;
@@ -142,6 +131,8 @@ struct RendererGlResources {
 	int menu_tex_height;
 	int menu_tex_configured;
 	unsigned long long menu_tex_hash;
+	unsigned int cursor_texture;  // the cursor's own: drawn from it, the menu texture is never re-specified for it
+	int cursor_uploaded;  // its arrow, once per context
 	int variant_loaded[4];  // lazy-loaded bezel texture flag per variant (0..3)
 	int lane_native_width[2];
 	int lane_native_height[2];
@@ -153,6 +144,7 @@ struct RendererGlResources {
 	int lane_shader_output_height[2];
 	unsigned long long lane_history[2];
 	struct RendererPath lane_shader_presets[2];
+	int lane_shader_frames[2];  // frames the lane's chain has drawn: its first ones are checked for GL errors
 	struct RendererPath lane_shader_failed[2];  // a preset that would not build or run here: logged once, never retried
 	int art_width[4];
 	int art_height[4];
@@ -217,6 +209,9 @@ struct RendererGlResources {
 	int variant_images;  // 1 once this context holds the config's bezel, layer, background and glass images
 	int variant_images_stale;  // a live choice changed the config: reload those images, nothing else
 	struct RendererScaledTextures scaled;  // each lane's picture above native, under a render scale
+	struct RendererFadeFrame fade;  // the old look over the new one for a moment after a live switch
+	int lane_chain_pending[2];  // a worker is building this lane's chain: draw it unfiltered meanwhile, never build here
+	int staging_images;  // a worker is loading the variant's images: they are not missing, only not here yet
 };
 
 SemuLibrashaderOpenGLChain? RendererShaderLane0;
@@ -419,8 +414,10 @@ class RendererResources {
 			gl->delete_textures(8, resources->glass_textures);
 			gl->delete_textures(32, resources->layer_textures);
 			gl->delete_textures(1, &resources->menu_texture);
+			gl->delete_textures(1, &resources->cursor_texture);
 			gl->delete_textures(1, &resources->composition.texture);
 			RendererScaledLane.discard(gl, &resources->scaled);
+			RendererCrossFade.discard(gl, &resources->fade);
 		}
 		if (gl->delete_framebuffers != null) {
 			gl->delete_framebuffers(1, &resources->extraction_framebuffer);
@@ -634,11 +631,12 @@ class RendererResources {
 		gl->gen_textures(2, resources->raw_textures);
 		gl->gen_textures(2, resources->shader_textures);
 		gl->gen_textures(1, &resources->menu_texture);
+		gl->gen_textures(1, &resources->cursor_texture);
 		gl->gen_textures(1, &resources->composition.texture);
 		gl->gen_framebuffers(1, &resources->extraction_framebuffer);
 		gl->gen_framebuffers(1, &resources->composition.framebuffer);
 		gl->gen_vertex_arrays(1, &resources->vertex_array);
-		bool allocated = resources->raw_textures[0] != 0u && resources->raw_textures[1] != 0u && resources->shader_textures[0] != 0u && resources->shader_textures[1] != 0u && resources->menu_texture != 0u && RendererGlAtomicComposition.allocated(&resources->composition) && resources->extraction_framebuffer != 0u && resources->vertex_array != 0u;
+		bool allocated = resources->raw_textures[0] != 0u && resources->raw_textures[1] != 0u && resources->shader_textures[0] != 0u && resources->shader_textures[1] != 0u && resources->menu_texture != 0u && resources->cursor_texture != 0u && RendererGlAtomicComposition.allocated(&resources->composition) && resources->extraction_framebuffer != 0u && resources->vertex_array != 0u;
 		bool allocationErrorFree = RendererGlErrors.none(gl);
 		if (!allocated || !allocationErrorFree) {
 			RendererResources.releaseCurrentContext(gl, resources, contextGeneration);
@@ -690,6 +688,7 @@ class RendererResources {
 		}
 		char* hotReloadEnv = getenv("SEMU_HOT_RELOAD_SHADERS");
 		resources->hot_reload_shaders = (hotReloadEnv != null && strcmp(hotReloadEnv, "1") == 0) ? 1 : 0;
+		RendererCrossFade.create(gl, &resources->fade);  // compiled with the rest, so the first switch fades without a compile
 		resources->ready = 1;
 		return true;
 	}
@@ -712,6 +711,7 @@ class RendererShaderPasses {
 			chain = null;  // ARC releases the last reference
 		}
 		RendererShaderPasses.setLane(index, null);
+		resources->lane_shader_frames[index] = 0;
 		resources->lane_history[index] = 0;
 		resources->lane_shader_presets[index].value[0] = 0;
 		resources->lane_shader_native_width[index] = 0;
@@ -723,13 +723,13 @@ class RendererShaderPasses {
 	class bool presetAvailable(struct RendererConfig* config) { return RendererConfiguration.shaderAvailable(config); }
 
 	class bool prepareTexture(struct RendererGlApi* gl, unsigned int texture, int width, int height, bool resize, int filter) {
-		RendererGlErrors.clear(gl);
+		if (resize) { RendererGlErrors.clear(gl); } else { RendererGlErrors.mark(gl); }
 		RendererResources.configureTexture(gl, texture, filter);
 		if (resize) {
 			RendererResources.normalizeUnpack(gl);
 			gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, width, height, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, null);
 		}
-		return RendererGlErrors.none(gl);
+		return resize ? RendererGlErrors.none(gl) : RendererGlErrors.step(gl);  // an allocation is checked; a rebind is not
 	}
 
 	class bool needsReflectionMipmaps(struct RendererConfig* config, struct RendererVariantConfig* variant, int laneIndex, int framed) {
@@ -772,7 +772,7 @@ class RendererShaderPasses {
 			resources->extraction_complete[index] = 1;
 		}
 		gl->disable((unsigned int)RGL_SCISSOR_TEST);
-		RendererGlErrors.clear(gl);
+		RendererGlErrors.mark(gl);
 		bool minified = lane->output_width < lane->native_width || lane->output_height < lane->native_height;
 		if (RendererRenderScaling.keeps(lane)) {  // a render scale: the picture kept at its own size, the native one its box average
 			if (!RendererScaledLane.capture(gl, &resources->scaled, resources->extraction_framebuffer, frame, lane, index) || !RendererScaledLane.native(gl, &resources->scaled, resources->extraction_framebuffer, resources->raw_textures[index], lane, index)) { return false; }
@@ -780,16 +780,16 @@ class RendererShaderPasses {
 				gl->bind_texture((unsigned int)RGL_TEXTURE_2D, resources->raw_textures[index]);
 				RendererResources.mipmap(gl);
 			}
-			return RendererGlErrors.none(gl);
+			return RendererGlErrors.step(gl);
 		}
 		bool downscale = lane->source_width > lane->native_width || lane->source_height > lane->native_height;  // high-resolution emulators: average, never decimate
 		gl->blit_framebuffer(lane->source_x, lane->source_y, lane->source_x + lane->source_width, lane->source_y + lane->source_height, 0, 0, lane->native_width, lane->native_height, (unsigned int)RGL_COLOR_BUFFER_BIT, (unsigned int)(downscale ? RGL_LINEAR : RGL_NEAREST));
-		if (!RendererGlErrors.none(gl)) { return false; }
+		if (!RendererGlErrors.step(gl)) { return false; }
 		if (reflectionMips || minified) {
 			gl->bind_texture((unsigned int)RGL_TEXTURE_2D, resources->raw_textures[index]);
 			RendererResources.mipmap(gl);  // magnified stays point-sampled; minified or reflected, the mips average
 		}
-		return RendererGlErrors.none(gl);
+		return RendererGlErrors.step(gl);
 	}
 
 	class void scanlines(SemuLibrashaderOpenGLChain chain, struct RendererLaneGeometry* lane) {  // whole-pixel CRT scanlines at this lane's size
@@ -806,6 +806,7 @@ class RendererShaderPasses {
 		if (preset == null || preset[0] == 0) { return false; }
 		if (strcmp(resources->lane_shader_failed[index].value, preset) == 0) { return false; }
 		SemuLibrashaderOpenGLChain? active = RendererShaderPasses.lane(index);
+		if (active == null && resources->lane_chain_pending[index] != 0) { return false; }  // its chain builds on the worker: unfiltered until it swaps in
 		bool presetChanged = resources->lane_shader_presets[index].value[0] != 0 && strcmp(resources->lane_shader_presets[index].value, preset) != 0;
 		bool dimensionsChanged = active != null && (resources->lane_shader_native_width[index] != lane->native_width || resources->lane_shader_native_height[index] != lane->native_height || resources->lane_shader_output_width[index] != lane->output_width || resources->lane_shader_output_height[index] != lane->output_height);
 		if (presetChanged) {  // keep the compiled chain across harmless viewport/aspect ticks when the preset is unchanged
@@ -844,7 +845,9 @@ class RendererShaderPasses {
 			gl->bind_texture((unsigned int)RGL_TEXTURE_2D, resources->shader_textures[index]);
 			RendererResources.mipmap(gl);
 		}
-		if (result != SEMU_LIBRASHADER_RENDERED || !RendererGlErrors.none(gl)) {
+		bool checked = resources->lane_shader_frames[index] < 4;  // a chain fails in its first frames: those are checked here, the rest once per frame
+		resources->lane_shader_frames[index] = checked ? resources->lane_shader_frames[index] + 1 : 4;
+		if (result != SEMU_LIBRASHADER_RENDERED || !(checked ? RendererGlErrors.none(gl) : RendererGlErrors.step(gl))) {
 			fprintf(stderr, "semu-renderer: shader chain for %s stopped rendering; the game runs unfiltered\n", preset);
 			snprintf(resources->lane_shader_failed[index].value, 4096, "%s", preset);
 			RendererShaderPasses.resetLane(index, resources, frame->context_generation);
@@ -874,6 +877,7 @@ class RendererAssetContract {  // a missing asset degrades the frame and is logg
 		if (config->shaders_enabled != 0 && !RendererShaderPasses.presetAvailable(config)) {
 			RendererAssetContract.missing(resources, 0, "shader_preset_missing");
 		}
+		if (resources->staging_images != 0) { return; }  // loading on the worker, not missing
 		if (config->bezels_enabled != 0 && variant->layout == SEMU_LAYOUT_FIXED) {
 			bool layered = variant->layer_count > 0 && variant->canvas_width > 0;
 			if (!layered && (variant->art.value[0] == 0 || resources->art_loaded[selected] == 0)) {
@@ -1031,6 +1035,7 @@ class RendererCompositor {
 
 	class int game(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererConfig* config, struct SemuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry) {
 		int filtered[2] = {0, 0};
+		RendererGlErrors.clear(gl);  // the frame's errors start here: one more check at the end covers every step
 		resources->shader_actual = 0;
 		resources->bezel_actual = 0;
 		RendererAssetContract.report(config, resources, geometry->lane_count);
@@ -1057,7 +1062,7 @@ class RendererCompositor {
 			int lane = index < geometry->lane_count ? index : second;
 			pictures[index] = RendererRenderScaling.picture(&geometry->lanes[lane], resources->scaled.textures[lane], resources->raw_textures[lane]);
 		}
-		RendererGlErrors.clear(gl);
+		RendererGlErrors.mark(gl);
 		gl->active_texture((unsigned int)RGL_TEXTURE0);
 		gl->bind_sampler(0, 0);
 		gl->bind_texture((unsigned int)RGL_TEXTURE_2D, filtered[0] != 0 ? resources->shader_textures[0] : pictures[0]);
@@ -1159,6 +1164,7 @@ class RendererCompositor {
 			resources->bezel_actual = 0;
 			return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "composition_draw_failed");
 		}
+		RendererCrossFade.draw(gl, &resources->fade, frame->framebuffer_width, frame->framebuffer_height);  // a switch's old look, fading out over the new one
 		if (!RendererGlAtomicComposition.commit(gl, &resources->composition, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height)) {
 			resources->shader_actual = 0;
 			resources->bezel_actual = 0;

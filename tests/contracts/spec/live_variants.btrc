@@ -265,14 +265,15 @@ class LiveVariantSources {  // the GL-bound wiring the contracts cannot run: kep
 		contract.lacks(compositor, "true, true, true)", "live: no chain is created with the cache disabled");
 		contract.lacks(compositor, "variant->art.value, &resources->bezel_textures", "live: the variant images load in renderer_variant_images, not in initialize");
 		string renderer = LaunchSpecTools.source(fixture, "src/renderer/libsemurenderer.btrc");
-		for line in ["SemuRendererLiveVariants.apply();", "if (fresh) { SemuRendererLiveVariants.reapply(); }", "SemuRendererLiveVariants.receipt(frame, contextGeneration, status);", "RendererVariantImages.due(&SemuRenderer.resources)", "RendererLiveSwitch.reset(&SemuRenderer.live);"] {
+		for line in ["SemuRendererLiveVariants.apply(frame, contextGeneration);", "if (fresh) { SemuRendererLiveVariants.reapply(); }", "SemuRendererLiveVariants.receipt(frame, contextGeneration, status);", "RendererVariantImages.due(&SemuRenderer.resources)", "RendererLiveSwitch.reset(&SemuRenderer.live);"] {
 			contract.contains(renderer, line, "live: libsemurenderer wires " + line);
 		}
 		string apply = RightTrackpadSpecText.between(renderer, "class void apply(", "class void reapply(");
 		string reapply = RightTrackpadSpecText.between(renderer, "class void reapply(", "class void receipt(");
 		string receipt = RightTrackpadSpecText.between(renderer, "class void receipt(", "\n\t}\n");
-		contract.expect(apply.contains("RendererLiveSwitch.apply(&SemuRenderer.post_ui, &SemuRenderer.config, &SemuRenderer.live, &SemuRenderer.resources.variant_images_stale);") && apply.contains("SemuRenderer.switch_started_ms = started;"), "live: the game phase applies a select through the tested switch and starts the receipt's clock");
-		contract.contains(apply, "if (switched != SEMU_RENDER_SWITCH_APPLIED && placed != SEMU_RENDER_SWITCH_APPLIED) { return; }", "live: a Fit placement switch also writes a phase=switch receipt so touch rectangles update");
+		contract.expect(apply.contains("RendererLiveSwitch.stage(&SemuRenderer.post_ui, &SemuRenderer.config, &RendererStaged.next, &SemuRenderer.live, &imagesStale);") && apply.contains("SemuRenderer.switch_started_ms = started;"), "live: the game phase stages a select through the tested switch and starts the receipt's clock");
+		contract.contains(apply, "if (switched == SEMU_RENDER_SWITCH_APPLIED || placed == SEMU_RENDER_SWITCH_APPLIED) {", "live: a Fit placement switch also writes a phase=switch receipt so touch rectangles update");
+		contract.expect(apply.contains("RendererAsyncSwitch.poll(") && apply.contains("RendererAsyncSwitch.swap(") && receipt.contains("RendererStaged.active != 0) { return; }"), "live: a staged select swaps in once its images and chains are resident, and its receipt waits for that frame");
 		contract.contains(reapply, "RendererLiveSwitch.reapply(&SemuRenderer.config, &SemuRenderer.live);", "live: a fresh config is put back on the live choice");
 		contract.contains(receipt, "RendererToast.finish(&SemuRenderer.post_ui, SemuRenderer.switch_started_ms, now);", "live: the switch receipt turns LOADING into the plain toast and gives a showing toast its time back");
 		string images = LaunchSpecTools.source(fixture, "src/renderer/renderer_variant_images.btrc");

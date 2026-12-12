@@ -1,5 +1,7 @@
 # Semu Gameplay & Quick-Menu Declarative Adaptive Layout
 #
+# A design prototype: no emulator draws in the stage and its actions launch, save and load nothing yet.
+#
 # Full-bleed gameplay viewport (`stage_hud`) with safe-area floating transport/quick-menu
 # HUD (`flow_bar`), corner telemetry pill, collapsible Quick-Menu & Save-State overlay
 # drawer, plus responsive Settings (`inspector_form`), Save-States (`grid`), and
@@ -31,7 +33,6 @@ preset = "flow_bar"
 height = { pointer = 44, touch = 52 }
 items = [
   { id = "hud_menu", preset = "button", title = "Menu", icon = "line.3.horizontal", action = "quick_menu.toggle", priority = 1 },
-  { id = "hud_fps", preset = "label", text = "60.0 FPS", mono_digits = true, priority = 1 },
   { id = "hud_save", preset = "button", title = "Save", icon = "square.and.arrow.down", action = "state.save", priority = 2 },
   { id = "hud_load", preset = "button", title = "Load", icon = "arrow.counterclockwise", action = "state.load", priority = 2 },
   { id = "hud_slot", preset = "label", text = "Slot 0", mono_digits = true, priority = 2 },
