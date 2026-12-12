@@ -16,7 +16,8 @@ awk '
   {
     oid=$1; sub(/^[^ ]+ ?/, ""); path=tolower($0)
     media = path ~ /\.(png|jpe?g|webp|gif|bmp|svg|mp4|mkv|webm|wav|mp3|ogg|flac|ttf|otf|gz|zst|zip|7z|rar|so|dylib|dll|exe|bin|rom|iso|chd|nes|sfc|smc|gb|gbc|gba|nds|3ds|cia|n64|v64|z64|nsp|xci|wbfs|wud|wux|wad|keys)$/
-    generated = path ~ /(^|\/)(deck-shots|zoom|garbage|generated)(\/|$)/
+    compiled = path ~ /^src\/renderer\/[a-z]+\/generated\/[a-z_]+\.c$/ # committed on purpose; the generated-c check pins it
+    generated = path ~ /(^|\/)(deck-shots|zoom|garbage|generated)(\/|$)/ && !compiled
     keys = path ~ /(^|\/)(keys.txt|prod.keys|title.keys)$/
     if ((media || generated || keys) && !(oid in approved)) {
       print "Unreviewed repository payload: " $0 " (" oid ")" > "/dev/stderr"
