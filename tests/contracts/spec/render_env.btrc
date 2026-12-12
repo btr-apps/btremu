@@ -33,7 +33,7 @@ class RenderEnvSpecSources {  // the names the renderer sources ask for, as lite
 	}
 
 	class bool harnessKnob(string name) {  // set by a person or a test harness, never by the launch
-		return name == "SEMU_RENDER_DEBUG" || name == "SEMU_RENDER_CAPTURE_FRAME" || name == "SEMU_RENDER_GPU_TIME" || name == "SEMU_RENDER_GL_DEBUG";
+		return name == "SEMU_RENDER_DEBUG" || name == "SEMU_RENDER_CAPTURE_FRAME" || name == "SEMU_RENDER_GPU_TIME" || name == "SEMU_RENDER_GL_DEBUG" || name == "SEMU_RENDER_PHASES";
 	}
 }
 

@@ -224,6 +224,7 @@ class SemuRendererCalls {
 
 void semu_render_context_invalidate_gl(unsigned long long contextGeneration) {
 	SemuRendererCalls.initialize();
+	if (contextGeneration != 0ULL) { semu_evidence_drop(contextGeneration); }  // a capture thread never reads a mapping the context takes away
 	if (contextGeneration == 0ULL || SemuRenderer.owner_context_generation != contextGeneration) { return; }
 	SemuRendererLifecycle.reset(true, contextGeneration);
 }
@@ -267,6 +268,10 @@ int semu_render_game_gl(struct SemuRenderFrameGl* frame) {
 		}
 		return prepared;
 	}
+	if ((SemuRenderer.resources.ready == 0 || SemuRenderer.resources.owner_context_generation != contextGeneration) && RendererEarlyProgram.waiting(frame, contextGeneration)) {  // a new context: the emulator's own picture while the compositor links on the worker
+		RendererPhaseOwnership.acceptGame(&SemuRenderer.pending, frame, contextGeneration);
+		return SEMU_RENDER_PASSTHROUGH;
+	}
 	if (!RendererGlStateGuard.save(&SemuRenderer.gl, &SemuRenderer.game_state)) {
 		RendererPhaseOwnership.clear(&SemuRenderer.pending);
 		if (SemuRendererReceipts.failureTransition(SEMU_RENDER_GL_UNAVAILABLE, &SemuRenderer.game_failure_status)) {
@@ -276,9 +281,11 @@ int semu_render_game_gl(struct SemuRenderFrameGl* frame) {
 	}
 
 	RendererFrameTiming.begin(frame);  // SEMU_RENDER_DEBUG: size changes, frame rate, the game phase's cost
+	RendererPhases.begin();
 	RendererRenderScaling.apply(frame, &SemuRenderer.config.render_scale, SemuRenderer.post_ui.scale_live);  // a scale the emulator switched to live, then a scaled frame's size back to the game's, before the crop counts game pixels
 	RendererSurfaceCropping.apply(frame, SemuRenderer.config.surface_crops, SemuRenderer.config.display_aspect);  // the picture only, before anything places or mirrors it
 	SemuRendererLiveVariants.apply(frame, contextGeneration);  // a select loads in the background; once resident it replaces the variant keys before this frame's geometry
+	RendererPhases.mark(0);
 	RendererConfiguration.select(&SemuRenderer.config, frame);
 	int status = SEMU_RENDER_APPLIED;
 	if (!SemuRendererInitialization.resources(frame, contextGeneration)) {
@@ -289,11 +296,14 @@ int semu_render_game_gl(struct SemuRenderFrameGl* frame) {
 	} else {
 		RendererAsyncSwitch.sized(&SemuRenderer.resources, &SemuRenderer.geometry);  // a new context's chains build once its lanes have sizes
 		SemuRenderer.config.frame_direction = RendererToast.frameDirection(&SemuRenderer.post_ui, RendererClock.milliseconds());
+		RendererPhases.mark(1);
 		status = RendererCompositor.game(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config, frame, &SemuRenderer.geometry);
 	}
 	SemuRendererLiveVariants.notice(frame);  // a Fit choice that draws what Fit: Bezel draws says so
 	RendererFrameTiming.end();
 	RendererGlStateGuard.restore(&SemuRenderer.gl, &SemuRenderer.game_state);
+	RendererPhases.mark(7);
+	RendererPhases.report(frame->frame_id);
 	SemuRendererLiveVariants.receipt(frame, contextGeneration, status);
 	if (status != SEMU_RENDER_APPLIED) {
 		RendererPhaseOwnership.acceptGame(&SemuRenderer.pending, frame, contextGeneration);  // the emulator's own picture stays, and the menu still draws over it

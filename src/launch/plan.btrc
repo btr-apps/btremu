@@ -45,6 +45,7 @@ class SemuLaunchPlan {
 	public Vector<string> nativeChords;  // "action=Shift+F1": the emulator's own key, not Semu's chord
 	public int stateSlots;  // save_states.slots: 0 none, 1 fixed, more wrap
 	public int firstSlot;  // the number the emulator shows for Semu's first slot
+	public int pineSlot;  // save_states.pine_slot: PCSX2's PINE socket number, 0 without one
 	public bool menuDrawn;  // a compositor draws the Semu menu over this emulator
 	public int retroarchPort;
 	public string stopSignal;  // signal used for graceful process-group stop (SIGTERM by default, SIGINT where emulator expects it)
@@ -83,6 +84,7 @@ class SemuLaunchPlan {
 		self.nativeChords = [];
 		self.stateSlots = 0;
 		self.firstSlot = 0;
+		self.pineSlot = 0;
 		self.menuDrawn = true;
 		self.retroarchPort = 0;
 		self.stopSignal = "SIGTERM";
@@ -248,6 +250,7 @@ class SemuLauncher {
 		launch.nativeChords = SemuLauncher.nativeChords(emulator);
 		launch.stateSlots = SemuJson.intAt(emulator.definition, "save_states.slots", 0);
 		launch.firstSlot = SemuJson.intAt(emulator.definition, "save_states.first_slot", 0);
+		launch.pineSlot = SemuJson.intAt(emulator.definition, "save_states.pine_slot", 0);
 		launch.environment.push(f"SEMU_MENU_SLOTS={launch.stateSlots}");  // the renderer shows the slot as the emulator numbers it
 		launch.environment.push(f"SEMU_MENU_FIRST_SLOT={launch.firstSlot}");
 		launch.bezelsOn = SemuJson.boolAt(plan.settings, "visual.bezels", true);

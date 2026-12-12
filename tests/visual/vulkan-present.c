@@ -1,10 +1,12 @@
 // vulkan-present: presents a known picture through a Vulkan library with no window, so Semu's
 // Vulkan composition (the Linux layer, the macOS stand-in for MoltenVK) can be checked offscreen.
+// VULKAN_PRESENT_XCB=1 presents to a real X window instead (Xwayland in a headless labwc session), for drivers such as NVIDIA's with no headless surface.
 // A headless swapchain (VK_EXT_headless_surface; on a MoltenVK without it, a CAMetalLayer that
 // belongs to no window) receives a test card every frame: a color-bar
 // field with a white frame one pixel inside the picture and a black diagonal from its top left.
 // Composition, when Semu's library is in the path, runs at each present; SEMU_RENDER_CAPTURE_FRAME
 // makes the renderer save the composed frame.
+// VULKAN_PRESENT_MODE=immediate|mailbox replaces FIFO, so present times show the composition's cost rather than the display's pace.
 // VULKAN_PRESENT_TIMES=1 prints each present's wall time in milliseconds ("present FRAME MS").
 // VULKAN_PRESENT_JOURNAL=STATE_DIR:FRAMES:ACTION:SLOT appends one action record before each named
 // frame's present (FRAMES: 60, or 60/100), as the supervisor writes it (src/renderer/action_abi.btrc SemuActionRecord, ABI 1, 56 bytes,
@@ -24,6 +26,36 @@
 #include <objc/runtime.h>
 #endif
 #include <vulkan/vulkan.h>
+
+#ifndef __APPLE__
+struct XcbScreen { uint32_t root, colormap, white, black, inputMasks; uint16_t width, height, widthMm, heightMm, minMaps, maxMaps; uint32_t visual; uint8_t backingStores, saveUnders, depth, depthsLength; };
+struct XcbScreenIterator { struct XcbScreen *data; int remaining, index; };
+struct XcbSurfaceInfo { VkStructureType type; const void *next; VkFlags flags; void *connection; uint32_t window; };  // VkXcbSurfaceCreateInfoKHR, without xcb's headers
+
+static int xcbWindow(uint32_t width, uint32_t height, void **connectionOut, uint32_t *windowOut) {  // VULKAN_PRESENT_XCB=1: a real window on $DISPLAY (Xwayland in a labwc session), for a driver with no headless surface
+    void *xcb = dlopen("libxcb.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!xcb) { fprintf(stderr, "vulkan-present: %s\n", dlerror()); return 0; }
+    void *(*connect)(const char *, int *) = (void *(*)(const char *, int *))dlsym(xcb, "xcb_connect");
+    const void *(*setup)(void *) = (const void *(*)(void *))dlsym(xcb, "xcb_get_setup");
+    struct XcbScreenIterator (*roots)(const void *) = (struct XcbScreenIterator (*)(const void *))dlsym(xcb, "xcb_setup_roots_iterator");
+    uint32_t (*generate)(void *) = (uint32_t (*)(void *))dlsym(xcb, "xcb_generate_id");
+    unsigned (*create)(void *, uint8_t, uint32_t, uint32_t, int16_t, int16_t, uint16_t, uint16_t, uint16_t, uint16_t, uint32_t, uint32_t, const void *) = (unsigned (*)(void *, uint8_t, uint32_t, uint32_t, int16_t, int16_t, uint16_t, uint16_t, uint16_t, uint16_t, uint32_t, uint32_t, const void *))dlsym(xcb, "xcb_create_window");
+    unsigned (*mapWindow)(void *, uint32_t) = (unsigned (*)(void *, uint32_t))dlsym(xcb, "xcb_map_window");
+    int (*flush)(void *) = (int (*)(void *))dlsym(xcb, "xcb_flush");
+    if (!connect || !setup || !roots || !generate || !create || !mapWindow || !flush) { fprintf(stderr, "vulkan-present: libxcb lacks a symbol\n"); return 0; }
+    int screenIndex = 0;
+    void *connection = connect(NULL, &screenIndex);
+    if (!connection) return 0;
+    struct XcbScreen *screen = roots(setup(connection)).data;
+    uint32_t window = generate(connection);
+    create(connection, 0, window, screen->root, 0, 0, (uint16_t)width, (uint16_t)height, 0, 1, screen->visual, 0, NULL);  // depth 0: the parent's; class 1: InputOutput
+    mapWindow(connection, window);
+    flush(connection);
+    *connectionOut = connection;
+    *windowOut = window;
+    return 1;
+}
+#endif
 
 #define CHECK(call) do { VkResult result_ = (call); if (result_ < 0) { fprintf(stderr, "vulkan-present: %s failed: %d\n", #call, result_); return 1; } } while (0)
 
@@ -83,6 +115,18 @@ int main(int argc, char **argv) {
     VkInstance instance;
     PFN_vkCreateInstance createInstance = (PFN_vkCreateInstance)instanceProc(NULL, "vkCreateInstance");
     VkSurfaceKHR surface;
+#ifndef __APPLE__
+    void *xcbConnection = NULL;
+    uint32_t xcbWindowId = 0;
+    if (getenv("VULKAN_PRESENT_XCB") && xcbWindow(width, height, &xcbConnection, &xcbWindowId)) {
+        instanceExtensions[1] = "VK_KHR_xcb_surface";
+        CHECK(createInstance(&instanceInfo, NULL, &instance));
+        struct XcbSurfaceInfo surfaceInfo = { (VkStructureType)1000005000, NULL, 0, xcbConnection, xcbWindowId };  // VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR
+        VkResult (*createXcb)(VkInstance, const struct XcbSurfaceInfo *, const VkAllocationCallbacks *, VkSurfaceKHR *) = (VkResult (*)(VkInstance, const struct XcbSurfaceInfo *, const VkAllocationCallbacks *, VkSurfaceKHR *))instanceProc(instance, "vkCreateXcbSurfaceKHR");
+        CHECK(createXcb(instance, &surfaceInfo, NULL, &surface));
+        fprintf(stderr, "vulkan-present: presenting to X window 0x%x\n", xcbWindowId);
+    } else
+#endif
     if (createInstance(&instanceInfo, NULL, &instance) == VK_SUCCESS) {
         VkHeadlessSurfaceCreateInfoEXT surfaceInfo = { VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT, NULL, 0 };
         CHECK(((PFN_vkCreateHeadlessSurfaceEXT)instanceProc(instance, "vkCreateHeadlessSurfaceEXT"))(instance, &surfaceInfo, NULL, &surface));
@@ -140,6 +184,9 @@ int main(int argc, char **argv) {
     VkSwapchainCreateInfoKHR swapchainInfo = { VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, NULL, 0, surface, 3, VK_FORMAT_B8G8R8A8_UNORM,
         VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, { width, height }, 1, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
         VK_SHARING_MODE_EXCLUSIVE, 0, NULL, VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR, VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_PRESENT_MODE_FIFO_KHR, VK_TRUE, VK_NULL_HANDLE };
+    const char *mode = getenv("VULKAN_PRESENT_MODE");  // immediate or mailbox: presents run as fast as the composition allows; default FIFO
+    if (mode && strcmp(mode, "immediate") == 0) swapchainInfo.presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+    if (mode && strcmp(mode, "mailbox") == 0) swapchainInfo.presentMode = VK_PRESENT_MODE_MAILBOX_KHR;
     VkSwapchainKHR swapchain;
     CHECK(createSwapchain(device, &swapchainInfo, NULL, &swapchain));
     uint32_t imageCount = 8;

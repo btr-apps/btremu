@@ -1,0 +1,112 @@
+// PINE spec: PCSX2 saves and loads over its socket, and the supervisor counts only what PCSX2 says it did.
+// A forked stand-in for PCSX2 records the request bytes and answers done or refused; with nothing
+// listening the call says no one answered, so the typed keys stand in.
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "semu_pine.h"
+import ../support.btrc;
+import ../../../src/launch/actions.btrc;
+
+class PineSpecServer {  // a PCSX2 stand-in in a child process: one client, one request, one answer
+	class int serve(char* path, char* record, int reply) {
+		int listener = socket(AF_UNIX, SOCK_STREAM, 0);
+		struct sockaddr_un address;
+		memset(&address, 0, sizeof(address));
+		address.sun_family = AF_UNIX;
+		snprintf(address.sun_path, sizeof(address.sun_path), "%s", path);
+		unlink(path);
+		if (listener < 0 || bind(listener, (struct sockaddr*)&address, (socklen_t)sizeof(address)) != 0 || listen(listener, 1) != 0) {
+			if (listener >= 0) { close(listener); }
+			return -1;
+		}
+		int child = (int)fork();
+		if (child == 0) {
+			int client = accept(listener, null, null);
+			unsigned char request[8];
+			memset(request, 0, sizeof(request));
+			long got = (long)read(client, request, 6);
+			FILE* file = fopen(record, "wb");
+			if (file != null) {
+				fwrite(request, 1, got > 0L ? (size_t)got : (size_t)0, file);
+				fclose(file);
+			}
+			unsigned char answer[5];
+			answer[0] = (unsigned char)5;
+			answer[1] = (unsigned char)0;
+			answer[2] = (unsigned char)0;
+			answer[3] = (unsigned char)0;
+			answer[4] = (unsigned char)reply;
+			long sent = (long)write(client, answer, 5);
+			(void)sent;
+			close(client);
+			_exit(0);
+		}
+		close(listener);
+		return child;
+	}
+
+	class void reap(int child) {
+		int status = 0;
+		if (child > 0) { waitpid(child, &status, 0); }
+	}
+
+	class void disconnect() { semu_pine_close(); }
+
+	class bool recorded(char* record, int opcode, int slot) {  // the request PCSX2 would have read: length 6, opcode, slot
+		unsigned char request[8];
+		memset(request, 0, sizeof(request));
+		FILE* file = fopen(record, "rb");
+		if (file == null) { return false; }
+		size_t length = fread(request, 1, 8, file);
+		fclose(file);
+		return length == (size_t)6 && request[0] == (unsigned char)6 && request[1] == (unsigned char)0 && request[4] == (unsigned char)opcode && request[5] == (unsigned char)slot;
+	}
+}
+
+class PineSpecContract {
+	class void run(Contract contract) {
+		char directory[64];
+		snprintf(directory, sizeof(directory), "/tmp/semu-pine-XXXXXX");
+		if (mkdtemp(directory) == null) {
+			contract.expect(false, "pine: a short socket directory under /tmp");
+			return;
+		}
+		char* savedRuntime = getenv("XDG_RUNTIME_DIR");
+		char* savedTemporary = getenv("TMPDIR");
+		char runtime[4096];
+		char temporary[4096];
+		snprintf(runtime, sizeof(runtime), "%s", savedRuntime == null ? "" : savedRuntime);
+		snprintf(temporary, sizeof(temporary), "%s", savedTemporary == null ? "" : savedTemporary);
+		setenv("XDG_RUNTIME_DIR", directory, 1);  // PCSX2's socket directory on Linux
+		setenv("TMPDIR", directory, 1);  // and on macOS
+		char socketPath[128];
+		char record[128];
+		snprintf(socketPath, sizeof(socketPath), "%s/pcsx2.sock.28099", directory);
+		snprintf(record, sizeof(record), "%s/request", directory);
+
+		int child = PineSpecServer.serve(socketPath, record, 0);
+		int saved = SemuPine.state(28099, true, 3);
+		PineSpecServer.reap(child);
+		contract.expect(child > 0 && saved == 1 && PineSpecServer.recorded(record, 9, 3), "pine: a save sends MsgSaveState for the slot and counts PCSX2's done");
+
+		child = PineSpecServer.serve(socketPath, record, 255);
+		int loaded = SemuPine.state(28099, false, 4);
+		PineSpecServer.reap(child);
+		contract.expect(child > 0 && loaded == 0 && PineSpecServer.recorded(record, 10, 4), "pine: a refused load is reported as refused, over a fresh connection once PCSX2 dropped the last");
+
+		unlink(socketPath);
+		PineSpecServer.disconnect();
+		contract.expect(SemuPine.state(28099, true, 1) == -1, "pine: with no PCSX2 listening nothing answers, so the typed keys stand in");
+
+		unlink(record);
+		rmdir(directory);
+		if (savedRuntime == null) { unsetenv("XDG_RUNTIME_DIR"); } else { setenv("XDG_RUNTIME_DIR", runtime, 1); }
+		if (savedTemporary == null) { unsetenv("TMPDIR"); } else { setenv("TMPDIR", temporary, 1); }
+	}
+}

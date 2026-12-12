@@ -7,6 +7,7 @@ import Library.System.Terminal.Console;
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include "semu_evdev.h"
+#include "semu_pine.h"
 import ../renderer/action_abi.btrc;
 import ./input_state.btrc;
 import ./input_filters.btrc;
@@ -109,6 +110,10 @@ class SemuVirtualKeyboard {  // types an action's chord into whatever emulator h
 	}
 }
 
+class SemuPine {  // semu_pine.h, called where no managed value is alive
+	class int state(int port, bool save, int slot) { return (int)semu_pine_state(port, save ? 9 : 10, slot, 250); }  // 1 done, 0 refused, -1 no answer
+}
+
 class SemuActionExecutor {  // execution of one action id (SemuActions is the renderer's code table)
 	class string chordFor(SemuLaunchPlan launch, string action) {
 		for entry in launch.actionChords {
@@ -128,6 +133,14 @@ class SemuActionExecutor {  // execution of one action id (SemuActions is the re
 		if (!launch.emulatorActions.contains(action)) {
 			if (getenv("SEMU_RENDER_DEBUG") != null) { Console.error("semu: " + launch.emulator + " does not declare " + action); }
 			return;
+		}
+		if (launch.pineSlot > 0 && (action == "state.save" || action == "state.load")) {  // PCSX2 answers over PINE: no typed keys, and a refusal is never toasted as done
+			int answered = SemuPine.state(launch.pineSlot, action == "state.save", launch.firstSlot + SemuSupervisorRuntime.slot);
+			if (answered >= 0) {
+				if (answered == 1) { SemuActionJournal.append(launch, SemuActionRouter.journalCode(action), SemuSupervisorRuntime.slot); }
+				else { Console.error("semu: " + launch.emulator + " refused " + action); }
+				return;
+			}
 		}
 		string native = SemuActionExecutor.nativeChordFor(launch, action);
 		string route = SemuActionRouter.routeFor(action, launch.retroarchPort > 0, fromKeyboard, !native.isEmpty());

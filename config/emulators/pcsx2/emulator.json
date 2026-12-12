@@ -129,7 +129,8 @@
   "save_states": {
     "slots": 10,
     "first_slot": 1,
-    "doc": "PCSX2 cycles ten slots shown as 1-10 and wraps both ways (pcsx2/ImGui/ImGuiOverlays.cpp:1162-1186 at bc8151d, VMManager.h:69); every VM start selects slot 1 (ImGuiOverlays.cpp:1125, 1377)."
+    "pine_slot": 28011,
+    "doc": "Saves and loads go over PCSX2's PINE socket (profile.json EnablePINE) and count only when PCSX2 answers that it did them; typed keys stand in when nothing answers. PCSX2 cycles ten slots shown as 1-10 and wraps both ways (pcsx2/ImGui/ImGuiOverlays.cpp:1162-1186 at bc8151d, VMManager.h:69); every VM start selects slot 1 (ImGuiOverlays.cpp:1125, 1377)."
   },
   "menu": {
     "pause": "emulator",

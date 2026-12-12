@@ -38,6 +38,7 @@ extern void stbi_image_free(void *retval_from_stbi_load);
 #define SEMU_WORKER_CHAIN 1
 #define SEMU_WORKER_WAITING_IMAGES 2
 #define SEMU_WORKER_WARM 2 /* bind the shared context once, so the driver sets it up before the first switch */
+#define SEMU_WORKER_PROGRAM 3 /* the compositor's program, compiled and linked on the chain share while the first frames pass through */
 
 struct SemuWorkerJob {
     _Atomic int state;
@@ -52,6 +53,7 @@ struct SemuWorkerJob {
     int height;
     libra_gl_filter_chain_t chain; /* a chain: built, its unshared objects already released */
     double milliseconds; /* how long the job ran on its thread */
+    unsigned int program; /* a program job: the linked program, shared with the render context */
 };
 
 struct SemuRenderWorker {
@@ -69,6 +71,7 @@ struct SemuRenderWorker {
     void *get_proc; /* the emulator's GL loader, for librashader on the worker */
     _Atomic unsigned long long chain_builds; /* chain jobs running or queued: the share stays bound to its thread */
     _Atomic unsigned long long image_jobs; /* image jobs running or queued: the image share stays bound to its thread */
+    const char *program_sources[2]; /* the program job's vertex and fragment text, kept alive by the render thread until it is done */
     struct SemuWorkerJob jobs[SEMU_WORKER_JOBS];
 };
 
@@ -298,6 +301,56 @@ static inline void semu_worker_run_warm(struct SemuRenderWorker *worker, struct 
     atomic_store_explicit(&job->state, SEMU_WORKER_FREE, memory_order_release); /* nobody waits on it: the slot frees itself */
 }
 
+static inline unsigned int semu_worker_shader(struct SemuRenderWorker *worker, unsigned int stage, const char *text) {  /* compiled, or 0 */
+    unsigned int (*create)(unsigned int) = (unsigned int (*)(unsigned int))semu_worker_gl(worker, "glCreateShader");
+    void (*source)(unsigned int, int, const char *const *, const int *) = (void (*)(unsigned int, int, const char *const *, const int *))semu_worker_gl(worker, "glShaderSource");
+    void (*compile)(unsigned int) = (void (*)(unsigned int))semu_worker_gl(worker, "glCompileShader");
+    void (*query)(unsigned int, unsigned int, int *) = (void (*)(unsigned int, unsigned int, int *))semu_worker_gl(worker, "glGetShaderiv");
+    void (*remove)(unsigned int) = (void (*)(unsigned int))semu_worker_gl(worker, "glDeleteShader");
+    if (!create || !source || !compile || !query || !remove || !text) return 0;
+    unsigned int shader = create(stage);
+    if (!shader) return 0;
+    source(shader, 1, &text, (const int *)0);
+    compile(shader);
+    int compiled = 0;
+    query(shader, 0x8B81u, &compiled); /* GL_COMPILE_STATUS */
+    if (!compiled) { remove(shader); return 0; }
+    return shader;
+}
+
+static inline void semu_worker_run_program(struct SemuRenderWorker *worker, struct SemuWorkerJob *job) {
+    double started = semu_worker_milliseconds();
+    unsigned int program = 0;
+    if (worker->share.kind != SEMU_GL_SHARE_NONE && semu_gl_share_bind(&worker->share)) {
+        unsigned int vertex = semu_worker_shader(worker, 0x8B31u, worker->program_sources[0]); /* GL_VERTEX_SHADER */
+        unsigned int fragment = vertex ? semu_worker_shader(worker, 0x8B30u, worker->program_sources[1]) : 0; /* GL_FRAGMENT_SHADER */
+        unsigned int (*create)(void) = (unsigned int (*)(void))semu_worker_gl(worker, "glCreateProgram");
+        void (*attach)(unsigned int, unsigned int) = (void (*)(unsigned int, unsigned int))semu_worker_gl(worker, "glAttachShader");
+        void (*link)(unsigned int) = (void (*)(unsigned int))semu_worker_gl(worker, "glLinkProgram");
+        void (*query)(unsigned int, unsigned int, int *) = (void (*)(unsigned int, unsigned int, int *))semu_worker_gl(worker, "glGetProgramiv");
+        void (*removeProgram)(unsigned int) = (void (*)(unsigned int))semu_worker_gl(worker, "glDeleteProgram");
+        void (*removeShader)(unsigned int) = (void (*)(unsigned int))semu_worker_gl(worker, "glDeleteShader");
+        void (*finish)(void) = (void (*)(void))semu_worker_gl(worker, "glFinish");
+        if (vertex && fragment && create && attach && link && query && removeProgram && removeShader && finish) {
+            program = create();
+            attach(program, vertex);
+            attach(program, fragment);
+            link(program);
+            int linked = 0;
+            query(program, 0x8B82u, &linked); /* GL_LINK_STATUS */
+            if (!linked) { removeProgram(program); program = 0; }
+        }
+        if (vertex && removeShader) removeShader(vertex);
+        if (fragment && removeShader) removeShader(fragment);
+        if (finish) finish(); /* whole before the render context uses it */
+        semu_gl_share_unbind(&worker->share);
+    }
+    job->program = program;
+    job->milliseconds = semu_worker_milliseconds() - started;
+    atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
+    atomic_store_explicit(&job->state, program ? SEMU_WORKER_DONE : SEMU_WORKER_FAILED, memory_order_release);
+}
+
 static inline void *semu_worker_main(void *argument) {
     struct SemuRenderWorker *worker = (struct SemuRenderWorker *)((uintptr_t)argument & ~(uintptr_t)1);
     int kind = (int)((uintptr_t)argument & (uintptr_t)1); /* thread 0 decodes, thread 1 builds chains */
@@ -313,6 +366,7 @@ static inline void *semu_worker_main(void *argument) {
             atomic_store_explicit(&next->state, SEMU_WORKER_RUNNING, memory_order_release);
             if (kind == SEMU_WORKER_IMAGE) semu_worker_run_image(worker, next);
             else if (next->kind == SEMU_WORKER_WARM) semu_worker_run_warm(worker, next);
+            else if (next->kind == SEMU_WORKER_PROGRAM) semu_worker_run_program(worker, next);
             else semu_worker_run_chain(worker, next);
             continue;
         }
@@ -385,6 +439,7 @@ static inline int semu_worker_submit_sized(struct SemuRenderWorker *worker, int 
         job->milliseconds = 0.0;
         for (int size = 0; size < 4; size++) job->sizes[size] = sizes ? sizes[size] : 0;
         job->texture = 0;
+        job->program = 0;
         if (kind == SEMU_WORKER_IMAGE) atomic_fetch_add_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
         if (kind != SEMU_WORKER_IMAGE) atomic_fetch_add_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
         atomic_store_explicit(&job->state, SEMU_WORKER_QUEUED, memory_order_release);
@@ -445,6 +500,14 @@ static inline int semu_render_worker_submit_chain(const char *path, unsigned lon
     int sizes[4] = { nativeWidth, nativeHeight, outputWidth, outputHeight };
     return semu_worker_submit_sized(&semu_render_worker, SEMU_WORKER_CHAIN, path, generation, lane, sizes);
 }
+/* The compositor's program on the chain share: the texts stay alive until the job is done. -1 without a share. */
+static inline int semu_render_worker_submit_program(const char *vertex, const char *fragment) {
+    if (atomic_load_explicit(&semu_render_worker.share_state, memory_order_acquire) <= 0 || !vertex || !fragment) return -1;
+    semu_render_worker.program_sources[0] = vertex;
+    semu_render_worker.program_sources[1] = fragment;
+    return semu_worker_submit(&semu_render_worker, SEMU_WORKER_PROGRAM, "program", 0ull, 0); /* generation 0: before the context's warm-up */
+}
+static inline unsigned int semu_render_worker_program(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->program : 0u; }
 static inline int semu_render_worker_state(int index) { return semu_worker_state(&semu_render_worker, index); }
 static inline int semu_render_worker_free(int index) { return semu_worker_free(&semu_render_worker, index); }
 static inline int semu_render_worker_kind(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->kind : -1; }

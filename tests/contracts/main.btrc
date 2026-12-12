@@ -57,6 +57,8 @@ import ./spec/radial_render.btrc;
 import ./spec/players.btrc;
 import ./spec/controller_layouts.btrc;
 import ./spec/action_ring.btrc;
+import ./spec/pine.btrc;
+import ./spec/library_index.btrc;
 import ./spec/performance.btrc;
 import ./spec/build_flags.btrc;
 import ./spec/playlist.btrc;
@@ -1101,6 +1103,8 @@ int main() {
 	PlayersSpecContract.run(contract);
 	ControllerLayoutsSpecContract.run(contract);
 	ActionRingSpecContract.run(contract);
+	PineSpecContract.run(contract);
+	LibraryIndexSpecContract.run(contract);
 	PerformanceSpecContract.run(contract);
 	BuildFlagsSpecContract.run(contract);
 	ModsSpecContract.run(contract);

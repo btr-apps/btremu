@@ -118,6 +118,13 @@ class SemuEsDeDocuments {
 		return SemuEsDeDocuments.upsert(result, "int", "DisplayIndex", Strings.fromInt(SemuJson.intAt(plan.settings, "ui.display_index", 0)));
 	}
 
+	class bool gamelistsOnly(string esDeHome, bool complete) {  // ES-DE skips its ROM scan only when the gamelists name every game
+		string settingsFile = PathTools.join(esDeHome, "settings/es_settings.xml");
+		string existing = FileSystem.isFile(settingsFile) ? FileSystem.readText(settingsFile) : "<?xml version=\"1.0\"?>\n";
+		string updated = SemuEsDeDocuments.upsert(existing, "bool", "ParseGamelistOnly", complete ? "true" : "false");
+		return updated == existing || SemuPaths.writeOwned(esDeHome, settingsFile, updated);
+	}
+
 	class bool emit(SemuModel model, SemuPlan plan, string outputRoot, SemuDiagnostics diagnostics) {
 		string systems = SemuEsDeDocuments.systems(model, plan, diagnostics);
 		string rules = SemuEsDeDocuments.findRules(plan, diagnostics);

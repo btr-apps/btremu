@@ -36,6 +36,12 @@ class SemuStopSignals {  // a killed launcher must take its emulator with it
 }
 
 class SemuClock {
+	class long long microseconds() {
+		struct timespec now;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		return (long long)now.tv_sec * 1000000LL + (long long)(now.tv_nsec / 1000L);
+	}
+
 	class long long milliseconds() {
 		struct timespec now;
 		clock_gettime(CLOCK_MONOTONIC, &now);

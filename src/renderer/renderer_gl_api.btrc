@@ -4,6 +4,7 @@
 // symbol comes from the emulator-provided callback in SemuRenderFrameGl.
 
 #include <string.h>
+#include <time.h>
 import ./renderer_abi.btrc;
 int RGL_VIEWPORT = 0x0BA2;
 int RGL_SCISSOR_BOX = 0x0C10;
@@ -329,6 +330,52 @@ class RendererGlProcedures {
 }
 
 int RendererGlErrorsPerCall = -1;  // unknown until the first check
+
+double RendererPhaseWall[8];  // SEMU_RENDER_PHASES=1: each phase's wall and thread milliseconds this frame
+double RendererPhaseThread[8];
+double RendererPhaseLastWall = 0.0;
+double RendererPhaseLastThread = 0.0;
+int RendererPhasesOn = -1;
+
+class RendererPhases {  // where a slow frame went: printed only for frames over 8 ms, with SEMU_RENDER_PHASES=1
+	class double clock(int kind) {
+		struct timespec now;
+		if (kind == 0) { clock_gettime(CLOCK_MONOTONIC, &now); }
+		else { clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now); }
+		return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
+	}
+
+	class bool on() {
+		if (RendererPhasesOn < 0) { RendererPhasesOn = getenv("SEMU_RENDER_PHASES") != null ? 1 : 0; }
+		return RendererPhasesOn != 0;
+	}
+
+	class void begin() {
+		if (!RendererPhases.on()) { return; }
+		memset(RendererPhaseWall, 0, sizeof(RendererPhaseWall));
+		memset(RendererPhaseThread, 0, sizeof(RendererPhaseThread));
+		RendererPhaseLastWall = RendererPhases.clock(0);
+		RendererPhaseLastThread = RendererPhases.clock(1);
+	}
+
+	class void mark(int phase) {  // the time since the last mark belongs to this phase
+		if (!RendererPhases.on() || phase < 0 || phase > 7) { return; }
+		double wall = RendererPhases.clock(0);
+		double thread = RendererPhases.clock(1);
+		RendererPhaseWall[phase] = RendererPhaseWall[phase] + wall - RendererPhaseLastWall;
+		RendererPhaseThread[phase] = RendererPhaseThread[phase] + thread - RendererPhaseLastThread;
+		RendererPhaseLastWall = wall;
+		RendererPhaseLastThread = thread;
+	}
+
+	class void report(unsigned long long frameId) {
+		if (!RendererPhases.on()) { return; }
+		double total = 0.0;
+		for (int phase = 0; phase < 8; phase++) { total = total + RendererPhaseWall[phase]; }
+		if (total < 8.0) { return; }
+		fprintf(stderr, "semu-renderer: phases frame %llu wall/thread ms: apply %.1f/%.1f init %.1f/%.1f extract %.1f/%.1f chain %.1f/%.1f passes %.1f/%.1f fade %.1f/%.1f commit %.1f/%.1f other %.1f/%.1f\n", frameId, RendererPhaseWall[0], RendererPhaseThread[0], RendererPhaseWall[1], RendererPhaseThread[1], RendererPhaseWall[2], RendererPhaseThread[2], RendererPhaseWall[3], RendererPhaseThread[3], RendererPhaseWall[4], RendererPhaseThread[4], RendererPhaseWall[5], RendererPhaseThread[5], RendererPhaseWall[6], RendererPhaseThread[6], RendererPhaseWall[7], RendererPhaseThread[7]);
+	}
+}
 
 class RendererGlErrors {
 	class void clear(struct RendererGlApi* gl) {

@@ -259,7 +259,9 @@ class SemuModel {
 		return result;
 	}
 
-	class SemuModel load(string configRoot, SemuDiagnostics diagnostics) {
+	class SemuModel load(string configRoot, SemuDiagnostics diagnostics) { return SemuModel.loadWith(configRoot, "", diagnostics); }
+
+	class SemuModel loadWith(string configRoot, string onlyEmulator, SemuDiagnostics diagnostics) {  // ONLY_EMULATOR: a launch's own, the rest unread
 		SemuModel model = SemuModel(configRoot);
 		if (!FileSystem.isDir(configRoot)) {
 			diagnostics.add(configRoot, "config", "config root is not a directory");
@@ -287,6 +289,7 @@ class SemuModel {
 		}
 		string emulatorsDir = PathTools.join(configRoot, "emulators");
 		for identifier in SemuModel.sortedEntries(emulatorsDir) {
+			if (!onlyEmulator.isEmpty() && identifier != onlyEmulator) { continue; }
 			string directory = PathTools.join(emulatorsDir, identifier);
 			string file = PathTools.join(directory, "emulator.json");
 			if (!FileSystem.isFile(file)) { continue; }

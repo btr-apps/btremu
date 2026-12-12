@@ -1,3 +1,4 @@
+#include <stdlib.h>
 import Library.System.CLI;
 import Library.System.Terminal.Console;
 import Library.System.FileSystem;
@@ -9,6 +10,7 @@ import ./lib/settings.btrc;
 import ./model.btrc;
 import ./resolve.btrc;
 import ./check.btrc;
+import ./check_stamp.btrc;
 import ./emit/esde.btrc;
 import ./emit/profiles.btrc;
 import ./emit/settings_ui.btrc;
@@ -28,6 +30,7 @@ import ./mods/listing.btrc;
 import ./mods/migrate.btrc;
 import ./migrate.btrc;
 import ./cache/serve.btrc;
+import ./library/index.btrc;
 
 class SemuCli {
 	public CLIArgs args;
@@ -46,6 +49,7 @@ class SemuCli {
 		help.section("Commands");
 		help.item("build configs --target T [--output DIR]", "Emit ES-DE documents and emulator profiles.");
 		help.item("prepare --target T [--es-de-home DIR]", "Install ES-DE documents and settings into the ES-DE home.");
+		help.item("library [--list]", "Refresh the library index and complete the gamelists; --list prints every game.");
 		help.item("launch EMULATOR --system S --rom PATH [--core C] [--print-plan]", "Launch a ROM; the configured quit chord ends it.");
 		help.item("render-env --system S [--emulator E] [--core C] [--variants-file DIR]", "Print the SEMU_RENDER_* and SEMU_MENU_* environment the launcher would give the emulator (bezel package, shaders, screens, render scale, menu, toasts; the core defaults to the system's binding of E); with --variants-file, DIR is the state dir and gets every bezel x shader combination and its token.");
 		help.item("doctor --target T", "Show resolved paths and what is missing.");
@@ -80,6 +84,8 @@ class SemuCli {
 
 	public string targetId() { return self.option("target", Environment.get("SEMU_TARGET", "linux-desktop")); }
 
+	public string checkInputs() { return Strings.join([SemuCli.version(), self.targetId(), self.option("semu-home", ""), self.option("asset-root", ""), self.option("settings-json", ""), Environment.get("SEMU_ROOT", ""), Environment.get("SEMU_ASSET_ROOT", "")], "\n"); }  // what a check stamp is keyed on besides the files
+
 	public SemuPlan? resolve(SemuModel model, SemuDiagnostics diagnostics) { return SemuResolver.plan(model, self.targetId(), self.option("semu-home", ""), self.option("asset-root", ""), self.option("settings-json", ""), diagnostics); }
 
 	public int fail(SemuDiagnostics diagnostics) {
@@ -105,11 +111,29 @@ class SemuCli {
 		SemuPlan? plan = self.resolve(model, diagnostics);
 		if (plan == null) { return self.fail(diagnostics); }
 		if (!SemuChecker.check(model, plan, diagnostics)) { return self.fail(diagnostics); }
+		SemuCheckStamp.record(plan, SemuCheckStamp.digest(plan, self.checkInputs()));  // the next launch of this config skips the checker
 		string esDeHome = SemuPaths.expandHome(self.option("es-de-home", PathTools.join(plan.path("esde_home"), "ES-DE")));
 		if (!SemuEsDeDocuments.install(model, plan, esDeHome, diagnostics)) { return self.fail(diagnostics); }
 		for name in ["saves", "states", "screenshots"] { SemuPaths.prepareDirectory(plan.path(name)); }
 		SemuPaths.prepareDirectory(plan.stateRoot());
+		SemuLibraryReport library = SemuLibraryIndex.refresh(model, plan);  // one stat per ROM folder when nothing changed
+		SemuEsDeDocuments.gamelistsOnly(esDeHome, library.complete);
+		if (getenv("SEMU_LIBRARY_DEBUG") != null) { Console.error("semu: " + library.line()); }
 		Console.log(f"prepared {esDeHome}");
+		return 0;
+	}
+
+	public int library() {  // the index prepare keeps, refreshed now; --list reads every row back from the mapped file
+		SemuDiagnostics diagnostics = SemuDiagnostics();
+		SemuModel model = SemuModel.load(self.configRoot(), diagnostics);
+		SemuPlan? plan = self.resolve(model, diagnostics);
+		if (plan == null) { return self.fail(diagnostics); }
+		SemuLibraryReport report = SemuLibraryIndex.refresh(model, plan);
+		Console.log(report.line() + (report.complete ? "; gamelists complete" : "; gamelists incomplete"));
+		if (!self.line.has("--list")) { return 0; }
+		SemuLibraryIndexFile index = SemuLibraryIndexFile.open(SemuLibraryIndexFile.path(plan));
+		for (int row = 0; row < index.games; row++) { Console.log(index.systemId(index.system(row)) + "\t" + index.title(row) + "\t" + index.gamePath(row) + "\t" + index.art(row)); }
+		index.close();
 		return 0;
 	}
 
@@ -156,12 +180,27 @@ class SemuCli {
 
 	public int launch() {
 		if (self.line.operandCount() < 2) { return self.usage(64); }
+		long long started = SemuClock.microseconds();
 		SemuDiagnostics diagnostics = SemuDiagnostics();
-		SemuModel model = SemuModel.load(self.configRoot(), diagnostics);
+		SemuModel model = SemuModel.loadWith(self.configRoot(), self.line.operand(1), diagnostics);  // the one emulator this launch starts
+		long long loaded = SemuClock.microseconds();
 		SemuPlan? plan = self.resolve(model, diagnostics);
 		if (plan == null) { return self.fail(diagnostics); }
-		if (!SemuChecker.check(model, plan, diagnostics)) { return self.fail(diagnostics); }
+		long long resolved = SemuClock.microseconds();
+		string digest = SemuCheckStamp.digest(plan, self.checkInputs());
+		bool checkedBefore = SemuCheckStamp.matches(plan, digest);
+		if (!checkedBefore) {  // a config the checker has not passed: the whole model, checked, then remembered
+			SemuModel whole = SemuModel.load(self.configRoot(), diagnostics);
+			SemuPlan? wholePlan = self.resolve(whole, diagnostics);
+			if (wholePlan == null || !SemuChecker.check(whole, wholePlan, diagnostics)) { return self.fail(diagnostics); }
+			SemuCheckStamp.record(wholePlan, digest);
+		}
+		long long checked = SemuClock.microseconds();
 		SemuLaunchPlan launch = SemuLauncher.plan(model, plan, self.line.operand(1), self.option("system", ""), self.option("core", ""), self.option("rom", ""), diagnostics);
+		if (getenv("SEMU_LAUNCH_TIMING") != null) {
+			long long planned = SemuClock.microseconds();
+			Console.error(f"semu: launch planned in {planned - started} us: load {loaded - started}, resolve {resolved - loaded}, check {checked - resolved} ({(checkedBefore ? "stamp matched" : "checked")}), plan {planned - checked}");
+		}
 		if (self.line.has("--print-plan")) {
 			Console.log(launch.json());
 			return launch.ok() ? 0 : 1;
@@ -174,7 +213,7 @@ class SemuCli {
 		int status = self.play(launch);
 		for (int restarts = 0; status >= 0 && SemuSupervisor.relaunching() && restarts < 8; restarts++) {  // a choice the emulator reads at boot: the same game again, planned anew from semu.json; ES-DE keeps waiting on this process
 			SemuDiagnostics again = SemuDiagnostics();
-			SemuModel fresh = SemuModel.load(self.configRoot(), again);
+			SemuModel fresh = SemuModel.loadWith(self.configRoot(), self.line.operand(1), again);
 			SemuPlan? replanned = self.resolve(fresh, again);
 			if (replanned == null) { return self.fail(again); }
 			launch = SemuLauncher.plan(fresh, replanned, self.line.operand(1), self.option("system", ""), self.option("core", ""), self.option("rom", ""), again);
@@ -404,6 +443,7 @@ class SemuCli {
 		if (command == "steam") { return self.steam(); }
 		if (command == "bezel") { return self.bezel(); }
 		if (command == "cache") { return self.cache(); }
+		if (command == "library") { return self.library(); }
 		if (command == "mods") { return self.mods(); }
 		if (command == "migrate") { return self.migrate(); }
 		if (command == "version") {

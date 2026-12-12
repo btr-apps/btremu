@@ -244,6 +244,7 @@ class RendererAsyncSwitch {
 			if (RendererStaged.chain_state[lane] != 3) { continue; }
 			RendererAsyncSwitch.submitChain(resources, geometry, lane);
 			if (RendererStaged.chain_state[lane] == 3) {  // a resolved frame with no sizes for it: the frame path builds it, as before
+				if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: lane %d has no sizes (lanes %d, native %dx%d, output %dx%d); its chain builds on the frame path\n", lane, geometry->lane_count, geometry->lanes[lane].native_width, geometry->lanes[lane].native_height, geometry->lanes[lane].output_width, geometry->lanes[lane].output_height); }
 				RendererStaged.chain_state[lane] = lane < geometry->lane_count ? -1 : 2;
 				resources->lane_chain_pending[lane] = 0;
 			}
@@ -308,6 +309,7 @@ class RendererAsyncSwitch {
 			}
 			RendererStaged.build_ms = RendererStaged.build_ms + (double)semu_render_worker_milliseconds(job);
 			RendererStaged.chain_state[lane] = -1;  // a failed build falls back to the frame path, which reports it
+			if (state != (int)SEMU_WORKER_DONE && getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: the worker's chain for lane %d failed (state %d); it builds on the frame path\n", lane, state); }
 			resources->lane_chain_pending[lane] = 0;
 			if (state == (int)SEMU_WORKER_DONE) {
 				void* loader = null;
@@ -375,5 +377,33 @@ class RendererAsyncSwitch {
 		void* loader = null;
 		memcpy(&loader, &frame->get_proc, sizeof(loader));
 		return (int)semu_render_worker_share(contextGeneration, loader) != 0;
+	}
+}
+
+struct RendererCompositorSource RendererEarlySource;  // the texts the worker compiles from, alive until it is done
+int RendererEarlyJob = -1;
+unsigned long long RendererEarlyGeneration = 0ULL;
+
+class RendererEarlyProgram {  // a new context's compositor links on the worker while its first frames pass through untouched
+	class bool waiting(struct SemuRenderFrameGl* frame, unsigned long long contextGeneration) {  // true: pass this frame through
+		if (RendererEarlyGeneration != contextGeneration) {
+			if (RendererEarlyJob >= 0 && (int)semu_render_worker_free(RendererEarlyJob) == 0) { return true; }  // the last context's link still reads its texts
+			RendererEarlyGeneration = contextGeneration;
+			RendererEarlyJob = -1;
+			RendererEarlyProgramId = 0u;
+			if (!RendererAsyncSwitch.share(frame, contextGeneration)) { return false; }  // no worker: compiled here, as before
+			RendererCompositorFiles.load(&RendererEarlySource);
+			if (RendererEarlySource.vertex == null || RendererEarlySource.fragment == null) { RendererFallbackCompositor.use(&RendererEarlySource); }
+			RendererEarlyJob = (int)semu_render_worker_submit_program(RendererEarlySource.vertex, RendererEarlySource.fragment);
+			return RendererEarlyJob >= 0;
+		}
+		if (RendererEarlyJob < 0) { return false; }
+		int state = (int)semu_render_worker_state(RendererEarlyJob);
+		if (state == (int)SEMU_WORKER_QUEUED || state == (int)SEMU_WORKER_RUNNING) { return true; }
+		if (state == (int)SEMU_WORKER_DONE) { RendererEarlyProgramId = (unsigned int)semu_render_worker_program(RendererEarlyJob); }
+		if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: compositor program %s on the worker in %.1f ms\n", state == (int)SEMU_WORKER_DONE ? "linked" : "failed", (double)semu_render_worker_milliseconds(RendererEarlyJob)); }
+		semu_render_worker_free(RendererEarlyJob);
+		RendererEarlyJob = -1;
+		return false;
 	}
 }

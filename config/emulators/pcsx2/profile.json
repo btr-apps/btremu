@@ -287,6 +287,8 @@
         "EnableWideScreenPatches = false",
         "EnableFastBoot = true",
         "UseSavestateSelector = true",
+        "EnablePINE = true",
+        "PINESlot = 28011",
         "McdFolderAutoManage = true",
         "InputProfileName = Steam Deck",
         "WarnAboutUnsafeSettings = false",

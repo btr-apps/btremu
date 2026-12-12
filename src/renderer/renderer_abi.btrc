@@ -374,33 +374,6 @@ class RendererFrameSchedule {
 
 // glReadPixels has no return value. A deterministic canary rejects callbacks
 // that report no GL error while leaving all or nearly all output untouched.
-class RendererReadbackContract {
-	class unsigned char marker(size_t index) { return (unsigned char)(((index * (size_t)131u + (size_t)0x5au) ^ (index / (size_t)128u)) & (size_t)0xffu); }
-
-	class void prepare(unsigned char* pixels, size_t count) {
-		if (pixels == null) { return; }
-		for (size_t index = 0; index < count; index++) {
-			pixels[index] = RendererReadbackContract.marker(index);
-		}
-	}
-
-	class bool overwritten(unsigned char* pixels, size_t count) {
-		if (pixels == null || count == (size_t)0) { return false; }
-		size_t changed = (size_t)0;
-		size_t required = count / (size_t)64;
-		if (required < (size_t)1) { required = (size_t)1; }
-		for (size_t index = 0; index < count; index++) {
-			if (pixels[index] != RendererReadbackContract.marker(index)) {
-				changed++;
-				if (changed >= required) { return true; }
-			}
-		}
-		return false;
-	}
-
-	class bool proven(bool errorFree, bool overwritten, int nonblank, bool written) { return errorFree && overwritten && nonblank == 1 && written; }
-}
-
 class RendererEvidenceContract {
 	class bool due(int targetFrame, int captureCount, int requested, int exhausted, unsigned long long frameId) { return exhausted == 0 && (requested != 0 || (targetFrame > 0 && captureCount == 0 && frameId >= (unsigned long long)targetFrame)); }
 

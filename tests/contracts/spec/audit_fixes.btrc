@@ -174,7 +174,7 @@ class AuditFixesSpecContract {
 		contract.contains(glApi, "target->complete", "atomic composition caches FBO completeness");
 		contract.contains(postUi, "menu_tex_hash", "menu texture skips upload when pixels are unchanged");
 		contract.contains(postUi, "texture_sub_image_2d", "menu texture updates in place via glTexSubImage2D");
-		contract.contains(postUi, "fwrite(rgb, 1, rgbBytes, file)", "PPM screenshot writes in a single buffered fwrite");
+		contract.contains(postUi, "semu_evidence_issue(", "the final-frame capture queues a fenced pixel-buffer copy and never waits on it");
 		contract.contains(libRenderer, "if (SemuRenderer.post_ui.menu_pixels != null) { free(SemuRenderer.post_ui.menu_pixels); }", "GL context reset frees menu_pixels before memset");
 		contract.contains(variants, "loadVariant(", "bezel variant textures lazy-load on demand per active variant");
 		contract.contains(windowShim, "!SemuWindowShim.isLive(", "macOS window shim reclaims closed window slots");

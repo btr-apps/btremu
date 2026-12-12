@@ -34,6 +34,7 @@ struct RendererCompositorSource {
 };
 
 int RendererCompositorMissingReported = 0;  // survives resets, so a retried launch logs once
+unsigned int RendererEarlyProgramId = 0u;  // the compositor program the worker linked for this context (RendererEarlyProgram), taken by initialize
 
 class RendererFallbackCompositor {  // the plain picture and the menu, when config/render cannot be read or compiled at launch
 	class char* vertex() { return "#version 330 core\nvoid main(){vec2 p=vec2((gl_VertexID==1)?3.0:-1.0,(gl_VertexID==2)?3.0:-1.0);gl_Position=vec4(p,0.0,1.0);}\n"; }
@@ -649,6 +650,12 @@ class RendererResources {
 		}
 		RendererCompositorFiles.load(&resources->compositor);
 		if (resources->compositor.vertex == null || resources->compositor.fragment == null) { RendererFallbackCompositor.use(&resources->compositor); }
+		unsigned int early = RendererEarlyProgramId;
+		RendererEarlyProgramId = 0u;
+		if (early != 0u && gl->is_program(early) != 0) {  // linked on the worker from the same files while the first frames passed through
+			resources->program = early;
+			return RendererResources.finish(gl, resources, contextGeneration);
+		}
 		unsigned int vertex = RendererGlShader.compile(gl, (unsigned int)RGL_VERTEX_SHADER, resources->compositor.vertex);
 		unsigned int fragment = vertex == 0u ? 0u : RendererGlShader.compile(gl, (unsigned int)RGL_FRAGMENT_SHADER, resources->compositor.fragment);
 		if (vertex == 0u || fragment == 0u) {  // the files read but do not compile: the fallback still draws the game and the menu
@@ -685,6 +692,10 @@ class RendererResources {
 			return false;
 		}
 
+		return RendererResources.finish(gl, resources, contextGeneration);
+	}
+
+	class bool finish(struct RendererGlApi* gl, struct RendererGlResources* resources, unsigned long long contextGeneration) {  // a linked program: its uniforms, samplers and the cross-fade
 		RendererResources.lookupUniforms(gl, resources);
 		RendererResources.bindSamplers(gl, resources);
 		if (!RendererGlErrors.none(gl)) {
@@ -1046,9 +1057,11 @@ class RendererCompositor {
 			if (!RendererShaderPasses.extract(gl, resources, frame, &geometry->lanes[index], index, reflectionMips)) {
 				return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "surface_extract_failed");
 			}
+			RendererPhases.mark(2);
 			if (shaderRequested && RendererShaderPasses.render(gl, config, resources, frame, &geometry->lanes[index], index, reflectionMips)) { filtered[index] = 1; }  // a failed chain leaves this lane unfiltered, never the frame bare
 		}
 		resources->shader_actual = filtered[0] != 0 ? 1 : 0;
+		RendererPhases.mark(3);
 
 		if (!RendererGlAtomicComposition.prepare(gl, &resources->composition, frame->framebuffer_width, frame->framebuffer_height)) {
 			resources->shader_actual = 0;
@@ -1163,12 +1176,15 @@ class RendererCompositor {
 			resources->bezel_actual = 0;
 			return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "composition_draw_failed");
 		}
+		RendererPhases.mark(4);
 		RendererCrossFade.draw(gl, &resources->fade, frame->framebuffer_width, frame->framebuffer_height);  // a switch's old look, fading out over the new one
+		RendererPhases.mark(5);
 		if (!RendererGlAtomicComposition.commit(gl, &resources->composition, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height)) {
 			resources->shader_actual = 0;
 			resources->bezel_actual = 0;
 			return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "composition_commit_failed");
 		}
+		RendererPhases.mark(6);
 		return SEMU_RENDER_APPLIED;
 	}
 }

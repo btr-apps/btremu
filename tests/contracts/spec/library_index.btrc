@@ -1,0 +1,75 @@
+// Library index spec: a scratch library is indexed, the gamelists are completed without losing what the
+// user wrote, rows read back from the mapped file, an unchanged library is kept after one stat per folder,
+// a new ROM is found by its folder's time, and ParseGamelistOnly follows whether every entry has its file.
+
+import Library.System.FileSystem;
+
+#include <time.h>
+#include <utime.h>
+import ../support.btrc;
+import ../../../src/lib/paths.btrc;
+import ../../../src/emit/esde.btrc;
+import ../../../src/library/index.btrc;
+
+class LibraryIndexSpecFiles {
+	class void age(string path, long long secondsAgo) {  // a folder's time set into the past, as a library at rest has
+		struct utimbuf times;
+		times.actime = (time_t)((long long)time(null) - secondsAgo);
+		times.modtime = times.actime;
+		utime(path, &times);
+	}
+
+	class int row(SemuLibraryIndexFile index, string path) {
+		for (int row = 0; row < index.games; row++) { if (index.gamePath(row) == path) { return row; } }
+		return -1;
+	}
+}
+
+class LibraryIndexSpecContract {
+	class void run(Contract contract) {
+		Fixture fixture = Fixture("linux-desktop");
+		SemuPlan plan = fixture.plan;
+		string roms = plan.romsRoot();
+		string gamelists = plan.path("gamelists");
+		for path in ["snes/Sub", "gba"] { FileSystem.mkdirp(PathTools.join(roms, path)); }
+		for path in ["snes/Alpha.sfc", "snes/Sub/Beta.smc", "snes/readme.txt", "gba/Gamma.gba"] { FileSystem.writeText(PathTools.join(roms, path), "rom"); }
+		FileSystem.mkdirp(PathTools.join(plan.path("media"), "snes/covers"));
+		FileSystem.writeText(PathTools.join(plan.path("media"), "snes/covers/Alpha.png"), "png");
+		FileSystem.mkdirp(PathTools.join(gamelists, "snes"));
+		string snesList = PathTools.join(gamelists, "snes/gamelist.xml");
+		FileSystem.writeText(snesList, "<?xml version=\"1.0\"?>\n<gameList>\n\t<game>\n\t\t<path>./Alpha.sfc</path>\n\t\t<name>Alpha &amp; Friends</name>\n\t\t<rating>0.8</rating>\n\t\t<lastplayed>20240131T235959</lastplayed>\n\t</game>\n\t<game>\n\t\t<path>./Gone.sfc</path>\n\t\t<name>Gone</name>\n\t</game>\n</gameList>\n");
+		for path in ["snes/Sub", "snes", "gba"] { LibraryIndexSpecFiles.age(PathTools.join(roms, path), 100LL); }
+
+		SemuLibraryReport first = SemuLibraryIndex.refresh(fixture.model, plan);
+		contract.expect(first.games == 3 && first.written, "library: three ROMs indexed, the readme skipped: " + first.line());
+		contract.expect(first.entriesAdded == 2 && first.entriesMissing == 1 && !first.complete, "library: two ROMs added to the gamelists, the gone entry counted, so not complete: " + first.line());
+		string completed = FileSystem.readText(snesList);
+		contract.expect(completed.contains("<rating>0.8</rating>") && completed.contains("<path>./Sub/Beta.smc</path>") && completed.contains("<name>Beta</name>") && completed.contains("<path>./Gone.sfc</path>"), "library: the gamelist gains the missing ROM and keeps the user's entries");
+		contract.expect(FileSystem.readText(PathTools.join(gamelists, "gba/gamelist.xml")).contains("<path>./Gamma.gba</path>"), "library: a system without a gamelist gets one");
+
+		SemuLibraryIndexFile index = SemuLibraryIndexFile.open(SemuLibraryIndexFile.path(plan));
+		int alpha = LibraryIndexSpecFiles.row(index, "snes/Alpha.sfc");
+		contract.expect(index.games == 3 && alpha >= 0, "library: the mapped index holds every row");
+		if (alpha >= 0) {
+			contract.expect(index.title(alpha) == "Alpha & Friends" && index.art(alpha) == "snes/covers/Alpha.png" && index.lastPlayed(alpha) == 20240131235959LL && index.systemId(index.system(alpha)) == "snes", "library: a row carries the gamelist's title and play time and the cover: " + index.title(alpha) + " " + index.art(alpha));
+		}
+		index.close();
+
+		SemuLibraryReport second = SemuLibraryIndex.refresh(fixture.model, plan);
+		contract.expect(second.foldersListed == 0 && second.foldersKept == 3 && second.gamelistsRead == 0 && !second.written && second.games == 3, "library: an unchanged library is one stat per folder and no write: " + second.line());
+
+		FileSystem.writeText(snesList, completed.replace("\t<game>\n\t\t<path>./Gone.sfc</path>\n\t\t<name>Gone</name>\n\t</game>\n", ""));
+		SemuLibraryReport third = SemuLibraryIndex.refresh(fixture.model, plan);
+		contract.expect(third.complete && third.entriesMissing == 0 && third.gamelistsRead == 1, "library: with every entry on disk the gamelists are complete: " + third.line());
+
+		FileSystem.writeText(PathTools.join(roms, "snes/Delta.sfc"), "rom");
+		LibraryIndexSpecFiles.age(PathTools.join(roms, "snes"), 50LL);
+		SemuLibraryReport fourth = SemuLibraryIndex.refresh(fixture.model, plan);
+		contract.expect(fourth.games == 4 && fourth.foldersListed == 1 && FileSystem.readText(snesList).contains("<path>./Delta.sfc</path>") && fourth.complete, "library: a new ROM is found by its folder's time alone: " + fourth.line());
+
+		string home = PathTools.join(fixture.scratch, "library-spec/es-de");
+		contract.expect(SemuEsDeDocuments.gamelistsOnly(home, true) && FileSystem.readText(PathTools.join(home, "settings/es_settings.xml")).contains("<bool name=\"ParseGamelistOnly\" value=\"true\" />"), "library: complete gamelists turn on ParseGamelistOnly");
+		contract.expect(SemuEsDeDocuments.gamelistsOnly(home, false) && FileSystem.readText(PathTools.join(home, "settings/es_settings.xml")).contains("<bool name=\"ParseGamelistOnly\" value=\"false\" />"), "library: incomplete gamelists keep ES-DE's scan");
+		FileSystem.removeRecursive(fixture.scratch);
+	}
+}

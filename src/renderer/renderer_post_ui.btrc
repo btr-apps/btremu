@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "evidence_readback.h"
 import ./renderer_abi.btrc;
 import ./renderer_gl_api.btrc;
 import ./renderer_compositor.btrc;
@@ -225,137 +226,71 @@ class RendererPostUiCompositor {
 }
 
 class RendererFinalEvidence {
-	class bool writePpm(char* path, unsigned char* pixels, int width, int height) {
-		if (path == null || pixels == null || width < 1 || height < 1) { return false; }
-		size_t pixelCount = (size_t)width * (size_t)height;
-		size_t rgbBytes = pixelCount * (size_t)3;
-		unsigned char* rgb = (unsigned char*)malloc(rgbBytes);
-		if (rgb == null) { return false; }
-		size_t offset = (size_t)0;
-		for (int row = height - 1; row >= 0; row--) {
-			unsigned char* sourceRow = pixels + (size_t)row * (size_t)width * (size_t)4;
-			for (int column = 0; column < width; column++) {
-				size_t src = (size_t)column * (size_t)4;
-				rgb[offset] = sourceRow[src];
-				rgb[offset + (size_t)1] = sourceRow[src + (size_t)1];
-				rgb[offset + (size_t)2] = sourceRow[src + (size_t)2];
-				offset = offset + (size_t)3;
-			}
+	class void retry(struct RendererPostUiState* state, int outcome) {  // a failed capture, tried again next frame until the attempts run out
+		state->capture_outcome = outcome;
+		if (state->capture_attempts >= SEMU_RENDER_MAX_CAPTURE_ATTEMPTS) {
+			state->capture_exhausted = 1;
+			state->screenshot_requested = 0;
 		}
-		FILE* file = fopen(path, "wb");
-		if (file == null) { free(rgb); return false; }
-		bool ok = fprintf(file, "P6\n%d %d\n255\n", width, height) > 0 && fwrite(rgb, 1, rgbBytes, file) == rgbBytes;
-		free(rgb);
-		if (fclose(file) != 0) { ok = false; }
-		return ok;
 	}
 
-	class bool meaningfulGamePixels(unsigned char* rgba, int framebufferWidth, struct RendererCompositionGeometry* geometry) {
-		if (rgba == null || framebufferWidth < 1 || geometry == null || geometry->lane_count < 1) { return false; }
-		size_t sampled = (size_t)0;
-		size_t lit = (size_t)0;
-		int minimum = 765;
-		int maximum = 0;
-		for (int laneIndex = 0; laneIndex < geometry->lane_count; laneIndex++) {
-			struct RendererLaneGeometry* lane = &geometry->lanes[laneIndex];
-			for (int y = lane->output_y; y < lane->output_y + lane->output_height; y++) {
-				for (int x = lane->output_x; x < lane->output_x + lane->output_width; x++) {
-					unsigned char* pixel = rgba + ((size_t)y * (size_t)framebufferWidth + (size_t)x) * (size_t)4;
-					int level = (int)pixel[0] + (int)pixel[1] + (int)pixel[2];
-					sampled++;
-					if (level >= 12) { lit++; }
-					if (level < minimum) { minimum = level; }
-					if (level > maximum) { maximum = level; }
-				}
-			}
+	class bool finish(struct RendererPostUiState* state, unsigned long long* hash, int* nonblank) {  // the capture's result, a few frames after its copy was queued
+		state->capture_attempts = state->capture_attempts + 1;
+		if (semu_evidence_read_ok() == 0) {
+			RendererFinalEvidence.retry(state, SEMU_RENDER_CAPTURE_READBACK_FAILED);
+			return false;
 		}
-		size_t requiredLit = sampled / (size_t)1000;
-		if (requiredLit < (size_t)64) { requiredLit = (size_t)64; }
-		if (requiredLit > sampled) { requiredLit = sampled; }
-		return sampled > (size_t)0 && lit >= requiredLit && maximum - minimum >= 16;
+		*hash = (unsigned long long)semu_evidence_hash();
+		*nonblank = (int)semu_evidence_nonblank();
+		if (*nonblank == 0) {
+			RendererFinalEvidence.retry(state, SEMU_RENDER_CAPTURE_BLANK);
+			return false;
+		}
+		if (semu_evidence_written() == 0) {
+			RendererFinalEvidence.retry(state, SEMU_RENDER_CAPTURE_WRITE_FAILED);
+			return false;
+		}
+		state->capture_outcome = SEMU_RENDER_CAPTURE_WRITTEN;
+		state->capture_count = state->capture_count + 1;
+		state->capture_frame_id = (unsigned long long)semu_evidence_frame();
+		state->screenshot_requested = 0;
+		if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: capture of frame %llu written off the render thread in %.1f ms\n", state->capture_frame_id, (double)semu_evidence_milliseconds()); }
+		return true;
 	}
 
-	class bool capture(struct RendererGlApi* gl, struct SemuRenderFrameGl* frame, struct RendererPostUiState* state, struct RendererCompositionGeometry* geometry, unsigned long long* hash, int* nonblank) {
+	class bool capture(struct RendererGlApi* gl, struct SemuRenderFrameGl* frame, struct RendererPostUiState* state, struct RendererCompositionGeometry* geometry, unsigned long long* hash, int* nonblank) {  // queues the copy; the hash, check and file come frames later, off this thread
 		if (gl == null || frame == null || state == null || geometry == null || hash == null || nonblank == null) {
 			return false;
 		}
 		*hash = 0ULL;
 		*nonblank = -1;
 		state->capture_outcome = SEMU_RENDER_CAPTURE_NONE;
-		if (!RendererEvidencePolicy.due(state, frame)) { return true; }
+		void* loader = null;
+		memcpy(&loader, &frame->get_proc, sizeof(loader));
+		int polled = (int)semu_evidence_poll(loader, frame->context_generation);
+		if (polled == 2) { return RendererFinalEvidence.finish(state, hash, nonblank); }
+		if (polled == 1 || !RendererEvidencePolicy.due(state, frame)) { return true; }
 		if (frame->framebuffer_width > 16384 || frame->framebuffer_height > 16384) {
 			return false;
 		}
 		size_t pixels = (size_t)frame->framebuffer_width * (size_t)frame->framebuffer_height;
 		if (pixels == (size_t)0 || pixels > (size_t)134217728) { return false; }
-		size_t bytes = pixels * (size_t)4;
-		unsigned char* rgba = (unsigned char*)malloc(bytes);
-		if (rgba == null) { return false; }
-		RendererReadbackContract.prepare(rgba, bytes);
-		gl->bind_framebuffer((unsigned int)RGL_READ_FRAMEBUFFER, frame->framebuffer);
-		gl->read_buffer(frame->color_buffer);
-		gl->bind_buffer((unsigned int)RGL_PIXEL_PACK_BUFFER, 0);
-		gl->pixel_store((unsigned int)RGL_PACK_SWAP_BYTES, 0);
-		gl->pixel_store((unsigned int)RGL_PACK_LSB_FIRST, 0);
-		gl->pixel_store((unsigned int)RGL_PACK_ROW_LENGTH, 0);
-		gl->pixel_store((unsigned int)RGL_PACK_IMAGE_HEIGHT, 0);
-		gl->pixel_store((unsigned int)RGL_PACK_SKIP_PIXELS, 0);
-		gl->pixel_store((unsigned int)RGL_PACK_SKIP_ROWS, 0);
-		gl->pixel_store((unsigned int)RGL_PACK_SKIP_IMAGES, 0);
-		gl->pixel_store((unsigned int)RGL_PACK_ALIGNMENT, 1);
-		RendererGlErrors.clear(gl);
-		gl->read_pixels(0, 0, frame->framebuffer_width, frame->framebuffer_height, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, rgba);
-		state->capture_attempts = state->capture_attempts + 1;
-		bool errorFree = RendererGlErrors.none(gl);
-		bool overwritten = errorFree && RendererReadbackContract.overwritten(rgba, bytes);
-		if (!errorFree || !overwritten) {
-			state->capture_outcome = SEMU_RENDER_CAPTURE_READBACK_FAILED;
-			if (state->capture_attempts >= SEMU_RENDER_MAX_CAPTURE_ATTEMPTS) {
-				state->capture_exhausted = 1;
-				state->screenshot_requested = 0;
-			}
-			free(rgba);
-			return false;
-		}
-
-		unsigned long long value = 1469598103934665603ULL;
-		for (size_t index = 0; index < bytes; index++) {
-			value = (value ^ (unsigned long long)rgba[index]) * 1099511628211ULL;
-		}
-		int visible = RendererFinalEvidence.meaningfulGamePixels(rgba, frame->framebuffer_width, geometry) ? 1 : 0;
-		*hash = value;
-		*nonblank = visible;
-		if (visible == 0) {
-			state->capture_outcome = SEMU_RENDER_CAPTURE_BLANK;
-			free(rgba);
-			if (state->capture_attempts >= SEMU_RENDER_MAX_CAPTURE_ATTEMPTS) {
-				state->capture_exhausted = 1;
-				state->screenshot_requested = 0;
-			}
-			return false;
+		int lanes[16];
+		int laneCount = geometry->lane_count < 4 ? geometry->lane_count : 4;
+		for (int laneIndex = 0; laneIndex < laneCount; laneIndex++) {
+			lanes[laneIndex * 4] = geometry->lanes[laneIndex].output_x;
+			lanes[laneIndex * 4 + 1] = geometry->lanes[laneIndex].output_y;
+			lanes[laneIndex * 4 + 2] = geometry->lanes[laneIndex].output_width;
+			lanes[laneIndex * 4 + 3] = geometry->lanes[laneIndex].output_height;
 		}
 		char path[8192];
-		char temporary[8192];
-		bool safePath = RendererStatePaths.path(path, sizeof(path), "semu-render-final.ppm");
-		int temporaryLength = safePath ? snprintf(temporary, sizeof(temporary), "%s.tmp.%ld", path, (long)getpid()) : -1;
-		bool wrote = temporaryLength >= 0 && (size_t)temporaryLength < sizeof(temporary) && RendererFinalEvidence.writePpm(temporary, rgba, frame->framebuffer_width, frame->framebuffer_height) && rename(temporary, path) == 0;
-		if (!wrote && temporaryLength >= 0 && (size_t)temporaryLength < sizeof(temporary)) {
-			unlink(temporary);
+		if (!RendererStatePaths.path(path, sizeof(path), "semu-render-final.ppm")) { path[0] = 0; }
+		if ((int)semu_evidence_issue(loader, frame->context_generation, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height, frame->frame_id, lanes, laneCount, path) == 0) {
+			state->capture_attempts = state->capture_attempts + 1;
+			RendererFinalEvidence.retry(state, SEMU_RENDER_CAPTURE_READBACK_FAILED);
+			return false;
 		}
-		free(rgba);
-		if (wrote) {
-			state->capture_outcome = SEMU_RENDER_CAPTURE_WRITTEN;
-			state->capture_count = state->capture_count + 1;
-			state->capture_frame_id = frame->frame_id;
-			state->screenshot_requested = 0;
-		} else {
-			state->capture_outcome = SEMU_RENDER_CAPTURE_WRITE_FAILED;
-			if (state->capture_attempts >= SEMU_RENDER_MAX_CAPTURE_ATTEMPTS) {
-				state->capture_exhausted = 1;
-				state->screenshot_requested = 0;
-			}
-		}
-		return RendererReadbackContract.proven(errorFree, overwritten, visible, wrote);
+		return true;
 	}
 }
 
