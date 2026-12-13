@@ -86,6 +86,10 @@ class LiveVariantFileSpec {  // the catalog and a section come from the launch's
 		struct RendererVariantCatalog catalog;
 		contract.expect(RendererVariantFile.catalog(path, "nds", token, &catalog) && catalog.bezel_count == 7 && catalog.shader_count == 3 && catalog.bezel_none == 6 && catalog.shader_none == 2 && catalog.current_bezel == 0 && catalog.current_shader == 0, "live: the renderer reads nds's 7 bezels and 3 shaders, none last, starting on [0,0]");
 		contract.expect(strcmp(RendererVariantFile.label(&catalog, true, 1), "LARGE MAIN, SECOND RIGHT") == 0 && strcmp(RendererVariantFile.label(&catalog, false, 2), "OFF") == 0 && strcmp(RendererVariantFile.label(&catalog, true, 9), "") == 0, "live: catalog labels by index, empty past the end");
+		struct RendererVariantOverlay cachedOverlay;
+		contract.expect(catalog.cached_text != null && RendererVariantFile.sectionCached(&catalog, "/nonexistent/never-opened.env", 1, 0, &cachedOverlay) && strcmp(RendererVariantFile.value(&cachedOverlay, "BTREMU_RENDER_LAYOUT"), "main_right") == 0, "G1: live switch slices [1,0] from cached catalog memory with zero disk I/O");
+		RendererVariantFile.discard(&cachedOverlay);
+		RendererVariantFile.discardCatalog(&catalog);
 		contract.expect(!RendererVariantFile.catalog(path, "gba", token, &catalog) && catalog.loaded == 0, "live: another system's file in the same state dir is ignored");
 		contract.expect(!RendererVariantFile.catalog(path, "nds", "another-launch", &catalog) && !RendererVariantFile.catalog(path, "nds", null, &catalog), "live: another launch's file, or none named, is ignored: a preview never replays a session's selects");
 		string stale = PathTools.join(fixture.scratch, "live/schema-1.env");

@@ -127,6 +127,7 @@
     "content": "What PCSX2 bc8151d2 boots: its disc names (pcsx2/VMManager.cpp:2382), .elf (2361) and block dumps (2366); any other file is read as a flat ISO (1236), which is how a Nero .nrg boots (pcsx2/CDVD/InputIsoFile.cpp:296-301 detects Nero offsets). No .m3u and no archive: BTREmu opens playlists for it (playlist.open first_entry)."
   },
   "save_states": {
+    "file_pattern": "*.p2s",
     "slots": 10,
     "first_slot": 1,
     "pine_slot": 28011,

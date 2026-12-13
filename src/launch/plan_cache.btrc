@@ -1,4 +1,4 @@
-// Binary launch-plan cache ("BTRLPN01") stored under <state_root>/launch-cache/.
+// Binary launch-plan cache ("BTRLPN02") stored under <state_root>/launch-cache/.
 // Warm launches resolve state_root from the target JSON and settings overlay without loading the
 // full model, verify the config digest and embedded file stamps, and restore the complete
 // BtrEmuLaunchPlan directly from a read-only MappedFile.
@@ -245,7 +245,7 @@ class BtrEmuLaunchPlanCache {
 	}
 
 	class Bytes encode(string configDigest, Vector<BtrEmuPlanWatchStamp> stamps, BtrEmuLaunchPlan launch) {
-		Bytes out = Bytes.fromString("BTRLPN01");
+		Bytes out = Bytes.fromString("BTRLPN02");
 		out.appendU32LE(1u);
 		BtrEmuLaunchPlanCache.writeString(out, configDigest);
 		out.appendU32LE((unsigned int)stamps.length);
@@ -283,6 +283,8 @@ class BtrEmuLaunchPlanCache {
 		out.appendU32LE((unsigned int)launch.firstSlot);
 		BtrEmuLaunchPlanCache.writeString(out, launch.saveReceipt.directory);
 		BtrEmuLaunchPlanCache.writeString(out, launch.saveReceipt.core);
+		BtrEmuLaunchPlanCache.writeString(out, launch.saveReceipt.pattern);
+		out.appendU32LE((unsigned int)launch.saveReceipt.firstSlot);
 		out.appendU32LE((unsigned int)launch.pineSlot);
 		out.appendU32LE(launch.menuDrawn ? 1u : 0u);
 		out.appendU32LE((unsigned int)launch.retroarchPort);
@@ -346,7 +348,7 @@ class BtrEmuLaunchPlanCache {
 			return null;
 		}
 		if (mapped == null) { return null; }
-		if (mapped.size() < 16LL || !mapped.matchesAscii(0LL, "BTRLPN01") || mapped.readU32LE(8LL) != 1u) {
+		if (mapped.size() < 16LL || !mapped.matchesAscii(0LL, "BTRLPN02") || mapped.readU32LE(8LL) != 1u) {
 			mapped.close();
 			return null;
 		}
@@ -400,6 +402,8 @@ class BtrEmuLaunchPlanCache {
 		launch.firstSlot = cursor.readInt();
 		launch.saveReceipt.directory = cursor.readString();
 		launch.saveReceipt.core = cursor.readString();
+		launch.saveReceipt.pattern = cursor.readString();
+		launch.saveReceipt.firstSlot = cursor.readInt();
 		launch.pineSlot = cursor.readInt();
 		launch.menuDrawn = cursor.readBool();
 		launch.retroarchPort = cursor.readInt();

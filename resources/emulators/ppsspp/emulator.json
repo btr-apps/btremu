@@ -124,6 +124,7 @@
     "content": "What PPSSPP fa50bb19 boots (Core/Loaders.cpp:110 disc images, 227-228 executables, 264 .pbp) and a .zip holding an ISO (269, 294-307). A .7z is identified only to be refused."
   },
   "save_states": {
+    "file_pattern": "*_{slot}.ppst",
     "slots": 5,
     "first_slot": 1,
     "doc": "PPSSPP cycles SaveStateSlotCount slots (5, pinned in ppsspp.ini) and wraps both ways, showing slot + 1 (Core/SaveState.cpp:353-359, 822 at fa50bb1); ppsspp.ini starts each launch on slot 0."

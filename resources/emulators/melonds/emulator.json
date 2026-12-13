@@ -138,6 +138,7 @@
     "content": "melonDS 906e9ebb opens NDS and DSi ROMs (src/frontend/qt_sdl/Window.cpp:88) and, through libarchive (required by its CMakeLists.txt:87, ARCHIVE_SUPPORT_ENABLED), the ROM inside an archive (Window.cpp:117-130 lists .zip, .7z, .rar, .tar and compressed tars; the two ES-DE offers are declared)."
   },
   "save_states": {
+    "file_pattern": "{stem}.ml{slot1}",
     "slots": 1,
     "first_slot": 1,
     "doc": "BTREmu saves and loads melonDS slot 1 (Shift+F1 and F1, profile.json native_shortcuts); there is no slot to choose."

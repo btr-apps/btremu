@@ -83,8 +83,15 @@ class SaveSlotDeclarations {  // each emulator's slots, as its pinned source cyc
 		contract.contains(ppsspp, "StateSlot = 0\nSaveStateSlotCount = 5\n", "ppsspp starts on slot 0 of 5, as BTREmu declares");
 		contract.contains(fixture.profile("flycast", "config/flycast/emu.cfg"), "Dreamcast.AutoLoadState = no\nDreamcast.AutoSaveState = no\nDreamcast.SavestateSlot = 0\n", "flycast starts each launch on its first slot ([config] Dreamcast.SavestateSlot, the key Flycast reads)");
 		BtrEmuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
-		contract.expect(launch.saveReceipt.directory == PathTools.join(fixture.plan.path("states"), "retroarch") && launch.saveReceipt.core == launch.core, "the declared state filename enables the watcher for this core");
+		contract.expect(launch.saveReceipt.directory == PathTools.join(fixture.plan.path("states"), "retroarch") && launch.saveReceipt.core == launch.core && launch.saveReceipt.pattern == "{stem}.state{slot_suffix}", "the declared state filename enables the watcher for this core");
 		contract.expect(launch.stateSlots == 10 && launch.firstSlot == 0 && launch.environment.contains("BTREMU_MENU_SLOTS=10") && launch.environment.contains("BTREMU_MENU_FIRST_SLOT=0"), "the launch carries RetroArch's slots to the supervisor and the renderer");
+		for standaloneId in ["dolphin", "ppsspp", "flycast", "melonds", "azahar", "pcsx2"] {
+			string pattern = BtrEmuJson.textAt(fixture.emulatorOf(standaloneId).definition, "save_states.file_pattern");
+			contract.expect(!pattern.isEmpty(), standaloneId + " declares save_states.file_pattern for on-disk receipt verification (G8): " + pattern);
+		}
+		StandaloneSpecBed standaloneBed = StandaloneSpecBed();
+		BtrEmuLaunchPlan dolphinLaunch = standaloneBed.launch("dolphin", "gc", "Melee.rvz");
+		contract.expect(dolphinLaunch.ok() && dolphinLaunch.saveReceipt.pattern == "*.s{slot2}" && dolphinLaunch.saveReceipt.firstSlot == 1 && dolphinLaunch.saveReceipt.directory.endsWith("/dolphin"), "G8: Dolphin launch plan enables wildcard save-state receipt verification");
 	}
 }
 
@@ -153,6 +160,47 @@ class SaveSlotReceipt {
 		receipt.request("Test.sfc", 0, now);
 		contract.expect(receipt.expected == "Test.state" && !receipt.written(now + 5001LL) && receipt.expected.isEmpty(), "slot zero has no suffix and an unanswered request expires");
 		receipt.close();
+
+		// G8: standalone wildcard pattern (Dolphin *.s{slot2}) ignores unchanged pre-existing files and confirms new slot writes
+		BtrEmuSaveReceipt dolphinReceipt = BtrEmuSaveReceipt();
+		dolphinReceipt.directory = PathTools.join(fixture.scratch, "slots/dolphin");
+		dolphinReceipt.pattern = "*.s{slot2}";
+		dolphinReceipt.firstSlot = 1;
+		FileSystem.mkdirp(dolphinReceipt.directory);
+		FileSystem.writeText(PathTools.join(dolphinReceipt.directory, "GALE01.s02"), "stale slot 2");
+		dolphinReceipt.begin();
+		long long dNow = MonotonicClock.milliseconds();
+		dolphinReceipt.request("Melee.rvz", 1, dNow);
+		contract.expect(dolphinReceipt.expected == "*.s02", "Dolphin slot index 1 with firstSlot 1 expects *.s02");
+		FileSystem.writeText(PathTools.join(dolphinReceipt.directory, "GALE01.s01"), "other slot");
+		contract.expect(!dolphinReceipt.written(dNow) && dolphinReceipt.changed.isEmpty(), "Dolphin receipt ignores pre-existing slot file and writes to other slots");
+		FileSystem.writeText(PathTools.join(dolphinReceipt.directory, "GALE01.s02"), "updated dolphin slot 2 bytes");
+		bool dObserved = false;
+		for (int step = 0; step < 80 && !dObserved; step++) {
+			Timer.sleepMillis(20);
+			dObserved = dolphinReceipt.written(MonotonicClock.milliseconds());
+		}
+		contract.expect(dObserved && dolphinReceipt.slot == 1, "Dolphin wildcard receipt confirms stable write to GALE01.s02");
+		dolphinReceipt.close();
+
+		// G8: PPSSPP, melonDS, and Azahar expected filename resolution
+		BtrEmuSaveReceipt patternCheck = BtrEmuSaveReceipt();
+		patternCheck.directory = PathTools.join(fixture.scratch, "slots/patterns");
+		FileSystem.mkdirp(patternCheck.directory);
+		patternCheck.begin();
+		patternCheck.pattern = "*_{slot}.ppst";
+		patternCheck.firstSlot = 1;
+		patternCheck.request("Burnout.iso", 2, dNow);
+		contract.expect(patternCheck.expected == "*_2.ppst", "PPSSPP slot index 2 resolves *_2.ppst");
+		patternCheck.pattern = "{stem}.ml{slot1}";
+		patternCheck.firstSlot = 1;
+		patternCheck.request("Kirby.nds", 0, dNow);
+		contract.expect(patternCheck.expected == "Kirby.ml1", "melonDS slot 0 with firstSlot 1 resolves Kirby.ml1");
+		patternCheck.pattern = "*.cst";
+		patternCheck.firstSlot = 0;
+		patternCheck.request("Zelda.3ds", 0, dNow);
+		contract.expect(patternCheck.expected == "*.cst", "Azahar quick-save pattern resolves *.cst");
+		patternCheck.close();
 	}
 }
 

@@ -249,9 +249,12 @@ class BtrEmuLauncher {
 
 	class void inputContracts(BtrEmuLaunchPlan launch, BtrEmuPlan plan, JSONValue platform, string stateRoot, BtrEmuEmulator emulator) {  // what the supervisor mirrors from resources/input
 		launch.stateDir = stateRoot;
-		if (BtrEmuJson.textAt(emulator.definition, "save_states.file_pattern") == "{stem}.state{slot_suffix}") {
+		string statePattern = BtrEmuJson.textAt(emulator.definition, "save_states.file_pattern");
+		if (!statePattern.isEmpty()) {
 			launch.saveReceipt.directory = PathTools.join(plan.path("states"), launch.emulator);
 			launch.saveReceipt.core = launch.core;
+			launch.saveReceipt.pattern = statePattern;
+			launch.saveReceipt.firstSlot = BtrEmuJson.intAt(emulator.definition, "save_states.first_slot", 0);
 		}
 		launch.btremuHome = plan.btremuHome;
 		launch.emulatorActions = emulator.actions;

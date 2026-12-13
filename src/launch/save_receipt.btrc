@@ -1,10 +1,15 @@
+import Library.Core.Collections.Map;
 import Library.System.FileSystem;
 import Library.System.FileSystem.FileWatcher;
 
-// Observe the declared stem.state[slot] convention. Unrecognized formats remain requests.
+// Observe the declared save-state file pattern on disk (exact filename or *suffix wildcard).
+// Never trusts a synthetic keystroke alone: confirms a state write only when a matching file
+// changes size or mtime and stabilizes above zero bytes.
 class BtrEmuSaveReceipt {
 	public string directory;
 	public string core;
+	public string pattern;
+	public int firstSlot;
 	public FileWatcher? watcher;
 	public string expected;
 	public string changed;
@@ -12,6 +17,7 @@ class BtrEmuSaveReceipt {
 	private string folder;
 	private long long previousSize;
 	private long long previousTime;
+	private Map<string, string> previousFiles;
 	private long long deadline;
 	private long long stableAt;
 	private long long size;
@@ -20,6 +26,8 @@ class BtrEmuSaveReceipt {
 	public BtrEmuSaveReceipt() {
 		self.directory = "";
 		self.core = "";
+		self.pattern = "{stem}.state{slot_suffix}";
+		self.firstSlot = 0;
 		self.watcher = null;
 		self.expected = "";
 		self.changed = "";
@@ -27,10 +35,30 @@ class BtrEmuSaveReceipt {
 		self.folder = "";
 		self.previousSize = -1LL;
 		self.previousTime = -1LL;
+		self.previousFiles = {};
 		self.deadline = 0LL;
 		self.stableAt = 0LL;
 		self.size = 0LL;
 		self.modified = 0LL;
+	}
+
+	private bool matchesName(string name) {
+		if (self.expected.isEmpty()) { return false; }
+		if (self.expected.startsWith("*")) {
+			string suffix = self.expected.substring(1, self.expected.length - 1).toLower();
+			return !suffix.isEmpty() && name.toLower().endsWith(suffix);
+		}
+		return name == self.expected;
+	}
+
+	private bool unchangedSinceRequest(string path, FileStatus status) {
+		if (self.expected.startsWith("*")) {
+			string key = PathTools.basename(path);
+			if (!self.previousFiles.has(key)) { return false; }
+			string prev = self.previousFiles.get(key);
+			return prev == f"{status.size}:{status.mtimeSeconds}";
+		}
+		return status.size == self.previousSize && status.mtimeSeconds == self.previousTime;
 	}
 
 	public void begin() {
@@ -56,14 +84,28 @@ class BtrEmuSaveReceipt {
 		string file = PathTools.basename(rom);
 		int dot = file.lastIndexOf(".");
 		string stem = dot > 0 ? file.substring(0, dot) : file;
-		self.expected = stem + ".state" + (slot == 0 ? "" : Strings.fromInt(slot));
+		string activePattern = self.pattern.isEmpty() ? "{stem}.state{slot_suffix}" : self.pattern;
+		int displaySlot = self.firstSlot + slot;
+		string slotSuffix = slot == 0 ? "" : Strings.fromInt(slot);
+		string slot1 = Strings.fromInt(displaySlot);
+		string slot2 = (displaySlot >= 0 && displaySlot < 10 ? "0" : "") + Strings.fromInt(displaySlot);
+		self.expected = activePattern.replace("{stem}", stem).replace("{slot_suffix}", slotSuffix).replace("{slot2}", slot2).replace("{slot1}", slot1).replace("{slot}", Strings.fromInt(slot));
 		self.previousSize = -1LL;
 		self.previousTime = -1LL;
+		self.previousFiles = {};
 		if (!self.folder.isEmpty()) {
-			FileStatus previous = FileSystem.stat(PathTools.join(self.folder, self.expected));
-			if (previous.isFile()) {
-				self.previousSize = previous.size;
-				self.previousTime = previous.mtimeSeconds;
+			if (self.expected.startsWith("*")) {
+				for entry in FileSystem.listDir(self.folder) {
+					if (!self.matchesName(entry)) { continue; }
+					FileStatus prev = FileSystem.stat(PathTools.join(self.folder, entry));
+					if (prev.isFile()) { self.previousFiles.put(entry, f"{prev.size}:{prev.mtimeSeconds}"); }
+				}
+			} else {
+				FileStatus previous = FileSystem.stat(PathTools.join(self.folder, self.expected));
+				if (previous.isFile()) {
+					self.previousSize = previous.size;
+					self.previousTime = previous.mtimeSeconds;
+				}
 			}
 		}
 		self.changed = "";
@@ -76,10 +118,10 @@ class BtrEmuSaveReceipt {
 		if (now >= self.deadline) { self.expected = ""; return false; }
 		FileWatcher watcher = self.watcher;
 		for event in watcher.poll(0) {
-			if (event.isDirectory || PathTools.basename(event.path) != self.expected) { continue; }
+			if (event.isDirectory || !self.matchesName(PathTools.basename(event.path))) { continue; }
 			if (!self.core.isEmpty() && PathTools.basename(PathTools.dirname(event.path)).toLower() != self.core.toLower()) { continue; }
 			FileStatus updated = FileSystem.stat(event.path);
-			if (updated.size == self.previousSize && updated.mtimeSeconds == self.previousTime) { continue; }
+			if (self.unchangedSinceRequest(event.path, updated)) { continue; }
 			self.folder = PathTools.dirname(event.path);
 			self.changed = event.path;
 			self.size = updated.size;
@@ -89,7 +131,7 @@ class BtrEmuSaveReceipt {
 		if (self.changed.isEmpty() || now < self.stableAt) { return false; }
 		FileStatus status = FileSystem.stat(self.changed);
 		if (!status.isFile() || status.size <= 0LL) { self.changed = ""; return false; }
-		if (status.size == self.previousSize && status.mtimeSeconds == self.previousTime) { self.changed = ""; return false; }
+		if (self.unchangedSinceRequest(self.changed, status)) { self.changed = ""; return false; }
 		if (status.size != self.size || status.mtimeSeconds != self.modified) {
 			self.size = status.size;
 			self.modified = status.mtimeSeconds;

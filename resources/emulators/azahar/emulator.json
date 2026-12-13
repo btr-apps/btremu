@@ -430,6 +430,7 @@
     "content": "What Azahar boots at its pinned fbd3fb02, by extension (src/core/loader/loader.cpp:51-61: ELF, CCI and CXI, 3DSX, and their z-compressed forms). A .cia is installed into the NAND, not booted, so it is not listed."
   },
   "save_states": {
+    "file_pattern": "*.cst",
     "slots": 1,
     "first_slot": 0,
     "doc": "Quick Save and Quick Load use Azahar's one quick-save slot; there is no slot to choose."

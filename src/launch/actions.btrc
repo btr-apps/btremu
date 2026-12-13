@@ -112,6 +112,8 @@ class BtrEmuVirtualKeyboard {  // types an action's chord into whatever emulator
 
 class BtrEmuPine {  // btremu_pine.h, called where no managed value is alive
 	class int state(int port, bool save, int slot) { return (int)btremu_pine_state(port, save ? 9 : 10, slot, 250); }  // 1 done, 0 refused, -1 no answer
+
+	class int status(int port) { return (int)btremu_pine_status(port, 250); }  // 0 running, 1 paused, 2 shutdown, -1 no answer
 }
 
 class BtrEmuActionExecutor {  // execution of one action id (BtrEmuActions is the renderer's code table)

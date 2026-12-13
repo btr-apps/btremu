@@ -61,6 +61,7 @@ class BtrEmuRendererLifecycle {
 		memset(&BtrEmuRenderer.config, 0, sizeof(struct RendererConfig));
 		memset(&BtrEmuRenderer.geometry, 0, sizeof(struct RendererCompositionGeometry));
 		if (BtrEmuRenderer.post_ui.menu_pixels != null) { free(BtrEmuRenderer.post_ui.menu_pixels); }
+		RendererVariantFile.discardCatalog(&BtrEmuRenderer.post_ui.catalog);
 		memset(&BtrEmuRenderer.post_ui, 0, sizeof(struct RendererPostUiState));
 		RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
 		BtrEmuRenderer.game_failure_status = 0;

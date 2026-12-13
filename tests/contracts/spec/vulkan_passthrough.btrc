@@ -162,10 +162,10 @@ class VulkanPassthroughSpec {
 			"BtrEmuCompose.passthrough(single->width, single->height)",
 			"return record->present(queue, info);",
 			"BtrEmuVulkanCore.commands(record, queue)",
+			"BtrEmuVulkanFrames.presentFenced(record, queue",
 			"BtrEmuVulkanCore.prepare(record, swapchain)",
-			"BtrEmuVulkanCore.submit(record, queue",
 			"BtrEmuVulkanCore.compose(record, queue"]),
-			"BtrEmuVulkanCore.present bypasses straight to record->present before commands, prepare, submit, or compose");
+			"BtrEmuVulkanCore.present bypasses straight to record->present before commands, presentFenced, prepare, or compose");
 		string library = VulkanPassthroughText.read(fixture, "src/renderer/libbtremurenderer.btrc");
 		string entry = VulkanPassthroughText.between(library, "int btremu_render_passthrough_gl(", "\n}\n");
 		contract.expect(VulkanPassthroughText.ordered(entry, [

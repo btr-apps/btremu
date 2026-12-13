@@ -21,6 +21,7 @@
 
 #define BTREMU_PINE_SAVE_STATE 9
 #define BTREMU_PINE_LOAD_STATE 10
+#define BTREMU_PINE_STATUS 15
 #define BTREMU_PINE_DEFAULT_SLOT 28011
 
 static int btremu_pine_descriptor = -1;
@@ -87,6 +88,23 @@ static inline int btremu_pine_state(int port, int opcode, int slot, int timeoutM
         int received = btremu_pine_exchange(request, 6, answer, (int)sizeof(answer), timeoutMs);
         if (received >= 5) return answer[4] == 0 ? 1 : 0;
         btremu_pine_close(); /* a connection PCSX2 dropped: one fresh try */
+    }
+    return -1;
+}
+
+/* PCSX2 VM status over PINE: 0 Running, 1 Paused, 2 Shutdown, -1 when nothing answered or refused. */
+static inline int btremu_pine_status(int port, int timeoutMs) {
+    unsigned char request[5] = { 5, 0, 0, 0, (unsigned char)BTREMU_PINE_STATUS };
+    unsigned char answer[16];
+    memset(answer, 0, sizeof(answer));
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (!btremu_pine_connect(port)) return -1;
+        int received = btremu_pine_exchange(request, 5, answer, (int)sizeof(answer), timeoutMs);
+        if (received >= 9 && answer[4] == 0) {
+            return (int)(answer[5] | (answer[6] << 8) | (answer[7] << 16) | ((unsigned)answer[8] << 24));
+        }
+        if (received >= 5) return -1;
+        btremu_pine_close();
     }
     return -1;
 }

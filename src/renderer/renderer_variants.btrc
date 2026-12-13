@@ -41,6 +41,7 @@ struct RendererVariantCatalog {  // the header: what each kind offers, in the su
 	char output_labels[10 * 32];
 	char scale_ids[10 * 32];  // 1x, 2x, 3x: the factor RendererRenderScaling reads
 	char scale_labels[10 * 32];
+	char* cached_text;  // full variants file kept in memory so live switches slice sections with zero disk I/O
 };
 
 class RendererStatePaths {  // $BTREMU_RENDER_STATE_DIR: the journal, the variants file and the evidence live there
@@ -143,9 +144,18 @@ class RendererVariantFile {
 			if (fields < 4) { ours = false; }  // a file from before the scale has four
 			ours = ours && bezels == catalog->bezel_count && shaders == catalog->shader_count && placements == catalog->placement_count && outputs == catalog->output_count && scales == catalog->scale_count;  // every id has its label
 		}
-		free(text);
+		if (ours) { catalog->cached_text = text; }
+		else { free(text); }
 		catalog->loaded = ours ? 1 : 0;
 		return ours;
+	}
+
+	class void discardCatalog(struct RendererVariantCatalog* catalog) {
+		if (catalog == null) { return; }
+		if (catalog->cached_text != null) {
+			free(catalog->cached_text);
+			catalog->cached_text = null;
+		}
 	}
 
 	class char* choiceLabel(struct RendererVariantCatalog* catalog, int action, int index) {  // a select record's label: its kind's list, "" when unknown
@@ -182,29 +192,21 @@ class RendererVariantFile {
 		return index < catalog->shader_count ? catalog->shader_labels + index * BTREMU_RENDER_LABEL_WIDTH : "";
 	}
 
-	class bool section(char* path, int bezel, int shader, struct RendererVariantOverlay* overlay) {  // the [bezel,shader] block, split in place
+	class bool sectionFromText(char* text, int bezel, int shader, struct RendererVariantOverlay* overlay) {  // parse [bezel,shader] directly from in-memory text without touching disk
 		if (overlay == null) { return false; }
 		memset(overlay, 0, sizeof(struct RendererVariantOverlay));
-		char* text = RendererVariantFile.read(path);
 		if (text == null) { return false; }
 		char heading[32];
 		snprintf(heading, sizeof(heading), "[%d,%d]\n", bezel, shader);
 		char* start = strstr(text, heading);
-		if (start == null || (start != text && *(start - 1) != '\n')) {
-			free(text);
-			return false;
-		}
+		if (start == null || (start != text && *(start - 1) != '\n')) { return false; }
 		start = start + strlen(heading);
 		char* end = strstr(start, "\n[");
 		size_t length = end == null ? strlen(start) : (size_t)(end - start) + (size_t)1;
 		overlay->text = (char*)malloc(length + (size_t)1);
-		if (overlay->text == null) {
-			free(text);
-			return false;
-		}
+		if (overlay->text == null) { return false; }
 		memcpy(overlay->text, start, length);
 		overlay->text[length] = 0;
-		free(text);
 		overlay->bezel = bezel;
 		overlay->shader = shader;
 		char* line = overlay->text;
@@ -222,6 +224,23 @@ class RendererVariantFile {
 			line = next + 1;
 		}
 		return true;
+	}
+
+	class bool sectionCached(struct RendererVariantCatalog* catalog, char* path, int bezel, int shader, struct RendererVariantOverlay* overlay) {  // prefer cached RAM text; fall back to disk only if no catalog text was preloaded
+		if (catalog != null && catalog->cached_text != null) {
+			return RendererVariantFile.sectionFromText(catalog->cached_text, bezel, shader, overlay);
+		}
+		return RendererVariantFile.section(path, bezel, shader, overlay);
+	}
+
+	class bool section(char* path, int bezel, int shader, struct RendererVariantOverlay* overlay) {  // the [bezel,shader] block, split in place
+		if (overlay == null) { return false; }
+		memset(overlay, 0, sizeof(struct RendererVariantOverlay));
+		char* text = RendererVariantFile.read(path);
+		if (text == null) { return false; }
+		bool parsed = RendererVariantFile.sectionFromText(text, bezel, shader, overlay);
+		free(text);
+		return parsed;
 	}
 
 	class char* value(struct RendererVariantOverlay* overlay, char* name) {  // NAME's value in the section, or null when it sets none

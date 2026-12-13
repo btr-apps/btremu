@@ -29,7 +29,10 @@ struct BtrEmuVulkanCglState {
 	__fn_ptr<void, unsigned int, unsigned int> bindFramebuffer;
 	__fn_ptr<void, unsigned int, unsigned int, unsigned int, unsigned int, int> framebufferTexture;
 	__fn_ptr<unsigned int, unsigned int> framebufferStatus;
-	__fn_ptr<void> finish;
+	__fn_ptr<void> flush;
+	__fn_ptr<void*, unsigned int, unsigned int> fenceSync;
+	__fn_ptr<unsigned int, void*, unsigned int, uint64_t> clientWaitSync;
+	__fn_ptr<void, void*> deleteSync;
 	__fn_ptr<void, const void*> releaseObject;  // CFRelease
 	__fn_ptr<const void*, const void*> retainObject;  // CFRetain
 };
@@ -94,7 +97,10 @@ class BtrEmuVulkanMac {
 		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.bindFramebuffer, BtrEmuVulkanMac.glProc("glBindFramebuffer"));
 		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.framebufferTexture, BtrEmuVulkanMac.glProc("glFramebufferTexture2D"));
 		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.framebufferStatus, BtrEmuVulkanMac.glProc("glCheckFramebufferStatus"));
-		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.finish, BtrEmuVulkanMac.glProc("glFinish"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.flush, BtrEmuVulkanMac.glProc("glFlush"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.fenceSync, BtrEmuVulkanMac.glProc("glFenceSync"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.clientWaitSync, BtrEmuVulkanMac.glProc("glClientWaitSync"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.deleteSync, BtrEmuVulkanMac.glProc("glDeleteSync"));
 		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.releaseObject, BtrEmuVulkanMac.glProc("CFRelease"));
 		BtrEmuVulkanCore.bind(&BtrEmuVulkanCgl.retainObject, BtrEmuVulkanMac.glProc("CFRetain"));
 		if (BtrEmuVulkanCgl.choosePixelFormat == null || BtrEmuVulkanCgl.textureFromSurface == null) { return false; }
@@ -118,8 +124,22 @@ class BtrEmuVulkanMac {
 		BtrEmuVulkanCgl.setCurrent(BtrEmuVulkanCgl.context);
 	}
 
-	class void finish() {
-		BtrEmuVulkanCgl.finish();  // the IOSurface holds the composed frame before Metal reads it
+	class void flush() {  // setup/teardown: flush commands and restore context without stalling
+		if (BtrEmuVulkanCgl.flush != null) { BtrEmuVulkanCgl.flush(); }
+		BtrEmuVulkanCgl.setCurrent(BtrEmuVulkanCgl.previous);
+	}
+
+	class void finish() {  // fence-sync this frame's composition into the IOSurface before Metal reads it; avoids full-pipeline stalls
+		if (BtrEmuVulkanCgl.fenceSync != null && BtrEmuVulkanCgl.clientWaitSync != null && BtrEmuVulkanCgl.deleteSync != null) {
+			void* sync = BtrEmuVulkanCgl.fenceSync(0x9117u, 0u);  // GL_SYNC_GPU_COMMANDS_COMPLETE
+			if (BtrEmuVulkanCgl.flush != null) { BtrEmuVulkanCgl.flush(); }
+			if (sync != null) {
+				BtrEmuVulkanCgl.clientWaitSync(sync, 0x00000001u, 1000000000ULL);  // GL_SYNC_FLUSH_COMMANDS_BIT, 1s cap
+				BtrEmuVulkanCgl.deleteSync(sync);
+			}
+		} else if (BtrEmuVulkanCgl.flush != null) {
+			BtrEmuVulkanCgl.flush();
+		}
 		BtrEmuVulkanCgl.setCurrent(BtrEmuVulkanCgl.previous);
 	}
 
@@ -168,7 +188,7 @@ class BtrEmuVulkanMac {
 		BtrEmuVulkanCgl.framebufferTexture(0x8D40u, 0x8CE0u, 0x84F5u, swapchain->glTexture, 0);  // GL_COLOR_ATTACHMENT0
 		bool complete = bound == 0 && BtrEmuVulkanCgl.framebufferStatus(0x8D40u) == 0x8CD5u;  // GL_FRAMEBUFFER_COMPLETE
 		BtrEmuVulkanCgl.bindFramebuffer(0x8D40u, 0u);
-		BtrEmuVulkanMac.finish();
+		BtrEmuVulkanMac.flush();
 		if (BtrEmuVulkan.debug) { fprintf(stderr, "btremu-vulkan: swapchain %dx%d format %d, %u images, IOSurface framebuffer %s\n", swapchain->width, swapchain->height, swapchain->format, swapchain->imageCount, complete ? "complete" : "incomplete"); }
 		return complete;
 	}
@@ -177,7 +197,7 @@ class BtrEmuVulkanMac {
 		BtrEmuVulkanMac.current();
 		if (swapchain->glFramebuffer != 0u) { BtrEmuVulkanCgl.deleteFramebuffers(1, &swapchain->glFramebuffer); }
 		if (swapchain->glTexture != 0u) { BtrEmuVulkanCgl.deleteTextures(1, &swapchain->glTexture); }
-		BtrEmuVulkanMac.finish();
+		BtrEmuVulkanMac.flush();
 		if (swapchain->surface != null) { BtrEmuVulkanCgl.releaseObject(swapchain->surface); }
 	}
 

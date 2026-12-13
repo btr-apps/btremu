@@ -61,7 +61,8 @@ struct BtrEmuVulkanFrame {  // one present's commands and semaphores, reused eve
 	void* ready;  // signalled after the blit out; the present waits on it
 	unsigned int glToGl;  // the two shared semaphores as OpenGL imported them
 	unsigned int glFromGl;
-	bool shared;  // all of the above made: this frame composes without a CPU wait
+	bool ringReady;  // commands, fence and local ready semaphore allocated for async blit-out present
+	bool shared;  // all of the above plus shared GL semaphores: this frame composes without a CPU wait
 };
 
 struct BtrEmuVulkanDevice {
@@ -356,13 +357,13 @@ class BtrEmuVulkanCore {
 		BtrEmuVulkanCore.barrier(device, command, image, 7, present, 0x1000u, 0x8000u);
 	}
 
-	class void compose(struct BtrEmuVulkanDevice* device, void* queue, struct BtrEmuVulkanSwapchain* swapchain, uint32_t index) {  // fences: the CPU waits twice and OpenGL finishes
+	class void compose(struct BtrEmuVulkanDevice* device, void* queue, struct BtrEmuVulkanSwapchain* swapchain, uint32_t index, uint32_t waitCount, const void* waits) {  // multi-swapchain fallback: blit-in directly waits app semaphores on the GPU
 		if (index >= swapchain->imageCount) { return; }
 		void* image = swapchain->images[index];
 		if (!BtrEmuVulkanCore.begin(device, device->command)) { return; }
 		BtrEmuVulkanCore.recordIn(device, device->command, swapchain, image);
 		device->endCommandBuffer(device->command);
-		if (!BtrEmuVulkanCore.submit(device, queue, true, 0u, null)) { return; }
+		if (!BtrEmuVulkanCore.submit(device, queue, true, waitCount, waits)) { return; }
 		BtrEmuVulkan.interop.current();
 		BtrEmuCompose.compose(swapchain->width, swapchain->height, BtrEmuVulkan.interop.glProc, swapchain->glFramebuffer, 0x8CE0u);
 		BtrEmuVulkan.interop.finish();
@@ -619,6 +620,7 @@ class BtrEmuVulkanCore {
 	class void destroySwapchain(void* device, void* swapchain, const void* allocator) {
 		struct BtrEmuVulkanDevice* record = BtrEmuVulkanCore.device(device);
 		if (record == null) { return; }
+		BtrEmuVulkanFrames.waitSubmitted(record);  // drain any async blit-out still reading the outgoing swapchain's shared image
 		struct BtrEmuVulkanSwapchain* tracked = BtrEmuVulkanCore.swapchain(record, swapchain);
 		if (tracked != null) { BtrEmuVulkanCore.releaseSwapchain(record, tracked); }
 		record->destroySwapchain(device, swapchain, allocator);
@@ -642,15 +644,21 @@ class BtrEmuVulkanCore {
 				if (result != 1) { return result; }
 			}
 		}
+		if (info->swapchainCount == 1u && record->createSemaphore != null) {
+			struct BtrEmuVulkanSwapchain* single = BtrEmuVulkanCore.swapchain(record, (void*)info->pSwapchains[0]);
+			if (single != null && BtrEmuVulkanCore.prepare(record, single)) {
+				int result = BtrEmuVulkanFrames.presentFenced(record, queue, info, single);
+				if (result != 1) { return result; }
+			}
+		}
 		bool composed = false;
 		for (uint32_t index = 0u; index < info->swapchainCount; index++) {
 			struct BtrEmuVulkanSwapchain* swapchain = BtrEmuVulkanCore.swapchain(record, (void*)info->pSwapchains[index]);
 			if (swapchain == null || !BtrEmuVulkanCore.prepare(record, swapchain)) { continue; }
-			if (!composed) {  // the app's rendering must be finished before the image is read
-				if (!BtrEmuVulkanCore.submit(record, queue, false, info->waitSemaphoreCount, (const void*)info->pWaitSemaphores)) { return record->present(queue, info); }
-				composed = true;
-			}
-			BtrEmuVulkanCore.compose(record, queue, swapchain, info->pImageIndices[index]);
+			uint32_t waitCount = composed ? 0u : info->waitSemaphoreCount;
+			const void* waits = composed ? null : (const void*)info->pWaitSemaphores;
+			composed = true;
+			BtrEmuVulkanCore.compose(record, queue, swapchain, info->pImageIndices[index], waitCount, waits);
 		}
 		if (!composed) { return record->present(queue, info); }
 		struct VkPresentInfoKHR copy;
@@ -674,6 +682,19 @@ class BtrEmuVulkanCore {
 }
 
 class BtrEmuVulkanFrames {  // the semaphore-chained composition: three frames in flight, a CPU wait only when one comes round again
+	class void waitSubmitted(struct BtrEmuVulkanDevice* device) {
+		for (int index = 0; index < BTREMU_VULKAN_FRAMES; index++) {
+			struct BtrEmuVulkanFrame* frame = &device->frames[index];
+			if (frame->submitted && frame->fence != null) {
+				void* fences[1];
+				fences[0] = frame->fence;
+				device->waitForFences(device->handle, 1u, fences, 1u, 0xFFFFFFFFFFFFFFFFULL);
+				device->resetFences(device->handle, 1u, fences);
+				frame->submitted = false;
+			}
+		}
+	}
+
 	class void discard(struct BtrEmuVulkanDevice* device) {
 		for (int index = 0; index < BTREMU_VULKAN_FRAMES; index++) {
 			struct BtrEmuVulkanFrame* frame = &device->frames[index];
@@ -724,8 +745,8 @@ class BtrEmuVulkanFrames {  // the semaphore-chained composition: three frames i
 		return result;
 	}
 
-	class bool prepare(struct BtrEmuVulkanDevice* device, struct BtrEmuVulkanFrame* frame) {  // once per frame slot: its command buffers, fence and the three semaphores, two shared with OpenGL
-		if (frame->shared) { return true; }
+	class bool prepareRing(struct BtrEmuVulkanDevice* device, struct BtrEmuVulkanFrame* frame) {  // per-slot command buffers, fence and local ready semaphore for async blit-out present
+		if (frame->ringReady) { return true; }
 		struct VkCommandBufferAllocateInfo allocate;
 		memset(&allocate, 0, sizeof(struct VkCommandBufferAllocateInfo));
 		allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -744,9 +765,19 @@ class BtrEmuVulkanFrames {  // the semaphore-chained composition: three frames i
 			fence.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 			if (device->createFence(device->handle, &fence, null, &frame->fence) < 0) { return false; }
 		}
-		frame->toGl = BtrEmuVulkanFrames.semaphore(device, true);
-		frame->fromGl = BtrEmuVulkanFrames.semaphore(device, true);
-		frame->ready = BtrEmuVulkanFrames.semaphore(device, false);
+		if (frame->ready == null) {
+			frame->ready = BtrEmuVulkanFrames.semaphore(device, false);
+			if (frame->ready == null) { return false; }
+		}
+		frame->ringReady = true;
+		return true;
+	}
+
+	class bool prepare(struct BtrEmuVulkanDevice* device, struct BtrEmuVulkanFrame* frame) {  // once per frame slot: its command buffers, fence and the three semaphores, two shared with OpenGL
+		if (frame->shared) { return true; }
+		if (!BtrEmuVulkanFrames.prepareRing(device, frame)) { return false; }
+		if (frame->toGl == null) { frame->toGl = BtrEmuVulkanFrames.semaphore(device, true); }
+		if (frame->fromGl == null) { frame->fromGl = BtrEmuVulkanFrames.semaphore(device, true); }
 		if (frame->toGl == null || frame->fromGl == null || frame->ready == null) {
 			if (BtrEmuVulkan.debug) { fprintf(stderr, "btremu-vulkan: the driver made no exportable semaphore\n"); }
 			return false;
@@ -769,6 +800,63 @@ class BtrEmuVulkanFrames {  // the semaphore-chained composition: three frames i
 		}
 		frame->shared = imported;
 		return imported;
+	}
+
+	// Single-swapchain present for platforms without shared GL/Vulkan semaphores (macOS MoltenVK + CGL IOSurface):
+	// blit-in directly waits app semaphores on the GPU (no empty drain submit), GL syncs with a fence (no glFinish),
+	// and blit-out submits asynchronously to the 3-frame ring signalling frame->ready for vkQueuePresentKHR.
+	class int presentFenced(struct BtrEmuVulkanDevice* device, void* queue, const struct VkPresentInfoKHR* info, struct BtrEmuVulkanSwapchain* swapchain) {
+		uint32_t index = info->pImageIndices[0];
+		if (index >= swapchain->imageCount) { return 1; }
+		struct BtrEmuVulkanFrame* frame = &device->frames[device->frameIndex];
+		if (!BtrEmuVulkanFrames.prepareRing(device, frame)) { return 1; }
+		void* fences[1];
+		fences[0] = frame->fence;
+		if (frame->submitted) {  // three presents ago: long done unless the GPU is three frames behind
+			device->waitForFences(device->handle, 1u, fences, 1u, 0xFFFFFFFFFFFFFFFFULL);
+			device->resetFences(device->handle, 1u, fences);
+			frame->submitted = false;
+		}
+		void* image = swapchain->images[index];
+		uint32_t stages[16];
+		for (int stage = 0; stage < 16; stage++) { stages[stage] = 0x10000u; }  // ALL_COMMANDS
+		if (!BtrEmuVulkanCore.begin(device, frame->commands[0])) { return 1; }
+		BtrEmuVulkanCore.recordIn(device, frame->commands[0], swapchain, image);
+		device->endCommandBuffer(frame->commands[0]);
+		struct VkSubmitInfo blitIn;
+		memset(&blitIn, 0, sizeof(struct VkSubmitInfo));
+		blitIn.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		blitIn.waitSemaphoreCount = info->waitSemaphoreCount > 16u ? 16u : info->waitSemaphoreCount;
+		blitIn.pWaitSemaphores = info->pWaitSemaphores;
+		blitIn.pWaitDstStageMask = stages;
+		blitIn.commandBufferCount = 1u;
+		blitIn.pCommandBuffers = &frame->commands[0];
+		if (device->queueSubmit(queue, 1u, &blitIn, device->fence) < 0) { return 1; }
+		void* inFence[1];
+		inFence[0] = device->fence;
+		device->waitForFences(device->handle, 1u, inFence, 1u, 0xFFFFFFFFFFFFFFFFULL);
+		device->resetFences(device->handle, 1u, inFence);
+		BtrEmuVulkan.interop.current();
+		BtrEmuCompose.compose(swapchain->width, swapchain->height, BtrEmuVulkan.interop.glProc, swapchain->glFramebuffer, 0x8CE0u);
+		BtrEmuVulkan.interop.finish();  // GL fence sync + flush on macOS, never glFinish
+		if (!BtrEmuVulkanCore.begin(device, frame->commands[1])) { return -4; }
+		BtrEmuVulkanCore.recordOut(device, frame->commands[1], swapchain, image);
+		device->endCommandBuffer(frame->commands[1]);
+		struct VkSubmitInfo blitOut;
+		memset(&blitOut, 0, sizeof(struct VkSubmitInfo));
+		blitOut.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+		blitOut.commandBufferCount = 1u;
+		blitOut.pCommandBuffers = &frame->commands[1];
+		blitOut.signalSemaphoreCount = 1u;
+		blitOut.pSignalSemaphores = &frame->ready;
+		if (device->queueSubmit(queue, 1u, &blitOut, frame->fence) < 0) { return -4; }
+		frame->submitted = true;
+		device->frameIndex = (device->frameIndex + 1) % BTREMU_VULKAN_FRAMES;
+		struct VkPresentInfoKHR copy;
+		memcpy(&copy, info, sizeof(struct VkPresentInfoKHR));
+		copy.waitSemaphoreCount = 1u;
+		copy.pWaitSemaphores = &frame->ready;
+		return device->present(queue, &copy);
 	}
 
 	class bool available(struct BtrEmuVulkanDevice* device, const struct VkPresentInfoKHR* info) { return device->semaphores && !device->semaphoresFailed && BtrEmuVulkan.interop.importSemaphores != null && info->swapchainCount == 1u && device->createSemaphore != null && device->semaphoreFd != null; }

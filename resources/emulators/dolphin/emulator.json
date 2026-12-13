@@ -287,6 +287,7 @@
     "content": "What Dolphin c77bbaa0 boots, by its last suffix (Source/Core/Core/Boot/Boot.cpp:212 playlists, 238-240 disc images and executables, 268 .dff, 271 .wad, 278 .json mod descriptors). No archive: a .zip or .7z ends in \"Could not recognize file\". The .m3u here is what lets its playlist.open stay native."
   },
   "save_states": {
+    "file_pattern": "*.s{slot2}",
     "slots": 10,
     "first_slot": 1,
     "doc": "Dolphin's selected slot runs 1-10 and wraps both ways (DolphinQt/MainWindow.cpp:1582-1596 at c77bbaa); Qt.ini starts each launch on slot 1 (profile.json doc.save_states)."
