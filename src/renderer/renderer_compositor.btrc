@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "stb_image.h"
+#include "renderer_image_decode.h"
 import ./renderer_abi.btrc;
 import ./renderer_gl_api.btrc;
 import ./librashader_gl.btrc;
@@ -497,11 +497,10 @@ class RendererResources {
 
 	class bool loadImage(struct RendererGlApi* gl, char* path, unsigned int* texture, int* width, int* height) {
 		if (path == null || path[0] == 0) { return false; }
-		int channels = 0;
-		unsigned char* pixels = stbi_load(path, width, height, &channels, 4);
+		unsigned char* pixels = btremu_image_decode_rgba8(path, width, height);
 		if (pixels == null) { return false; }
 		if (*width < 1 || *height < 1) {
-			stbi_image_free((void*)pixels);
+			btremu_image_free_pixels(pixels);
 			return false;
 		}
 		*texture = 0u;
@@ -512,7 +511,7 @@ class RendererResources {
 		if (!textureAllocated || !textureAllocationErrorFree) {
 			if (*texture != 0u) { gl->delete_textures(1, texture); }
 			*texture = 0u;
-			stbi_image_free((void*)pixels);
+			btremu_image_free_pixels(pixels);
 			return false;
 		}
 		RendererGlErrors.clear(gl);
@@ -521,7 +520,7 @@ class RendererResources {
 		gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, *width, *height, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, pixels);
 		RendererResources.mipmap(gl);  // plates up to 4400 px shrink onto 1280x800 without aliasing
 		bool uploaded = RendererGlErrors.none(gl);
-		stbi_image_free((void*)pixels);
+		btremu_image_free_pixels(pixels);
 		if (!uploaded) {
 			gl->delete_textures(1, texture);
 			*texture = 0u;

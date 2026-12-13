@@ -125,8 +125,7 @@ class RenderHostTestCard {  // the editor's card: blue over green (orange over y
 	class bool picture(unsigned char* data, int width, int height, char* path) {  // RENDER_HOST_CARD=/a/picture.png: a game's screenshot, point-sampled to the native size, as the emulator would hand it over
 		int pictureWidth = 0;
 		int pictureHeight = 0;
-		int channels = 0;
-		unsigned char* pixels = stbi_load(path, &pictureWidth, &pictureHeight, &channels, 4);
+		unsigned char* pixels = btremu_image_decode_rgba8(path, &pictureWidth, &pictureHeight);
 		if (pixels == null) { fprintf(stderr, "render-host: RENDER_HOST_CARD %s is not a readable picture; drawing the test card\n", path); return false; }
 		for (int row = 0; row < height; row++) {
 			int source = row * pictureHeight / height;
@@ -136,7 +135,7 @@ class RenderHostTestCard {  // the editor's card: blue over green (orange over y
 				for (int channel = 0; channel < 4; channel++) { data[offset + channel] = pixels[from + channel]; }
 			}
 		}
-		stbi_image_free((void*)pixels);
+		btremu_image_free_pixels(pixels);
 		return true;
 	}
 

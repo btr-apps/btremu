@@ -1,6 +1,6 @@
 # The shared renderer: shaders through librashader, bezels, the BTREmu overlay. Emulators reach it through
 # libbtremurendererloader at run time; the preload, window shim and Vulkan layer and stand-in link it.
-{ lib, stdenv, btrcpy, librashader, writeText, rendererRoot, vulkan-headers, libglvnd, moltenvk }:
+{ lib, stdenv, btrcpy, btrcGpu, librashader, writeText, rendererRoot, vulkan-headers, libglvnd, moltenvk }:
 
 let
   rendererSource = lib.fileset.toSource {
@@ -17,11 +17,11 @@ stdenv.mkDerivation {
   allowSubstitutes = false;  # compiled by BTREmu, never a cache binary
   strictDeps = true;
   nativeBuildInputs = [ btrcpy ];
-  buildInputs = [ librashader vulkan-headers ] ++ lib.optionals stdenv.hostPlatform.isLinux [ libglvnd ] ++ lib.optionals stdenv.hostPlatform.isDarwin [ moltenvk ];
+  buildInputs = [ librashader btrcGpu vulkan-headers ] ++ lib.optionals stdenv.hostPlatform.isLinux [ libglvnd ] ++ lib.optionals stdenv.hostPlatform.isDarwin [ moltenvk ];
 
   # btrc's typed header reader resolves the declared native bindings before $CC
   # runs, so it needs the include paths too, not just the compile flags below.
-  CPATH = lib.makeSearchPathOutput "dev" "include" ([ librashader vulkan-headers ]
+  CPATH = lib.makeSearchPathOutput "dev" "include" ([ librashader btrcGpu vulkan-headers ]
     ++ lib.optionals stdenv.hostPlatform.isLinux [ libglvnd ]
     ++ lib.optionals stdenv.hostPlatform.isDarwin [ moltenvk ]);
 
@@ -29,7 +29,7 @@ stdenv.mkDerivation {
     export HOME="$TMPDIR"  # btrcpy writes its cache under $HOME
     btrcpy libbtremurenderer.btrc -o btremu_renderer.c --strict-imports --no-cache --no-stdlib --no-dce
     $CC -c btremu_renderer.c -o btremu_renderer.o -std=c11 -O2 -fPIC -Wall -Wno-unused-function \
-      -DLIBRA_RUNTIME_OPENGL=1 -DSTB_IMAGE_IMPLEMENTATION -DSTBI_ONLY_PNG -DSTBI_ONLY_JPEG -I${librashader}/include -I.
+      -DLIBRA_RUNTIME_OPENGL=1 -I${librashader}/include -I${btrcGpu}/include -I.
   '' + (if stdenv.hostPlatform.isDarwin then ''
     printf '%s\n' _btremu_render_context_invalidate_gl _btremu_render_game_gl _btremu_render_post_ui_gl _btremu_render_passthrough_gl > exports.txt
     $CC -dynamiclib -Wl,-exported_symbols_list,exports.txt -install_name "$out/lib/libbtremurenderer.dylib" \

@@ -71,10 +71,9 @@ class RendererStagedImages {
 		return variant->screens[slot - BTREMU_STAGED_GLASS].glass.value;
 	}
 
-	class bool upload(struct RendererGlApi* gl, struct RendererStagedImage* image, long long* budget) {  // a slice of rows within this frame's budget; true once the whole image is resident
+	class bool upload(struct RendererGlApi* gl, struct RendererStagedImage* image, long long* budget) {  // a slice of rows within this frame's budget via AssetResidency.h; true once the whole image is resident
 		int width = (int)btremu_render_worker_width(image->job);
 		int height = (int)btremu_render_worker_height(image->job);
-		long long rowBytes = (long long)width * 4LL;
 		if (image->texture == 0u) {
 			RendererGlErrors.clear(gl);
 			gl->gen_textures(1, &image->texture);
@@ -86,14 +85,18 @@ class RendererStagedImages {
 			image->height = height;
 			image->rows = 0;
 		}
-		long long room = *budget / rowBytes;
-		int rows = room < 1LL ? 1 : (room > (long long)(height - image->rows) ? height - image->rows : (int)room);
+		int bandY = 0;
+		int bandRows = 0;
+		long long bandBytes = 0LL;
+		int isLast = 0;
+		void* bandPixels = null;
+		if ((int)btremu_render_worker_next_band(image->job, *budget, &bandY, &bandRows, &bandBytes, &isLast, &bandPixels) == 0 || bandPixels == null) { return false; }
 		gl->bind_texture((unsigned int)RGL_TEXTURE_2D, image->texture);
 		RendererResources.normalizeUnpack(gl);
-		gl->texture_sub_image_2d((unsigned int)RGL_TEXTURE_2D, 0, 0, image->rows, width, rows, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, btremu_render_worker_rows(image->job, image->rows));
-		image->rows = image->rows + rows;
-		*budget = *budget - (long long)rows * rowBytes;
-		if (image->rows < height) { return false; }
+		gl->texture_sub_image_2d((unsigned int)RGL_TEXTURE_2D, 0, 0, bandY, width, bandRows, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, bandPixels);
+		image->rows = bandY + bandRows;
+		*budget = *budget - bandBytes;
+		if (isLast == 0 && image->rows < height) { return false; }
 		RendererResources.mipmap(gl);  // plates up to 4400 px shrink onto 1280x800 without aliasing
 		return true;
 	}

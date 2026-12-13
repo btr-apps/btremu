@@ -1,18 +1,18 @@
-/* The renderer's background work, off the emulator's render thread: PNG and JPEG decodes on one thread,
- * librashader filter-chain builds on another that binds a context sharing the emulator's objects
- * (gl_share.h). The render thread submits a job (a store and a signal, no lock) and polls its state
- * with one atomic load per frame; it never waits for a job. Each job carries the generation it was
- * asked for, so the caller drops a result a newer request has made stale.
+/* The renderer's background work, off the emulator's render thread: PNG and JPEG decodes on one thread
+ * (via btrc's runtime-free C11 ImageDecode.h), librashader filter-chain builds on another that binds a
+ * context sharing the emulator's objects (gl_share.h), coordinated through btrc's lock-free C11
+ * AssetResidency.h slot queue and row-band upload slicer.
  *
- * A finished chain has already given up the objects GL never shares (its framebuffers and vertex array,
- * patched librashader: libra_gl_filter_chain_release_context_objects); the render thread adopts it in
- * its own context with libra_gl_filter_chain_adopt_context before it draws. Decoded pixels stay with
- * the job until the render thread has uploaded them and frees the job; at most two decoded images wait,
- * so a bezel of twelve 4K layers never holds more than two in memory. */
+ * The render thread submits a job with zero locks and zero allocations and polls its state with one
+ * acquire load per frame; it never waits for a job. Cancelled or superseded jobs bail out early via
+ * btrcAssetResidencyShouldAbort before heavy GL upload or shader compilation. Decoded pixels stay with
+ * the slot until the render thread has uploaded them and releases the slot; at most two decoded CPU
+ * images wait, so a bezel of twelve 4K layers never holds more than two uncompressed frames in RAM. */
 #ifndef BTREMU_RENDER_WORKER_H
 #define BTREMU_RENDER_WORKER_H
 
 #define LIBRA_RUNTIME_OPENGL 1
+#include <AssetResidency.h>
 #include <librashader/librashader.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -22,11 +22,7 @@
 #include <string.h>
 #include <time.h>
 #include "gl_share.h"
-
-/* stb_image's two calls, declared rather than included: the renderer's one C file already compiles
- * stb_image.h with its implementation, and a second inclusion would define it twice. */
-extern unsigned char *stbi_load(char const *filename, int *x, int *y, int *comp, int req_comp);
-extern void stbi_image_free(void *retval_from_stbi_load);
+#include "renderer_image_decode.h"
 
 #define BTREMU_WORKER_JOBS 32
 #define BTREMU_WORKER_FREE 0
@@ -34,28 +30,22 @@ extern void stbi_image_free(void *retval_from_stbi_load);
 #define BTREMU_WORKER_RUNNING 2
 #define BTREMU_WORKER_DONE 3
 #define BTREMU_WORKER_FAILED 4
-#define BTREMU_WORKER_QUEUED_IMAGE 5
-#define BTREMU_WORKER_DECODED 6
 #define BTREMU_WORKER_IMAGE 0
 #define BTREMU_WORKER_CHAIN 1
 #define BTREMU_WORKER_WAITING_IMAGES 2
-#define BTREMU_WORKER_WARM 2 /* bind the shared context once, so the driver sets it up before the first switch */
+#define BTREMU_WORKER_WARM 2    /* bind the shared context once, so the driver sets it up before the first switch */
 #define BTREMU_WORKER_PROGRAM 3 /* the compositor's program, compiled and linked on the chain share while the first frames pass through */
 
+#define BTREMU_WORKER_LANE_IMAGE 0u
+#define BTREMU_WORKER_LANE_CHAIN 1u
+
 struct BtrEmuWorkerJob {
-    _Atomic int state;
     int kind;
-    _Atomic unsigned long long generation;
     int lane;
     int sizes[4]; /* a chain: the lane's picture and output sizes, for the one frame it draws here first */
     char path[4096];
-    unsigned char *pixels; /* an image: RGBA8, stbi's, freed by btremu_worker_free (or once uploaded here) */
-    unsigned int texture; /* an image uploaded on the worker's own shared context, mipmapped: the render thread only takes it */
-    int width;
-    int height;
     libra_gl_filter_chain_t chain; /* a chain: built, its unshared objects already released */
-    double milliseconds; /* how long the job ran on its thread */
-    unsigned int program; /* a program job: the linked program, shared with the render context */
+    unsigned int program;          /* a program job: the linked program, shared with the render context */
 };
 
 struct BtrEmuRenderWorker {
@@ -64,17 +54,18 @@ struct BtrEmuRenderWorker {
     pthread_t threads[2];
     pthread_mutex_t lock;
     pthread_cond_t wake;
+    BtrcAssetResidencyQueue queue;
+    BtrcAssetResidencySlot slots[BTREMU_WORKER_JOBS];
+    struct BtrEmuWorkerJob jobs[BTREMU_WORKER_JOBS];
+    int warm_slot;
     struct BtrEmuGlShare share;
     struct BtrEmuGlShare share_images; /* a second shared context, for the decode thread's uploads */
-    unsigned int staging_buffer; /* the decode thread's pixel buffer on share_images, grown to the largest image */
+    unsigned int staging_buffer;       /* the decode thread's pixel buffer on share_images, grown to the largest image */
     size_t staging_bytes;
     _Atomic int share_state; /* 0 not made, 1 made, -1 this context cannot share */
     unsigned long long share_generation; /* the emulator context the share was made from */
     void *get_proc; /* the emulator's GL loader, for librashader on the worker */
-    _Atomic unsigned long long chain_builds; /* chain jobs running or queued: the share stays bound to its thread */
-    _Atomic unsigned long long image_jobs; /* image jobs running or queued: the image share stays bound to its thread */
     const char *program_sources[2]; /* the program job's vertex and fragment text, kept alive by the render thread until it is done */
-    struct BtrEmuWorkerJob jobs[BTREMU_WORKER_JOBS];
 };
 
 static inline int btremu_worker_submit(struct BtrEmuRenderWorker *worker, int kind, const char *path, unsigned long long generation, int lane);
@@ -88,56 +79,43 @@ static inline double btremu_worker_milliseconds(void) {
 static inline int btremu_worker_decoded_waiting(struct BtrEmuRenderWorker *worker) {
     int waiting = 0;
     for (int index = 0; index < BTREMU_WORKER_JOBS; index++) {
-        if (atomic_load_explicit(&worker->jobs[index].state, memory_order_acquire) == BTREMU_WORKER_DECODED) waiting++;
+        uint32_t state = btrcAssetResidencyState(&worker->queue, index);
+        if ((state == BTRC_ASSET_SLOT_READY || state == BTRC_ASSET_SLOT_UPLOADING) &&
+            worker->slots[index].request.lane == BTREMU_WORKER_LANE_IMAGE &&
+            worker->slots[index].result.pixels != NULL) {
+            waiting++;
+        }
     }
     return waiting;
 }
 
 static inline void *btremu_worker_gl(struct BtrEmuRenderWorker *worker, const char *name);
 
-/* One mip level from the one above: each pixel the average of the 2x2 (or 2x1, 1x2) block over it. */
-static inline void btremu_worker_halve(const unsigned char *above, int width, int height, unsigned char *below, int belowWidth, int belowHeight) {
-    for (int row = 0; row < belowHeight; row++) {
-        int top = row * 2, bottom = top + 1 < height ? top + 1 : top;
-        for (int column = 0; column < belowWidth; column++) {
-            int left = column * 2, right = left + 1 < width ? left + 1 : left;
-            const unsigned char *a = above + ((size_t)top * width + left) * 4, *b = above + ((size_t)top * width + right) * 4;
-            const unsigned char *c = above + ((size_t)bottom * width + left) * 4, *d = above + ((size_t)bottom * width + right) * 4;
-            unsigned char *out = below + ((size_t)row * belowWidth + column) * 4;
-            for (int channel = 0; channel < 4; channel++) out[channel] = (unsigned char)((a[channel] + b[channel] + c[channel] + d[channel] + 2) / 4);
-        }
-    }
-}
-
 /* The decoded image as a mipmapped texture, made on the image share, so the render thread never copies a byte.
- * The mips are averaged here on the CPU and every level goes through a staging buffer the worker maps and fills
- * outside any GL call: the driver's lock, shared with the emulator's context, is held only to queue copies, and
- * the GPU does no work for it but those copies. */
-static inline void btremu_worker_upload(struct BtrEmuRenderWorker *worker, struct BtrEmuWorkerJob *job) {
-    if (worker->share_images.kind == BTREMU_GL_SHARE_NONE) return;
-    size_t total = 0;
-    int levels = 0;
-    for (int width = job->width, height = job->height;; levels++) {
-        total += (size_t)width * (size_t)height * 4u;
-        if (width == 1 && height == 1) { levels++; break; }
-        width = width > 1 ? width / 2 : 1;
-        height = height > 1 ? height / 2 : 1;
-    }
-    unsigned char *mips = (unsigned char *)malloc(total - (size_t)job->width * (size_t)job->height * 4u + 4u);
-    if (!mips) return;
+ * Mip levels are generated via btrcAssetResidencyHalveRGBA8 and streamed through a persistent PBO mapped
+ * outside any GL driver call: the shared driver lock is held only to queue copies. */
+static inline unsigned int btremu_worker_upload(struct BtrEmuRenderWorker *worker, unsigned char *pixels, uint32_t imgWidth, uint32_t imgHeight) {
+    if (worker->share_images.kind == BTREMU_GL_SHARE_NONE || !pixels || imgWidth == 0u || imgHeight == 0u) return 0u;
+    uint32_t levels = btrcAssetResidencyMipLevels(imgWidth, imgHeight);
+    size_t total = btrcAssetResidencyMipChainBytes(imgWidth, imgHeight, 4u);
+    size_t baseBytes = (size_t)imgWidth * (size_t)imgHeight * 4u;
+    if (levels == 0u || total < baseBytes) return 0u;
+    unsigned char *mips = (unsigned char *)malloc((total - baseBytes) + 4u);
+    if (!mips) return 0u;
     {
-        const unsigned char *above = job->pixels;
-        unsigned char *below = mips;
-        for (int width = job->width, height = job->height; width > 1 || height > 1;) {
-            int belowWidth = width > 1 ? width / 2 : 1, belowHeight = height > 1 ? height / 2 : 1;
-            btremu_worker_halve(above, width, height, below, belowWidth, belowHeight);
+        const uint8_t *above = (const uint8_t *)pixels;
+        uint8_t *below = (uint8_t *)mips;
+        for (uint32_t width = imgWidth, height = imgHeight; width > 1u || height > 1u;) {
+            uint32_t belowWidth = width > 1u ? width >> 1u : 1u;
+            uint32_t belowHeight = height > 1u ? height >> 1u : 1u;
+            btrcAssetResidencyHalveRGBA8(above, width, height, below, belowWidth, belowHeight);
             above = below;
             below += (size_t)belowWidth * (size_t)belowHeight * 4u;
             width = belowWidth;
             height = belowHeight;
         }
     }
-    if (!btremu_gl_share_bind(&worker->share_images)) { free(mips); return; }
+    if (!btremu_gl_share_bind(&worker->share_images)) { free(mips); return 0u; }
     void (*gen)(int, unsigned int *) = (void (*)(int, unsigned int *))btremu_worker_gl(worker, "glGenTextures");
     void (*bind)(unsigned int, unsigned int) = (void (*)(unsigned int, unsigned int))btremu_worker_gl(worker, "glBindTexture");
     void (*parameter)(unsigned int, unsigned int, int) = (void (*)(unsigned int, unsigned int, int))btremu_worker_gl(worker, "glTexParameteri");
@@ -153,6 +131,7 @@ static inline void btremu_worker_upload(struct BtrEmuRenderWorker *worker, struc
     unsigned int (*error)(void) = (unsigned int (*)(void))btremu_worker_gl(worker, "glGetError");
     void (*finish)(void) = (void (*)(void))btremu_worker_gl(worker, "glFinish");
     void (*remove)(int, const unsigned int *) = (void (*)(int, const unsigned int *))btremu_worker_gl(worker, "glDeleteTextures");
+    unsigned int uploaded = 0u;
     if (gen && bind && parameter && store && (storage || image) && sub && genBuffers && bindBuffer && bufferData && map && unmap && error && finish && remove) {
         while (error() != 0) {}
         if (!worker->staging_buffer) genBuffers(1, &worker->staging_buffer);
@@ -162,57 +141,82 @@ static inline void btremu_worker_upload(struct BtrEmuRenderWorker *worker, struc
             worker->staging_bytes = total;
         }
         unsigned char *staged = (unsigned char *)map(0x88EC, 0, (ptrdiff_t)total, 0x0002 | 0x0008 /* WRITE, INVALIDATE_BUFFER */);
-        unsigned int texture = 0;
+        unsigned int texture = 0u;
         if (staged) {
-            memcpy(staged, job->pixels, (size_t)job->width * (size_t)job->height * 4u); /* no GL call: the driver's lock is free */
-            memcpy(staged + (size_t)job->width * (size_t)job->height * 4u, mips, total - (size_t)job->width * (size_t)job->height * 4u);
+            memcpy(staged, pixels, baseBytes); /* no GL call: the driver's lock is free */
+            if (total > baseBytes) memcpy(staged + baseBytes, mips, total - baseBytes);
             unmap(0x88EC);
             gen(1, &texture);
             bind(0x0DE1, texture);
-            if (storage) storage(0x0DE1, levels, 0x8058 /* RGBA8 */, job->width, job->height); /* GL 4.2; macOS's 4.1 gets each level below */
+            if (storage) storage(0x0DE1, (int)levels, 0x8058 /* RGBA8 */, (int)imgWidth, (int)imgHeight); /* GL 4.2; macOS's 4.1 gets each level below */
             parameter(0x0DE1, 0x813C /* BASE_LEVEL */, 0);
-            parameter(0x0DE1, 0x813D /* MAX_LEVEL */, levels - 1);
+            parameter(0x0DE1, 0x813D /* MAX_LEVEL */, (int)levels - 1);
             parameter(0x0DE1, 0x2801 /* MIN_FILTER */, 0x2703 /* LINEAR_MIPMAP_LINEAR: plates up to 4400 px shrink without aliasing */);
             parameter(0x0DE1, 0x2800 /* MAG_FILTER */, 0x2601);
             parameter(0x0DE1, 0x2802, 0x812F); /* clamped at the edges */
             parameter(0x0DE1, 0x2803, 0x812F);
             store(0x0CF5 /* UNPACK_ALIGNMENT */, 1);
             size_t offset = 0;
-            for (int level = 0, width = job->width, height = job->height; level < levels; level++) {
-                if (storage) sub(0x0DE1, level, 0, 0, width, height, 0x1908, 0x1401, (const void *)(uintptr_t)offset);
-                else image(0x0DE1, level, 0x8058, width, height, 0, 0x1908, 0x1401, (const void *)(uintptr_t)offset);
+            for (uint32_t level = 0u, width = imgWidth, height = imgHeight; level < levels; level++) {
+                if (storage) sub(0x0DE1, (int)level, 0, 0, (int)width, (int)height, 0x1908, 0x1401, (const void *)(uintptr_t)offset);
+                else image(0x0DE1, (int)level, 0x8058, (int)width, (int)height, 0, 0x1908, 0x1401, (const void *)(uintptr_t)offset);
                 offset += (size_t)width * (size_t)height * 4u;
-                width = width > 1 ? width / 2 : 1;
-                height = height > 1 ? height / 2 : 1;
+                width = width > 1u ? width >> 1u : 1u;
+                height = height > 1u ? height >> 1u : 1u;
             }
             bind(0x0DE1, 0);
         }
         bindBuffer(0x88EC, 0);
         finish(); /* whole before the render thread binds it */
-        if (texture && error() == 0) job->texture = texture;
+        if (texture && error() == 0) uploaded = texture;
         else if (texture) remove(1, &texture);
     }
     btremu_gl_share_unbind(&worker->share_images);
     free(mips);
-    if (job->texture) { stbi_image_free(job->pixels); job->pixels = 0; }
+    return uploaded;
 }
 
-static inline void btremu_worker_run_image(struct BtrEmuRenderWorker *worker, struct BtrEmuWorkerJob *job) {
-    int channels = 0;
+static inline void btremu_worker_run_image(struct BtrEmuRenderWorker *worker, int32_t slotIndex) {
+    struct BtrEmuWorkerJob *job = &worker->jobs[slotIndex];
     double started = btremu_worker_milliseconds();
-    job->pixels = stbi_load(job->path, &job->width, &job->height, &channels, 4);
-    int whole = job->pixels != 0 && job->width > 0 && job->height > 0;
-    if (!whole && job->pixels) { stbi_image_free(job->pixels); job->pixels = 0; }
-    if (whole) btremu_worker_upload(worker, job);
-    job->milliseconds = btremu_worker_milliseconds() - started;
-    atomic_fetch_sub_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
-    int result = !whole ? BTREMU_WORKER_FAILED : job->pixels ? BTREMU_WORKER_DECODED : BTREMU_WORKER_DONE;
-    atomic_store_explicit(&job->state, result, memory_order_release);
+    if (btrcAssetResidencyShouldAbort(&worker->queue, slotIndex)) {
+        btrcAssetResidencyAbort(&worker->queue, slotIndex);
+        return;
+    }
+    int width = 0;
+    int height = 0;
+    unsigned char *pixels = btremu_image_decode_rgba8(job->path, &width, &height);
+    if (!pixels || width < 1 || height < 1) {
+        if (pixels) btremu_image_free_pixels(pixels);
+        btrcAssetResidencyFail(&worker->queue, slotIndex, -1, btremu_worker_milliseconds() - started);
+        return;
+    }
+    if (btrcAssetResidencyShouldAbort(&worker->queue, slotIndex)) {
+        btremu_image_free_pixels(pixels);
+        btrcAssetResidencyAbort(&worker->queue, slotIndex);
+        return;
+    }
+    unsigned int texture = btremu_worker_upload(worker, pixels, (uint32_t)width, (uint32_t)height);
+    if (texture != 0u) {
+        btremu_image_free_pixels(pixels);
+        pixels = NULL;
+    }
+    BtrcAssetResult res;
+    memset(&res, 0, sizeof(res));
+    res.pixels = (void *)pixels;
+    res.gpuHandle = (uint64_t)texture;
+    res.width = (uint32_t)width;
+    res.height = (uint32_t)height;
+    res.bytesPerPixel = 4u;
+    res.stride = (uint32_t)width * 4u;
+    res.mipLevels = btrcAssetResidencyMipLevels((uint32_t)width, (uint32_t)height);
+    res.elapsedMs = btremu_worker_milliseconds() - started;
+    btrcAssetResidencyComplete(&worker->queue, slotIndex, &res);
 }
 
 static inline void *btremu_worker_gl(struct BtrEmuRenderWorker *worker, const char *name) { return ((void *(*)(const char *))worker->get_proc)(name); }
 
-/* One frame of the new chain into scratch textures the lane's sizes, here: its pass framebuffers and history
+/* One frame of the new chain into scratch textures at the lane's sizes: its pass framebuffers and history
  * are allocated, and the driver has used every program once, before the render thread draws with it. */
 static inline void btremu_worker_first_frame(struct BtrEmuRenderWorker *worker, struct BtrEmuWorkerJob *job) {
     if (job->sizes[0] < 1 || job->sizes[1] < 1 || job->sizes[2] < 1 || job->sizes[3] < 1) return;
@@ -250,8 +254,13 @@ static inline void btremu_worker_first_frame(struct BtrEmuRenderWorker *worker, 
     remove(2, textures);
 }
 
-static inline void btremu_worker_run_chain(struct BtrEmuRenderWorker *worker, struct BtrEmuWorkerJob *job) {
+static inline void btremu_worker_run_chain(struct BtrEmuRenderWorker *worker, int32_t slotIndex) {
+    struct BtrEmuWorkerJob *job = &worker->jobs[slotIndex];
     double started = btremu_worker_milliseconds();
+    if (btrcAssetResidencyShouldAbort(&worker->queue, slotIndex)) {
+        btrcAssetResidencyAbort(&worker->queue, slotIndex);
+        return;
+    }
     int built = 0;
     if (btremu_gl_share_bind(&worker->share)) {
         libra_shader_preset_t preset = 0;
@@ -287,12 +296,18 @@ static inline void btremu_worker_run_chain(struct BtrEmuRenderWorker *worker, st
         }
         btremu_gl_share_unbind(&worker->share);
     }
-    job->milliseconds = btremu_worker_milliseconds() - started;
-    atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
-    atomic_store_explicit(&job->state, built ? BTREMU_WORKER_DONE : BTREMU_WORKER_FAILED, memory_order_release);
+    double elapsed = btremu_worker_milliseconds() - started;
+    if (built) {
+        BtrcAssetResult res;
+        memset(&res, 0, sizeof(res));
+        res.elapsedMs = elapsed;
+        btrcAssetResidencyComplete(&worker->queue, slotIndex, &res);
+    } else {
+        btrcAssetResidencyFail(&worker->queue, slotIndex, -1, elapsed);
+    }
 }
 
-static inline void btremu_worker_run_warm(struct BtrEmuRenderWorker *worker, struct BtrEmuWorkerJob *job) {
+static inline void btremu_worker_run_warm(struct BtrEmuRenderWorker *worker, int32_t slotIndex) {
     double started = btremu_worker_milliseconds();
     struct BtrEmuGlShare *shares[2] = { &worker->share, &worker->share_images };
     for (int index = 0; index < 2; index++) { /* each context's first bind, while nothing else waits on this thread */
@@ -301,12 +316,13 @@ static inline void btremu_worker_run_warm(struct BtrEmuRenderWorker *worker, str
         if (finish) finish();
         btremu_gl_share_unbind(shares[index]);
     }
-    job->milliseconds = btremu_worker_milliseconds() - started;
-    atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
-    atomic_store_explicit(&job->state, BTREMU_WORKER_FREE, memory_order_release); /* nobody waits on it: the slot frees itself */
+    BtrcAssetResult res;
+    memset(&res, 0, sizeof(res));
+    res.elapsedMs = btremu_worker_milliseconds() - started;
+    btrcAssetResidencyComplete(&worker->queue, slotIndex, &res);
 }
 
-static inline unsigned int btremu_worker_shader(struct BtrEmuRenderWorker *worker, unsigned int stage, const char *text) {  /* compiled, or 0 */
+static inline unsigned int btremu_worker_shader(struct BtrEmuRenderWorker *worker, unsigned int stage, const char *text) { /* compiled, or 0 */
     unsigned int (*create)(unsigned int) = (unsigned int (*)(unsigned int))btremu_worker_gl(worker, "glCreateShader");
     void (*source)(unsigned int, int, const char *const *, const int *) = (void (*)(unsigned int, int, const char *const *, const int *))btremu_worker_gl(worker, "glShaderSource");
     void (*compile)(unsigned int) = (void (*)(unsigned int))btremu_worker_gl(worker, "glCompileShader");
@@ -323,7 +339,8 @@ static inline unsigned int btremu_worker_shader(struct BtrEmuRenderWorker *worke
     return shader;
 }
 
-static inline void btremu_worker_run_program(struct BtrEmuRenderWorker *worker, struct BtrEmuWorkerJob *job) {
+static inline void btremu_worker_run_program(struct BtrEmuRenderWorker *worker, int32_t slotIndex) {
+    struct BtrEmuWorkerJob *job = &worker->jobs[slotIndex];
     double started = btremu_worker_milliseconds();
     unsigned int program = 0;
     if (worker->share.kind != BTREMU_GL_SHARE_NONE && btremu_gl_share_bind(&worker->share)) {
@@ -351,32 +368,36 @@ static inline void btremu_worker_run_program(struct BtrEmuRenderWorker *worker, 
         btremu_gl_share_unbind(&worker->share);
     }
     job->program = program;
-    job->milliseconds = btremu_worker_milliseconds() - started;
-    atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
-    atomic_store_explicit(&job->state, program ? BTREMU_WORKER_DONE : BTREMU_WORKER_FAILED, memory_order_release);
+    double elapsed = btremu_worker_milliseconds() - started;
+    if (program) {
+        BtrcAssetResult res;
+        memset(&res, 0, sizeof(res));
+        res.gpuHandle = (uint64_t)program;
+        res.elapsedMs = elapsed;
+        btrcAssetResidencyComplete(&worker->queue, slotIndex, &res);
+    } else {
+        btrcAssetResidencyFail(&worker->queue, slotIndex, -1, elapsed);
+    }
 }
 
 static inline void *btremu_worker_main(void *argument) {
     struct BtrEmuRenderWorker *worker = (struct BtrEmuRenderWorker *)((uintptr_t)argument & ~(uintptr_t)1);
     int kind = (int)((uintptr_t)argument & (uintptr_t)1); /* thread 0 decodes, thread 1 builds chains */
-    int queue = kind == BTREMU_WORKER_IMAGE ? BTREMU_WORKER_QUEUED_IMAGE : BTREMU_WORKER_QUEUED;
+    uint32_t laneMask = kind == BTREMU_WORKER_IMAGE ? (1u << BTREMU_WORKER_LANE_IMAGE) : (1u << BTREMU_WORKER_LANE_CHAIN);
     while (!atomic_load_explicit(&worker->stop, memory_order_acquire)) {
-        struct BtrEmuWorkerJob *next = 0;
-        unsigned long long oldest = ~0ull;
         int holding = kind == BTREMU_WORKER_IMAGE && btremu_worker_decoded_waiting(worker) >= BTREMU_WORKER_WAITING_IMAGES;
-        for (int index = 0; !holding && index < BTREMU_WORKER_JOBS; index++) {
-            struct BtrEmuWorkerJob *job = &worker->jobs[index];
-            if (atomic_load_explicit(&job->state, memory_order_acquire) != queue) continue;
-            unsigned long long generation = atomic_load_explicit(&job->generation, memory_order_relaxed);
-            if (generation <= oldest) { next = job; oldest = generation; }
+        int32_t slotIndex = holding ? BTRC_ASSET_RESIDENCY_INVALID_SLOT : btrcAssetResidencyClaim(&worker->queue, laneMask, 0u, NULL, NULL);
+        if (slotIndex != BTRC_ASSET_RESIDENCY_INVALID_SLOT) {
+            struct BtrEmuWorkerJob *job = &worker->jobs[slotIndex];
+            if (kind == BTREMU_WORKER_IMAGE) btremu_worker_run_image(worker, slotIndex);
+            else if (job->kind == BTREMU_WORKER_WARM) btremu_worker_run_warm(worker, slotIndex);
+            else if (job->kind == BTREMU_WORKER_PROGRAM) btremu_worker_run_program(worker, slotIndex);
+            else btremu_worker_run_chain(worker, slotIndex);
+            continue;
         }
-        if (next) {
-            int expected = queue; /* cancellation can reuse this slot for the other worker */
-            if (!atomic_compare_exchange_strong(&next->state, &expected, BTREMU_WORKER_RUNNING)) continue;
-            if (kind == BTREMU_WORKER_IMAGE) btremu_worker_run_image(worker, next);
-            else if (next->kind == BTREMU_WORKER_WARM) btremu_worker_run_warm(worker, next);
-            else if (next->kind == BTREMU_WORKER_PROGRAM) btremu_worker_run_program(worker, next);
-            else btremu_worker_run_chain(worker, next);
+        btrcAssetResidencyWorkerPark(&worker->queue);
+        if (!holding && btrcAssetResidencyLanePending(&worker->queue, kind == BTREMU_WORKER_IMAGE ? BTREMU_WORKER_LANE_IMAGE : BTREMU_WORKER_LANE_CHAIN) > 0u) {
+            btrcAssetResidencyWorkerUnpark(&worker->queue);
             continue;
         }
         struct timespec until;
@@ -386,6 +407,7 @@ static inline void *btremu_worker_main(void *argument) {
         pthread_mutex_lock(&worker->lock);
         pthread_cond_timedwait(&worker->wake, &worker->lock, &until);
         pthread_mutex_unlock(&worker->lock);
+        btrcAssetResidencyWorkerUnpark(&worker->queue);
     }
     return 0;
 }
@@ -396,6 +418,8 @@ static inline int btremu_worker_start(struct BtrEmuRenderWorker *worker) {
     if (started != 0) return started > 0;
     const char *disabled = getenv("BTREMU_RENDER_ASYNC");
     if (disabled && disabled[0] == '0') { atomic_store(&worker->started, -1); return 0; }
+    btrcAssetResidencyInit(&worker->queue, worker->slots, BTREMU_WORKER_JOBS);
+    worker->warm_slot = -1;
     pthread_mutex_init(&worker->lock, 0);
     pthread_cond_init(&worker->wake, 0);
     for (int index = 0; index < 2; index++) {
@@ -410,13 +434,23 @@ static inline int btremu_worker_start(struct BtrEmuRenderWorker *worker) {
     return 1;
 }
 
+static inline void btremu_worker_reap_warm(struct BtrEmuRenderWorker *worker) {
+    if (worker->warm_slot < 0) return;
+    if (btrcAssetResidencyPoll(&worker->queue, worker->warm_slot, NULL, NULL, NULL)) {
+        btrcAssetResidencyRelease(&worker->queue, worker->warm_slot);
+        worker->warm_slot = -1;
+    }
+}
+
 /* On the render thread with the emulator's context current: 1 when chain builds can run on the
  * worker. A new emulator context (GENERATION) makes a new share, once no build holds the old one. */
 static inline int btremu_worker_share(struct BtrEmuRenderWorker *worker, unsigned long long generation, void *getProc) {
     if (!btremu_worker_start(worker)) return 0;
+    btremu_worker_reap_warm(worker);
     int state = atomic_load_explicit(&worker->share_state, memory_order_acquire);
     if (state != 0 && worker->share_generation == generation) return state > 0;
-    if (atomic_load_explicit(&worker->chain_builds, memory_order_acquire) != 0 || atomic_load_explicit(&worker->image_jobs, memory_order_acquire) != 0) return 0; /* an old share is still bound on a worker */
+    if (btrcAssetResidencyLanePending(&worker->queue, BTREMU_WORKER_LANE_CHAIN) != 0u ||
+        btrcAssetResidencyLanePending(&worker->queue, BTREMU_WORKER_LANE_IMAGE) != 0u) return 0; /* an old share is still bound on a worker */
     if (state > 0) btremu_gl_share_destroy(&worker->share);
     if (worker->share_images.kind != BTREMU_GL_SHARE_NONE) btremu_gl_share_destroy(&worker->share_images); /* its staging buffer goes with it */
     worker->staging_buffer = 0;
@@ -427,68 +461,89 @@ static inline int btremu_worker_share(struct BtrEmuRenderWorker *worker, unsigne
     int made = !(wanted && wanted[0] == '0') && btremu_gl_share_create(&worker->share);
     if (made && !btremu_gl_share_create(&worker->share_images)) memset(&worker->share_images, 0, sizeof(worker->share_images)); /* uploads fall back to the render thread */
     atomic_store_explicit(&worker->share_state, made ? 1 : -1, memory_order_release);
-    if (made) btremu_worker_submit(worker, BTREMU_WORKER_WARM, "", generation, 0); /* the driver's first bind of a context is slow: now, at the context's start, not at the first switch */
+    if (made) worker->warm_slot = btremu_worker_submit(worker, BTREMU_WORKER_WARM, "", generation, 0); /* the driver's first bind of a context is slow: now, at the context's start, not at the first switch */
     return made;
 }
 
-/* A job for KIND at PATH, or -1 when every slot is taken. No lock: the signal wakes a waiting thread. */
+/* A job for KIND at PATH, or -1 when every slot is taken. Zero locks: wakes parked workers only when needed. */
 static inline int btremu_worker_submit_sized(struct BtrEmuRenderWorker *worker, int kind, const char *path, unsigned long long generation, int lane, const int *sizes) {
     if (!path || !btremu_worker_start(worker) || (!path[0] && kind != BTREMU_WORKER_WARM)) return -1;
-    for (int index = 0; index < BTREMU_WORKER_JOBS; index++) {
-        struct BtrEmuWorkerJob *job = &worker->jobs[index];
-        if (atomic_load_explicit(&job->state, memory_order_acquire) != BTREMU_WORKER_FREE) continue;
-        job->kind = kind;
-        atomic_store_explicit(&job->generation, generation, memory_order_relaxed);
-        job->lane = lane;
-        snprintf(job->path, sizeof(job->path), "%s", path);
-        job->pixels = 0;
-        job->width = 0;
-        job->height = 0;
-        job->chain = 0;
-        job->milliseconds = 0.0;
-        for (int size = 0; size < 4; size++) job->sizes[size] = sizes ? sizes[size] : 0;
-        job->texture = 0;
-        job->program = 0;
-        if (kind == BTREMU_WORKER_IMAGE) atomic_fetch_add_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
-        if (kind != BTREMU_WORKER_IMAGE) atomic_fetch_add_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
-        atomic_store_explicit(&job->state, kind == BTREMU_WORKER_IMAGE ? BTREMU_WORKER_QUEUED_IMAGE : BTREMU_WORKER_QUEUED, memory_order_release);
-        pthread_cond_broadcast(&worker->wake);
-        return index;
+    btremu_worker_reap_warm(worker);
+    /* Find a free slot via AssetResidency's lock-free scan, initialize sidecar job payload, and publish via submit. */
+    int32_t candidate = BTRC_ASSET_RESIDENCY_INVALID_SLOT;
+    for (uint32_t index = 0u; index < worker->queue.capacity; index++) {
+        if (btrcAssetResidencyState(&worker->queue, (int32_t)index) == BTRC_ASSET_SLOT_FREE) {
+            candidate = (int32_t)index;
+            break;
+        }
     }
-    return -1;
+    if (candidate == BTRC_ASSET_RESIDENCY_INVALID_SLOT) return -1;
+    struct BtrEmuWorkerJob *job = &worker->jobs[candidate];
+    job->kind = kind;
+    job->lane = lane;
+    snprintf(job->path, sizeof(job->path), "%s", path);
+    job->chain = 0;
+    job->program = 0;
+    for (int size = 0; size < 4; size++) job->sizes[size] = sizes ? sizes[size] : 0;
+
+    BtrcAssetRequest req;
+    memset(&req, 0, sizeof(req));
+    req.key = (uint64_t)generation;
+    req.kind = (uint32_t)kind;
+    req.lane = kind == BTREMU_WORKER_IMAGE ? BTREMU_WORKER_LANE_IMAGE : BTREMU_WORKER_LANE_CHAIN;
+    req.priority = generation == 0ull ? 0 : 1; /* program link (generation 0) runs ahead of warm-up and switches */
+    req.userArg = (uint64_t)lane;
+    req.userData = (const void *)job;
+    int status = 0;
+    int32_t slotIndex = btrcAssetResidencySubmit(&worker->queue, &req, NULL, &status);
+    if (slotIndex == BTRC_ASSET_RESIDENCY_INVALID_SLOT) return -1;
+    if (slotIndex != candidate) {
+        /* Copy sidecar if another slot was picked (render thread is sole submitter so candidate always matches). */
+        worker->jobs[slotIndex] = *job;
+    }
+    if (status == BTRC_ASSET_SUBMIT_QUEUED_WAKE) {
+        pthread_cond_broadcast(&worker->wake);
+    }
+    return (int)slotIndex;
 }
 
 static inline int btremu_worker_submit(struct BtrEmuRenderWorker *worker, int kind, const char *path, unsigned long long generation, int lane) { return btremu_worker_submit_sized(worker, kind, path, generation, lane, (const int *)0); }
 
 static inline int btremu_worker_state(struct BtrEmuRenderWorker *worker, int index) {
     if (index < 0 || index >= BTREMU_WORKER_JOBS) return BTREMU_WORKER_FAILED;
-    int state = atomic_load_explicit(&worker->jobs[index].state, memory_order_acquire);
-    if (state == BTREMU_WORKER_QUEUED_IMAGE) return BTREMU_WORKER_QUEUED;
-    return state == BTREMU_WORKER_DECODED ? BTREMU_WORKER_DONE : state;
+    uint32_t state = btrcAssetResidencyState(&worker->queue, index);
+    if (state == BTRC_ASSET_SLOT_FREE) return BTREMU_WORKER_FREE;
+    if (state == BTRC_ASSET_SLOT_QUEUED) return BTREMU_WORKER_QUEUED;
+    if (state == BTRC_ASSET_SLOT_RUNNING) return BTREMU_WORKER_RUNNING;
+    if (state == BTRC_ASSET_SLOT_READY || state == BTRC_ASSET_SLOT_UPLOADING || state == BTRC_ASSET_SLOT_RESIDENT) return BTREMU_WORKER_DONE;
+    return BTREMU_WORKER_FAILED;
 }
 
 static inline struct BtrEmuWorkerJob *btremu_worker_job(struct BtrEmuRenderWorker *worker, int index) { return index >= 0 && index < BTREMU_WORKER_JOBS ? &worker->jobs[index] : (struct BtrEmuWorkerJob *)0; }
 
-static inline int btremu_worker_cancel_queued(struct BtrEmuRenderWorker *worker, struct BtrEmuWorkerJob *job, int state) {
-    if (state != BTREMU_WORKER_QUEUED && state != BTREMU_WORKER_QUEUED_IMAGE) return 0;
-    if (!atomic_compare_exchange_strong(&job->state, &state, BTREMU_WORKER_FREE)) return 0;
-    if (state == BTREMU_WORKER_QUEUED_IMAGE) atomic_fetch_sub_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
-    else atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
-    return 1;
+static inline int btremu_worker_cancel_queued(struct BtrEmuRenderWorker *worker, int index) {
+    if (index < 0 || index >= BTREMU_WORKER_JOBS) return 1;
+    return btrcAssetResidencyCancel(&worker->queue, index) ? 1 : 0;
 }
 
 /* The slot back, with its pixels: a finished chain the caller did not take is the caller's to free in a
  * context that adopted it (btremu_worker_discard_chain). A job still queued is dropped; a running one
- * finishes and is freed by the next call. 1 when the slot is free. */
+ * receives cancelRequested so it can abort and is freed by the next call. 1 when the slot is free. */
 static inline int btremu_worker_free(struct BtrEmuRenderWorker *worker, int index) {
-    struct BtrEmuWorkerJob *job = btremu_worker_job(worker, index);
-    if (!job) return 1;
-    int state = atomic_load_explicit(&job->state, memory_order_acquire);
-    if (state == BTREMU_WORKER_RUNNING) return 0;
-    if (state == BTREMU_WORKER_QUEUED || state == BTREMU_WORKER_QUEUED_IMAGE) return btremu_worker_cancel_queued(worker, job, state);
-    if (job->pixels) { stbi_image_free(job->pixels); job->pixels = 0; }
-    atomic_store_explicit(&job->state, BTREMU_WORKER_FREE, memory_order_release);
-    return 1;
+    if (index < 0 || index >= BTREMU_WORKER_JOBS) return 1;
+    uint32_t state = btrcAssetResidencyState(&worker->queue, index);
+    if (state == BTRC_ASSET_SLOT_RUNNING) {
+        btrcAssetResidencyCancel(&worker->queue, index);
+        return 0;
+    }
+    if (state == BTRC_ASSET_SLOT_QUEUED) return btrcAssetResidencyCancel(&worker->queue, index) ? 1 : 0;
+    if (worker->slots[index].result.pixels) {
+        btremu_image_free_pixels((unsigned char *)worker->slots[index].result.pixels);
+        worker->slots[index].result.pixels = NULL;
+    }
+    worker->jobs[index].chain = 0;
+    worker->jobs[index].program = 0;
+    return btrcAssetResidencyRelease(&worker->queue, index) ? 1 : 0;
 }
 
 /* A built chain nobody will draw: adopted in the current (render) context only to be freed there, so
@@ -523,27 +578,36 @@ static inline int btremu_render_worker_submit_program(const char *vertex, const 
 static inline unsigned int btremu_render_worker_program(int index) { struct BtrEmuWorkerJob *job = btremu_worker_job(&btremu_render_worker, index); return job ? job->program : 0u; }
 static inline int btremu_render_worker_state(int index) { return btremu_worker_state(&btremu_render_worker, index); }
 static inline int btremu_render_worker_free(int index) { return btremu_worker_free(&btremu_render_worker, index); }
-static inline int btremu_render_worker_cancel_queued(int index) {
-    struct BtrEmuWorkerJob *job = btremu_worker_job(&btremu_render_worker, index);
-    return !job || btremu_worker_cancel_queued(&btremu_render_worker, job, atomic_load_explicit(&job->state, memory_order_acquire));
-}
+static inline int btremu_render_worker_cancel_queued(int index) { return btremu_worker_cancel_queued(&btremu_render_worker, index); }
 static inline int btremu_render_worker_kind(int index) { struct BtrEmuWorkerJob *job = btremu_worker_job(&btremu_render_worker, index); return job ? job->kind : -1; }
-static inline int btremu_render_worker_width(int index) { struct BtrEmuWorkerJob *job = btremu_worker_job(&btremu_render_worker, index); return job ? job->width : 0; }
-static inline int btremu_render_worker_height(int index) { struct BtrEmuWorkerJob *job = btremu_worker_job(&btremu_render_worker, index); return job ? job->height : 0; }
-static inline double btremu_render_worker_milliseconds(int index) { struct BtrEmuWorkerJob *job = btremu_worker_job(&btremu_render_worker, index); return job ? job->milliseconds : 0.0; }
+static inline int btremu_render_worker_width(int index) { return (index >= 0 && index < BTREMU_WORKER_JOBS) ? (int)btremu_render_worker.slots[index].result.width : 0; }
+static inline int btremu_render_worker_height(int index) { return (index >= 0 && index < BTREMU_WORKER_JOBS) ? (int)btremu_render_worker.slots[index].result.height : 0; }
+static inline double btremu_render_worker_milliseconds(int index) { return (index >= 0 && index < BTREMU_WORKER_JOBS) ? btremu_render_worker.slots[index].result.elapsedMs : 0.0; }
 
-/* ROWS rows of a decoded image, from row FIRST: where glTexSubImage2D reads them. */
-static inline void *btremu_render_worker_rows(int index, int first) {
-    struct BtrEmuWorkerJob *job = btremu_worker_job(&btremu_render_worker, index);
-    return job && job->pixels ? (void *)(job->pixels + (size_t)first * (size_t)job->width * 4u) : (void *)0;
+/* Slices the next row-band via btrcAssetResidencyNextBand for budgeted render-thread upload. */
+static inline int btremu_render_worker_next_band(int index, long long budgetBytes, int *outY, int *outRows, long long *outBytes, int *outIsLast, void **outPixels) {
+    if (index < 0 || index >= BTREMU_WORKER_JOBS || budgetBytes < 1LL) return 0;
+    if (btrcAssetResidencyState(&btremu_render_worker.queue, index) == BTRC_ASSET_SLOT_READY) {
+        btrcAssetResidencyBeginUpload(&btremu_render_worker.queue, index);
+    }
+    BtrcAssetBand band;
+    memset(&band, 0, sizeof(band));
+    if (!btrcAssetResidencyNextBand(&btremu_render_worker.queue, index, (size_t)budgetBytes, &band)) return 0;
+    unsigned char *pixels = (unsigned char *)btremu_render_worker.slots[index].result.pixels;
+    if (!pixels) return 0;
+    if (outY) *outY = (int)band.y;
+    if (outRows) *outRows = (int)band.rows;
+    if (outBytes) *outBytes = (long long)band.byteCount;
+    if (outIsLast) *outIsLast = band.isLast ? 1 : 0;
+    if (outPixels) *outPixels = (void *)(pixels + band.byteOffset);
+    return 1;
 }
 
 /* An image the worker uploaded itself, handed over (0 when it left the pixels for the render thread). */
 static inline unsigned int btremu_render_worker_take_texture(int index) {
-    struct BtrEmuWorkerJob *job = btremu_worker_job(&btremu_render_worker, index);
-    if (!job) return 0;
-    unsigned int texture = job->texture;
-    job->texture = 0;
+    if (index < 0 || index >= BTREMU_WORKER_JOBS) return 0u;
+    unsigned int texture = (unsigned int)btremu_render_worker.slots[index].result.gpuHandle;
+    btremu_render_worker.slots[index].result.gpuHandle = 0u;
     return texture;
 }
 

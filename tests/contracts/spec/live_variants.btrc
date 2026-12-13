@@ -299,7 +299,7 @@ class LiveVariantSources {  // the GL-bound wiring the contracts cannot run: kep
 		contract.expect(reset > 0 && activate > reset && !renderer.substring(reset, activate - reset).contains("BtrEmuRenderer.live"), "live: a context reset keeps the live choice");
 		for name in ["renderer_config", "renderer_config_screen", "renderer_variants", "renderer_live_switch", "renderer_menu", "renderer_menu_raster", "renderer_placement", "variant_keys"] {
 			string text = LaunchSpecTools.source(fixture, "src/renderer/" + name + ".btrc");
-			bool plain = !text.isEmpty() && !text.contains("renderer_compositor.btrc") && !text.contains("renderer_gl_api.btrc") && !text.contains("librashader") && !text.contains("stb_image");
+			bool plain = !text.isEmpty() && !text.contains("renderer_compositor.btrc") && !text.contains("renderer_gl_api.btrc") && !text.contains("librashader") && !text.contains("ImageDecode.h") && !text.contains("AssetResidency.h");
 			contract.expect(plain, "live: src/renderer/" + name + ".btrc stays GL-free, so the contracts import it");
 		}
 	}

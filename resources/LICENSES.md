@@ -9,7 +9,6 @@ authors. A package pin records provenance, not permission to relicense it.
 
 | Material | Terms and retained notices |
 | --- | --- |
-| `src/renderer/stb_image.h` | Sean Barrett; dual MIT/Unlicense, full notices embedded in the file |
 | `resources/input/steam/icons` | Lucide contributors (ISC), Feather/Cole Bemis (MIT), plus original BTREmu controller drawings; `LICENSE.lucide.txt` and `PROVENANCE.md` accompany the icons |
 | Azahar patches | Citra/Azahar contributors; GPL-2.0-or-later; `resources/emulators/azahar/LICENSE.upstream` |
 | Dolphin patches | Dolphin contributors; patched MainWindow.cpp is GPL-2.0-or-later; upstream's mixed-license explanation and GPL text are in `resources/emulators/dolphin/LICENSE*` |
