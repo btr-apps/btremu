@@ -214,8 +214,6 @@ struct RendererGlResources {
 	struct RendererGlAtomicTarget underlay;  // the background and the layers under the screens, drawn once per look
 	unsigned long long underlay_key;  // what the underlay was drawn from (RendererUnderlay.key), 0 when never
 	int underlay_draws;  // times it was drawn, for SEMU_RENDER_DEBUG
-	int lane_chain_pending[2];  // a worker is building this lane's chain: draw it unfiltered meanwhile, never build here
-	int staging_images;  // a worker is loading the variant's images: they are not missing, only not here yet
 };
 
 SemuLibrashaderOpenGLChain? RendererShaderLane0;
@@ -816,14 +814,14 @@ class RendererShaderPasses {
 		}
 	}
 
-	class bool render(struct RendererGlApi* gl, struct RendererConfig* config, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererLaneGeometry* lane, int index, bool reflectionMips) {
+	class bool render(struct RendererGlApi* gl, struct RendererConfig* config, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererLaneGeometry* lane, int index, bool reflectionMips, bool staging) {
 		if (config->shaders_enabled == 0 || !RendererShaderPasses.presetAvailable(config)) { return false; }
 		char* preset = RendererConfiguration.lanePreset(config, index);
 		if (preset == null || preset[0] == 0) { return false; }
 		if (strcmp(resources->lane_shader_failed[index].value, preset) == 0) { return false; }
 		SemuLibrashaderOpenGLChain? active = RendererShaderPasses.lane(index);
-		if (active == null && resources->lane_chain_pending[index] != 0) { return false; }  // its chain builds on the worker: unfiltered until it swaps in
 		bool presetChanged = resources->lane_shader_presets[index].value[0] != 0 && strcmp(resources->lane_shader_presets[index].value, preset) != 0;
+		if (staging && (active == null || presetChanged)) { return false; }  // only swap publishes the worker's chain
 		bool dimensionsChanged = active != null && (resources->lane_shader_native_width[index] != lane->native_width || resources->lane_shader_native_height[index] != lane->native_height || resources->lane_shader_output_width[index] != lane->output_width || resources->lane_shader_output_height[index] != lane->output_height);
 		if (presetChanged) {  // keep the compiled chain across harmless viewport/aspect ticks when the preset is unchanged
 			RendererShaderPasses.resetLane(index, resources, frame->context_generation);
@@ -836,7 +834,7 @@ class RendererShaderPasses {
 			if (chain == null) { return false; }
 			long long compileStarted = RendererClock.milliseconds();
 			bool created = chain.create(preset, 330, false, false, false, true, true);  // librashader's disk cache on: a preset compiled once builds fast at the next switch or launch
-			if (created && getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: shader chain for %s built in %lld ms\n", preset, RendererClock.milliseconds() - compileStarted); }
+			if (created && getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: shader chain for %s built in %lld ms on frame %llu lane %d\n", preset, RendererClock.milliseconds() - compileStarted, frame->frame_id, index); }
 			if (!created) {
 				fprintf(stderr, "semu-renderer: shader chain failed for %s (failure %d, library %d); the game runs unfiltered\n", preset, chain.lastFailure(), chain.lastLibraryErrorCode());
 				chain.printLibraryError();
@@ -893,7 +891,7 @@ class RendererAssetContract {  // a missing asset degrades the frame and is logg
 		if (config->shaders_enabled != 0 && !RendererShaderPasses.presetAvailable(config)) {
 			RendererAssetContract.missing(resources, 0, "shader_preset_missing");
 		}
-		if (resources->staging_images != 0) { return; }  // loading on the worker, not missing
+		if (resources->variant_images == 0) { return; }  // the initial images have yet to arrive
 		if (config->bezels_enabled != 0 && variant->layout == SEMU_LAYOUT_FIXED) {
 			bool layered = variant->layer_count > 0 && variant->canvas_width > 0;
 			if (!layered && (variant->art.value[0] == 0 || resources->art_loaded[selected] == 0)) {
@@ -1043,7 +1041,7 @@ class RendererCompositor {
 		RendererCompositor.set4(gl, index == 0 ? resources->uniform_surround : resources->uniform_surround2, look ? screen->surround_r : 0.0f, look ? screen->surround_g : 0.0f, look ? screen->surround_b : 0.0f, 1.0f);
 	}
 
-	class int game(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererConfig* config, struct SemuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry) {
+	class int game(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererConfig* config, struct SemuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, bool staging) {
 		int filtered[2] = {0, 0};
 		RendererGlErrors.clear(gl);  // the frame's errors start here: one more check at the end covers every step
 		resources->shader_actual = 0;
@@ -1058,7 +1056,7 @@ class RendererCompositor {
 				return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "surface_extract_failed");
 			}
 			RendererPhases.mark(2);
-			if (shaderRequested && RendererShaderPasses.render(gl, config, resources, frame, &geometry->lanes[index], index, reflectionMips)) { filtered[index] = 1; }  // a failed chain leaves this lane unfiltered, never the frame bare
+			if (shaderRequested && RendererShaderPasses.render(gl, config, resources, frame, &geometry->lanes[index], index, reflectionMips, staging)) { filtered[index] = 1; }  // a failed chain leaves this lane unfiltered, never the frame bare
 		}
 		resources->shader_actual = filtered[0] != 0 ? 1 : 0;
 		RendererPhases.mark(3);

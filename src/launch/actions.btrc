@@ -144,14 +144,24 @@ class SemuActionExecutor {  // execution of one action id (SemuActions is the re
 		}
 		string native = SemuActionExecutor.nativeChordFor(launch, action);
 		string route = SemuActionRouter.routeFor(action, launch.retroarchPort > 0, fromKeyboard, !native.isEmpty());
+		bool stateRequest = action == "state.save" || action == "state.load";
+		if (action == "state.save") { launch.saveReceipt.request(launch.rom, SemuSupervisorRuntime.slot, SemuClock.milliseconds()); }
+		bool delivered = true;
 		if (route.startsWith("udp:")) {
 			string command = route.substring(4, route.length - 4);
-			SemuCommandPort.send(launch.retroarchPort, SemuActionRouter.retroarchMessage(command, launch.firstSlot + SemuSupervisorRuntime.slot));
+			delivered = SemuCommandPort.send(launch.retroarchPort, SemuActionRouter.retroarchMessage(command, launch.firstSlot + SemuSupervisorRuntime.slot));
 		} else if (route == "inject") {
 			Vector<int> codes = SemuKeyNames.chord(native.isEmpty() ? SemuActionExecutor.chordFor(launch, action) : native);
-			if (!SemuVirtualKeyboard.type(codes) && getenv("SEMU_RENDER_DEBUG") != null) {
-				Console.error("semu: could not type the chord for " + action + " (no XTest or /dev/uinput access?)");
+			delivered = SemuVirtualKeyboard.type(codes);
+		}
+		if (!delivered && getenv("SEMU_RENDER_DEBUG") != null) { Console.error("semu: could not send " + action); }
+		if (stateRequest) {
+			if (!delivered) {
+				if (action == "state.save") { launch.saveReceipt.expected = ""; }
+				return;
 			}
+			SemuActionJournal.appendWith(launch, SemuActionRouter.journalCode(action), SemuSupervisorRuntime.slot, SemuActions.stateRequested());
+			return;
 		}
 		if (action == "state.next") { SemuSupervisorRuntime.slot = SemuSlotCounter.step(SemuSupervisorRuntime.slot, launch.stateSlots, 1); }  // wraps as the emulator does
 		if (action == "state.prev") { SemuSupervisorRuntime.slot = SemuSlotCounter.step(SemuSupervisorRuntime.slot, launch.stateSlots, -1); }

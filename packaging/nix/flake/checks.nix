@@ -13,15 +13,16 @@ forAllSystems (system:
         root = repositoryRoot;
         fileset = lib.fileset.unions [ ../../../btrc.toml ../../../btrc.lock ../../../input_codes_abi.h ../../../Makefile ../../../PLAN.md ../../../README.md ../../../.github ../../../src ../../../tests ../../../config ../../../ui ../../../packaging ];  # the specs read the plan's Status block, the publishing workflows and README, the ES-DE patch and package, the Deck scripts' plan and display rule, the adaptive .ui.toml manifests, and the integration and visual harnesses' own text
       };
-      nativeBuildInputs = [ packages.btrcpy ];
+      nativeBuildInputs = [ packages.btrcpy packages.btrc-native-plan ];
       SEMU_BEZEL_TREE = "${packages.bezel-tree}/share/semu/bezel/shaders";  # the placement and layer contracts run from pinned inputs
       dontConfigure = true;
       buildPhase = ''
         export HOME="$TMPDIR"  # btrcpy writes its cache under $HOME
         mkdir -p build
         ln -s ${steamPackage} build/steam-cli  # where btrc.toml names the Steam package
-        btrcpy tests/contracts/main.btrc -o contracts.c --strict-imports --no-cache
-        $CC contracts.c -std=c11 -O1 -Isrc/launch -Isrc/renderer -o contracts -lm
+        btrcpy tests/contracts/main.btrc -o contracts.c --strict-imports --no-cache --emit-link-plan contracts.link.json
+        btrc-native-plan --plan contracts.link.json --generated-c contracts.c --output contracts \
+          --cc ${pkgs.stdenv.cc}/bin/cc --optimization 1
       '';
       installPhase = ''
         export HOME="$TMPDIR/home"
@@ -93,7 +94,7 @@ forAllSystems (system:
     # Real cores booting freely licensed test programs (tests/integration/test_roms.json), one derivation
     # for each: they run side by side, each in its sandbox with a network of its own (RetroArch's command
     # port is the same number in all of them), and a core that fails is named and built again alone.
-    realCores = let
+    coreChecks = let
       manifest = lib.importJSON (repositoryRoot + "/tests/integration/test_roms.json");
       coreFile = core: "${coreFlakes.${core}.packages.${system}.default}/lib/retroarch/cores/${core}_libretro.so";
       romFile = rom: if (rom.archive or null) == "zip"
@@ -103,8 +104,8 @@ forAllSystems (system:
       # them). They are saved on x86_64, which is what the machines that hold real states are.
       previousState = rom: let kept = repositoryRoot + "/tests/integration/states/${rom.system}-${rom.core}.state";
         in lib.optionalString (system == "x86_64-linux" && builtins.pathExists kept) "${kept}";
-      realCore = rom: pkgs.stdenv.mkDerivation {
-        name = "semu-real-core-${rom.system}-${rom.core}";
+      realCore = indexed: rom: pkgs.stdenv.mkDerivation {
+        name = if indexed then "semu-library-launch" else "semu-real-core-${rom.system}-${rom.core}";
         src = lib.fileset.toSource { root = repositoryRoot; fileset = ../../../tests/integration/real-cores.sh; };
         nativeBuildInputs = [ pkgs.xvfb-run pkgs.socat pkgs.jq pkgs.imagemagick pkgs.mesa pkgs.findutils ];
         dontConfigure = true;
@@ -120,10 +121,15 @@ forAllSystems (system:
           export LD_LIBRARY_PATH="${pkgs.mesa}/lib"
           mkdir -p "$out"
           export STATE_OUT="$out/state" PREVIOUS_STATE="${previousState rom}"
-          xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24" sh tests/integration/real-cores.sh | tee "$out/log"
+          ${lib.optionalString indexed ''export LIBRARY_EVIDENCE="$out"''}
+          export BTRC_GUI_BACKGROUND=1 BTRC_UI_WATCHDOG_FAIL=1 MTL_DEBUG_LAYER=1
+          timeout 89s xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24" sh tests/integration/real-cores.sh | tee "$out/log"
         '';
       };
-    in pkgs.linkFarm "semu-real-cores" (map (rom: { name = "${rom.system}-${rom.core}"; path = realCore rom; }) manifest.roms);
+    in {
+      all = pkgs.linkFarm "semu-real-cores" (map (rom: { name = "${rom.system}-${rom.core}"; path = realCore false rom; }) manifest.roms);
+      library = realCore true (lib.findFirst (rom: rom.system == "snes" && rom.core == "snes9x") (throw "Missing SNES library fixture") manifest.roms);
+    };
     installer = pkgs.stdenv.mkDerivation {
       name = "semu-installer-contract";
       src = lib.fileset.toSource {
@@ -190,7 +196,8 @@ forAllSystems (system:
     inherit installer;
     platform-matrix = platformMatrix;
     launch-systems = launchSystems;
-    real-cores = realCores;
+    real-cores = coreChecks.all;
+    library-launch = coreChecks.library;
     synthetic-core = syntheticCore;
     retroarch-headless = retroarchHeadless;
     semu = packages.semu;

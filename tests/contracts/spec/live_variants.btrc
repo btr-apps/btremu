@@ -198,6 +198,12 @@ class LiveVariantMenuSpec {  // the journal's selects and states as the post-UI 
 		LiveVariantTools.fill(&next, SemuActions.stateNext(), 4, now, 8ULL);
 		RendererMenuModel.apply(state, &next, now);
 		contract.expect(strcmp(state->toast, "SLOT 4") == 0, "live: Next Slot toasts the new slot");
+		save.reserved = SemuActions.stateWritten();
+		RendererMenuModel.apply(state, &save, now);
+		contract.expect(strcmp(state->toast, "STATE SAVED: SLOT 3") == 0 && state->slot == 4, "a completed save leaves a newer slot selection alone");
+		save.reserved = SemuActions.stateRequested();
+		RendererMenuModel.apply(state, &save, now);
+		contract.expect(strcmp(state->toast, "SAVE REQUESTED: SLOT 3") == 0, "dispatching a save only acknowledges the request");
 		struct SemuActionRecord screenshot;
 		LiveVariantTools.fill(&screenshot, SemuActions.screenshot(), 0, now, 9ULL);
 		RendererMenuModel.apply(state, &screenshot, now);

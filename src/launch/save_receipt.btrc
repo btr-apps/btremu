@@ -1,0 +1,108 @@
+import Library.System.FileSystem;
+import Library.System.FileSystem.FileWatcher;
+
+// Observe the declared stem.state[slot] convention. Unrecognized formats remain requests.
+class SemuSaveReceipt {
+	public string directory;
+	public string core;
+	public FileWatcher? watcher;
+	public string expected;
+	public string changed;
+	public int slot;
+	private string folder;
+	private long long previousSize;
+	private long long previousTime;
+	private long long deadline;
+	private long long stableAt;
+	private long long size;
+	private long long modified;
+
+	public SemuSaveReceipt() {
+		self.directory = "";
+		self.core = "";
+		self.watcher = null;
+		self.expected = "";
+		self.changed = "";
+		self.slot = 0;
+		self.folder = "";
+		self.previousSize = -1LL;
+		self.previousTime = -1LL;
+		self.deadline = 0LL;
+		self.stableAt = 0LL;
+		self.size = 0LL;
+		self.modified = 0LL;
+	}
+
+	public void begin() {
+		if (self.directory.isEmpty() || !FileWatcher.supported() || !FileSystem.isDir(self.directory)) { return; }
+		self.folder = self.directory;
+		if (!self.core.isEmpty()) {
+			self.folder = "";
+			for entry in FileSystem.listDir(self.directory) {
+				if (entry.toLower() == self.core.toLower()) { self.folder = PathTools.join(self.directory, entry); break; }
+			}
+		}
+		try {
+			self.watcher = FileWatcher.open(self.directory, 25);
+		} catch (string error) {
+			self.watcher = null;
+		}
+	}
+
+	public void request(string rom, int slot, long long now) {
+		if (self.watcher == null) { return; }
+		FileWatcher watcher = self.watcher;
+		watcher.poll(0);  // discard changes from before the command
+		string file = PathTools.basename(rom);
+		int dot = file.lastIndexOf(".");
+		string stem = dot > 0 ? file.substring(0, dot) : file;
+		self.expected = stem + ".state" + (slot == 0 ? "" : Strings.fromInt(slot));
+		self.previousSize = -1LL;
+		self.previousTime = -1LL;
+		if (!self.folder.isEmpty()) {
+			FileStatus previous = FileSystem.stat(PathTools.join(self.folder, self.expected));
+			if (previous.isFile()) {
+				self.previousSize = previous.size;
+				self.previousTime = previous.mtimeSeconds;
+			}
+		}
+		self.changed = "";
+		self.slot = slot;
+		self.deadline = now + 5000LL;
+	}
+
+	public bool written(long long now) {
+		if (self.expected.isEmpty() || self.watcher == null) { return false; }
+		if (now >= self.deadline) { self.expected = ""; return false; }
+		FileWatcher watcher = self.watcher;
+		for event in watcher.poll(0) {
+			if (event.isDirectory || PathTools.basename(event.path) != self.expected) { continue; }
+			if (!self.core.isEmpty() && PathTools.basename(PathTools.dirname(event.path)).toLower() != self.core.toLower()) { continue; }
+			FileStatus updated = FileSystem.stat(event.path);
+			if (updated.size == self.previousSize && updated.mtimeSeconds == self.previousTime) { continue; }
+			self.folder = PathTools.dirname(event.path);
+			self.changed = event.path;
+			self.size = updated.size;
+			self.modified = updated.mtimeSeconds;
+			self.stableAt = now + 100LL;
+		}
+		if (self.changed.isEmpty() || now < self.stableAt) { return false; }
+		FileStatus status = FileSystem.stat(self.changed);
+		if (!status.isFile() || status.size <= 0LL) { self.changed = ""; return false; }
+		if (status.size == self.previousSize && status.mtimeSeconds == self.previousTime) { self.changed = ""; return false; }
+		if (status.size != self.size || status.mtimeSeconds != self.modified) {
+			self.size = status.size;
+			self.modified = status.mtimeSeconds;
+			self.stableAt = now + 100LL;
+			return false;
+		}
+		self.expected = "";
+		return true;
+	}
+
+	public void close() {
+		if (self.watcher != null) { self.watcher.close(); }
+		self.watcher = null;
+		self.expected = "";
+	}
+}

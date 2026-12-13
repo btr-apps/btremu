@@ -11,6 +11,9 @@ Steam = { path = "build/steam-cli" }
 [[native.include-directories]]
 path = "src/launch"
 
+[[native.include-directories]]
+path = "src/renderer"
+
 # The kernel input codes are macros, so every module that names one declares
 # the binding here.
 

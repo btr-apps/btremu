@@ -17,6 +17,7 @@ import ./player_set.btrc;
 import ./playlist.btrc;
 import ./links.btrc;
 import ./seeds.btrc;
+import ./save_receipt.btrc;
 
 class SemuLaunchPlan {
 	public Vector<string> argv;
@@ -45,6 +46,7 @@ class SemuLaunchPlan {
 	public Vector<string> nativeChords;  // "action=Shift+F1": the emulator's own key, not Semu's chord
 	public int stateSlots;  // save_states.slots: 0 none, 1 fixed, more wrap
 	public int firstSlot;  // the number the emulator shows for Semu's first slot
+	public SemuSaveReceipt saveReceipt;
 	public int pineSlot;  // save_states.pine_slot: PCSX2's PINE socket number, 0 without one
 	public bool menuDrawn;  // a compositor draws the Semu menu over this emulator
 	public int retroarchPort;
@@ -84,6 +86,7 @@ class SemuLaunchPlan {
 		self.nativeChords = [];
 		self.stateSlots = 0;
 		self.firstSlot = 0;
+		self.saveReceipt = SemuSaveReceipt();
 		self.pineSlot = 0;
 		self.menuDrawn = true;
 		self.retroarchPort = 0;
@@ -245,6 +248,10 @@ class SemuLauncher {
 
 	class void inputContracts(SemuLaunchPlan launch, SemuPlan plan, JSONValue platform, string stateRoot, SemuEmulator emulator) {  // what the supervisor mirrors from config/input
 		launch.stateDir = stateRoot;
+		if (SemuJson.textAt(emulator.definition, "save_states.file_pattern") == "{stem}.state{slot_suffix}") {
+			launch.saveReceipt.directory = PathTools.join(plan.path("states"), launch.emulator);
+			launch.saveReceipt.core = launch.core;
+		}
 		launch.semuHome = plan.semuHome;
 		launch.emulatorActions = emulator.actions;
 		launch.nativeChords = SemuLauncher.nativeChords(emulator);

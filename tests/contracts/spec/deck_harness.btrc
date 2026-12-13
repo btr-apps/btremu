@@ -2,6 +2,7 @@
 // the injector's display rule, which never lets it type into a display it has not proven private.
 
 import Library.System.FileSystem;
+import Library.System.FileSystem.FileSystemHandles;
 import Library.System.Process;
 
 #include <stdio.h>
@@ -185,14 +186,24 @@ class DeckHarnessDisplays {  // inject.sh --choose: two displays of the case's o
 
 	class void run(Contract contract, Fixture fixture) {
 		string script = PathTools.join(fixture.project, "tests/deck/inject.sh");
-		string sockets = PathTools.join(fixture.scratch, "x11");
-		string owners = PathTools.join(fixture.scratch, "x11-owner");
+		// Nix can give TMPDIR a prefix longer than sockaddr_un.sun_path.
+		string root = TemporaryDirectory.reserveDirIn("/tmp", "semu-x11");
+		try {
+			DeckHarnessDisplays.checkSockets(contract, fixture, script, root);
+		} finally {
+			FileSystem.removeRecursive(root);
+		}
+	}
+
+	class void checkSockets(Contract contract, Fixture fixture, string script, string root) {
+		string sockets = PathTools.join(root, "x11");
+		string owners = PathTools.join(root, "x11-owner");
 		FileSystem.mkdirp(sockets);
 		FileSystem.mkdirp(owners);
 		bool made = DeckHarnessSockets.create(PathTools.join(sockets, "X2")) && DeckHarnessSockets.create(PathTools.join(sockets, "X3"));
 		for number in ["X1", "X2", "X3"] { made = DeckHarnessSockets.create(PathTools.join(owners, number)) && made; }
 		FileSystem.writeText(PathTools.join(sockets, "X4"), "");  // a plain file is no display
-		contract.expect(made, "socket fixtures are bound in " + fixture.scratch);
+		contract.expect(made, "socket fixtures are bound in " + root);
 		string mountinfo = PathTools.join(fixture.scratch, "mountinfo");
 		FileSystem.writeText(mountinfo, "22 1 0:21 / /proc rw,nosuid - proc proc rw\n36 25 0:44 / " + sockets + " rw,nosuid,nodev,relatime shared:5 - tmpfs tmpfs rw,uid=1000\n37 25 0:45 / " + owners + " rw - tmpfs tmpfs rw\n");
 		string disk = PathTools.join(fixture.scratch, "mountinfo-disk");

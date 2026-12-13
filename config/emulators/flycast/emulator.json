@@ -164,6 +164,7 @@
     "content": "What Flycast 5aa091fd opens: the chd, gdi, cdi and cue disc drivers (core/imgread/common.cpp:19-26), .elf through the HLE BIOS (core/emulator.cpp:609), and .zip/.7z/.bin/.dat/.lst as NAOMI or Atomiswave carts (core/emulator.cpp:554-557). No .m3u: Semu opens playlists for it (playlist.open first_entry)."
   },
   "save_states": {
+    "file_pattern": "{stem}.state{slot_suffix}",
     "slots": 10,
     "first_slot": 1,
     "doc": "Flycast cycles ten slots and wraps both ways, showing slot + 1 (core/ui/gui.cpp:518-522, 1620-1624 at 5aa091f); emu.cfg starts each launch on slot 0."

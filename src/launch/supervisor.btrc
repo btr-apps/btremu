@@ -10,6 +10,7 @@ import Library.System.Terminal.Console;
 #include <sys/types.h>
 #include <unistd.h>
 #include "semu_evdev.h"
+import ../renderer/action_abi.btrc;
 import ./input_state.btrc;
 import ./input_filters.btrc;
 import ./actions.btrc;
@@ -368,6 +369,7 @@ class SemuSupervisor {  // one action vocabulary for every emulator, until exit 
 
 	class int run(int child, SemuLaunchPlan launch) {  // waits for exit, the quit chord, or a quit action
 		SemuSupervisor.begin(launch);
+		launch.saveReceipt.begin();
 		SemuSupervisorRuntime.child_pid = child;
 		int exitCode = 0;
 		bool exited = false;
@@ -389,6 +391,9 @@ class SemuSupervisor {  // one action vocabulary for every emulator, until exit 
 				break;
 			}
 			long long loopNow = SemuClock.milliseconds();
+			if (launch.saveReceipt.written(loopNow)) {
+				SemuActionJournal.appendWith(launch, SemuActions.stateSave(), launch.saveReceipt.slot, SemuActions.stateWritten());
+			}
 			if (loopNow - SemuSupervisorRuntime.last_rescan_ms >= (long long)SEMU_SUPERVISOR_RESCAN_MS) {
 				SemuSupervisorRuntime.last_rescan_ms = loopNow;
 				if (SemuSupervisorRuntime.device_watch <= 0) { SemuInputDevices.scan(launch); }  // no watch: the timed scan stands in
@@ -407,6 +412,7 @@ class SemuSupervisor {  // one action vocabulary for every emulator, until exit 
 			}
 		}
 		SemuProcessGroup.reapGroup(child);
+		launch.saveReceipt.close();
 		SemuSupervisor.end();
 		return exitCode;
 	}

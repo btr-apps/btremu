@@ -181,6 +181,7 @@ class SemuAdaptiveUiVerification {
 
 		UITemplateBindings bindings = adaptiveUi.buildBindings();
 		IUIAction? toggleAction = bindings.action("quick_menu.toggle");
+		self.expect(bindings.stringListCell("library.gallery") != null, "the gallery and its gestures share the layout binding");
 		IUIAction? saveAction = bindings.action("state.save");
 		self.expect(toggleAction != null && saveAction != null, "declarative actions bind cleanly");
 		if (toggleAction != null) { toggleAction.invoke(); }

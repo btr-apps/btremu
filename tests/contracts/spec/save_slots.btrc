@@ -1,7 +1,9 @@
 // Save slot and menu pause spec: Semu's slot is the emulator's slot and wraps the way it wraps,
 // RetroArch saves name it, and the menu pauses only emulators seen to keep drawing while paused.
 
+import Library.Core.Time.Timer;
 import Library.System.FileSystem;
+import Library.System.FileSystem.FileWatcher;
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -14,6 +16,7 @@ import ../../../src/lib/json.btrc;
 import ../../../src/lib/paths.btrc;
 import ../../../src/model.btrc;
 import ../../../src/launch/plan.btrc;
+import ../../../src/launch/save_receipt.btrc;
 import ../../../src/launch/actions.btrc;
 import ../../../src/launch/input_filters.btrc;
 import ../../../src/launch/supervisor.btrc;
@@ -80,6 +83,7 @@ class SaveSlotDeclarations {  // each emulator's slots, as its pinned source cyc
 		contract.contains(ppsspp, "StateSlot = 0\nSaveStateSlotCount = 5\n", "ppsspp starts on slot 0 of 5, as Semu declares");
 		contract.contains(fixture.profile("flycast", "config/flycast/emu.cfg"), "Dreamcast.AutoLoadState = no\nDreamcast.AutoSaveState = no\nDreamcast.SavestateSlot = 0\n", "flycast starts each launch on its first slot ([config] Dreamcast.SavestateSlot, the key Flycast reads)");
 		SemuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
+		contract.expect(launch.saveReceipt.directory == PathTools.join(fixture.plan.path("states"), "retroarch") && launch.saveReceipt.core == launch.core, "the declared state filename enables the watcher for this core");
 		contract.expect(launch.stateSlots == 10 && launch.firstSlot == 0 && launch.environment.contains("SEMU_MENU_SLOTS=10") && launch.environment.contains("SEMU_MENU_FIRST_SLOT=0"), "the launch carries RetroArch's slots to the supervisor and the renderer");
 	}
 }
@@ -113,7 +117,42 @@ class SaveSlotCounter {  // Semu's counter wraps both ways; RetroArch saves and 
 		SemuActionExecutor.execute(retroarch, "state.load", SEMU_SOURCE_KEYBOARD);
 		contract.expect(SaveSlotPort.received(handle, "LOAD_STATE_SLOT 9"), "a keyboard load goes over the command port with the slot too");
 		close(handle);
+		int delivered = InputDeliveryTools.records(saves);
+		retroarch.retroarchPort = 65536;
+		SemuActionExecutor.toEmulator(retroarch, "state.save", false);
+		SemuActionExecutor.toEmulator(retroarch, "state.load", true);
+		contract.expect(InputDeliveryTools.records(saves) == delivered, "an invalid command port never reports a save or load");
 		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+	}
+}
+
+class SaveSlotReceipt {
+	class void run(Contract contract, Fixture fixture) {
+		if (!FileWatcher.supported()) { return; }
+		SemuSaveReceipt receipt = SemuSaveReceipt();
+		receipt.directory = PathTools.join(fixture.scratch, "slots/observed");
+		receipt.core = "snes9x";
+		string directory = PathTools.join(receipt.directory, "Snes9x");
+		FileSystem.mkdirp(directory);
+		string path = PathTools.join(directory, "Test.state3");
+		FileSystem.writeText(path, "existing");
+		receipt.begin();
+		long long now = MonotonicClock.milliseconds();
+		receipt.request("Test.sfc", 3, now);
+		FileSystem.writeText(PathTools.join(directory, "Test.state3.png"), "thumbnail");
+		FileSystem.writeText(PathTools.join(directory, "Test.state2"), "different slot");
+		FileSystem.writeText(PathTools.join(receipt.directory, "Test.state3"), "different core");
+		contract.expect(!receipt.written(now) && receipt.changed.isEmpty(), "an old save, thumbnail and other slots do not confirm a write");
+		FileSystem.writeText(path, "changed slot bytes");
+		bool observed = false;
+		for (int step = 0; step < 80 && !observed; step++) {
+			Timer.sleepMillis(20);
+			observed = receipt.written(MonotonicClock.milliseconds());
+		}
+		contract.expect(observed && receipt.slot == 3 && !receipt.written(MonotonicClock.milliseconds()), "a stable state file confirms its own slot once");
+		receipt.request("Test.sfc", 0, now);
+		contract.expect(receipt.expected == "Test.state" && !receipt.written(now + 5001LL) && receipt.expected.isEmpty(), "slot zero has no suffix and an unanswered request expires");
+		receipt.close();
 	}
 }
 
@@ -177,6 +216,7 @@ class SaveSlotSpecContract {
 		Fixture fixture = Fixture("linux-desktop");
 		SaveSlotDeclarations.run(contract, fixture);
 		SaveSlotCounter.run(contract, fixture);
+		SaveSlotReceipt.run(contract, fixture);
 		SaveSlotNative.run(contract);
 		SaveSlotMenu.run(contract, fixture);
 		SaveSlotLabel.run(contract);

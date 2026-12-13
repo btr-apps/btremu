@@ -3,6 +3,54 @@ import Library.System.FileSystem;
 import ./json.btrc;
 import ./paths.btrc;
 
+class SemuSettingsChange {
+	private string home;
+	private string stateRoot;
+	private string file;
+	private string history;
+	private bool existed;
+	private string before;
+
+	public SemuSettingsChange(string home, string stateRoot, string target) {
+		self.home = home;
+		self.stateRoot = stateRoot;
+		self.file = PathTools.join(home, "semu.json");
+		self.history = PathTools.join(stateRoot, "settings-undo-" + target + ".json");
+		self.existed = FileSystem.isFile(self.file);
+		self.before = self.existed && !FileSystem.isSymlink(self.file) ? FileSystem.readText(self.file) : "";
+	}
+
+	public bool remember() {
+		if (!SemuPaths.ownedPlace(self.stateRoot, self.history) || FileSystem.isSymlink(self.history)) { return false; }
+		bool exists = FileSystem.isFile(self.file);
+		string after = exists ? FileSystem.readText(self.file) : "";
+		if (self.existed == exists && self.before == after) { return true; }
+		JSONValue record = JSONValue.makeObject();
+		record.set("home", JSONValue.makeString(self.home));
+		record.set("existed", JSONValue.makeBool(self.existed));
+		record.set("before", JSONValue.makeString(self.before));
+		record.set("exists", JSONValue.makeBool(exists));
+		record.set("after", JSONValue.makeString(after));
+		return SemuPaths.prepareDirectory(self.stateRoot) && FileSystem.writeAtomicPrivate(self.history, record.stringify());
+	}
+
+	public bool undo() {
+		if (!SemuPaths.ownedPlace(self.home, self.file) || FileSystem.isSymlink(self.file) || FileSystem.isDir(self.file)) { return false; }
+		if (!SemuPaths.ownedPlace(self.stateRoot, self.history) || FileSystem.isSymlink(self.history) || !FileSystem.isFile(self.history)) { return false; }
+		JSONValue record = SemuJson.readFile(self.history);
+		if (!record.isObject() || SemuJson.textAt(record, "home") != self.home) { return false; }
+		if (!SemuJson.get(record, "existed").isBool() || !SemuJson.get(record, "exists").isBool()
+			|| !SemuJson.get(record, "before").isString() || !SemuJson.get(record, "after").isString()) { return false; }
+		if (FileSystem.isFile(self.file) != SemuJson.boolAt(record, "exists", false)) { return false; }
+		if (FileSystem.isFile(self.file) && FileSystem.readText(self.file) != SemuJson.textAt(record, "after")) { return false; }
+		if (SemuJson.boolAt(record, "existed", false)) {
+			if (!SemuPaths.prepareDirectory(self.home) || !FileSystem.writeAtomicPrivate(self.file, SemuJson.textAt(record, "before"))) { return false; }
+		} else if (!SemuPaths.removeFile(self.file)) { return false; }
+		SemuPaths.removeFile(self.history);
+		return true;
+	}
+}
+
 class SemuSettingsStore {  // $SEMU_HOME/semu.json: the one user-owned settings file
 	class JSONValue withPath(JSONValue root, Vector<string> path, int index, JSONValue value) {  // immutable deep set
 		JSONValue result = JSONValue.makeObject();

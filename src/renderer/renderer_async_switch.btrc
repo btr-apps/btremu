@@ -132,7 +132,7 @@ class RendererStagedImages {
 class RendererAsyncSwitch {
 	class void orphan(int job, unsigned long long contextGeneration) {  // a job nobody will use: its slot comes back once its thread is done
 		if (job < 0) { return; }
-		if ((int)semu_render_worker_free(job) != 0) { return; }
+		if ((int)semu_render_worker_cancel_queued(job) != 0) { return; }  // completed jobs still own their GL objects
 		if (RendererStaged.orphan_count >= SEMU_STAGED_ORPHANS) { return; }  // thirty-two drops in flight: the slot stays taken
 		RendererStaged.orphans[RendererStaged.orphan_count] = job;
 		RendererStaged.orphan_contexts[RendererStaged.orphan_count] = contextGeneration;
@@ -194,10 +194,7 @@ class RendererAsyncSwitch {
 		struct RendererConfig* next = &RendererStaged.next;
 		RendererConfiguration.select(next, frame);
 		RendererStaged.variant = next->active_variant;
-		RendererStaged.images = imagesChanged;
-		resources->lane_chain_pending[0] = 0;
-		resources->lane_chain_pending[1] = 0;
-		resources->staging_images = 0;
+		RendererStaged.images = resources->variant_images == 0 ? 1 : imagesChanged;  // a select may replace the first load
 		int laneCount = geometry->lane_count > 0 ? geometry->lane_count : (frame->surface_count > 1 ? 2 : 1);
 		struct RendererVariantConfig* variant = &next->variants[RendererStaged.variant];
 		for (int slot = 0; slot < SEMU_STAGED_IMAGES; slot++) {
@@ -206,10 +203,9 @@ class RendererAsyncSwitch {
 			image->job = -1;
 			image->state = 1;
 			char* path = RendererStagedImages.path(variant, slot);
-			if (imagesChanged == 0 || next->bezels_enabled == 0 || path == null || path[0] == 0) { continue; }
+			if (RendererStaged.images == 0 || next->bezels_enabled == 0 || path == null || path[0] == 0) { continue; }
 			image->job = (int)semu_render_worker_submit((int)SEMU_WORKER_IMAGE, path, RendererStaged.generation, slot);
 			image->state = image->job >= 0 ? 0 : -2;  // -2: no worker, decoded at the swap like before
-			if (image->job >= 0) { resources->staging_images = 1; }
 		}
 		bool shared = (int)semu_render_worker_shared() != 0;
 		for (int lane = 0; lane < 2; lane++) {
@@ -222,36 +218,32 @@ class RendererAsyncSwitch {
 			if (strcmp(resources->lane_shader_presets[lane].value, preset) == 0 && RendererShaderPasses.lane(lane) != null) { continue; }  // the chain drawing now is the one wanted
 			if (strcmp(resources->lane_shader_failed[lane].value, preset) == 0) { continue; }
 			snprintf(RendererStaged.chain_presets[lane].value, 4096, "%s", preset);
-			resources->lane_chain_pending[lane] = 1;
 			RendererStaged.chain_state[lane] = 3;
-			if (shared) { RendererAsyncSwitch.submitChain(resources, geometry, lane); }
+			if (shared) { RendererAsyncSwitch.submitChain(geometry, lane); }
 			else { RendererStaged.chain_state[lane] = -1; }
-			resources->lane_chain_pending[lane] = RendererStaged.chain_state[lane] == 0 || RendererStaged.chain_state[lane] == 3 ? 1 : 0;
 		}
 	}
 
-	class void submitChain(struct RendererGlResources* resources, struct RendererCompositionGeometry* geometry, int lane) {  // once the lane has sizes: the worker draws the chain's first frame at them too
+	class void submitChain(struct RendererCompositionGeometry* geometry, int lane) {  // prewarm the chain at the resolved lane size
 		struct RendererLaneGeometry* sized = &geometry->lanes[lane];
 		if (lane >= geometry->lane_count || sized->native_width < 1 || sized->native_height < 1 || sized->output_width < 1 || sized->output_height < 1) { return; }  // a new context's first frame: after its geometry resolves
 		RendererStaged.chain_jobs[lane] = (int)semu_render_worker_submit_chain(RendererStaged.chain_presets[lane].value, RendererStaged.generation, lane, sized->native_width, sized->native_height, sized->output_width, sized->output_height);
 		RendererStaged.chain_state[lane] = RendererStaged.chain_jobs[lane] >= 0 ? 0 : -1;
-		resources->lane_chain_pending[lane] = RendererStaged.chain_state[lane] == 0 ? 1 : 0;
 	}
 
-	class void sized(struct RendererGlResources* resources, struct RendererCompositionGeometry* geometry) {  // after the frame's geometry: chains that waited for their lane's sizes
+	class void sized(struct RendererCompositionGeometry* geometry) {  // submit lanes that needed their first geometry
 		if (RendererStaged.active == 0) { return; }
 		for (int lane = 0; lane < 2; lane++) {
 			if (RendererStaged.chain_state[lane] != 3) { continue; }
-			RendererAsyncSwitch.submitChain(resources, geometry, lane);
+			RendererAsyncSwitch.submitChain(geometry, lane);
 			if (RendererStaged.chain_state[lane] == 3) {  // a resolved frame with no sizes for it: the frame path builds it, as before
 				if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: lane %d has no sizes (lanes %d, native %dx%d, output %dx%d); its chain builds on the frame path\n", lane, geometry->lane_count, geometry->lanes[lane].native_width, geometry->lanes[lane].native_height, geometry->lanes[lane].output_width, geometry->lanes[lane].output_height); }
 				RendererStaged.chain_state[lane] = lane < geometry->lane_count ? -1 : 2;
-				resources->lane_chain_pending[lane] = 0;
 			}
 		}
 	}
 
-	class bool poll(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame) {  // one frame's share of the loading: true once everything the new look draws is resident
+	class bool poll(struct RendererGlApi* gl, struct SemuRenderFrameGl* frame) {  // ready only when all lanes and images finish
 		bool ready = true;
 		long long budget = SEMU_UPLOAD_BYTES_PER_FRAME;
 		bool bound = false;
@@ -298,6 +290,7 @@ class RendererAsyncSwitch {
 			image->state = 1;
 		}
 		if (bound) { gl->active_texture((unsigned int)RGL_TEXTURE0); }
+		bool imagesReady = ready;
 		for (int lane = 0; lane < 2; lane++) {
 			if (RendererStaged.chain_state[lane] == 3) { ready = false; }
 			if (RendererStaged.chain_state[lane] != 0) { continue; }
@@ -310,7 +303,6 @@ class RendererAsyncSwitch {
 			RendererStaged.build_ms = RendererStaged.build_ms + (double)semu_render_worker_milliseconds(job);
 			RendererStaged.chain_state[lane] = -1;  // a failed build falls back to the frame path, which reports it
 			if (state != (int)SEMU_WORKER_DONE && getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: the worker's chain for lane %d failed (state %d); it builds on the frame path\n", lane, state); }
-			resources->lane_chain_pending[lane] = 0;
 			if (state == (int)SEMU_WORKER_DONE) {
 				void* loader = null;
 				memcpy(&loader, &frame->get_proc, sizeof(loader));  // C11 forbids casting a function pointer to void*
@@ -318,6 +310,7 @@ class RendererAsyncSwitch {
 				if (chain != null && chain.adopt(semu_render_worker_take_chain(job))) {  // the wrapper owns it now, or adopt freed it
 					RendererStagedChains.setLane(lane, chain);
 					RendererStaged.chain_state[lane] = 1;
+					if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: frame %llu adopted worker chain for lane %d, images_ready=%d\n", frame->frame_id, lane, imagesReady ? 1 : 0); }
 				}
 				chain = null;
 			}
@@ -355,22 +348,13 @@ class RendererAsyncSwitch {
 			snprintf(resources->lane_shader_presets[lane].value, 4096, "%s", RendererStaged.chain_presets[lane].value);
 			RendererStagedChains.setLane(lane, null);  // the lane holds it now
 		}
-		resources->lane_chain_pending[0] = 0;
-		resources->lane_chain_pending[1] = 0;
-		resources->staging_images = 0;
 		RendererStaged.active = 0;
 	}
 
-	class bool fresh(struct RendererGlResources* resources, struct RendererConfig* config, struct SemuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, unsigned long long contextGeneration) {  // a new context's first look loads like a select: the plain picture first, the bezel and shader fade in once resident
-		if ((int)semu_render_worker_running() == 0) { return false; }
+	class void fresh(struct RendererGlResources* resources, struct RendererConfig* config, struct SemuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, unsigned long long contextGeneration) {  // the first look loads like a select
+		if ((int)semu_render_worker_running() == 0) { return; }
 		memcpy(&RendererStaged.next, config, sizeof(struct RendererConfig));
 		RendererAsyncSwitch.begin(resources, frame, geometry, 1, contextGeneration);
-		resources->variant_images = 1;  // loading: RendererVariantImages neither loads them here nor calls them missing
-		resources->variant_images_stale = 0;
-		bool fallback = false;
-		for (int slot = 0; slot < SEMU_STAGED_IMAGES; slot++) { fallback = fallback || RendererStaged.slots[slot].state == -2; }
-		if (!fallback) { resources->variant_loaded[RendererStaged.variant] = 1; }
-		return true;
 	}
 
 	class bool share(struct SemuRenderFrameGl* frame, unsigned long long contextGeneration) {  // on a ready context: the worker's shared context for chain builds, made once per context

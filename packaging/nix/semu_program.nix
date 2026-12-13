@@ -1,5 +1,5 @@
 # Compile the BTRC program on its own; runtime data is a separate package.
-{ lib, stdenv, btrcpy, libxcb, steamPackage }:
+{ lib, stdenv, btrcpy, nativePlan, libxcb, steamPackage }:
 
 let
   repositoryRoot = ../..;
@@ -21,22 +21,26 @@ let
   # Linux: the supervisor's optional X key adapter dlopens libxcb from its store path, which also
   # keeps it in the closure (the same libxcb Mesa already ships). macOS keeps the bare sonames,
   # which do not load there, so the adapter stays idle.
-  xcbDefines = lib.optionalString stdenv.hostPlatform.isLinux
-    "-DSEMU_XCB_LIBRARY='\"${libxcb}/lib/libxcb.so.1\"' -DSEMU_XCB_INPUT_LIBRARY='\"${libxcb}/lib/libxcb-xinput.so.0\"' -DSEMU_XCB_TEST_LIBRARY='\"${libxcb}/lib/libxcb-xtest.so.0\"'";
+  xcbDefines = lib.optionals stdenv.hostPlatform.isLinux [
+    "--compile-flag=-DSEMU_XCB_LIBRARY=\"${libxcb}/lib/libxcb.so.1\""
+    "--compile-flag=-DSEMU_XCB_INPUT_LIBRARY=\"${libxcb}/lib/libxcb-xinput.so.0\""
+    "--compile-flag=-DSEMU_XCB_TEST_LIBRARY=\"${libxcb}/lib/libxcb-xtest.so.0\""
+  ];
 in
 stdenv.mkDerivation {
   pname = "semu-program";
   version = "0.2.0";
   src = programSource;
-  nativeBuildInputs = [ btrcpy ];
+  nativeBuildInputs = [ btrcpy nativePlan ];
   dontConfigure = true;
 
   buildPhase = ''
     export HOME="$TMPDIR"  # btrcpy writes its cache under $HOME
     mkdir -p build
     ln -s ${steamPackage} build/steam-cli  # where btrc.toml names the Steam package
-    btrcpy src/semu.btrc -o semu.c --strict-imports --no-cache
-    $CC semu.c -std=c11 -O2 -Isrc/launch -Isrc/renderer ${xcbDefines} -o semu-btrc -lm
+    btrcpy src/semu.btrc -o semu.c --strict-imports --no-cache --emit-link-plan semu.link.json
+    btrc-native-plan --plan semu.link.json --generated-c semu.c --output semu-btrc \
+      --cc ${stdenv.cc}/bin/cc --optimization 2 ${lib.escapeShellArgs xcbDefines}
   '';
 
   installPhase = ''

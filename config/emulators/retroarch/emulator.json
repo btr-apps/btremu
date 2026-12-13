@@ -1064,6 +1064,7 @@
     "content": "archives: RetroArch 69a4f0e unpacks a .zip (zlib) or .7z (HAVE_7ZIP=yes, qb/config.params.sh:144) and hands the core the first inner file it takes (tasks/task_content.c:803-866, extracted to a temporary file for a full-path core at 985-996), unless the core blocks extraction. cores.<core>.extensions: the core's own valid_extensions at its pinned revision (each core's doc names the line). RetroArch passes any file to a core, but these are what each core declares it opens, and an .m3u among them is how a core says it reads playlists, which a native playlist binding needs."
   },
   "save_states": {
+    "file_pattern": "{stem}.state{slot_suffix}",
     "slots": 10,
     "first_slot": 0,
     "doc": "Semu cycles RetroArch slots 0-9 and wraps both ways. Saves and loads name the slot over the command port (SAVE_STATE_SLOT and LOAD_STATE_SLOT, retroarch_commands.patch), so RetroArch's own counter, which runs 0-999 and then the auto slot (runloop.c:6888-6917 at 69a4f0e), never decides where a state goes."

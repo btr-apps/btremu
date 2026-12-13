@@ -75,7 +75,7 @@ class SemuAdaptiveUi {
 			.bindString("library.title", uiState.libraryTitle)
 			.bindString("game.title", uiState.gameTitle)
 			.bindString("system.badge", uiState.systemBadge)
-			.bindStringList("library.games", uiState.libraryGames)
+			.bindStringList("library.gallery", uiState.libraryGames)
 			.bindInt("game.emulator", uiState.emulatorChoiceIndex)
 			.bindBool("game.mods_enabled", uiState.gameModsEnabled)
 			.bindInt("state.slot", uiState.saveSlotIndex)

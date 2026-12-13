@@ -5,7 +5,8 @@
 # thing itself, so a busy machine is slower and not wrong, and a core that dies is reported as having
 # died, with how.
 # Inputs: SEMU_CLI, RETROARCH, RENDERER (renderer lib dir), SYSTEM, CORE, ROM, COREFILE.
-# Optional: PREVIOUS_STATE (a state file saved under an earlier lock), STATE_OUT (where this run's goes).
+# Optional: PREVIOUS_STATE (a state file saved under an earlier lock), STATE_OUT (where this run's goes),
+# LIBRARY_EVIDENCE (launch the SNES_09 fixture through its library row and keep backend and pixel evidence).
 set -eu
 work="${TMPDIR:-/tmp}/semu-real-core"
 command_port() { printf '%s' "$1" | socat -t 1 - UDP:127.0.0.1:55355 2>/dev/null | tr -d '\n'; }
@@ -74,7 +75,7 @@ drawn() {  # a screenshot taken now is not one flat colour
   awk "BEGIN { exit !($spread > 0.02) }"
 }
 saved() {  # asked again each second: ppsspp writes no state for a request that comes too early
-  state="$(find "$work/content/states" -name '*.state*' 2>/dev/null | head -1)"
+  state="$(find "$work/content/states" -type f \( -name '*.state' -o -name '*.state[0-9]' \) -size +0c 2>/dev/null | head -1)"
   [ -z "$state" ] || return 0
   asked=$((asked + 1))
   [ $((asked % 4)) -ne 1 ] || command_port SAVE_STATE > /dev/null || true
@@ -96,6 +97,7 @@ config="$(dirname "$(readlink -f "$SEMU_CLI")")/../share/semu/config"
 rm -rf "$work"
 mkdir -p "$work/home" "$work/assets/bin" "$work/assets/lib/retroarch/cores"
 export HOME="$work/home" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+export SEMU_ROOT="$work/content" SEMU_HOME="$work/settings"
 unset WAYLAND_DISPLAY
 # RetroArch says whether a state loaded only in its verbose log, and the launcher has no word for that:
 # this asset folder is the check's own, so the RetroArch in it is a line that adds the flag.
@@ -106,15 +108,32 @@ ln -s "$COREFILE" "$work/assets/lib/retroarch/cores/${CORE}_libretro.so"
 settings="{\"paths\":{\"roms\":\"$work/roms\",\"state_root\":\"$work/state\",\"content_root\":\"$work/content\"}}"
 romDirectory="$work/roms/$(jq -r '.rom.dir' "$config/systems/$SYSTEM/system.json")"
 mkdir -p "$romDirectory"
-cp "$ROM" "$romDirectory/"
-name="$(basename "$ROM")"
-"$SEMU_CLI" launch retroarch --system "$SYSTEM" --rom "$name" --asset-root "$work/assets" --settings-json "$settings" > "$work/launch.log" 2>&1 &
+if [ -n "${LIBRARY_EVIDENCE:-}" ]; then
+  test "$SYSTEM/$CORE" = snes/snes9x
+  name="SNES_09.sfc"
+  mkdir -p "$romDirectory/Sub"
+  cp "$ROM" "$romDirectory/Sub/$name"
+  "$SEMU_CLI" library --list --settings-json "$settings" --asset-root "$work/assets" > "$LIBRARY_EVIDENCE/list"
+  relative="$(awk -F '\t' '$1=="snes" && $2=="SNES_09" { print $3 }' "$LIBRARY_EVIDENCE/list")"
+  test "$relative" = "snes/Sub/$name"
+  set -- --system "$SYSTEM" --library-game "$relative"
+else
+  cp "$ROM" "$romDirectory/"
+  name="$(basename "$ROM")"
+  set -- retroarch --system "$SYSTEM" --rom "$name"
+fi
+"$SEMU_CLI" launch "$@" --asset-root "$work/assets" --settings-json "$settings" > "$work/launch.log" 2>&1 &
 launcher=$!
 started=$(date +%s%N)
 asked=0
 await 90 "an answer from RetroArch" answers
 answered=$(( ($(date +%s%N) - started) / 1000000 ))
+if [ -n "${LIBRARY_EVIDENCE:-}" ]; then
+  command_port GET_STATUS > "$LIBRARY_EVIDENCE/status"
+  grep -Eq '^GET_STATUS PLAYING [^,]*,SNES_09,crc32=' "$LIBRARY_EVIDENCE/status" || fail "the indexed title is not playing"
+fi
 await 90 "a frame that is not blank" drawn
+if [ -n "${LIBRARY_EVIDENCE:-}" ]; then cp "$shot" "$LIBRARY_EVIDENCE/frame.png"; fi
 await 45 "a state file" saved
 load "the state it just saved"
 [ -z "${STATE_OUT:-}" ] || cp "$state" "$STATE_OUT"

@@ -34,6 +34,8 @@ extern void stbi_image_free(void *retval_from_stbi_load);
 #define SEMU_WORKER_RUNNING 2
 #define SEMU_WORKER_DONE 3
 #define SEMU_WORKER_FAILED 4
+#define SEMU_WORKER_QUEUED_IMAGE 5
+#define SEMU_WORKER_DECODED 6
 #define SEMU_WORKER_IMAGE 0
 #define SEMU_WORKER_CHAIN 1
 #define SEMU_WORKER_WAITING_IMAGES 2
@@ -43,7 +45,7 @@ extern void stbi_image_free(void *retval_from_stbi_load);
 struct SemuWorkerJob {
     _Atomic int state;
     int kind;
-    unsigned long long generation;
+    _Atomic unsigned long long generation;
     int lane;
     int sizes[4]; /* a chain: the lane's picture and output sizes, for the one frame it draws here first */
     char path[4096];
@@ -86,7 +88,7 @@ static inline double semu_worker_milliseconds(void) {
 static inline int semu_worker_decoded_waiting(struct SemuRenderWorker *worker) {
     int waiting = 0;
     for (int index = 0; index < SEMU_WORKER_JOBS; index++) {
-        if (worker->jobs[index].kind == SEMU_WORKER_IMAGE && atomic_load_explicit(&worker->jobs[index].state, memory_order_acquire) == SEMU_WORKER_DONE && worker->jobs[index].pixels) waiting++;
+        if (atomic_load_explicit(&worker->jobs[index].state, memory_order_acquire) == SEMU_WORKER_DECODED) waiting++;
     }
     return waiting;
 }
@@ -204,7 +206,8 @@ static inline void semu_worker_run_image(struct SemuRenderWorker *worker, struct
     if (whole) semu_worker_upload(worker, job);
     job->milliseconds = semu_worker_milliseconds() - started;
     atomic_fetch_sub_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
-    atomic_store_explicit(&job->state, whole ? SEMU_WORKER_DONE : SEMU_WORKER_FAILED, memory_order_release);
+    int result = !whole ? SEMU_WORKER_FAILED : job->pixels ? SEMU_WORKER_DECODED : SEMU_WORKER_DONE;
+    atomic_store_explicit(&job->state, result, memory_order_release);
 }
 
 static inline void *semu_worker_gl(struct SemuRenderWorker *worker, const char *name) { return ((void *(*)(const char *))worker->get_proc)(name); }
@@ -241,6 +244,8 @@ static inline void semu_worker_first_frame(struct SemuRenderWorker *worker, stru
     options.frames_per_second = 60.0f;
     options.frametime_delta = 16;
     libra_error_t error = libra_gl_filter_chain_frame(&job->chain, 0, input, output, (const struct libra_viewport_t *)0, (const float *)0, &options);
+    if (getenv("SEMU_RENDER_DEBUG")) fprintf(stderr, "semu-renderer: worker prewarm lane %d %dx%d to %dx%d ok=%d\n",
+        job->lane, job->sizes[0], job->sizes[1], job->sizes[2], job->sizes[3], !error);
     if (error) libra_error_free(&error); /* the render thread's first frame reports a chain that cannot draw */
     remove(2, textures);
 }
@@ -354,16 +359,20 @@ static inline void semu_worker_run_program(struct SemuRenderWorker *worker, stru
 static inline void *semu_worker_main(void *argument) {
     struct SemuRenderWorker *worker = (struct SemuRenderWorker *)((uintptr_t)argument & ~(uintptr_t)1);
     int kind = (int)((uintptr_t)argument & (uintptr_t)1); /* thread 0 decodes, thread 1 builds chains */
+    int queue = kind == SEMU_WORKER_IMAGE ? SEMU_WORKER_QUEUED_IMAGE : SEMU_WORKER_QUEUED;
     while (!atomic_load_explicit(&worker->stop, memory_order_acquire)) {
         struct SemuWorkerJob *next = 0;
         unsigned long long oldest = ~0ull;
         int holding = kind == SEMU_WORKER_IMAGE && semu_worker_decoded_waiting(worker) >= SEMU_WORKER_WAITING_IMAGES;
         for (int index = 0; !holding && index < SEMU_WORKER_JOBS; index++) {
             struct SemuWorkerJob *job = &worker->jobs[index];
-            if ((kind == SEMU_WORKER_IMAGE) == (job->kind == SEMU_WORKER_IMAGE) && atomic_load_explicit(&job->state, memory_order_acquire) == SEMU_WORKER_QUEUED && job->generation <= oldest) { next = job; oldest = job->generation; }
+            if (atomic_load_explicit(&job->state, memory_order_acquire) != queue) continue;
+            unsigned long long generation = atomic_load_explicit(&job->generation, memory_order_relaxed);
+            if (generation <= oldest) { next = job; oldest = generation; }
         }
         if (next) {
-            atomic_store_explicit(&next->state, SEMU_WORKER_RUNNING, memory_order_release);
+            int expected = queue; /* cancellation can reuse this slot for the other worker */
+            if (!atomic_compare_exchange_strong(&next->state, &expected, SEMU_WORKER_RUNNING)) continue;
             if (kind == SEMU_WORKER_IMAGE) semu_worker_run_image(worker, next);
             else if (next->kind == SEMU_WORKER_WARM) semu_worker_run_warm(worker, next);
             else if (next->kind == SEMU_WORKER_PROGRAM) semu_worker_run_program(worker, next);
@@ -429,7 +438,7 @@ static inline int semu_worker_submit_sized(struct SemuRenderWorker *worker, int 
         struct SemuWorkerJob *job = &worker->jobs[index];
         if (atomic_load_explicit(&job->state, memory_order_acquire) != SEMU_WORKER_FREE) continue;
         job->kind = kind;
-        job->generation = generation;
+        atomic_store_explicit(&job->generation, generation, memory_order_relaxed);
         job->lane = lane;
         snprintf(job->path, sizeof(job->path), "%s", path);
         job->pixels = 0;
@@ -442,7 +451,7 @@ static inline int semu_worker_submit_sized(struct SemuRenderWorker *worker, int 
         job->program = 0;
         if (kind == SEMU_WORKER_IMAGE) atomic_fetch_add_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
         if (kind != SEMU_WORKER_IMAGE) atomic_fetch_add_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
-        atomic_store_explicit(&job->state, SEMU_WORKER_QUEUED, memory_order_release);
+        atomic_store_explicit(&job->state, kind == SEMU_WORKER_IMAGE ? SEMU_WORKER_QUEUED_IMAGE : SEMU_WORKER_QUEUED, memory_order_release);
         pthread_cond_broadcast(&worker->wake);
         return index;
     }
@@ -453,10 +462,20 @@ static inline int semu_worker_submit(struct SemuRenderWorker *worker, int kind, 
 
 static inline int semu_worker_state(struct SemuRenderWorker *worker, int index) {
     if (index < 0 || index >= SEMU_WORKER_JOBS) return SEMU_WORKER_FAILED;
-    return atomic_load_explicit(&worker->jobs[index].state, memory_order_acquire);
+    int state = atomic_load_explicit(&worker->jobs[index].state, memory_order_acquire);
+    if (state == SEMU_WORKER_QUEUED_IMAGE) return SEMU_WORKER_QUEUED;
+    return state == SEMU_WORKER_DECODED ? SEMU_WORKER_DONE : state;
 }
 
 static inline struct SemuWorkerJob *semu_worker_job(struct SemuRenderWorker *worker, int index) { return index >= 0 && index < SEMU_WORKER_JOBS ? &worker->jobs[index] : (struct SemuWorkerJob *)0; }
+
+static inline int semu_worker_cancel_queued(struct SemuRenderWorker *worker, struct SemuWorkerJob *job, int state) {
+    if (state != SEMU_WORKER_QUEUED && state != SEMU_WORKER_QUEUED_IMAGE) return 0;
+    if (!atomic_compare_exchange_strong(&job->state, &state, SEMU_WORKER_FREE)) return 0;
+    if (state == SEMU_WORKER_QUEUED_IMAGE) atomic_fetch_sub_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
+    else atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
+    return 1;
+}
 
 /* The slot back, with its pixels: a finished chain the caller did not take is the caller's to free in a
  * context that adopted it (semu_worker_discard_chain). A job still queued is dropped; a running one
@@ -466,13 +485,7 @@ static inline int semu_worker_free(struct SemuRenderWorker *worker, int index) {
     if (!job) return 1;
     int state = atomic_load_explicit(&job->state, memory_order_acquire);
     if (state == SEMU_WORKER_RUNNING) return 0;
-    if (state == SEMU_WORKER_QUEUED) {
-        int expected = SEMU_WORKER_QUEUED;
-        if (!atomic_compare_exchange_strong(&job->state, &expected, SEMU_WORKER_FREE)) return 0; /* the worker took it just now */
-        if (job->kind != SEMU_WORKER_IMAGE) atomic_fetch_sub_explicit(&worker->chain_builds, 1u, memory_order_acq_rel);
-        else atomic_fetch_sub_explicit(&worker->image_jobs, 1u, memory_order_acq_rel);
-        return 1;
-    }
+    if (state == SEMU_WORKER_QUEUED || state == SEMU_WORKER_QUEUED_IMAGE) return semu_worker_cancel_queued(worker, job, state);
     if (job->pixels) { stbi_image_free(job->pixels); job->pixels = 0; }
     atomic_store_explicit(&job->state, SEMU_WORKER_FREE, memory_order_release);
     return 1;
@@ -510,6 +523,10 @@ static inline int semu_render_worker_submit_program(const char *vertex, const ch
 static inline unsigned int semu_render_worker_program(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->program : 0u; }
 static inline int semu_render_worker_state(int index) { return semu_worker_state(&semu_render_worker, index); }
 static inline int semu_render_worker_free(int index) { return semu_worker_free(&semu_render_worker, index); }
+static inline int semu_render_worker_cancel_queued(int index) {
+    struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index);
+    return !job || semu_worker_cancel_queued(&semu_render_worker, job, atomic_load_explicit(&job->state, memory_order_acquire));
+}
 static inline int semu_render_worker_kind(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->kind : -1; }
 static inline int semu_render_worker_width(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->width : 0; }
 static inline int semu_render_worker_height(int index) { struct SemuWorkerJob *job = semu_worker_job(&semu_render_worker, index); return job ? job->height : 0; }

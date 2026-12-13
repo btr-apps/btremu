@@ -51,10 +51,14 @@ class LibraryIndexSpecContract {
 		int alpha = LibraryIndexSpecFiles.row(index, "snes/Alpha.sfc");
 		contract.expect(index.games == 3 && alpha >= 0, "library: the mapped index holds every row");
 		if (alpha >= 0) {
+			var selection = SemuLibraryLaunch.resolve(fixture.model, plan, index.systemId(index.system(alpha)), index.gamePath(alpha), "", "");
+			contract.expect(selection != null && selection.emulator == "retroarch" && selection.core == "snes9x" && selection.rom == PathTools.join(roms, "snes/Alpha.sfc"), "library: the mapped game resolves to the configured SNES launch");
+			contract.expect(SemuLibraryLaunch.resolve(fixture.model, plan, "snes", index.gamePath(alpha), "dolphin", "") == null, "library: a different system's emulator cannot launch the selected game");
 			contract.expect(index.title(alpha) == "Alpha & Friends" && index.art(alpha) == "snes/covers/Alpha.png" && index.lastPlayed(alpha) == 20240131235959LL && index.systemId(index.system(alpha)) == "snes", "library: a row carries the gamelist's title and play time and the cover: " + index.title(alpha) + " " + index.art(alpha));
 		}
-		index.close();
-
+		for invalid in ["gba/Gamma.gba", "snes/readme.txt", "snes/Missing.sfc", "snes/Sub/../Alpha.sfc"] {
+			contract.expect(SemuLibraryLaunch.resolve(fixture.model, plan, "snes", invalid, "", "") == null, "library: reject a stale or invalid selection " + invalid);
+		}
 		SemuLibraryReport second = SemuLibraryIndex.refresh(fixture.model, plan);
 		contract.expect(second.foldersListed == 0 && second.foldersKept == 3 && second.gamelistsRead == 0 && !second.written && second.games == 3, "library: an unchanged library is one stat per folder and no write: " + second.line());
 
@@ -66,6 +70,19 @@ class LibraryIndexSpecContract {
 		LibraryIndexSpecFiles.age(PathTools.join(roms, "snes"), 50LL);
 		SemuLibraryReport fourth = SemuLibraryIndex.refresh(fixture.model, plan);
 		contract.expect(fourth.games == 4 && fourth.foldersListed == 1 && FileSystem.readText(snesList).contains("<path>./Delta.sfc</path>") && fourth.complete, "library: a new ROM is found by its folder's time alone: " + fourth.line());
+		var updated = SemuLibraryIndexFile.open(SemuLibraryIndexFile.path(plan));
+		contract.expect(updated.games == 4 && LibraryIndexSpecFiles.row(updated, "snes/Delta.sfc") >= 0, "library: a new mapping sees the published index");
+		contract.expect(index.games == 3 && alpha >= 0 && index.title(alpha) == "Alpha & Friends" && LibraryIndexSpecFiles.row(index, "snes/Delta.sfc") == -1, "library: publishing a replacement preserves existing readers");
+		var mapping = index.mapped;
+		index.close();
+		contract.expect(mapping != null && !mapping.isOpen() && index.title(0) == "", "library: closing releases the mapping and disables row reads");
+		updated.close();
+
+		string truncated = PathTools.join(fixture.scratch, "incomplete.index");
+		var header = FileSystem.readBytes(SemuLibraryIndexFile.path(plan)).slice(0, 64);
+		FileSystem.writeBytes(truncated, header);
+		var incomplete = SemuLibraryIndexFile.open(truncated);
+		contract.expect(incomplete.games == 0 && incomplete.mapped == null, "library: a header without its columns is rejected");
 
 		string home = PathTools.join(fixture.scratch, "library-spec/es-de");
 		contract.expect(SemuEsDeDocuments.gamelistsOnly(home, true) && FileSystem.readText(PathTools.join(home, "settings/es_settings.xml")).contains("<bool name=\"ParseGamelistOnly\" value=\"true\" />"), "library: complete gamelists turn on ParseGamelistOnly");

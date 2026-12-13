@@ -1,20 +1,17 @@
-// The library index: every game ES-DE would find, kept in one columnar file under the state root and read
-// whole, so a game's row is a few offset reads and no directory is walked. A refresh stats each ROM folder
-// and lists only the folders whose time changed; titles and play times come from the system's gamelist, read
-// again only when it changed. The gamelists are completed from the scan (a missing ROM gets a path and name
-// entry; everything the user or ES-DE wrote stays), so ES-DE can start with ParseGamelistOnly once every
-// entry names a file on disk.
+// The library index maps a columnar file under the state root. A refresh checks each ROM folder and
+// lists only those that changed. A changed gamelist supplies titles and play times. The scan appends
+// missing ROMs and leaves existing entries alone. ES-DE can use ParseGamelistOnly once every entry
+// names a file on disk.
 
+import Library.Core.Time.DateTime;
+import Library.Core.Time.Timer;
 import Library.System.FileSystem;
+import Library.System.FileSystem.MappedFile;
 
 import ../lib/paths.btrc;
 import ../model.btrc;
 import ../resolve.btrc;
 import ../emit/esde.btrc;
-
-#include <stdio.h>
-#include <time.h>
-#include <unistd.h>
 
 class SemuLibraryGame {
 	public int system;  // index into the index's systems
@@ -90,8 +87,8 @@ class SemuLibraryReport {
 	public string line() { return f"library: {self.games} games in {self.systems} systems; {self.foldersListed} folders listed, {self.foldersKept} kept; {self.gamelistsRead} gamelists read, {self.entriesAdded} entries added, {self.entriesMissing} missing; {self.microseconds} us"; }
 }
 
-class SemuLibraryIndexFile {  // the file read whole (MappedFile once semu links its native half): header, columns, strings
-	public Bytes? mapped;
+class SemuLibraryIndexFile {
+	public MappedFile? mapped;
 	public int games;
 	public int systems;
 	public int folders;
@@ -119,50 +116,58 @@ class SemuLibraryIndexFile {  // the file read whole (MappedFile once semu links
 
 	class string path(SemuPlan plan) { return PathTools.join(plan.stateRoot(), "library.index"); }
 
-	class SemuLibraryIndexFile open(string path) {  // an empty index when the file is missing, short or of another version
-		SemuLibraryIndexFile index = SemuLibraryIndexFile();
-		if (!FileSystem.isFile(path) || FileSystem.stat(path).size < 64LL) { return index; }
-		Bytes mapped = FileSystem.readBytes(path);
-		if (mapped.length < 64 || mapped.slice(0, 8).toString() != "SEMULIB1" || mapped.readU32LE(8) != 1u) { return index; }
-		index.games = (int)mapped.readU32LE(12);
-		index.systems = (int)mapped.readU32LE(16);
-		index.folders = (int)mapped.readU32LE(20);
-		index.stamps = (int)mapped.readU32LE(24);
-		index.indexedAt = (long long)mapped.readU64LE(32);
-		index.gamesAt = (long long)mapped.readU32LE(40);
-		index.systemsAt = (long long)mapped.readU32LE(44);
-		index.foldersAt = (long long)mapped.readU32LE(48);
-		index.stampsAt = (long long)mapped.readU32LE(52);
-		index.stringsAt = (long long)mapped.readU32LE(56);
-		if (index.stringsAt > (long long)mapped.length || index.gamesAt + (long long)index.games * 48LL > (long long)mapped.length) {
-			index.games = 0;
-			index.systems = 0;
-			index.folders = 0;
-			index.stamps = 0;
-			return index;
+	class SemuLibraryIndexFile open(string path) {
+		try {
+			return SemuLibraryIndexFile.read(MappedFile.openReadOnly(path));
+		} catch (string error) {
+			return SemuLibraryIndexFile();  // a missing cache is rebuilt on refresh
 		}
+	}
+
+	class SemuLibraryIndexFile read(MappedFile mapped) {
+		SemuLibraryIndexFile index = SemuLibraryIndexFile();
+		if (mapped.size() < 64LL || !mapped.matchesAscii(0LL, "SEMULIB1") || mapped.readU32LE(8LL) != 1u) { return index; }
+		index.games = (int)mapped.readU32LE(12LL);
+		index.systems = (int)mapped.readU32LE(16LL);
+		index.folders = (int)mapped.readU32LE(20LL);
+		index.stamps = (int)mapped.readU32LE(24LL);
+		index.indexedAt = mapped.readI64LE(32LL);
+		index.gamesAt = (long long)mapped.readU32LE(40LL);
+		index.systemsAt = (long long)mapped.readU32LE(44LL);
+		index.foldersAt = (long long)mapped.readU32LE(48LL);
+		index.stampsAt = (long long)mapped.readU32LE(52LL);
+		index.stringsAt = (long long)mapped.readU32LE(56LL);
+		if (index.games < 0 || index.systems < 0 || index.folders < 0 || index.stamps < 0
+			|| index.gamesAt != 64LL
+			|| index.systemsAt != index.gamesAt + (long long)index.games * 40LL
+			|| index.foldersAt != index.systemsAt + (long long)index.systems * 12LL
+			|| index.stampsAt != index.foldersAt + (long long)index.folders * 16LL
+			|| index.stringsAt != index.stampsAt + (long long)index.stamps * 20LL
+			|| index.stringsAt > mapped.size()) { return SemuLibraryIndexFile(); }
 		index.mapped = mapped;
 		return index;
 	}
 
 	public long long u32(long long at) {
 		if (self.mapped == null) { return 0LL; }
-		Bytes mapped = self.mapped;
-		return (long long)mapped.readU32LE((int)at);
+		MappedFile mapped = self.mapped;
+		return (long long)mapped.readU32LE(at);
 	}
 
 	public long long i64(long long at) {
 		if (self.mapped == null) { return 0LL; }
-		Bytes mapped = self.mapped;
-		return (long long)mapped.readU64LE((int)at);
+		MappedFile mapped = self.mapped;
+		return mapped.readI64LE(at);
 	}
 
 	public string text(long long reference) {  // a string by its offset in the string table
 		if (self.mapped == null || reference == 4294967295LL) { return ""; }
-		Bytes mapped = self.mapped;
-		int at = (int)(self.stringsAt + reference);
+		MappedFile mapped = self.mapped;
+		long long at = self.stringsAt + reference;
+		if (reference < 0LL || at > mapped.size() - 4LL) { return ""; }
 		int length = (int)mapped.readU32LE(at);
-		return length == 0 ? "" : mapped.slice(at + 4, at + 4 + length).toString();
+		if (length <= 0 || (long long)length > mapped.size() - at - 4LL) { return ""; }
+		return mapped.sliceBytes(at + 4LL, length).toString();
 	}
 
 	// One game's columns: path, title, art (string refs), system, then size, modified and last played (i64).
@@ -201,7 +206,36 @@ class SemuLibraryIndexFile {  // the file read whole (MappedFile once semu links
 	}
 
 	public void close() {
+		if (self.mapped != null) { self.mapped.close(); }
 		self.mapped = null;
+	}
+}
+
+class SemuLibraryLaunch {
+	public string emulator;
+	public string core;
+	public string rom;
+
+	public SemuLibraryLaunch(SemuSystemBinding binding, string rom) {
+		self.emulator = binding.emulator;
+		self.core = binding.core;
+		self.rom = rom;
+	}
+
+	class SemuLibraryLaunch? resolve(SemuModel model, SemuPlan plan, string systemId, string relative, string emulator, string core) {
+		SemuSystem? system = model.system(systemId);
+		if (system == null || !plan.systems.contains(systemId)) { return null; }
+		if (relative != SemuPaths.normalize(relative) || !relative.startsWith(system.romDir + "/")) { return null; }
+		string rom = PathTools.join(plan.romsRoot(), relative);
+		string root = PathTools.join(plan.romsRoot(), system.romDir);
+		if (!SemuLibraryIndex.matches(relative, system.extensions) || !SemuPaths.fileInside(root, rom)) { return null; }
+		for binding in system.bindingsFor(plan.platform) {  // preserve the configured order used by ES-DE
+			if (!plan.emulators.contains(binding.emulator)) { continue; }
+			if (!emulator.isEmpty() && emulator != binding.emulator) { continue; }
+			if (!core.isEmpty() && core != binding.core) { continue; }
+			return SemuLibraryLaunch(binding, rom);
+		}
+		return null;
 	}
 }
 
@@ -283,10 +317,7 @@ class SemuLibraryIndexWriter {
 	}
 
 	class bool write(string path, Bytes content) {  // beside, then renamed over: a reader maps a whole file
-		string temporary = path + ".semu-tmp";
-		if (!SemuPaths.prepareDirectory(PathTools.dirname(path)) || !FileSystem.writeBytes(temporary, content)) { unlink(temporary); return false; }
-		if (rename(temporary, path) != 0) { unlink(temporary); return false; }
-		return true;
+		return SemuPaths.prepareDirectory(PathTools.dirname(path)) && FileSystem.writeAtomicBytes(path, content);
 	}
 }
 
@@ -363,13 +394,9 @@ class SemuGamelist {  // ES-DE's gamelist.xml, read by tag; ES-DE writes one ele
 }
 
 class SemuLibraryIndex {
-	class long long nowSeconds() { return (long long)time(null); }
+	class long long nowSeconds() { return DateTime.nowUtc().toUnix(); }
 
-	class long long microseconds() {
-		struct timespec now;
-		clock_gettime(CLOCK_MONOTONIC, &now);
-		return (long long)now.tv_sec * 1000000LL + (long long)(now.tv_nsec / 1000L);
-	}
+	class long long microseconds() { return MonotonicClock.nanoseconds() / 1000LL; }
 
 	class bool matches(string name, Vector<string> extensions) {
 		string lower = name.toLower();

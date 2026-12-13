@@ -1,12 +1,11 @@
 SHELL := /bin/sh
 BTRC ?= $(shell command -v btrcc 2>/dev/null || command -v btrcpy 2>/dev/null || echo "nix run --no-warn-dirty .\#btrcpy --")
+BTRC_NATIVE_PLAN ?= $(shell command -v btrc-native-plan 2>/dev/null || echo "nix run --no-warn-dirty .\#btrc-native-plan --")
 BTRC_BUILD ?= $(shell command -v btrc-build 2>/dev/null || echo "$(CURDIR)/$(BUILD)/tools/btrc-build")
 BTRC_UI_PREVIEW ?= $(shell command -v btrc-ui-preview 2>/dev/null || echo "$(CURDIR)/$(BUILD)/tools/btrc-ui-preview")
 BTRC_FORMAT ?= $(shell command -v btrc-format 2>/dev/null || echo "btrc-format")
 CC ?= cc
-CFLAGS ?= -std=c11 -O1 -Wno-unknown-warning-option -Wno-incompatible-pointer-types-discards-qualifiers -Wno-discarded-qualifiers
-INCLUDES := -I"$(CURDIR)/src/launch" -I"$(CURDIR)/src/renderer"
-LIBS ?= -lm
+CFLAGS ?= -Wno-unknown-warning-option -Wno-incompatible-pointer-types-discards-qualifiers -Wno-discarded-qualifiers
 TRANSPILE := $(BTRC) --strict-imports --no-cache
 
 BUILD := build
@@ -14,6 +13,7 @@ SOURCES := $(shell find src tests/contracts \( -name '*.btrc' -o -name '*.h' \) 
 RENDERER_SOURCES := $(shell find src/renderer \( -name '*.btrc' -o -name '*.h' \) | sort)
 SEMU_BIN := $(BUILD)/semu
 CONTRACTS_BIN := $(BUILD)/contracts
+LIBRARY_QA_BIN := $(BUILD)/library-qa
 STEAM_PACKAGE := $(BUILD)/steam-cli
 BEZEL_TREE := $(BUILD)/bezel-tree
 TARGET ?= linux-desktop
@@ -21,7 +21,7 @@ ASSET_ROOT ?= $(BUILD)/nix/result
 PORT ?= 8080
 CACHE_DIR ?= $(HOME)/.cache/nix-cache
 
-.PHONY: all build ui-build ui-test ui-audit check format test repository-check bezel-tree render-host configs nix nix-check nix-eval prepare doctor cache cache-all cache-serve clean help
+.PHONY: all build ui-build ui-test ui-audit library-qa check format test repository-check bezel-tree render-host configs nix nix-check nix-eval prepare doctor cache cache-all cache-serve clean help
 
 all: build ## Build the semu CLI
 
@@ -31,19 +31,19 @@ $(STEAM_PACKAGE): flake.lock
 	@mkdir -p "$(BUILD)"
 	ln -sfn "$$(nix eval --raw --no-warn-dirty '.#lib.steamPackage')" $@
 
-$(BUILD)/semu.c: $(SOURCES) | $(STEAM_PACKAGE)
+$(SEMU_BIN): ENTRY = src/semu.btrc
+$(CONTRACTS_BIN): ENTRY = tests/contracts/main.btrc
+$(LIBRARY_QA_BIN): ENTRY = tests/integration/library_qa.btrc
+$(LIBRARY_QA_BIN): tests/integration/library_qa.btrc
+$(SEMU_BIN) $(CONTRACTS_BIN) $(LIBRARY_QA_BIN): $(SOURCES) Makefile btrc.toml btrc.lock flake.lock | $(STEAM_PACKAGE)
 	@mkdir -p "$(BUILD)"
-	$(TRANSPILE) "$(CURDIR)/src/semu.btrc" -o "$(CURDIR)/$@"
+	$(TRANSPILE) "$(CURDIR)/$(ENTRY)" -o "$@.c" --emit-link-plan "$@.link.json"
+	$(BTRC_NATIVE_PLAN) --plan "$@.link.json" --generated-c "$@.c" --output "$@" \
+		--cc "$(CC)" --optimization 1 --debug-info \
+		$(addprefix --compile-flag=,$(CFLAGS)) $(addprefix --link-flag=,$(LDFLAGS) $(LIBS))
 
-$(SEMU_BIN): $(BUILD)/semu.c
-	$(CC) $(CFLAGS) $(INCLUDES) "$(CURDIR)/$<" -o "$(CURDIR)/$@" $(LIBS)
-
-$(BUILD)/contracts.c: $(SOURCES) | $(STEAM_PACKAGE)
-	@mkdir -p "$(BUILD)"
-	$(TRANSPILE) "$(CURDIR)/tests/contracts/main.btrc" -o "$(CURDIR)/$@"
-
-$(CONTRACTS_BIN): $(BUILD)/contracts.c
-	$(CC) $(CFLAGS) $(INCLUDES) "$(CURDIR)/$<" -o "$(CURDIR)/$@" $(LIBS)
+library-qa: $(SEMU_BIN) $(LIBRARY_QA_BIN) ## Verify the mapped library and launch plans using ASSET_ROOT and SEMU_TEST_ROM
+	bash tests/integration/library-launch.sh "$(abspath $(SEMU_BIN))" "$(abspath $(ASSET_ROOT))" "$(SEMU_TEST_ROM)" "$(TARGET)" "$(abspath $(LIBRARY_QA_BIN))"
 
 ui-build: | $(STEAM_PACKAGE) ## Build declarative .ui.toml shell via btrc-build
 	"$(BTRC_BUILD)" build semu-ui

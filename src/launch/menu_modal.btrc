@@ -167,8 +167,7 @@ class SemuPadModal {  // applies SemuMenuModal to the pads the supervisor reads,
 		if (ioctl(handle, keyRequest, keyBits) >= 0) { SemuPadRest.seed(device, keyBits); }
 		unsigned long axisBits[SEMU_BIT_WORDS];
 		memset(axisBits, 0, sizeof(axisBits));
-		int absoluteType = EV_ABS;
-		unsigned long axisRequest = (unsigned long)EVIOCGBIT(absoluteType, sizeof(axisBits));
+		unsigned long axisRequest = (unsigned long)EVIOCGBIT((int)EV_ABS, sizeof(axisBits));
 		if (ioctl(handle, axisRequest, axisBits) < 0) { return; }
 		for (int code = 0; code < SEMU_PAD_AXES; code++) {
 			if (((axisBits[code / 64] >> (code % 64)) & 1UL) == 0UL) { continue; }

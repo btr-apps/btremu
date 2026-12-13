@@ -45,6 +45,10 @@ class SemuActions {
 
 	class int stateLoad() { return 7; }
 
+	class int stateRequested() { return 1; }  // reserved on unacknowledged save and load requests
+
+	class int stateWritten() { return 2; }  // reserved after observing a completed file write
+
 	class int appQuit() { return 8; }
 
 	class int screenshot() { return 9; }

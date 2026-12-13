@@ -1,0 +1,85 @@
+// Run through make library-qa against the isolated, indexed SNES_09 fixture.
+
+import Library.System.FileSystem;
+import Library.System.Platform;
+import Library.System.Terminal.Console;
+import Library.Testing.QA;
+import ../../src/model.btrc;
+import ../../src/resolve.btrc;
+import ../../src/library/index.btrc;
+
+class LibraryJourney {
+	public SemuModel model;
+	public SemuPlan plan;
+	public SemuLibraryIndexFile index;
+	public SemuLibraryLaunch? game;
+
+	public LibraryJourney(SemuModel model, SemuPlan plan) {
+		self.model = model;
+		self.plan = plan;
+		self.index = SemuLibraryIndexFile();
+		self.game = null;
+	}
+
+	public void open() { self.index = SemuLibraryIndexFile.open(SemuLibraryIndexFile.path(self.plan)); }
+
+	public bool readable() {
+		return self.index.mapped != null && self.index.games == 1 && self.index.title(0) == "SNES_09"
+			&& self.index.systemId(self.index.system(0)) == "snes" && self.index.gamePath(0) == "snes/Sub/SNES_09.sfc";
+	}
+
+	public void select(string emulator, string relative = "") {
+		string path = relative.isEmpty() ? self.index.gamePath(0) : relative;
+		self.game = SemuLibraryLaunch.resolve(self.model, self.plan, self.index.systemId(self.index.system(0)), path, emulator, "");
+	}
+
+	public bool selected() {
+		if (!self.readable()) { return false; }
+		var game = self.game;
+		if (game == null) { return false; }
+		return game.emulator == "retroarch" && game.core == "snes9x"
+			&& game.rom == PathTools.join(self.plan.romsRoot(), self.index.gamePath(0)) && FileSystem.isFile(game.rom);
+	}
+}
+
+int main() {
+	string output = Environment.get("SEMU_QA_REPORT", "");
+	if (output.isEmpty() || Environment.get("SEMU_ROOT", "").isEmpty()) { return 64; }
+	SemuDiagnostics diagnostics = SemuDiagnostics();
+	SemuModel model = SemuModel.load(Environment.get("SEMU_SOURCE_ROOT", ""), diagnostics);
+	SemuPlan? plan = SemuResolver.plan(model, Environment.get("SEMU_TARGET", ""), Environment.get("SEMU_HOME", ""), Environment.get("SEMU_ASSET_ROOT", ""), "", diagnostics);
+	if (plan == null || !diagnostics.ok()) { Console.error(diagnostics.render()); return 1; }
+	var library = LibraryJourney(model, plan);
+	var resident = SemuLibraryIndexFile.open(SemuLibraryIndexFile.path(plan));
+	if (resident.games != 1) { Console.error("Expected the isolated SNES_09 library"); return 1; }
+	var budget = QABudget().maxStallMs(8.33).maxP95Ms(8.33).maxViewSwitchMs(8.33)
+		.minSustainedFps(500.0).maxFrameP95Ms(1.0).maxRssGrowthMb(16.0).maxIdleCpuPct(5.0)
+		.maxExceptions(0).maxWatchdogTrips(0).requireFullEdgeCoverage(true);
+	var report = QASuite("Semu library selection")
+		.budget(budget)
+		.state("closed", () => library.index.mapped == null && library.game == null)
+		.state("browsing", () => library.readable() && library.game == null)
+		.state("selected", () => library.selected())
+		.initialState("closed")
+		.transition("closed", "browsing", "open", () => { library.open(); }, QA_ACTION_VIEW_SWITCH)
+		.transition("browsing", "selected", "select", () => { library.select(""); }, QA_ACTION_INTERACTION)
+		.transition("browsing", "browsing", "reject_other_core", () => { library.select("dolphin"); })
+		.transition("browsing", "browsing", "reject_missing_game", () => { library.select("", "snes/Sub/Missing.sfc"); })
+		.transition("selected", "browsing", "back", () => { library.game = null; })
+		.transition("browsing", "closed", "close", () => { library.index.close(); }, QA_ACTION_VIEW_SWITCH)
+		.invariant("resident reader keeps the same title", () => resident.title(0) == "SNES_09")
+		.invariant("only mapped games can be selected", () => library.game == null || library.selected())
+		.journey("browse and return", ["open", "select", "back", "close"], 8)
+		.journey("correct an incompatible choice", ["open", "reject_other_core", "select", "back", "close"], 4)
+		.journey("recover from a missing game", ["open", "reject_missing_game", "select", "back", "close"], 4)
+		.benchmarkLoop("mapped row lookup", 1200, () => { if (resident.gamePath(0) != "snes/Sub/SNES_09.sfc") { throw "Mapped path changed"; } })
+		.idleCheck("idle library", 500)
+		.monkey(16432ULL, 128)
+		.exploreAllEdges(true)
+		.run();
+	library.index.close();
+	resident.close();
+	Console.log(report.summary());
+	if (!FileSystem.writeAtomic(output, report.toJson())) { return 1; }
+	return report.passed && report.stateCoveragePct == 100.0 && report.edgeCoveragePct == 100.0 ? 0 : 1;
+}

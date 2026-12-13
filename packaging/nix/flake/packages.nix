@@ -10,7 +10,8 @@ forAllSystems (system:
     lib = pkgs.lib;
     repositoryRoot = ../../..;
     btrcpy = btrc.packages.${system}.btrcpy;
-    semuProgram = pkgs.callPackage ../semu_program.nix { inherit btrcpy steamPackage; };
+    nativePlan = btrc.packages.${system}.btrc-native-plan;
+    semuProgram = pkgs.callPackage ../semu_program.nix { inherit btrcpy nativePlan steamPackage; };
     semuSource = pkgs.callPackage ../semu_source.nix { };
     semuCli = pkgs.callPackage ../semu_cli.nix { inherit semuProgram semuSource; };
     bezelTree = pkgs.callPackage ../bezel_tree.nix { inherit repositoryRoot; };
@@ -19,6 +20,7 @@ forAllSystems (system:
     visualAssets = import ./visual-assets.nix { inherit pkgs lib repositoryRoot; };
     development = {
       inherit btrcpy;
+      btrc-native-plan = nativePlan;
       semu-program = semuProgram;
       semu-source = semuSource;
       semu-cli = semuCli;

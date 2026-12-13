@@ -96,12 +96,14 @@ class SemuRendererInitialization {  // a failed initialize backs off instead of 
 		if (SemuRenderer.resources.ready == 0 && SemuRenderer.initialize_retry_ms != 0LL && RendererClock.milliseconds() < SemuRenderer.initialize_retry_ms) { return false; }
 		bool ready = RendererResources.initialize(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config, contextGeneration);
 		if (ready) { RendererAsyncSwitch.share(frame, contextGeneration); }  // once per context: the worker's shared contexts, so chains build and images upload off this thread
-		bool staged = ready && SemuRenderer.resources.variant_images == 0 && RendererStaged.active == 0 && RendererAsyncSwitch.fresh(&SemuRenderer.resources, &SemuRenderer.config, frame, &SemuRenderer.geometry, contextGeneration);  // the plain picture now, the look once resident
-		if (ready && !staged && RendererVariantImages.due(&SemuRenderer.resources) && !RendererVariantImages.load(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config)) {  // a GL error: start the context's resources over
+		if (ready && SemuRenderer.resources.variant_images == 0 && RendererStaged.active == 0) {
+			RendererAsyncSwitch.fresh(&SemuRenderer.resources, &SemuRenderer.config, frame, &SemuRenderer.geometry, contextGeneration);
+		}
+		if (ready && RendererStaged.active == 0 && RendererVariantImages.due(&SemuRenderer.resources) && !RendererVariantImages.load(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config)) {  // a GL error: start the context's resources over
 			RendererResources.releaseCurrentContext(&SemuRenderer.gl, &SemuRenderer.resources, contextGeneration);
 			ready = false;
 		}
-		if (ready && !RendererVariantImages.ensureActive(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config)) {
+		if (ready && RendererStaged.active == 0 && !RendererVariantImages.ensureActive(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config)) {
 			RendererResources.releaseCurrentContext(&SemuRenderer.gl, &SemuRenderer.resources, contextGeneration);
 			ready = false;
 		}
@@ -148,7 +150,7 @@ class SemuRendererLiveVariants {  // a select from the journal: its section repl
 			SemuRenderer.switch_started_ms = started;  // the receipt and the toast count the switch from here
 			SemuRenderer.switch_images_ms = 0LL;
 		}
-		if (RendererStaged.active != 0 && ready && RendererAsyncSwitch.poll(&SemuRenderer.gl, &SemuRenderer.resources, frame)) {  // everything the new look draws is resident: it draws from this frame
+		if (RendererStaged.active != 0 && ready && RendererAsyncSwitch.poll(&SemuRenderer.gl, frame)) {  // everything the new look draws is resident: it draws from this frame
 			RendererAsyncSwitch.swap(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config, contextGeneration);
 		}
 		SemuRenderer.live.staging = RendererStaged.active;
@@ -294,10 +296,10 @@ int semu_render_game_gl(struct SemuRenderFrameGl* frame) {
 	} else if (!RendererGeometry.resolve(frame, &SemuRenderer.config, &SemuRenderer.resources, &SemuRenderer.geometry)) {
 		status = RendererResourceFailure.set(&SemuRenderer.resources, SEMU_RENDER_PIPELINE_FAILED, "geometry_resolution_failed");
 	} else {
-		RendererAsyncSwitch.sized(&SemuRenderer.resources, &SemuRenderer.geometry);  // a new context's chains build once its lanes have sizes
+		RendererAsyncSwitch.sized(&SemuRenderer.geometry);
 		SemuRenderer.config.frame_direction = RendererToast.frameDirection(&SemuRenderer.post_ui, RendererClock.milliseconds());
 		RendererPhases.mark(1);
-		status = RendererCompositor.game(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config, frame, &SemuRenderer.geometry);
+		status = RendererCompositor.game(&SemuRenderer.gl, &SemuRenderer.resources, &SemuRenderer.config, frame, &SemuRenderer.geometry, RendererStaged.active != 0);
 	}
 	SemuRendererLiveVariants.notice(frame);  // a Fit choice that draws what Fit: Bezel draws says so
 	RendererFrameTiming.end();

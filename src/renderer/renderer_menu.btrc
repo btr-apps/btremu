@@ -360,10 +360,16 @@ class RendererMenuModel {
 		} else if (action == SemuActions.menuDown() && state->visible != 0) {
 			state->selected = (state->selected + 1) % count;
 		} else if (action == SemuActions.stateSave() || action == SemuActions.stateLoad() || action == SemuActions.stateNext() || action == SemuActions.statePrev()) {  // each record carries the slot now selected
-			RendererMenuModel.observeSavestate(state, record->slot);
+			bool written = action == SemuActions.stateSave() && record->reserved == SemuActions.stateWritten();
+			if (!written) { RendererMenuModel.observeSavestate(state, record->slot); }
 			char slotText[16];
-			SemuSlotLabel.text(slotText, (int)sizeof(slotText), state->first_slot, state->slot_count, state->slot);  // empty with one fixed slot
-			if (RendererToast.fresh(record, now)) { RendererToast.show(state, SemuActions.id(action), slotText, "", now); }
+			SemuSlotLabel.text(slotText, (int)sizeof(slotText), state->first_slot, state->slot_count, written ? record->slot : state->slot);
+			if (RendererToast.fresh(record, now)) {
+				if (written) { RendererToast.show(state, "state.save:written", slotText, "", now); }
+				else if (record->reserved == SemuActions.stateRequested() && action == SemuActions.stateSave()) { RendererToast.show(state, "state.save:requested", slotText, "", now); }
+				else if (record->reserved == SemuActions.stateRequested() && action == SemuActions.stateLoad()) { RendererToast.show(state, "state.load:requested", slotText, "", now); }
+				else { RendererToast.show(state, SemuActions.id(action), slotText, "", now); }
+			}
 		} else if (action == SemuActions.screenshot()) {
 			RendererEvidencePolicy.request(state);
 			if (RendererToast.fresh(record, now)) { RendererToast.show(state, SemuActions.id(action), "", "", now); }

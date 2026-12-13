@@ -51,10 +51,11 @@ class SemuCli {
 		help.item("prepare --target T [--es-de-home DIR]", "Install ES-DE documents and settings into the ES-DE home.");
 		help.item("library [--list]", "Refresh the library index and complete the gamelists; --list prints every game.");
 		help.item("launch EMULATOR --system S --rom PATH [--core C] [--print-plan]", "Launch a ROM; the configured quit chord ends it.");
+		help.item("launch [EMULATOR] --system S --library-game PATH [--core C] [--print-plan]", "Launch a library path with the first compatible emulator or the selected override.");
 		help.item("render-env --system S [--emulator E] [--core C] [--variants-file DIR]", "Print the SEMU_RENDER_* and SEMU_MENU_* environment the launcher would give the emulator (bezel package, shaders, screens, render scale, menu, toasts; the core defaults to the system's binding of E); with --variants-file, DIR is the state dir and gets every bezel x shader combination and its token.");
 		help.item("doctor --target T", "Show resolved paths and what is missing.");
 		help.item("path NAME --target T", "Print one resolved path (roms, bios, esde_home, state_root, ...).");
-		help.item("settings get PATH | put PATH VALUE [--apply] | ui | reset", "Read, write, describe (ES-DE menu document) or reset $SEMU_HOME/semu.json.");
+		help.item("settings get PATH | put PATH VALUE [--apply] | ui | reset | undo [--apply]", "Read or change settings. Undo restores the last put or reset if the file has not changed since.");
 		help.item("steam shortcuts [--steam-root DIR] [--force] | status", "Add or refresh the Semu non-Steam shortcut in every Steam profile.");
 		help.item("steam input [--steam-root DIR]", "With Steam stopped: write the Steam Input templates (Deck, Steam Controllers), their icons, each user's Semu profile and the configset entry that makes Steam load it.");
 		help.item("mods list [--json] [--roms] | layout | init | repair", "The mods library: each entry with its game and whether the emulator sees it (--roms reads ROM headers for the game names), the folder layout, or create that layout with README files. repair reconnects broken links to entries in the configured library, recording their old targets.");
@@ -179,13 +180,29 @@ class SemuCli {
 	}
 
 	public int launch() {
-		if (self.line.operandCount() < 2) { return self.usage(64); }
+		string emulator = self.line.operand(1, "");
+		string system = self.option("system", "");
+		string core = self.option("core", "");
+		string rom = self.option("rom", "");
+		string game = self.option("library-game", "");
+		if (game.isEmpty() && emulator.isEmpty()) { return self.usage(64); }
+		if (!game.isEmpty() && !rom.isEmpty()) { return self.usage(64); }
 		long long started = SemuClock.microseconds();
 		SemuDiagnostics diagnostics = SemuDiagnostics();
-		SemuModel model = SemuModel.loadWith(self.configRoot(), self.line.operand(1), diagnostics);  // the one emulator this launch starts
+		SemuModel model = SemuModel.loadWith(self.configRoot(), emulator, diagnostics);
 		long long loaded = SemuClock.microseconds();
 		SemuPlan? plan = self.resolve(model, diagnostics);
 		if (plan == null) { return self.fail(diagnostics); }
+		if (!game.isEmpty()) {
+			SemuLibraryLaunch? selection = SemuLibraryLaunch.resolve(model, plan, system, game, emulator, core);
+			if (selection == null) {
+				Console.error(f"semu: no compatible game at {game} for {system} on {plan.target.id}");
+				return 1;
+			}
+			emulator = selection.emulator;
+			core = selection.core;
+			rom = selection.rom;
+		}
 		long long resolved = SemuClock.microseconds();
 		string digest = SemuCheckStamp.digest(plan, self.checkInputs());
 		bool checkedBefore = SemuCheckStamp.matches(plan, digest);
@@ -196,7 +213,7 @@ class SemuCli {
 			SemuCheckStamp.record(wholePlan, digest);
 		}
 		long long checked = SemuClock.microseconds();
-		SemuLaunchPlan launch = SemuLauncher.plan(model, plan, self.line.operand(1), self.option("system", ""), self.option("core", ""), self.option("rom", ""), diagnostics);
+		SemuLaunchPlan launch = SemuLauncher.plan(model, plan, emulator, system, core, rom, diagnostics);
 		if (getenv("SEMU_LAUNCH_TIMING") != null) {
 			long long planned = SemuClock.microseconds();
 			Console.error(f"semu: launch planned in {planned - started} us: load {loaded - started}, resolve {resolved - loaded}, check {checked - resolved} ({(checkedBefore ? "stamp matched" : "checked")}), plan {planned - checked}");
@@ -213,10 +230,10 @@ class SemuCli {
 		int status = self.play(launch);
 		for (int restarts = 0; status >= 0 && SemuSupervisor.relaunching() && restarts < 8; restarts++) {  // a choice the emulator reads at boot: the same game again, planned anew from semu.json; ES-DE keeps waiting on this process
 			SemuDiagnostics again = SemuDiagnostics();
-			SemuModel fresh = SemuModel.loadWith(self.configRoot(), self.line.operand(1), again);
+			SemuModel fresh = SemuModel.loadWith(self.configRoot(), emulator, again);
 			SemuPlan? replanned = self.resolve(fresh, again);
 			if (replanned == null) { return self.fail(again); }
-			launch = SemuLauncher.plan(fresh, replanned, self.line.operand(1), self.option("system", ""), self.option("core", ""), self.option("rom", ""), again);
+			launch = SemuLauncher.plan(fresh, replanned, emulator, system, core, rom, again);
 			if (!launch.ok()) {
 				Console.error("semu: could not restart the game: " + launch.error);
 				return 1;
@@ -252,10 +269,12 @@ class SemuCli {
 
 	public int settingsReset(SemuPlan plan) {  // drop the user file; defaults and target settings remain
 		string file = PathTools.join(plan.semuHome, "semu.json");
-		if (!SemuPaths.removeFile(file)) {
+		SemuSettingsChange change = SemuSettingsChange(plan.semuHome, plan.stateRoot(), plan.target.id);
+		if (FileSystem.isSymlink(file) || !SemuPaths.removeFile(file)) {
 			Console.error("semu: could not remove " + file);
 			return 1;
 		}
+		if (!change.remember()) { Console.error("semu: reset completed, but undo is unavailable"); }
 		Console.log("Settings reset to defaults");
 		return 0;
 	}
@@ -272,6 +291,15 @@ class SemuCli {
 			return 0;
 		}
 		if (action == "reset") { return self.settingsReset(plan); }
+		if (action == "undo") {
+			SemuSettingsChange change = SemuSettingsChange(plan.semuHome, plan.stateRoot(), plan.target.id);
+			if (!change.undo()) {
+				Console.error("semu: no matching settings change to undo");
+				return 1;
+			}
+			Console.log("Previous settings restored");
+			return self.line.has("--apply") ? self.prepare() : 0;
+		}
 		if (path.isEmpty()) { return self.usage(64); }
 		if (action == "get") {
 			JSONValue value = SemuJson.get(plan.settings, path);
@@ -286,10 +314,12 @@ class SemuCli {
 			Console.error("semu: " + PathTools.join(plan.semuHome, "semu.json") + " is not a JSON object; fix it or run 'semu settings reset'");
 			return 1;
 		}
+		SemuSettingsChange change = SemuSettingsChange(plan.semuHome, plan.stateRoot(), plan.target.id);
 		if (!SemuSettingsStore.put(plan.semuHome, path, value)) {
 			Console.error("semu: could not write " + PathTools.join(plan.semuHome, "semu.json"));
 			return 1;
 		}
+		if (!change.remember()) { Console.error("semu: saved settings, but undo is unavailable"); }
 		Console.log(f"{path} = {value.stringify()}");
 		return self.line.has("--apply") ? self.prepare() : 0;  // --apply refreshes the ES-DE documents
 	}

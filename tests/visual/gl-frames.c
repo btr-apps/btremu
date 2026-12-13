@@ -1,6 +1,6 @@
 // gl-frames: drives Semu's OpenGL renderer the way an emulator's frame path does, with no window, and
-// measures what each frame costs the emulator's render thread. Linux, EGL (the device platform, so the
-// NVIDIA driver and Mesa both run headless). Every frame draws a moving test card into the emulator's
+// measures what each frame costs the emulator's render thread. Uses CGL on macOS and EGL on Linux.
+// Every frame draws a moving test card into the emulator's
 // framebuffer, calls semu_render_game_gl and semu_render_post_ui_gl, and times the two calls on the CPU
 // (CLOCK_MONOTONIC) and on the GPU (GL_TIME_ELAPSED). The renderer reads SEMU_RENDER_* from the
 // environment, as `semu render-env` writes it.
@@ -10,10 +10,16 @@
 // GL_FRAMES_NATIVE=WxH sizes the game's picture (default 320x240); GL_FRAMES_CAPTURE=FILE.ppm writes the last frame.
 // The summary line: frames, CPU p50/p95/p99/max, GPU p50/p95/max, and frames whose CPU cost passed 8.33 ms
 // (one refresh at 120 Hz).
-// build: cc -O2 gl-frames.c -I<semu_renderer.h dir> -I<egl headers> -lEGL -ldl -lm -o gl-frames
-// usage: gl-frames LIBRARY WIDTH HEIGHT FRAMES   (LIBRARY: libsemurenderer.so)
+// build: cc -O2 gl-frames.c -I<semu_renderer.h dir> -I../../src/renderer -lEGL -ldl -lm -o gl-frames
+// On macOS replace -lEGL -ldl with -framework OpenGL.
+// usage: gl-frames LIBRARY WIDTH HEIGHT FRAMES
+#ifdef __APPLE__
+#define GL_SILENCE_DEPRECATION
+#include <OpenGL/OpenGL.h>
+#else
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#endif
 #include <dlfcn.h>
 #include <math.h>
 #include <stdint.h>
@@ -24,6 +30,7 @@
 #include "semu_renderer.h"
 #include "shm_record_ring.h"
 
+#ifndef __APPLE__
 typedef unsigned int GLenum;
 typedef unsigned int GLuint;
 typedef int GLint;
@@ -31,6 +38,7 @@ typedef int GLsizei;
 typedef float GLfloat;
 typedef unsigned char GLboolean;
 typedef unsigned long long GLuint64;
+#endif
 #define GL_TEXTURE_2D 0x0DE1
 #define GL_RGBA8 0x8058
 #define GL_RGBA 0x1908
@@ -63,7 +71,11 @@ static void (*glEndQuery_)(GLenum);
 static void (*glGetQueryObjectui64v_)(GLuint, GLenum, GLuint64 *);
 static void (*glReadPixels_)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *);
 
+#ifdef __APPLE__
+static void *procedure(const char *name) { return dlsym(RTLD_DEFAULT, name); }
+#else
 static void *procedure(const char *name) { return (void *)eglGetProcAddress(name); }
+#endif
 
 static int loadGl(void) {
 #define LOAD(name) if (!(name##_ = procedure(#name))) { fprintf(stderr, "gl-frames: no %s\n", #name); return 0; }
@@ -75,6 +87,30 @@ static int loadGl(void) {
     return 1;
 }
 
+#ifdef __APPLE__
+static int makeContext(void) {
+    CGLPixelFormatAttribute attributes[] = {
+        kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_GL4_Core,
+        kCGLPFAAccelerated, kCGLPFAAllowOfflineRenderers, 0
+    };
+    CGLPixelFormatObj format = NULL;
+    GLint count = 0;
+    if (CGLChoosePixelFormat(attributes, &format, &count) != kCGLNoError || !format) {
+        fprintf(stderr, "gl-frames: no CGL pixel format\n");
+        return 0;
+    }
+    CGLContextObj context = NULL;
+    CGLError error = CGLCreateContext(format, NULL, &context);
+    CGLReleasePixelFormat(format);
+    if (error == kCGLNoError) error = CGLSetCurrentContext(context);
+    if (error != kCGLNoError) {
+        fprintf(stderr, "gl-frames: cannot bind CGL context (%d)\n", error);
+        return 0;
+    }
+    fprintf(stderr, "gl-frames: CGL 4.1 core\n");
+    return 1;
+}
+#else
 static int makeContext(void) {  // a core 3.3+ context on an EGL device, current with no surface
     PFNEGLQUERYDEVICESEXTPROC queryDevices = (PFNEGLQUERYDEVICESEXTPROC)eglGetProcAddress("eglQueryDevicesEXT");
     PFNEGLGETPLATFORMDISPLAYEXTPROC platformDisplay = (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
@@ -99,6 +135,7 @@ static int makeContext(void) {  // a core 3.3+ context on an EGL device, current
     fprintf(stderr, "gl-frames: EGL %d.%d device %d of %d, %s\n", major, minor, index, count, eglQueryString(display, EGL_VENDOR));
     return 1;
 }
+#endif
 
 static double threadMilliseconds(void) {  // this thread's CPU time: what the frame cost when the machine is busy with other work
     struct timespec now;
@@ -150,6 +187,7 @@ int main(int argc, char **argv) {
     if (argc != 5) { fprintf(stderr, "usage: gl-frames LIBRARY WIDTH HEIGHT FRAMES\n"); return 2; }
     int width = atoi(argv[2]), height = atoi(argv[3]);
     uint32_t frames = (uint32_t)atoi(argv[4]);
+    if (width < 1 || height < 1 || atoi(argv[4]) < 1) return 2;
     int nativeWidth = 320, nativeHeight = 240;
     const char *native = getenv("GL_FRAMES_NATIVE");
     if (native) sscanf(native, "%dx%d", &nativeWidth, &nativeHeight);
@@ -172,9 +210,10 @@ int main(int argc, char **argv) {
 
     double *cpu = calloc(frames, sizeof(double)), *gpu = calloc(frames, sizeof(double)), *thread = calloc(frames, sizeof(double));
     int printEach = getenv("GL_FRAMES_TIMES") != NULL;
-    uint32_t late = 0, failed = 0;
+    uint32_t late = 0, skipped = 0, errors = 0, firstComposed = 0;
     const char *paced = getenv("GL_FRAMES_HZ");  // a display's refresh, so background work has the wall time it has in a game
     double period = paced && atof(paced) > 0.0 ? 1000.0 / atof(paced) : 0.0, deadline = milliseconds();
+    double start = deadline;
     for (uint32_t frame = 1; frame <= frames; frame++) {
         if (period > 0.0) {
             deadline += period;
@@ -219,7 +258,7 @@ int main(int argc, char **argv) {
         glBeginQuery_(GL_TIME_ELAPSED, query);
         double started = milliseconds(), threadStarted = threadMilliseconds();
         int composed = game(&request);
-        post(&request);
+        int overlay = post(&request);
         double spent = milliseconds() - started;
         thread[frame - 1] = threadMilliseconds() - threadStarted;
         glEndQuery_(GL_TIME_ELAPSED);
@@ -228,9 +267,14 @@ int main(int argc, char **argv) {
         cpu[frame - 1] = spent;
         gpu[frame - 1] = (double)elapsed / 1000000.0;
         if (spent > 8.333) late++;
-        if (composed != SEMU_RENDER_APPLIED) failed++;
+        if (composed != SEMU_RENDER_APPLIED) skipped++;
+        else if (firstComposed == 0) firstComposed = frame;
+        if (composed < 0 || overlay < 0) errors++;
         if (printEach) printf("frame %u cpu %.3f gpu %.3f status %d thread %.3f\n", frame, spent, gpu[frame - 1], composed, thread[frame - 1]);
     }
+    double duration = milliseconds() - start;
+    printf("run frames %u first_composed %u first_composed_cpu %.3f errors %u fps %.2f\n",
+        frames, firstComposed, firstComposed ? cpu[firstComposed - 1] : 0.0, errors, frames * 1000.0 / duration);
     const char *capture = getenv("GL_FRAMES_CAPTURE");
     if (capture) {
         unsigned char *pixels = malloc((size_t)width * (size_t)height * 4);
@@ -260,6 +304,6 @@ int main(int argc, char **argv) {
     for (uint32_t at = 0; at < count; at++) if (threadSorted[at] > 8.333) threadLate++;
     printf("summary frames %u warmup_max_cpu %.3f cpu_p50 %.3f cpu_p95 %.3f cpu_p99 %.3f cpu_max %.3f gpu_p50 %.3f gpu_p95 %.3f gpu_max %.3f over_8.33ms %u not_applied %u thread_p99 %.3f thread_max %.3f thread_over_8.33ms %u\n",
         count, first, percentile(cpuSorted, count, 0.5), percentile(cpuSorted, count, 0.95), percentile(cpuSorted, count, 0.99), cpuSorted[count - 1],
-        percentile(gpuSorted, count, 0.5), percentile(gpuSorted, count, 0.95), gpuSorted[count - 1], late, failed, percentile(threadSorted, count, 0.99), threadSorted[count - 1], threadLate);
-    return 0;
+        percentile(gpuSorted, count, 0.5), percentile(gpuSorted, count, 0.95), gpuSorted[count - 1], late, skipped, percentile(threadSorted, count, 0.99), threadSorted[count - 1], threadLate);
+    return errors ? 1 : 0;
 }

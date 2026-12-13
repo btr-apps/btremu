@@ -55,11 +55,14 @@
     "state.load": {
       "label": "Load State",
       "chord": "Ctrl+A",
+      "requested_toast": "LOAD REQUESTED: {slot}",
       "toast": "LOAD STATE: {slot}"
     },
     "state.save": {
       "label": "Save State",
       "chord": "Ctrl+S",
+      "requested_toast": "SAVE REQUESTED: {slot}",
+      "written_toast": "STATE SAVED: {slot}",
       "toast": "SAVE STATE: {slot}"
     },
     "speed.rewind": {

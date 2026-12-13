@@ -158,6 +158,18 @@ class LaunchSpecSettings {  // malformed user files are reported and never repla
 		FileSystem.mkdirp(fresh);
 		contract.expect(SemuSettingsStore.readable(fresh) && SemuSettingsStore.put(fresh, "ui.theme", JSONValue.makeString("linear-es-de")), "an absent semu.json is created");
 		contract.expect(SemuJson.textAt(SemuJson.readFile(PathTools.join(fresh, "semu.json")), "ui.theme") == "linear-es-de", "the written value reads back");
+		string settings = PathTools.join(fresh, "semu.json");
+		string undoRoot = PathTools.join(fixture.scratch, "launch-spec/undo");
+		string original = FileSystem.readText(settings);
+		SemuSettingsChange edit = SemuSettingsChange(fresh, undoRoot, "linux-desktop");
+		contract.expect(SemuSettingsStore.put(fresh, "visual.bezels", JSONValue.makeBool(false)) && edit.remember(), "the settings command records its successful edit");
+		contract.expect(edit.undo() && FileSystem.readText(settings) == original && !edit.undo(), "undo restores the exact previous file once");
+		SemuSettingsChange reset = SemuSettingsChange(fresh, undoRoot, "linux-desktop");
+		contract.expect(SemuPaths.removeFile(settings) && reset.remember() && reset.undo() && FileSystem.readText(settings) == original, "a reset can be undone");
+		SemuSettingsChange stale = SemuSettingsChange(fresh, undoRoot, "linux-desktop");
+		contract.expect(SemuSettingsStore.put(fresh, "ui.theme", JSONValue.makeString("slate-es-de")) && stale.remember(), "a new command replaces the old undo record");
+		SemuSettingsStore.put(fresh, "ui.theme", JSONValue.makeString("modern-es-de"));
+		contract.expect(!stale.undo() && SemuJson.textAt(SemuSettingsStore.current(fresh), "ui.theme") == "modern-es-de", "a later external edit blocks stale undo");
 	}
 }
 
@@ -244,7 +256,7 @@ class LaunchSpecSystemFiles {  // RetroArch's system folder is a copy in the sta
 
 class LaunchSpecLayout {  // the supervisor is split and styled
 	class void run(Contract contract, Fixture fixture) {
-		for name in ["supervisor", "actions", "journal", "visual_cycle", "input_state", "input_filters", "input_devices", "x11_keys", "menu_modal", "process", "plan", "seeds", "playlist", "gamepad"] {
+		for name in ["supervisor", "actions", "journal", "visual_cycle", "input_state", "input_filters", "input_devices", "x11_keys", "menu_modal", "process", "plan", "save_receipt", "seeds", "playlist", "gamepad"] {
 			string text = LaunchSpecTools.source(fixture, "src/launch/" + name + ".btrc");
 			contract.expect(!text.isEmpty() && LaunchSpecTools.lines(text) <= 500, "src/launch/" + name + ".btrc stays under 500 lines");
 			contract.lacks(text, "SemuActions2", "no numbered class names in " + name);
