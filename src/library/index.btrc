@@ -3,9 +3,11 @@
 // missing ROMs and leaves existing entries alone. ES-DE can use ParseGamelistOnly once every entry
 // names a file on disk.
 
+import Library.Core.Collections.Vector;
 import Library.Core.Time.DateTime;
 import Library.Core.Time.Timer;
 import Library.System.FileSystem;
+import Library.System.FileSystem.DirectoryEnumerator;
 import Library.System.FileSystem.MappedFile;
 
 import ../lib/paths.btrc;
@@ -407,7 +409,8 @@ class BtrEmuLibraryIndex {
 	}
 
 	// One folder: kept from the last index when its time is the same and older than the index by a second
-	// (a file added in the second the index was written would share the time), else listed again.
+	// (a file added in the second the index was written would share the time), else streamed via DirectoryEnumerator.
+	@blocking(io)
 	class void walk(string romsRoot, string relative, int system, Vector<string> extensions, BtrEmuLibraryIndexFile previous, Map<string, long long> previousFolders, Map<string, Vector<int>> previousGames, Map<string, Vector<string>> previousChildren, Vector<BtrEmuLibraryGame> games, Vector<BtrEmuLibraryFolder> folders, BtrEmuLibraryReport report) {
 		string absolute = PathTools.join(romsRoot, relative);
 		FileStatus status = FileSystem.stat(absolute);
@@ -431,17 +434,58 @@ class BtrEmuLibraryIndex {
 			return;
 		}
 		report.foldersListed = report.foldersListed + 1;
-		Vector<string> names = FileSystem.listDir(absolute);
-		names.sort();
-		for name in names {
-			if (name.startsWith(".")) { continue; }
-			string child = relative + "/" + name;
-			FileStatus entry = FileSystem.stat(PathTools.join(romsRoot, child));
-			if (entry.isDir()) {
-				BtrEmuLibraryIndex.walk(romsRoot, child, system, extensions, previous, previousFolders, previousGames, previousChildren, games, folders, report);
-			} else if (entry.isFile() && BtrEmuLibraryIndex.matches(name, extensions)) {
-				games.push(BtrEmuLibraryGame(system, child, relative, entry.size, entry.mtimeSeconds));
+		DirectoryEnumerator walker = DirectoryEnumerator.open(absolute, false, false, 0, true);
+		Vector<EnumeratedEntry> batch = [];
+		Vector<string> subDirs = [];
+		Vector<string> romNames = [];
+		Map<string, long long> romSizes = {};
+		Map<string, long long> romMtimes = {};
+		Map<string, bool> romHasMeta = {};
+		while (walker.nextBatch(batch, 64) > 0) {
+			for (int index = 0; index < batch.length; index++) {
+				EnumeratedEntry entry = batch.get(index);
+				if (entry.name.isEmpty() || entry.name.startsWith(".")) { continue; }
+				if (entry.isDirectory()) {
+					subDirs.push(entry.name);
+				} else if (entry.isFile() && BtrEmuLibraryIndex.matches(entry.name, extensions)) {
+					romNames.push(entry.name);
+					if (entry.hasMetadata) {
+						romSizes.put(entry.name, entry.size);
+						romMtimes.put(entry.name, entry.mtimeSeconds);
+						romHasMeta.put(entry.name, true);
+					}
+				} else if (entry.isSymlink()) {
+					FileStatus target = FileSystem.stat(entry.path);
+					if (target.isDir()) {
+						subDirs.push(entry.name);
+					} else if (target.isFile() && BtrEmuLibraryIndex.matches(entry.name, extensions)) {
+						romNames.push(entry.name);
+						romSizes.put(entry.name, target.size);
+						romMtimes.put(entry.name, target.mtimeSeconds);
+						romHasMeta.put(entry.name, true);
+					}
+				}
 			}
+		}
+		walker.close();
+		subDirs.sort();
+		romNames.sort();
+		for name in subDirs {
+			BtrEmuLibraryIndex.walk(romsRoot, relative + "/" + name, system, extensions, previous, previousFolders, previousGames, previousChildren, games, folders, report);
+		}
+		for name in romNames {
+			string child = relative + "/" + name;
+			long long size = 0LL;
+			long long modified = 0LL;
+			if (romHasMeta.has(name)) {
+				size = romSizes.get(name);
+				modified = romMtimes.get(name);
+			} else {
+				FileStatus entry = FileSystem.stat(PathTools.join(romsRoot, child));
+				size = entry.size;
+				modified = entry.mtimeSeconds;
+			}
+			games.push(BtrEmuLibraryGame(system, child, relative, size, modified));
 		}
 	}
 
@@ -453,17 +497,27 @@ class BtrEmuLibraryIndex {
 	class bool sameStamp(BtrEmuLibraryStamp now, Map<string, string> previousStamps) { return previousStamps.has(now.path) && previousStamps.get(now.path) == f"{now.size}:{now.modified}"; }
 
 	// The covers ES-DE shows for a system, by file stem: media/<system>/covers/<stem>.<png|jpg>.
+	@blocking(io)
 	class Map<string, string> covers(string mediaRoot, string systemId) {
 		Map<string, string> result = {};
 		string directory = PathTools.join(mediaRoot, systemId + "/covers");
 		if (mediaRoot.isEmpty() || !FileSystem.isDir(directory)) { return result; }
-		for name in FileSystem.listDir(directory) {
-			if (name.startsWith(".")) { continue; }
-			result.put(BtrEmuLibraryIndex.stem(name), systemId + "/covers/" + name);
+		DirectoryEnumerator walker = DirectoryEnumerator.open(directory, false, false, 0, true);
+		Vector<EnumeratedEntry> batch = [];
+		while (walker.nextBatch(batch, 64) > 0) {
+			for (int index = 0; index < batch.length; index++) {
+				EnumeratedEntry entry = batch.get(index);
+				if (entry.name.isEmpty() || entry.name.startsWith(".")) { continue; }
+				if (entry.isFile() || entry.isSymlink()) {
+					result.put(BtrEmuLibraryIndex.stem(entry.name), systemId + "/covers/" + entry.name);
+				}
+			}
 		}
+		walker.close();
 		return result;
 	}
 
+	@blocking(io)
 	class BtrEmuLibraryReport refresh(BtrEmuModel model, BtrEmuPlan plan) {
 		long long started = BtrEmuLibraryIndex.microseconds();
 		BtrEmuLibraryReport report = BtrEmuLibraryReport();

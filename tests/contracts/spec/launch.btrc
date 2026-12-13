@@ -13,7 +13,9 @@ import ../../../src/lib/settings.btrc;
 import ../../../src/model.btrc;
 import ../../../src/resolve.btrc;
 import ../../../src/emit/settings_ui.btrc;
+import ../../../src/check_stamp.btrc;
 import ../../../src/launch/plan.btrc;
+import ../../../src/launch/plan_cache.btrc;
 import ../../../src/launch/process.btrc;
 import ../../../src/launch/supervisor.btrc;
 import ../../../src/renderer/action_abi.btrc;
@@ -254,9 +256,56 @@ class LaunchSpecSystemFiles {  // RetroArch's system folder is a copy in the sta
 	}
 }
 
+class LaunchSpecPlanCache {  // G11: binary launch-plan cache ("BTRLPN01") skips full load/resolve/check on warm launches
+	@blocking(io)
+	class void run(Contract contract, Fixture fixture) {
+		BtrEmuLaunchPlan cold = LaunchSpecTools.retroarchPlan(fixture);
+		contract.expect(cold.ok(), "plan cache: cold RetroArch launch plan succeeds: " + cold.error);
+		string stateRoot = fixture.plan.stateRoot();
+		string settingsOverlay = "{\"paths\":{\"state_root\":\"" + stateRoot + "\",\"roms\":\"" + fixture.plan.romsRoot() + "\"}}";
+		string inputs = "plan-cache-spec\n" + fixture.plan.target.id;
+		string digest = BtrEmuCheckStamp.digest(fixture.plan, inputs);
+		BtrEmuCheckStamp.record(fixture.plan, digest);
+		BtrEmuLaunchCacheContext ctx = BtrEmuLaunchCacheContext.resolve(fixture.plan.configRoot, fixture.plan.target.id, fixture.plan.btremuHome, fixture.plan.assetRoot, settingsOverlay, inputs, "retroarch", "gb", "", "Tetris.zip", "");
+		contract.expect(ctx.ready && ctx.stateRoot == stateRoot && ctx.btremuHome == fixture.plan.btremuHome, "plan cache: resolves state_root and btremu_home without loading full model");
+		contract.expect(BtrEmuLaunchPlanCache.tryLoad(ctx) == null, "plan cache: cold miss before store");
+		contract.expect(BtrEmuLaunchPlanCache.store(ctx, fixture.plan, digest, cold), "plan cache: stores binary BTRLPN01 plan atomically");
+		BtrEmuLaunchPlan? warm = BtrEmuLaunchPlanCache.tryLoad(ctx);
+		contract.expect(warm != null && warm.ok(), "plan cache: warm launch hits without model load/resolve/check");
+		if (warm != null) {
+			contract.expect(warm.json() == cold.json(), "plan cache: warm cached plan matches cold plan JSON verbatim");
+			contract.expect(warm.saveReceipt.directory == cold.saveReceipt.directory && warm.saveReceipt.core == cold.saveReceipt.core, "plan cache: preserves save receipt metadata");
+			contract.expect(warm.variants.token == cold.variants.token && warm.variants.bezel.ids.length == cold.variants.bezel.ids.length && warm.variants.shader.ids.length == cold.variants.shader.ids.length, "plan cache: preserves render variant set");
+			contract.expect(warm.players.count == cold.players.count && warm.actionChords.length == cold.actionChords.length && warm.menuActions.length == cold.menuActions.length, "plan cache: preserves player set, chords, and menu actions");
+		}
+		// Modifying btremu.json invalidates the cache cleanly.
+		FileSystem.mkdirp(fixture.plan.btremuHome);
+		contract.expect(FileSystem.writeText(PathTools.join(fixture.plan.btremuHome, "btremu.json"), "{\"visual\":{\"bezels\":false}}\n"), "plan cache: writes btremu.json edit");
+		contract.expect(BtrEmuLaunchPlanCache.tryLoad(ctx) == null, "plan cache: btremu.json edit invalidates cached plan");
+		BtrEmuPaths.removeFile(PathTools.join(fixture.plan.btremuHome, "btremu.json"));
+		string restoredDigest = BtrEmuCheckStamp.digest(fixture.plan, inputs);
+		BtrEmuCheckStamp.record(fixture.plan, restoredDigest);
+		BtrEmuLaunchPlanCache.store(ctx, fixture.plan, restoredDigest, cold);
+		contract.expect(BtrEmuLaunchPlanCache.tryLoad(ctx) != null, "plan cache: hits again after re-store");
+		// Modifying the ROM file invalidates the cache cleanly.
+		FileSystem.writeText(cold.rom, "modified-rom-bytes");
+		contract.expect(BtrEmuLaunchPlanCache.tryLoad(ctx) == null, "plan cache: ROM change invalidates cached plan");
+		// Truncated cache file is rejected safely without crashing.
+		BtrEmuLaunchPlanCache.store(ctx, fixture.plan, restoredDigest, cold);
+		FileSystem.writeBytes(ctx.cacheFile, FileSystem.readBytes(ctx.cacheFile).slice(0, 20));
+		contract.expect(BtrEmuLaunchPlanCache.tryLoad(ctx) == null, "plan cache: truncated BTRLPN01 file is rejected cleanly");
+		// Plans carrying a one-time startup toast are never cached.
+		BtrEmuLaunchPlan toasted = LaunchSpecTools.retroarchPlan(fixture);
+		toasted.environment.push("BTREMU_MENU_STARTUP_TOAST=DISPLAY 90HZ");
+		contract.expect(!BtrEmuLaunchPlanCache.store(ctx, fixture.plan, restoredDigest, toasted), "plan cache: skips caching one-time startup toast plans");
+		BtrEmuLaunchPlanCache.invalidate(stateRoot);
+		contract.expect(!FileSystem.isFile(ctx.cacheFile), "plan cache: invalidate removes cached .plan files");
+	}
+}
+
 class LaunchSpecLayout {  // the supervisor is split and styled
 	class void run(Contract contract, Fixture fixture) {
-		for name in ["supervisor", "actions", "journal", "visual_cycle", "input_state", "input_filters", "input_devices", "x11_keys", "menu_modal", "process", "plan", "save_receipt", "seeds", "playlist", "gamepad"] {
+		for name in ["supervisor", "actions", "journal", "visual_cycle", "input_state", "input_filters", "input_devices", "x11_keys", "menu_modal", "process", "plan", "plan_cache", "save_receipt", "seeds", "playlist", "gamepad"] {
 			string text = LaunchSpecTools.source(fixture, "src/launch/" + name + ".btrc");
 			contract.expect(!text.isEmpty() && LaunchSpecTools.lines(text) <= 500, "src/launch/" + name + ".btrc stays under 500 lines");
 			contract.lacks(text, "BtrEmuActions2", "no numbered class names in " + name);
@@ -265,6 +314,7 @@ class LaunchSpecLayout {  // the supervisor is split and styled
 }
 
 class LaunchSpecContract {
+	@blocking(io)
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		LaunchSpecQuitChord.run(contract, fixture);
@@ -273,6 +323,7 @@ class LaunchSpecContract {
 		LaunchSpecJournal.run(contract);
 		LaunchSpecGameControllers.run(contract, fixture);
 		LaunchSpecSystemFiles.run(contract, fixture);
+		LaunchSpecPlanCache.run(contract, fixture);
 		LaunchSpecSettings.run(contract, fixture);
 		LaunchSpecSettingsUi.run(contract, fixture);
 		LaunchSpecLayout.run(contract, fixture);

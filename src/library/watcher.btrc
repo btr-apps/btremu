@@ -1,0 +1,126 @@
+// Live filesystem watcher for the BTREmu ROM, gamelist, and cover roots.
+// Built on Library.System.FileSystem.FileWatcher: polls OS change events (FSEvents on macOS,
+// inotify on Linux), coalesces bursts, ignores hidden/temp files, and triggers incremental
+// BtrEmuLibraryIndex.refresh reconciliation without blocking UI frames.
+
+import Library.Core.Collections.Vector;
+import Library.System.FileSystem;
+import Library.System.FileSystem.FileWatcher;
+
+import ../model.btrc;
+import ../resolve.btrc;
+import ./index.btrc;
+
+class BtrEmuLibraryWatcher {
+	private Vector<FileWatcher> _watchers;
+	private Vector<string> _roots;
+	private bool _dirty;
+	private int _eventsSeen;
+	private int _reconciliations;
+	private bool _closed;
+
+	private BtrEmuLibraryWatcher() {
+		self._watchers = [];
+		self._roots = [];
+		self._dirty = false;
+		self._eventsSeen = 0;
+		self._reconciliations = 0;
+		self._closed = false;
+	}
+
+	private void watchDirectory(string path, int latencyMs) {
+		if (path.isEmpty() || !FileSystem.isDir(path)) { return; }
+		string canonical = FileSystem.absolutePath(path);
+		for existing in self._roots {
+			if (canonical == existing || canonical.startsWith(existing + "/")) { return; }
+		}
+		try {
+			FileWatcher watcher = FileWatcher.open(canonical, latencyMs);
+			self._watchers.push(watcher);
+			self._roots.push(canonical);
+		} catch (string error) {
+			// A directory that cannot be watched is skipped; manual refresh still covers it.
+		}
+	}
+
+	/// Opens live watches for the plan's ROMs, gamelists, and media directories.
+	@blocking(io)
+	class BtrEmuLibraryWatcher open(BtrEmuPlan plan, int latencyMs = 50) {
+		BtrEmuLibraryWatcher result = BtrEmuLibraryWatcher();
+		if (!FileWatcher.supported()) { return result; }
+		result.watchDirectory(plan.romsRoot(), latencyMs);
+		result.watchDirectory(plan.path("gamelists"), latencyMs);
+		result.watchDirectory(plan.path("media"), latencyMs);
+		return result;
+	}
+
+	class bool relevantEvent(FileWatchEvent event) {
+		if (event.kind == FILE_WATCH_RESCAN) { return true; }
+		string base = PathTools.basename(event.path);
+		if (base.isEmpty() || base.startsWith(".") || base.endsWith(".tmp")) { return false; }
+		return true;
+	}
+
+	/// True when at least one underlying OS watcher is open.
+	public bool isWatching() { return !self._closed && !self._watchers.isEmpty(); }
+
+	/// Number of distinct directory trees currently watched.
+	public int watchedRootCount() { return self._roots.length; }
+
+	/// Total relevant filesystem events observed since open.
+	public int eventsSeen() { return self._eventsSeen; }
+
+	/// Number of incremental library index reconciliations performed.
+	public int reconciliations() { return self._reconciliations; }
+
+	/// True when un-reconciled changes have been observed.
+	public bool isDirty() { return self._dirty; }
+
+	/// Marks the library dirty (for example after an explicit user refresh request).
+	public void markDirty() { self._dirty = true; }
+
+	/// Polls all active watchers and returns true when changes are pending reconciliation.
+	/// Only the first watcher waits up to `timeoutMs` when not already dirty.
+	@blocking(io)
+	public bool pollDirty(int timeoutMs = 0) {
+		if (self._closed || self._watchers.isEmpty()) { return self._dirty; }
+		for (int index = 0; index < self._watchers.length; index++) {
+			FileWatcher watcher = self._watchers.get(index);
+			if (!watcher.isOpen()) { continue; }
+			int wait = (!self._dirty && index == 0 && timeoutMs > 0) ? timeoutMs : 0;
+			Vector<FileWatchEvent> events = watcher.poll(wait);
+			for event in events {
+				if (!BtrEmuLibraryWatcher.relevantEvent(event)) { continue; }
+				self._eventsSeen = self._eventsSeen + 1;
+				self._dirty = true;
+			}
+		}
+		return self._dirty;
+	}
+
+	/// Polls for changes and, if dirty, runs an atomic incremental `BtrEmuLibraryIndex.refresh`.
+	/// Returns `null` when nothing changed.
+	@blocking(io)
+	public BtrEmuLibraryReport? reconcile(BtrEmuModel model, BtrEmuPlan plan, int timeoutMs = 0) {
+		if (!self.pollDirty(timeoutMs)) { return null; }
+		self._dirty = false;
+		BtrEmuLibraryReport report = BtrEmuLibraryIndex.refresh(model, plan);
+		self._reconciliations = self._reconciliations + 1;
+		// Drain any self-triggered gamelist write notifications immediately so we do not loop.
+		for watcher in self._watchers {
+			if (watcher.isOpen()) { watcher.poll(0); }
+		}
+		return report;
+	}
+
+	/// Closes all open OS watchers. Idempotent.
+	public void close() {
+		if (self._closed) { return; }
+		self._closed = true;
+		for watcher in self._watchers { watcher.close(); }
+		self._watchers = [];
+		self._roots = [];
+	}
+
+	public void __del__() { self.close(); }
+}

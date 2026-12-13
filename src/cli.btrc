@@ -14,6 +14,7 @@ import ./emit/esde.btrc;
 import ./emit/profiles.btrc;
 import ./emit/settings_ui.btrc;
 import ./launch/plan.btrc;
+import ./launch/plan_cache.btrc;
 import ./launch/player_set.btrc;
 import ./emit/rendering.btrc;
 import ./emit/render_variants.btrc;
@@ -30,6 +31,7 @@ import ./mods/migrate.btrc;
 import ./migrate.btrc;
 import ./cache/serve.btrc;
 import ./library/index.btrc;
+import ./library/watcher.btrc;
 
 class BtrEmuCli {
 	public CLIArgs args;
@@ -48,7 +50,7 @@ class BtrEmuCli {
 		help.section("Commands");
 		help.item("build configs --target T [--output DIR]", "Emit ES-DE documents and emulator profiles.");
 		help.item("prepare --target T [--es-de-home DIR]", "Install ES-DE documents and settings into the ES-DE home.");
-		help.item("library [--list]", "Refresh the library index and complete the gamelists; --list prints every game.");
+		help.item("library [--list] [--watch]", "Refresh the library index and complete the gamelists; --list prints every game; --watch watches for live changes.");
 		help.item("launch EMULATOR --system S --rom PATH [--core C] [--print-plan]", "Launch a ROM; the configured quit chord ends it.");
 		help.item("launch [EMULATOR] --system S --library-game PATH [--core C] [--print-plan]", "Launch a library path with the first compatible emulator or the selected override.");
 		help.item("render-env --system S [--emulator E] [--core C] [--variants-file DIR]", "Print the BTREMU_RENDER_* and BTREMU_MENU_* environment the launcher would give the emulator (bezel package, shaders, screens, render scale, menu, toasts; the core defaults to the system's binding of E); with --variants-file, DIR is the state dir and gets every bezel x shader combination and its token.");
@@ -105,6 +107,7 @@ class BtrEmuCli {
 		return 0;
 	}
 
+	@blocking(io)
 	public int prepare() {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
@@ -112,6 +115,7 @@ class BtrEmuCli {
 		if (plan == null) { return self.fail(diagnostics); }
 		if (!BtrEmuChecker.check(model, plan, diagnostics)) { return self.fail(diagnostics); }
 		BtrEmuCheckStamp.record(plan, BtrEmuCheckStamp.digest(plan, self.checkInputs()));  // the next launch of this config skips the checker
+		BtrEmuLaunchPlanCache.invalidate(plan.stateRoot());
 		string esDeHome = BtrEmuPaths.expandHome(self.option("es-de-home", PathTools.join(plan.path("esde_home"), "ES-DE")));
 		if (!BtrEmuEsDeDocuments.install(model, plan, esDeHome, diagnostics)) { return self.fail(diagnostics); }
 		for name in ["saves", "states", "screenshots"] { BtrEmuPaths.prepareDirectory(plan.path(name)); }
@@ -123,17 +127,37 @@ class BtrEmuCli {
 		return 0;
 	}
 
-	public int library() {  // the index prepare keeps, refreshed now; --list reads every row back from the mapped file
+	@blocking(io)
+	public int library() {  // the index prepare keeps, refreshed now; --list reads every row back from the mapped file; --watch reconciles live additions
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
 		BtrEmuPlan? plan = self.resolve(model, diagnostics);
 		if (plan == null) { return self.fail(diagnostics); }
 		BtrEmuLibraryReport report = BtrEmuLibraryIndex.refresh(model, plan);
 		Console.log(report.line() + (report.complete ? "; gamelists complete" : "; gamelists incomplete"));
-		if (!self.line.has("--list")) { return 0; }
-		BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(plan));
-		for (int row = 0; row < index.games; row++) { Console.log(index.systemId(index.system(row)) + "\t" + index.title(row) + "\t" + index.gamePath(row) + "\t" + index.art(row)); }
-		index.close();
+		if (self.line.has("--list")) {
+			BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(plan));
+			for (int row = 0; row < index.games; row++) { Console.log(index.systemId(index.system(row)) + "\t" + index.title(row) + "\t" + index.gamePath(row) + "\t" + index.art(row)); }
+			index.close();
+		}
+		if (!self.line.has("--watch")) { return 0; }
+		BtrEmuLibraryWatcher watcher = BtrEmuLibraryWatcher.open(plan, 50);
+		if (!watcher.isWatching()) {
+			Console.error("btremu: live library watch is unavailable on this platform or library root");
+			return 1;
+		}
+		int pollMs = Strings.toInt(self.option("interval-ms", "250"));
+		if (pollMs < 10) { pollMs = 10; }
+		int maxCycles = Strings.toInt(self.option("watch-cycles", "0"));
+		int cycles = 0;
+		while (maxCycles <= 0 || cycles < maxCycles) {
+			BtrEmuLibraryReport? updated = watcher.reconcile(model, plan, pollMs);
+			if (updated != null) {
+				Console.log(updated.line() + (updated.complete ? "; gamelists complete" : "; gamelists incomplete"));
+			}
+			cycles++;
+		}
+		watcher.close();
 		return 0;
 	}
 
@@ -178,6 +202,7 @@ class BtrEmuCli {
 		return diagnostics.ok() ? 0 : self.fail(diagnostics);
 	}
 
+	@blocking(io)
 	public int launch() {
 		string emulator = self.line.operand(1, "");
 		string system = self.option("system", "");
@@ -187,35 +212,51 @@ class BtrEmuCli {
 		if (game.isEmpty() && emulator.isEmpty()) { return self.usage(64); }
 		if (!game.isEmpty() && !rom.isEmpty()) { return self.usage(64); }
 		long long started = BtrEmuClock.microseconds();
-		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
-		BtrEmuModel model = BtrEmuModel.loadWith(self.configRoot(), emulator, diagnostics);
-		long long loaded = BtrEmuClock.microseconds();
-		BtrEmuPlan? plan = self.resolve(model, diagnostics);
-		if (plan == null) { return self.fail(diagnostics); }
-		if (!game.isEmpty()) {
-			BtrEmuLibraryLaunch? selection = BtrEmuLibraryLaunch.resolve(model, plan, system, game, emulator, core);
-			if (selection == null) {
-				Console.error(f"btremu: no compatible game at {game} for {system} on {plan.target.id}");
-				return 1;
+		string inputs = self.checkInputs();
+		BtrEmuLaunchCacheContext cacheCtx = BtrEmuLaunchCacheContext.resolve(self.configRoot(), self.targetId(), self.option("btremu-home", ""), self.option("asset-root", ""), self.option("settings-json", ""), inputs, emulator, system, core, rom, game);
+		BtrEmuLaunchPlan? cached = BtrEmuLaunchPlanCache.tryLoad(cacheCtx);
+		BtrEmuLaunchPlan launch = BtrEmuLaunchPlan();
+		if (cached != null) {
+			launch = cached;
+			emulator = launch.emulator;
+			core = launch.core;
+			rom = launch.rom;
+			if (Environment.has("BTREMU_LAUNCH_TIMING")) {
+				long long planned = BtrEmuClock.microseconds();
+				Console.error(f"btremu: launch planned in {planned - started} us: cache hit (skipped load/resolve/check/plan)");
 			}
-			emulator = selection.emulator;
-			core = selection.core;
-			rom = selection.rom;
-		}
-		long long resolved = BtrEmuClock.microseconds();
-		string digest = BtrEmuCheckStamp.digest(plan, self.checkInputs());
-		bool checkedBefore = BtrEmuCheckStamp.matches(plan, digest);
-		if (!checkedBefore) {  // a config the checker has not passed: the whole model, checked, then remembered
-			BtrEmuModel whole = BtrEmuModel.load(self.configRoot(), diagnostics);
-			BtrEmuPlan? wholePlan = self.resolve(whole, diagnostics);
-			if (wholePlan == null || !BtrEmuChecker.check(whole, wholePlan, diagnostics)) { return self.fail(diagnostics); }
-			BtrEmuCheckStamp.record(wholePlan, digest);
-		}
-		long long checked = BtrEmuClock.microseconds();
-		BtrEmuLaunchPlan launch = BtrEmuLauncher.plan(model, plan, emulator, system, core, rom, diagnostics);
-		if (Environment.has("BTREMU_LAUNCH_TIMING")) {
-			long long planned = BtrEmuClock.microseconds();
-			Console.error(f"btremu: launch planned in {planned - started} us: load {loaded - started}, resolve {resolved - loaded}, check {checked - resolved} ({(checkedBefore ? "stamp matched" : "checked")}), plan {planned - checked}");
+		} else {
+			BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+			BtrEmuModel model = BtrEmuModel.loadWith(self.configRoot(), emulator, diagnostics);
+			long long loaded = BtrEmuClock.microseconds();
+			BtrEmuPlan? plan = self.resolve(model, diagnostics);
+			if (plan == null) { return self.fail(diagnostics); }
+			if (!game.isEmpty()) {
+				BtrEmuLibraryLaunch? selection = BtrEmuLibraryLaunch.resolve(model, plan, system, game, emulator, core);
+				if (selection == null) {
+					Console.error(f"btremu: no compatible game at {game} for {system} on {plan.target.id}");
+					return 1;
+				}
+				emulator = selection.emulator;
+				core = selection.core;
+				rom = selection.rom;
+			}
+			long long resolved = BtrEmuClock.microseconds();
+			string digest = BtrEmuCheckStamp.digest(plan, inputs);
+			bool checkedBefore = BtrEmuCheckStamp.matches(plan, digest);
+			if (!checkedBefore) {  // a config the checker has not passed: the whole model, checked, then remembered
+				BtrEmuModel whole = BtrEmuModel.load(self.configRoot(), diagnostics);
+				BtrEmuPlan? wholePlan = self.resolve(whole, diagnostics);
+				if (wholePlan == null || !BtrEmuChecker.check(whole, wholePlan, diagnostics)) { return self.fail(diagnostics); }
+				BtrEmuCheckStamp.record(wholePlan, digest);
+			}
+			long long checked = BtrEmuClock.microseconds();
+			launch = BtrEmuLauncher.plan(model, plan, emulator, system, core, rom, diagnostics);
+			if (launch.ok()) { BtrEmuLaunchPlanCache.store(cacheCtx, plan, digest, launch); }
+			if (Environment.has("BTREMU_LAUNCH_TIMING")) {
+				long long planned = BtrEmuClock.microseconds();
+				Console.error(f"btremu: launch planned in {planned - started} us: load {loaded - started}, resolve {resolved - loaded}, check {checked - resolved} ({(checkedBefore ? "stamp matched" : "checked")}), plan {planned - checked}");
+			}
 		}
 		if (self.line.has("--print-plan")) {
 			Console.log(launch.json());
@@ -266,6 +307,7 @@ class BtrEmuCli {
 		return 0;
 	}
 
+	@blocking(io)
 	public int settingsReset(BtrEmuPlan plan) {  // drop the user file; defaults and target settings remain
 		string file = PathTools.join(plan.btremuHome, "btremu.json");
 		BtrEmuSettingsChange change = BtrEmuSettingsChange(plan.btremuHome, plan.stateRoot(), plan.target.id);
@@ -273,11 +315,13 @@ class BtrEmuCli {
 			Console.error("btremu: could not remove " + file);
 			return 1;
 		}
+		BtrEmuLaunchPlanCache.invalidate(plan.stateRoot());
 		if (!change.remember()) { Console.error("btremu: reset completed, but undo is unavailable"); }
 		Console.log("Settings reset to defaults");
 		return 0;
 	}
 
+	@blocking(io)
 	public int settings() {  // settings get PATH | put PATH JSON [--apply] | ui | reset
 		string action = self.line.operand(1, "");
 		string path = self.line.operand(2, "");
@@ -297,6 +341,7 @@ class BtrEmuCli {
 				return 1;
 			}
 			Console.log("Previous settings restored");
+			BtrEmuLaunchPlanCache.invalidate(plan.stateRoot());
 			return self.line.has("--apply") ? self.prepare() : 0;
 		}
 		if (path.isEmpty()) { return self.usage(64); }
@@ -319,6 +364,7 @@ class BtrEmuCli {
 			return 1;
 		}
 		if (!change.remember()) { Console.error("btremu: saved settings, but undo is unavailable"); }
+		BtrEmuLaunchPlanCache.invalidate(plan.stateRoot());
 		Console.log(f"{path} = {value.stringify()}");
 		return self.line.has("--apply") ? self.prepare() : 0;  // --apply refreshes the ES-DE documents
 	}
@@ -455,6 +501,7 @@ class BtrEmuCli {
 		return false;
 	}
 
+	@blocking(io)
 	public int run() {
 		if (self.helpRequested()) { return self.usage(0); }  // help on any command changes nothing, even beside a malformed option
 		if (!self.line.ok()) {

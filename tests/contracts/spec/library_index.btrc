@@ -3,6 +3,7 @@
 // a new ROM is found by its folder's time, and ParseGamelistOnly follows whether every entry has its file.
 
 import Library.System.FileSystem;
+import Library.System.FileSystem.FileWatcher;
 
 #include <time.h>
 #include <utime.h>
@@ -10,6 +11,7 @@ import ../support.btrc;
 import ../../../src/lib/paths.btrc;
 import ../../../src/emit/esde.btrc;
 import ../../../src/library/index.btrc;
+import ../../../src/library/watcher.btrc;
 
 class LibraryIndexSpecFiles {
 	class void age(string path, long long secondsAgo) {  // a folder's time set into the past, as a library at rest has
@@ -26,6 +28,7 @@ class LibraryIndexSpecFiles {
 }
 
 class LibraryIndexSpecContract {
+	@blocking(io)
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		BtrEmuPlan plan = fixture.plan;
@@ -82,6 +85,23 @@ class LibraryIndexSpecContract {
 		string home = PathTools.join(fixture.scratch, "library-spec/es-de");
 		contract.expect(BtrEmuEsDeDocuments.gamelistsOnly(home, true) && FileSystem.readText(PathTools.join(home, "settings/es_settings.xml")).contains("<bool name=\"ParseGamelistOnly\" value=\"true\" />"), "library: complete gamelists turn on ParseGamelistOnly");
 		contract.expect(BtrEmuEsDeDocuments.gamelistsOnly(home, false) && FileSystem.readText(PathTools.join(home, "settings/es_settings.xml")).contains("<bool name=\"ParseGamelistOnly\" value=\"false\" />"), "library: incomplete gamelists keep ES-DE's scan");
+		if (FileWatcher.supported()) {
+			BtrEmuLibraryWatcher watcher = BtrEmuLibraryWatcher.open(plan, 25);
+			contract.expect(watcher.isWatching() && watcher.watchedRootCount() >= 1, "library watcher: opens OS watch on library roots");
+			// Age snes folder so reconcile sees the added ROM cleanly even inside the same second.
+			LibraryIndexSpecFiles.age(PathTools.join(roms, "snes"), 40LL);
+			FileSystem.writeText(PathTools.join(roms, "snes/Epsilon.sfc"), "rom-watched");
+			BtrEmuLibraryReport? watched = null;
+			for (int attempt = 0; attempt < 40 && watched == null; attempt++) {
+				watched = watcher.reconcile(fixture.model, plan, 50);
+			}
+			contract.expect(watched != null && watched.games == 5 && watcher.reconciliations() == 1 && watcher.eventsSeen() >= 1, "library watcher: live ROM addition triggers atomic index and gamelist reconciliation");
+			BtrEmuLibraryIndexFile liveIndex = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(plan));
+			contract.expect(liveIndex.games == 5 && LibraryIndexSpecFiles.row(liveIndex, "snes/Epsilon.sfc") >= 0, "library watcher: mapped index reflects watched ROM without duplicates");
+			liveIndex.close();
+			watcher.close();
+			contract.expect(!watcher.isWatching(), "library watcher: close stops active watches");
+		}
 		FileSystem.removeRecursive(fixture.scratch);
 	}
 }

@@ -1,0 +1,480 @@
+// Binary launch-plan cache ("BTRLPN01") stored under <state_root>/launch-cache/.
+// Warm launches resolve state_root from the target JSON and settings overlay without loading the
+// full model, verify the config digest and embedded file stamps, and restore the complete
+// BtrEmuLaunchPlan directly from a read-only MappedFile.
+
+import Library.Core.Bytes;
+import Library.Core.Collections.Vector;
+import Library.Core.Text.StringBuilder;
+import Library.System.FileSystem;
+import Library.System.FileSystem.DirectoryEnumerator;
+import Library.System.FileSystem.MappedFile;
+import Library.System.Platform;
+
+import ../check_stamp.btrc;
+import ../emit/render_choices.btrc;
+import ../emit/render_scale.btrc;
+import ../emit/render_variants.btrc;
+import ../lib/json.btrc;
+import ../lib/paths.btrc;
+import ../resolve.btrc;
+import ./plan.btrc;
+import ./player_set.btrc;
+
+class BtrEmuPlanWatchStamp {
+	public string path;
+	public bool found;
+	public long long size;
+	public long long modified;
+
+	public BtrEmuPlanWatchStamp(string path, bool found, long long size, long long modified) {
+		self.path = path;
+		self.found = found;
+		self.size = size;
+		self.modified = modified;
+	}
+
+	class BtrEmuPlanWatchStamp capture(string path) {
+		FileStatus status = FileSystem.stat(path);
+		return BtrEmuPlanWatchStamp(path, status.found, status.found ? status.size : -1LL, status.found ? status.mtimeSeconds : -1LL);
+	}
+
+	public bool matchesNow() {
+		FileStatus status = FileSystem.stat(self.path);
+		if (status.found != self.found) { return false; }
+		if (!self.found) { return true; }
+		return status.size == self.size && status.mtimeSeconds == self.modified;
+	}
+}
+
+class BtrEmuLaunchCacheContext {
+	public bool ready;
+	public string configRoot;
+	public string targetId;
+	public string btremuHome;
+	public string assetRoot;
+	public string stateRoot;
+	public string cacheFile;
+	public string checkInputs;
+
+	public BtrEmuLaunchCacheContext() {
+		self.ready = false;
+		self.configRoot = "";
+		self.targetId = "";
+		self.btremuHome = "";
+		self.assetRoot = "";
+		self.stateRoot = "";
+		self.cacheFile = "";
+		self.checkInputs = "";
+	}
+
+	class string hex64(unsigned long long value) {
+		string digits = "0123456789abcdef";
+		StringBuilder out = StringBuilder();
+		for (int shift = 60; shift >= 0; shift -= 4) {
+			int nibble = (int)((value >> (unsigned long long)shift) & 15ULL);
+			out.append(digits.substring(nibble, 1));
+		}
+		return out.toString();
+	}
+
+	class JSONValue loadTargetSettings(string configRoot, string targetId, int depth) {
+		if (depth > 8 || targetId.isEmpty()) { return JSONValue.makeObject(); }
+		string file = PathTools.join(configRoot, "targets/" + targetId + ".json");
+		if (!FileSystem.isFile(file)) { return JSONValue.makeObject(); }
+		JSONValue target = BtrEmuJson.readFile(file);
+		if (target.isError() || !target.isObject()) { return JSONValue.makeObject(); }
+		string inherits = BtrEmuJson.textAt(target, "inherits");
+		JSONValue base = inherits.isEmpty() ? JSONValue.makeObject() : BtrEmuLaunchCacheContext.loadTargetSettings(configRoot, inherits, depth + 1);
+		JSONValue own = target.get("settings");
+		return own != null && own.isObject() ? BtrEmuJson.merge(base, own) : base;
+	}
+
+	class string expandPath(string raw) { return raw.isEmpty() ? "" : BtrEmuPaths.expandHome(raw); }
+
+	class BtrEmuLaunchCacheContext resolve(string configRoot, string targetId, string btremuHomeOpt, string assetRootOpt, string settingsJson, string checkInputs, string emulator, string system, string core, string rom, string libraryGame) {
+		BtrEmuLaunchCacheContext ctx = BtrEmuLaunchCacheContext();
+		ctx.configRoot = configRoot;
+		ctx.targetId = targetId;
+		ctx.assetRoot = assetRootOpt.isEmpty() ? Environment.get("BTREMU_ASSET_ROOT", "") : assetRootOpt;
+		ctx.checkInputs = checkInputs;
+		JSONValue settings = BtrEmuJson.readFile(PathTools.join(configRoot, "settings/defaults.json"));
+		if (settings.isError() || !settings.isObject()) { settings = JSONValue.makeObject(); }
+		settings = BtrEmuJson.merge(settings, BtrEmuLaunchCacheContext.loadTargetSettings(configRoot, targetId, 0));
+		string rootOverride = Environment.get("BTREMU_ROOT", "");
+		string declaredRoot = BtrEmuLaunchCacheContext.expandPath(rootOverride.isEmpty() ? BtrEmuJson.textAt(settings, "paths.root") : rootOverride);
+		string declaredHome = btremuHomeOpt.isEmpty() ? Environment.get("BTREMU_HOME", "") : btremuHomeOpt;
+		ctx.btremuHome = BtrEmuLaunchCacheContext.expandPath(declaredHome.isEmpty() ? PathTools.join(declaredRoot, "settings/" + targetId) : declaredHome);
+		string userFile = PathTools.join(ctx.btremuHome, "btremu.json");
+		if (FileSystem.isFile(userFile)) {
+			JSONValue user = BtrEmuJson.readFile(userFile);
+			if (!user.isError() && user.isObject()) { settings = BtrEmuJson.merge(settings, user); }
+		}
+		string overridesDir = PathTools.join(ctx.btremuHome, "overrides");
+		if (FileSystem.isDir(overridesDir)) {
+			BtrEmuDiagnostics ignored = BtrEmuDiagnostics();
+			settings = BtrEmuJson.merge(settings, BtrEmuResolver.overrides(ctx.btremuHome, ignored));
+		}
+		if (!settingsJson.isEmpty()) {
+			JSONValue extra = JSONValue.parse(settingsJson);
+			if (extra != null && !extra.isError() && extra.isObject()) { settings = BtrEmuJson.merge(settings, extra); }
+		}
+		ctx.stateRoot = BtrEmuLaunchCacheContext.expandPath(BtrEmuJson.textAt(settings, "paths.state_root"));
+		if (ctx.stateRoot.isEmpty() || ctx.btremuHome.isEmpty()) { return ctx; }
+		unsigned long long key = 14695981039346656037ULL;
+		for part in [targetId, emulator, system, core, rom, libraryGame, configRoot, ctx.assetRoot, ctx.btremuHome, settingsJson, rootOverride, Environment.get("BTREMU_PAD_ROSTER", ""), Environment.get("BTREMU_DISPLAY_REFRESH_HZ", ""), Environment.get("BTREMU_DISPLAY_VRR", ""), Environment.get("LD_PRELOAD", ""), Environment.get("DYLD_LIBRARY_PATH", ""), Environment.get("DYLD_INSERT_LIBRARIES", "")] {
+			key = BtrEmuCheckStamp.mix(key, part);
+		}
+		ctx.cacheFile = PathTools.join(PathTools.join(ctx.stateRoot, "launch-cache"), BtrEmuLaunchCacheContext.hex64(key) + ".plan");
+		ctx.ready = true;
+		return ctx;
+	}
+}
+
+class BtrEmuPlanCursor {
+	public MappedFile mapped;
+	public long long offset;
+	public bool failed;
+
+	public BtrEmuPlanCursor(MappedFile mapped, long long offset) { self.mapped = mapped; self.offset = offset; self.failed = false; }
+
+	public unsigned int readU32() {
+		if (self.failed || self.offset + 4LL > self.mapped.size()) { self.failed = true; return 0u; }
+		unsigned int value = self.mapped.readU32LE(self.offset);
+		self.offset = self.offset + 4LL;
+		return value;
+	}
+
+	public int readInt() { return (int)self.readU32(); }
+
+	public bool readBool() { return self.readU32() != 0u; }
+
+	public long long readI64() {
+		if (self.failed || self.offset + 8LL > self.mapped.size()) { self.failed = true; return 0LL; }
+		long long value = self.mapped.readI64LE(self.offset);
+		self.offset = self.offset + 8LL;
+		return value;
+	}
+
+	public string readString() {
+		int length = self.readInt();
+		if (self.failed || length < 0 || self.offset + (long long)length > self.mapped.size()) { self.failed = true; return ""; }
+		if (length == 0) { return ""; }
+		string value = self.mapped.sliceBytes(self.offset, length).toString();
+		self.offset = self.offset + (long long)length;
+		return value;
+	}
+
+	public Vector<string> readStrings() {
+		Vector<string> result = [];
+		int count = self.readInt();
+		if (self.failed || count < 0 || count > 65536) { self.failed = true; return result; }
+		for (int index = 0; index < count && !self.failed; index++) { result.push(self.readString()); }
+		return result;
+	}
+
+	public Vector<int> readInts() {
+		Vector<int> result = [];
+		int count = self.readInt();
+		if (self.failed || count < 0 || count > 65536) { self.failed = true; return result; }
+		for (int index = 0; index < count && !self.failed; index++) { result.push(self.readInt()); }
+		return result;
+	}
+
+	public Vector<bool> readBools() {
+		Vector<bool> result = [];
+		int count = self.readInt();
+		if (self.failed || count < 0 || count > 65536) { self.failed = true; return result; }
+		for (int index = 0; index < count && !self.failed; index++) { result.push(self.readBool()); }
+		return result;
+	}
+
+	public BtrEmuVariantChoice readChoice() {
+		BtrEmuVariantChoice choice = BtrEmuVariantChoice(self.readString());
+		choice.ids = self.readStrings(); choice.labels = self.readStrings();
+		choice.index = self.readInt(); choice.lastReal = self.readInt(); choice.cycled = self.readInt(); choice.defaultIndex = self.readInt(); choice.launched = self.readInt();
+		return choice;
+	}
+}
+
+class BtrEmuLaunchPlanCache {
+	class void writeString(Bytes out, string text) { Bytes raw = Bytes.fromString(text); out.appendU32LE((unsigned int)raw.length); out.appendBytes(raw); }
+
+	class void writeStrings(Bytes out, Vector<string> items) { out.appendU32LE((unsigned int)items.length); for item in items { BtrEmuLaunchPlanCache.writeString(out, item); } }
+
+	class void writeInts(Bytes out, Vector<int> items) { out.appendU32LE((unsigned int)items.length); for item in items { out.appendU32LE((unsigned int)item); } }
+
+	class void writeBools(Bytes out, Vector<bool> items) { out.appendU32LE((unsigned int)items.length); for item in items { out.appendU32LE(item ? 1u : 0u); } }
+
+	class void writeChoice(Bytes out, BtrEmuVariantChoice choice) {
+		BtrEmuLaunchPlanCache.writeString(out, choice.kind);
+		BtrEmuLaunchPlanCache.writeStrings(out, choice.ids); BtrEmuLaunchPlanCache.writeStrings(out, choice.labels);
+		out.appendU32LE((unsigned int)choice.index); out.appendU32LE((unsigned int)choice.lastReal); out.appendU32LE((unsigned int)choice.cycled); out.appendU32LE((unsigned int)choice.defaultIndex); out.appendU32LE((unsigned int)choice.launched);
+	}
+
+	class bool hasOneTimeToast(BtrEmuLaunchPlan launch) {
+		for entry in launch.environment {
+			if (entry.startsWith("BTREMU_MENU_STARTUP_TOAST=")) { return true; }
+		}
+		return false;
+	}
+
+	class Vector<BtrEmuPlanWatchStamp> collectStamps(BtrEmuPlan plan, BtrEmuLaunchPlan launch) {
+		Vector<string> paths = [];
+		paths.push(PathTools.join(plan.btremuHome, "btremu.json"));
+		paths.push(BtrEmuCheckStamp.path(plan));
+		if (!launch.rom.isEmpty()) { paths.push(launch.rom); }
+		if (!launch.playlist.isEmpty()) { paths.push(launch.playlist); }
+		if (!launch.argv.isEmpty()) { paths.push(launch.argv.get(0)); }
+		if (!launch.stateDir.isEmpty()) {
+			paths.push(launch.stateDir);
+			string raCfg = PathTools.join(launch.stateDir, "retroarch.cfg");
+			if (FileSystem.isFile(raCfg)) { paths.push(raCfg); }
+			if (launch.variants.written) { paths.push(BtrEmuRenderVariants.path(launch.stateDir)); }
+		}
+		string bios = plan.path("bios");
+		if (!bios.isEmpty()) { paths.push(bios); }
+		string mods = plan.path("mods");
+		if (!mods.isEmpty()) { paths.push(mods); }
+		if (plan.platform == "linux" && Environment.get("BTREMU_PAD_ROSTER", "") != "off" && FileSystem.isDir("/dev/input")) {
+			paths.push("/dev/input");
+		}
+		Vector<BtrEmuPlanWatchStamp> stamps = [];
+		for path in paths { stamps.push(BtrEmuPlanWatchStamp.capture(path)); }
+		return stamps;
+	}
+
+	class Bytes encode(string configDigest, Vector<BtrEmuPlanWatchStamp> stamps, BtrEmuLaunchPlan launch) {
+		Bytes out = Bytes.fromString("BTRLPN01");
+		out.appendU32LE(1u);
+		BtrEmuLaunchPlanCache.writeString(out, configDigest);
+		out.appendU32LE((unsigned int)stamps.length);
+		for stamp in stamps {
+			BtrEmuLaunchPlanCache.writeString(out, stamp.path);
+			out.appendU32LE(stamp.found ? 1u : 0u);
+			out.appendU64LE((unsigned long long)stamp.size);
+			out.appendU64LE((unsigned long long)stamp.modified);
+		}
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.argv);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.environment);
+		BtrEmuLaunchPlanCache.writeString(out, launch.error);
+		BtrEmuLaunchPlanCache.writeString(out, launch.emulator);
+		BtrEmuLaunchPlanCache.writeString(out, launch.system);
+		BtrEmuLaunchPlanCache.writeString(out, launch.core);
+		BtrEmuLaunchPlanCache.writeString(out, launch.rom);
+		BtrEmuLaunchPlanCache.writeString(out, launch.playlist);
+		BtrEmuLaunchPlanCache.writeString(out, launch.notice);
+		out.appendU32LE((unsigned int)launch.chordWindowMs);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.quitButtons);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.menuLabels);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.menuActions);
+		BtrEmuLaunchPlanCache.writeString(out, launch.pauseAction);
+		BtrEmuLaunchPlanCache.writeString(out, launch.chordModifier);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.chordButtons);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.chordActions);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.actionChords);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.keyChordActions);
+		BtrEmuLaunchPlanCache.writeInts(out, launch.keyChordKeys);
+		BtrEmuLaunchPlanCache.writeInts(out, launch.keyChordModifiers);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.emulatorActions);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.xpadLayoutIds);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.nativeChords);
+		out.appendU32LE((unsigned int)launch.stateSlots);
+		out.appendU32LE((unsigned int)launch.firstSlot);
+		BtrEmuLaunchPlanCache.writeString(out, launch.saveReceipt.directory);
+		BtrEmuLaunchPlanCache.writeString(out, launch.saveReceipt.core);
+		out.appendU32LE((unsigned int)launch.pineSlot);
+		out.appendU32LE(launch.menuDrawn ? 1u : 0u);
+		out.appendU32LE((unsigned int)launch.retroarchPort);
+		BtrEmuLaunchPlanCache.writeString(out, launch.stopSignal);
+		BtrEmuLaunchPlanCache.writeString(out, launch.stateDir);
+		BtrEmuLaunchPlanCache.writeString(out, launch.btremuHome);
+		out.appendU32LE(launch.bezelsOn ? 1u : 0u);
+		out.appendU32LE(launch.shadersOn ? 1u : 0u);
+		BtrEmuLaunchPlanCache.writeChoice(out, launch.variants.bezel);
+		BtrEmuLaunchPlanCache.writeChoice(out, launch.variants.shader);
+		BtrEmuLaunchPlanCache.writeChoice(out, launch.variants.placement);
+		BtrEmuLaunchPlanCache.writeChoice(out, launch.variants.output);
+		BtrEmuLaunchPlanCache.writeChoice(out, launch.variants.scale);
+		BtrEmuLaunchPlanCache.writeString(out, launch.variants.scaleSpec.frame);
+		out.appendU32LE(launch.variants.scaleSpec.fitsDisplay ? 1u : 0u);
+		BtrEmuLaunchPlanCache.writeString(out, launch.variants.scaleSpec.increase);
+		BtrEmuLaunchPlanCache.writeString(out, launch.variants.scaleSpec.decrease);
+		out.appendU32LE((unsigned int)launch.variants.scaleSpec.pressMs);
+		out.appendU32LE((unsigned int)launch.variants.scaleSpec.gapMs);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.variants.computed);
+		out.appendU32LE(launch.variants.written ? 1u : 0u);
+		BtrEmuLaunchPlanCache.writeString(out, launch.variants.token);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.mods);
+		out.appendU32LE((unsigned int)launch.players.count);
+		out.appendU32LE((unsigned int)launch.players.padCount);
+		BtrEmuLaunchPlanCache.writeInts(out, launch.players.pads);
+		BtrEmuLaunchPlanCache.writeInts(out, launch.players.launchPads);
+		BtrEmuLaunchPlanCache.writeInts(out, launch.players.layouts);
+		BtrEmuLaunchPlanCache.writeInts(out, launch.players.launchLayouts);
+		BtrEmuLaunchPlanCache.writeInts(out, launch.players.runningLayouts);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.players.layoutIds);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.players.layoutLabels);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.players.layoutApply);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.players.layoutProfiles);
+		BtrEmuLaunchPlanCache.writeBools(out, launch.players.layoutLinks);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.players.chords);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.players.linkChords);
+		BtrEmuLaunchPlanCache.writeBools(out, launch.players.linked);
+		BtrEmuLaunchPlanCache.writeString(out, launch.players.directory);
+		BtrEmuLaunchPlanCache.writeString(out, launch.players.active);
+		BtrEmuLaunchPlanCache.writeString(out, launch.players.store);
+		BtrEmuLaunchPlanCache.writeString(out, launch.players.retiredDirectory);
+		BtrEmuLaunchPlanCache.writeStrings(out, launch.players.retired);
+		out.appendU32LE((unsigned int)launch.players.pressMs);
+		out.appendU32LE((unsigned int)launch.players.gapMs);
+		out.appendU32LE((unsigned int)launch.players.sharedIndex);
+		out.appendU32LE((unsigned int)launch.players.defaultLayout);
+		out.appendU32LE(launch.players.pageOpen ? 1u : 0u);
+		return out;
+	}
+
+	@blocking(io)
+	class BtrEmuLaunchPlan? tryLoad(BtrEmuLaunchCacheContext ctx) {
+		if (!ctx.ready || !FileSystem.isFile(ctx.cacheFile)) { return null; }
+		string expectedDigest = BtrEmuCheckStamp.digestFast(ctx.configRoot, ctx.btremuHome, ctx.assetRoot, ctx.checkInputs);
+		if (!BtrEmuCheckStamp.matchesAt(ctx.stateRoot, expectedDigest)) { return null; }
+		MappedFile? mapped = null;
+		try {
+			mapped = MappedFile.openReadOnly(ctx.cacheFile);
+		} catch (string error) {
+			return null;
+		}
+		if (mapped == null) { return null; }
+		if (mapped.size() < 16LL || !mapped.matchesAscii(0LL, "BTRLPN01") || mapped.readU32LE(8LL) != 1u) {
+			mapped.close();
+			return null;
+		}
+		BtrEmuPlanCursor cursor = BtrEmuPlanCursor(mapped, 12LL);
+		string storedDigest = cursor.readString();
+		if (cursor.failed || storedDigest != expectedDigest) {
+			mapped.close();
+			return null;
+		}
+		int stampCount = cursor.readInt();
+		if (cursor.failed || stampCount < 0 || stampCount > 256) {
+			mapped.close();
+			return null;
+		}
+		for (int index = 0; index < stampCount; index++) {
+			string path = cursor.readString();
+			bool found = cursor.readBool();
+			long long size = cursor.readI64();
+			long long modified = cursor.readI64();
+			if (cursor.failed || !BtrEmuPlanWatchStamp(path, found, size, modified).matchesNow()) {
+				mapped.close();
+				return null;
+			}
+		}
+		BtrEmuLaunchPlan launch = BtrEmuLaunchPlan();
+		launch.argv = cursor.readStrings();
+		launch.environment = cursor.readStrings();
+		launch.error = cursor.readString();
+		launch.emulator = cursor.readString();
+		launch.system = cursor.readString();
+		launch.core = cursor.readString();
+		launch.rom = cursor.readString();
+		launch.playlist = cursor.readString();
+		launch.notice = cursor.readString();
+		launch.chordWindowMs = cursor.readInt();
+		launch.quitButtons = cursor.readStrings();
+		launch.menuLabels = cursor.readStrings();
+		launch.menuActions = cursor.readStrings();
+		launch.pauseAction = cursor.readString();
+		launch.chordModifier = cursor.readString();
+		launch.chordButtons = cursor.readStrings();
+		launch.chordActions = cursor.readStrings();
+		launch.actionChords = cursor.readStrings();
+		launch.keyChordActions = cursor.readStrings();
+		launch.keyChordKeys = cursor.readInts();
+		launch.keyChordModifiers = cursor.readInts();
+		launch.emulatorActions = cursor.readStrings();
+		launch.xpadLayoutIds = cursor.readStrings();
+		launch.nativeChords = cursor.readStrings();
+		launch.stateSlots = cursor.readInt();
+		launch.firstSlot = cursor.readInt();
+		launch.saveReceipt.directory = cursor.readString();
+		launch.saveReceipt.core = cursor.readString();
+		launch.pineSlot = cursor.readInt();
+		launch.menuDrawn = cursor.readBool();
+		launch.retroarchPort = cursor.readInt();
+		launch.stopSignal = cursor.readString();
+		launch.stateDir = cursor.readString();
+		launch.btremuHome = cursor.readString();
+		launch.bezelsOn = cursor.readBool();
+		launch.shadersOn = cursor.readBool();
+		launch.variants.bezel = cursor.readChoice();
+		launch.variants.shader = cursor.readChoice();
+		launch.variants.placement = cursor.readChoice();
+		launch.variants.output = cursor.readChoice();
+		launch.variants.scale = cursor.readChoice();
+		launch.variants.scaleSpec.frame = cursor.readString();
+		launch.variants.scaleSpec.fitsDisplay = cursor.readBool();
+		launch.variants.scaleSpec.increase = cursor.readString();
+		launch.variants.scaleSpec.decrease = cursor.readString();
+		launch.variants.scaleSpec.pressMs = cursor.readInt();
+		launch.variants.scaleSpec.gapMs = cursor.readInt();
+		launch.variants.computed = cursor.readStrings();
+		launch.variants.written = cursor.readBool();
+		launch.variants.token = cursor.readString();
+		launch.mods = cursor.readStrings();
+		launch.players.count = cursor.readInt();
+		launch.players.padCount = cursor.readInt();
+		launch.players.pads = cursor.readInts();
+		launch.players.launchPads = cursor.readInts();
+		launch.players.layouts = cursor.readInts();
+		launch.players.launchLayouts = cursor.readInts();
+		launch.players.runningLayouts = cursor.readInts();
+		launch.players.layoutIds = cursor.readStrings();
+		launch.players.layoutLabels = cursor.readStrings();
+		launch.players.layoutApply = cursor.readStrings();
+		launch.players.layoutProfiles = cursor.readStrings();
+		launch.players.layoutLinks = cursor.readBools();
+		launch.players.chords = cursor.readStrings();
+		launch.players.linkChords = cursor.readStrings();
+		launch.players.linked = cursor.readBools();
+		launch.players.directory = cursor.readString();
+		launch.players.active = cursor.readString();
+		launch.players.store = cursor.readString();
+		launch.players.retiredDirectory = cursor.readString();
+		launch.players.retired = cursor.readStrings();
+		launch.players.pressMs = cursor.readInt();
+		launch.players.gapMs = cursor.readInt();
+		launch.players.sharedIndex = cursor.readInt();
+		launch.players.defaultLayout = cursor.readInt();
+		launch.players.pageOpen = cursor.readBool();
+		bool valid = !cursor.failed && cursor.offset == mapped.size() && launch.ok();
+		mapped.close();
+		return valid ? launch : null;
+	}
+
+	class bool store(BtrEmuLaunchCacheContext ctx, BtrEmuPlan plan, string configDigest, BtrEmuLaunchPlan launch) {
+		if (!ctx.ready || !launch.ok() || BtrEmuLaunchPlanCache.hasOneTimeToast(launch)) { return false; }
+		Vector<BtrEmuPlanWatchStamp> stamps = BtrEmuLaunchPlanCache.collectStamps(plan, launch);
+		Bytes content = BtrEmuLaunchPlanCache.encode(configDigest, stamps, launch);
+		return BtrEmuPaths.prepareDirectory(PathTools.dirname(ctx.cacheFile)) && FileSystem.writeAtomicBytes(ctx.cacheFile, content);
+	}
+
+	@blocking(io)
+	class void invalidate(string stateRoot) {
+		if (stateRoot.isEmpty()) { return; }
+		string dir = PathTools.join(stateRoot, "launch-cache");
+		if (!FileSystem.isDir(dir)) { return; }
+		DirectoryEnumerator walker = DirectoryEnumerator.open(dir, false, false, 0, true);
+		Vector<EnumeratedEntry> batch = [];
+		Vector<string> files = [];
+		while (walker.nextBatch(batch, 64) > 0) {
+			for (int index = 0; index < batch.length; index++) {
+				EnumeratedEntry entry = batch.get(index);
+				if (entry.isFile() && entry.name.endsWith(".plan")) { files.push(entry.path); }
+			}
+		}
+		walker.close();
+		for file in files { BtrEmuPaths.removeFile(file); }
+	}
+}
