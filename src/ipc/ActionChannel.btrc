@@ -1,0 +1,258 @@
+//! Zero-allocation shared-memory action transport built on `Library.System.IPC.ShmRecordRing` (G3).
+//!
+//! Carries the 56-byte `BtrEmuActionRecord` wire format between `btremu-ui` / MCP commands
+//! and session consumers via `ShmRecordRing.tryWriteSpan` and `ShmRecordRing.tryReadIntoSpan`,
+//! allocating zero heap objects per send or drain while keeping the injected `--no-stdlib`
+//! renderer's file-backed C-ABI ring untouched.
+
+import Library.Core.Time.Timer;
+import Library.System.IPC;
+
+/// Pure-BTRC action wire codes matching `BtrEmuActions` in `src/renderer/action_abi.btrc`.
+class BtrEmuActionCodes {
+	class int menuToggle() { return 1; }
+
+	class int menuBack() { return 5; }
+
+	class int stateSave() { return 6; }
+
+	class int stateLoad() { return 7; }
+
+	class int appQuit() { return 8; }
+
+	class int screenshot() { return 9; }
+
+	class int stateNext() { return 77; }
+
+	class int statePrev() { return 78; }
+
+	class int bezelSelect() { return 79; }
+
+	class int shaderSelect() { return 80; }
+
+	class int placementSelect() { return 81; }
+
+	class int restartNotice() { return 87; }
+
+	class int scaleSelect() { return 88; }
+}
+
+/// Wire-compatible fixed 56-byte BTREmu action record matching `BtrEmuActionRecord` in `src/renderer/action_abi.btrc`.
+class BtrEmuActionPacket {
+	/// ABI version (`BTREMU_RENDER_ACTION_ABI = 1`).
+	public unsigned int abi = 1u;
+	/// Fixed encoded record size in bytes (`56`).
+	public unsigned int size = 56u;
+	/// Monotonic sequence number assigned by the sender.
+	public unsigned long long sequence = 0ULL;
+	/// Monotonic timestamp in milliseconds.
+	public long long monotonicMs = 0LL;
+	/// Numeric action code (`BtrEmuActions`).
+	public int action = 0;
+	/// Radial / direct dispatch source flag.
+	public int radial = 0;
+	/// Active save-state slot index.
+	public int slot = 0;
+	/// Action-specific payload or prompt flag.
+	public int reserved = 0;
+	/// Short ASCII source tag (truncated to 15 bytes + NUL on the wire).
+	public string source = "btremu";
+
+	/// Creates an action packet populated with sequence, action code, slot, and reserved payload.
+	public BtrEmuActionPacket(unsigned long long sequence = 0ULL, long long monotonicMs = 0LL, int action = 0, int slot = 0, int reserved = 0, string source = "btremu") {
+		self.abi = 1u;
+		self.size = 56u;
+		self.sequence = sequence;
+		self.monotonicMs = monotonicMs;
+		self.action = action;
+		self.radial = 0;
+		self.slot = slot;
+		self.reserved = reserved;
+		self.source = source;
+	}
+}
+
+/// Zero-allocation encoder/decoder for the 56-byte `BtrEmuActionRecord` binary layout.
+class BtrEmuActionCodec {
+	/// Fixed wire record size in bytes.
+	class int recordBytes() { return 56; }
+
+	/// Default ring capacity in records (power of two).
+	class int ringCapacity() { return 256; }
+
+	private class void putU32(Span<unsigned char> dst, size_t offset, unsigned int value) {
+		dst.trySet(offset, (unsigned char)(value & 255u));
+		dst.trySet(offset + (size_t)1, (unsigned char)((value >> 8u) & 255u));
+		dst.trySet(offset + (size_t)2, (unsigned char)((value >> 16u) & 255u));
+		dst.trySet(offset + (size_t)3, (unsigned char)((value >> 24u) & 255u));
+	}
+
+	private class void putU64(Span<unsigned char> dst, size_t offset, unsigned long long value) {
+		for (int i = 0; i < 8; i++) {
+			dst.trySet(offset + (size_t)i, (unsigned char)((value >> (unsigned long long)(i * 8)) & 255ULL));
+		}
+	}
+
+	private class unsigned int getU32(Span<const unsigned char> src, size_t offset) {
+		unsigned char b0 = 0;
+		unsigned char b1 = 0;
+		unsigned char b2 = 0;
+		unsigned char b3 = 0;
+		src.tryGet(offset, &b0);
+		src.tryGet(offset + (size_t)1, &b1);
+		src.tryGet(offset + (size_t)2, &b2);
+		src.tryGet(offset + (size_t)3, &b3);
+		return (unsigned int)b0 | ((unsigned int)b1 << 8u) | ((unsigned int)b2 << 16u) | ((unsigned int)b3 << 24u);
+	}
+
+	private class unsigned long long getU64(Span<const unsigned char> src, size_t offset) {
+		unsigned long long value = 0ULL;
+		for (int i = 0; i < 8; i++) {
+			unsigned char b = 0;
+			src.tryGet(offset + (size_t)i, &b);
+			value = value | ((unsigned long long)b << (unsigned long long)(i * 8));
+		}
+		return value;
+	}
+
+	/// Encodes scalar action fields directly into `dst` (at least 56 bytes) with zero heap allocations.
+	class bool encodeFields(Span<unsigned char> dst, unsigned long long sequence, long long monotonicMs, int action, int radial, int slot, int reserved) {
+		if (!dst.isValid() || (int)dst.length < 56) { return false; }
+		BtrEmuActionCodec.putU32(dst, (size_t)0, 1u);
+		BtrEmuActionCodec.putU32(dst, (size_t)4, 56u);
+		BtrEmuActionCodec.putU64(dst, (size_t)8, sequence);
+		BtrEmuActionCodec.putU64(dst, (size_t)16, (unsigned long long)monotonicMs);
+		BtrEmuActionCodec.putU32(dst, (size_t)24, (unsigned int)action);
+		BtrEmuActionCodec.putU32(dst, (size_t)28, (unsigned int)radial);
+		BtrEmuActionCodec.putU32(dst, (size_t)32, (unsigned int)slot);
+		BtrEmuActionCodec.putU32(dst, (size_t)36, (unsigned int)reserved);
+		// ASCII "btremu\0" in bytes 40..55 (zero allocations, no string object).
+		dst.trySet((size_t)40, (unsigned char)98);
+		dst.trySet((size_t)41, (unsigned char)116);
+		dst.trySet((size_t)42, (unsigned char)114);
+		dst.trySet((size_t)43, (unsigned char)101);
+		dst.trySet((size_t)44, (unsigned char)109);
+		dst.trySet((size_t)45, (unsigned char)117);
+		for (int i = 46; i < 56; i++) { dst.trySet((size_t)i, (unsigned char)0); }
+		return true;
+	}
+
+	/// Encodes `packet` into `dst` (must be at least 56 bytes) without allocating.
+	class bool encode(BtrEmuActionPacket packet, Span<unsigned char> dst) {
+		if (!dst.isValid() || (int)dst.length < 56) { return false; }
+		BtrEmuActionCodec.putU32(dst, (size_t)0, packet.abi);
+		BtrEmuActionCodec.putU32(dst, (size_t)4, 56u);
+		BtrEmuActionCodec.putU64(dst, (size_t)8, packet.sequence);
+		BtrEmuActionCodec.putU64(dst, (size_t)16, (unsigned long long)packet.monotonicMs);
+		BtrEmuActionCodec.putU32(dst, (size_t)24, (unsigned int)packet.action);
+		BtrEmuActionCodec.putU32(dst, (size_t)28, (unsigned int)packet.radial);
+		BtrEmuActionCodec.putU32(dst, (size_t)32, (unsigned int)packet.slot);
+		BtrEmuActionCodec.putU32(dst, (size_t)36, (unsigned int)packet.reserved);
+		int srcLen = packet.source.length;
+		if (srcLen > 15) { srcLen = 15; }
+		for (int i = 0; i < 16; i++) {
+			unsigned char ch = i < srcLen ? (unsigned char)packet.source[i] : (unsigned char)0;
+			dst.trySet((size_t)(40 + i), ch);
+		}
+		return true;
+	}
+
+	/// Decodes a 56-byte wire record from `src` into `out` without allocating (source string left unchanged unless `decodeSource` is called).
+	class bool decodeHeader(Span<const unsigned char> src, BtrEmuActionPacket out) {
+		if (!src.isValid() || (int)src.length < 56) { return false; }
+		out.abi = BtrEmuActionCodec.getU32(src, (size_t)0);
+		out.size = BtrEmuActionCodec.getU32(src, (size_t)4);
+		out.sequence = BtrEmuActionCodec.getU64(src, (size_t)8);
+		out.monotonicMs = (long long)BtrEmuActionCodec.getU64(src, (size_t)16);
+		out.action = (int)BtrEmuActionCodec.getU32(src, (size_t)24);
+		out.radial = (int)BtrEmuActionCodec.getU32(src, (size_t)28);
+		out.slot = (int)BtrEmuActionCodec.getU32(src, (size_t)32);
+		out.reserved = (int)BtrEmuActionCodec.getU32(src, (size_t)36);
+		return out.abi == 1u && out.size == 56u;
+	}
+}
+
+/// Zero-allocation producer/consumer action ring channel backed by `Library.System.IPC.ShmRecordRing`.
+class BtrEmuActionChannel {
+	private ShmRecordRing? _consumer;
+	private ShmRecordRing? _producer;
+	private unsigned long long _nextSequence = 0ULL;
+	private int _sentCount = 0;
+	private int _receivedCount = 0;
+
+	/// Creates an anonymous local action channel (both consumer and producer endpoints open for same-process or fd-shared IPC).
+	public BtrEmuActionChannel(int capacity = 256) {
+		int cap = capacity < 2 ? 256 : capacity;
+		ShmRecordRing consumer = ShmRecordRing.create(BtrEmuActionCodec.recordBytes(), cap, SHM_RING_SINGLE_PRODUCER, false);
+		ShmRecordRing producer = ShmRecordRing.openProducer(consumer.region(), consumer.producerDoorbell());
+		self._consumer = consumer;
+		self._producer = producer;
+	}
+
+	/// Underlying shared-memory region handle for handing to a peer process.
+	public int region() {
+		ShmRecordRing? c = self._consumer;
+		return c != null ? c.region() : -1;
+	}
+
+	/// Number of records successfully written to the ring.
+	public int sentCount() { return self._sentCount; }
+
+	/// Number of records successfully drained from the ring.
+	public int receivedCount() { return self._receivedCount; }
+
+	/// Number of unread records currently queued in the ring.
+	public int pending() {
+		ShmRecordRing? c = self._consumer;
+		return c != null && c.isOpen() ? c.pending() : 0;
+	}
+
+	/// Writes an action directly via `ShmRecordRing.tryWriteSpan` using a stack 56-byte buffer (zero heap allocations).
+	public bool sendAction(int actionCode, int slot = 0, int reserved = 0) {
+		ShmRecordRing? producer = self._producer;
+		if (producer == null || !producer.isOpen() || actionCode <= 0) { return false; }
+		self._nextSequence = self._nextSequence + 1ULL;
+		unsigned char wire[56];
+		BtrEmuActionCodec.encodeFields(Span(wire), self._nextSequence, MonotonicClock.nanoseconds() / 1000000LL, actionCode, 0, slot, reserved);
+		bool ok = producer.tryWriteSpan(Span(wire));
+		if (ok) { self._sentCount++; }
+		return ok;
+	}
+
+	/// Writes raw 56-byte pre-encoded `wire` span directly to the ring (zero allocations).
+	public bool sendRawSpan(Span<const unsigned char> wire) {
+		ShmRecordRing? producer = self._producer;
+		if (producer == null || !producer.isOpen()) { return false; }
+		bool ok = producer.tryWriteSpan(wire);
+		if (ok) { self._sentCount++; }
+		return ok;
+	}
+
+	/// Reads the next 56-byte wire record directly into `destination` via `ShmRecordRing.tryReadIntoSpan` (zero allocations).
+	/// Returns `56` when a record was read, `0` when empty, or `-1` on invalid destination.
+	public int tryReceiveSpan(Span<unsigned char> destination) {
+		ShmRecordRing? consumer = self._consumer;
+		if (consumer == null || !consumer.isOpen()) { return 0; }
+		int n = consumer.tryReadIntoSpan(destination);
+		if (n == 56) { self._receivedCount++; }
+		return n;
+	}
+
+	/// Drains the next action into a caller-reused `BtrEmuActionPacket` without allocating.
+	public bool tryReceiveInto(BtrEmuActionPacket out) {
+		unsigned char wire[56];
+		int n = self.tryReceiveSpan(Span(wire));
+		if (n != 56) { return false; }
+		return BtrEmuActionCodec.decodeHeader(Span(wire), out);
+	}
+
+	/// Closes both ring endpoints cleanly.
+	public void close() {
+		ShmRecordRing? p = self._producer;
+		if (p != null) { p.close(); }
+		ShmRecordRing? c = self._consumer;
+		if (c != null) { c.close(); }
+		self._producer = null;
+		self._consumer = null;
+	}
+}

@@ -9,6 +9,7 @@
 #include "shm_record_ring.h"
 #include "btremu_snapshot.h"
 import ../support.btrc;
+import ../../../src/ipc/ActionChannel.btrc;
 import ../../../src/renderer/action_abi.btrc;
 import ../../../src/renderer/renderer_config.btrc;
 import ../../../src/renderer/renderer_menu.btrc;
@@ -99,10 +100,39 @@ class SnapshotSpec {  // the lock-free publish between the render thread and inp
 	}
 }
 
+class StdlibActionChannelSpec {  // G3: pure-BTRC zero-alloc ShmRecordRing.tryWriteSpan / tryReadIntoSpan + wire ABI parity
+	class void run(Contract contract) {
+		BtrEmuActionChannel channel = BtrEmuActionChannel(256);
+		unsigned char rxBuf[56];
+		contract.expect(channel.tryReceiveSpan(Span(rxBuf)) == 0, "G3: empty stdlib ShmRecordRing reports 0 bytes via tryReadIntoSpan");
+		bool allMatch = true;
+		BtrEmuActionPacket decoded = BtrEmuActionPacket();
+		for (int index = 0; index < 1000; index++) {
+			int action = BtrEmuActions.stateSave();
+			int slot = index % 5;
+			if (!channel.sendAction(action, slot, index)) { allMatch = false; break; }
+			int n = channel.tryReceiveSpan(Span(rxBuf));
+			if (n != 56 || !BtrEmuActionCodec.decodeHeader(Span(rxBuf), decoded)) { allMatch = false; break; }
+			if (decoded.sequence != (unsigned long long)(index + 1) || decoded.action != action || decoded.slot != slot || decoded.reserved != index) { allMatch = false; break; }
+		}
+		contract.expect(allMatch && channel.sentCount() == 1000 && channel.receivedCount() == 1000 && channel.pending() == 0, "G3: stdlib ShmRecordRing tryWriteSpan/tryReadIntoSpan round-trips 1000 fixed 56-byte action records with zero drops");
+		// Verify byte-exact C-ABI parity with struct BtrEmuActionRecord used by --no-stdlib renderer.
+		contract.expect(channel.sendAction(BtrEmuActions.menuToggle(), 3, 77), "G3: sendAction writes menuToggle record");
+		unsigned char abiBuf[56];
+		int got = channel.tryReceiveSpan(Span(abiBuf));
+		struct BtrEmuActionRecord nativeRec;
+		memset(&nativeRec, 0, sizeof(struct BtrEmuActionRecord));
+		memcpy(&nativeRec, abiBuf, sizeof(struct BtrEmuActionRecord));
+		contract.expect(got == 56 && nativeRec.abi == 1u && nativeRec.size == 56u && nativeRec.action == BtrEmuActions.menuToggle() && nativeRec.slot == 3 && nativeRec.reserved == 77 && strcmp(nativeRec.source, "btremu") == 0, "G3: pure-BTRC ShmRecordRing wire bytes match C struct BtrEmuActionRecord layout exactly");
+		channel.close();
+	}
+}
+
 class ActionRingSpecContract {
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		ActionRingSpec.run(contract, fixture);
 		SnapshotSpec.run(contract);
+		StdlibActionChannelSpec.run(contract);
 	}
 }
