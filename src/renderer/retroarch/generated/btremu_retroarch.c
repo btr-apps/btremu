@@ -139,6 +139,9 @@ typedef struct {
     int arc_topology_depth;
     int arc_draining;
     int arc_stripe;
+    unsigned int arc_bias_tag;
+    unsigned int arc_bias_tick;
+    void* arc_bias_ctx;
     void* arc_deferred_head;
     void* arc_deferred_tail;
     void* arc_incoming_free;
@@ -170,6 +173,15 @@ typedef _Atomic int __btrc_arc_count;
 #define __BTRC_ARC_AT(__btrc_t) _Atomic(__btrc_t)
 #define __BTRC_AL(__btrc_p, __btrc_mo) atomic_load_explicit((__btrc_p), (__btrc_mo))
 #define __BTRC_AS(__btrc_p, __btrc_v, __btrc_mo) atomic_store_explicit((__btrc_p), (__btrc_v), (__btrc_mo))
+#if !defined(BTRC_FREESTANDING) && !defined(__EMSCRIPTEN__)
+#define __BTRC_ARC_BIASED 1
+#define __BTRC_BIAS_UNCLAIMED 0u
+#define __BTRC_BIAS_OWNED 1u
+#define __BTRC_BIAS_MERGING 2u
+#define __BTRC_BIAS_CLAIMING 3u
+#define __BTRC_BIAS_STATE_MASK 3u
+#define __BTRC_BIAS_SHARED 0xFFFFFFFEu
+#endif
 typedef struct __btrc_arc_type __btrc_arc_type;
 typedef struct __btrc_arc_incoming __btrc_arc_incoming;
 typedef enum {
@@ -191,6 +203,12 @@ typedef struct __btrc_arc_header {
     __BTRC_ARC_AT(unsigned short) pin_lock;
     __BTRC_ARC_AT(int) state;
     __BTRC_ARC_AT(unsigned char) witness_root;
+    /* Guarded by obj_lock: 1 while object holds a +1 pin in owner's merge queue. */
+    unsigned char bias_queued;
+    /* Owner-thread biased strong reference delta (relaxed R/W by live owner). */
+    __BTRC_ARC_AT(unsigned short) biased_rc;
+    /* 0=UNCLAIMED, (tid<<2)|1=OWNED, (tid<<2)|2=MERGING, (tid<<2)|3=CLAIMING, ~0u=SHARED. */
+    __BTRC_ARC_AT(unsigned int) bias_owner;
     __BTRC_ARC_AT(unsigned long long) live_epoch;
 } __btrc_arc_header;
 struct __btrc_arc_incoming {
