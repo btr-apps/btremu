@@ -19,13 +19,13 @@ gestures = "continuous_n_finger"
 [layout]
 preset = "gallery"
 bind = "library.gallery"
-min_card_width = 156
+min_card_width = 196
 aspect_ratio = 0.75
-gap = 12
+gap = 14
 pad = 16
 density_scale = 1.0
-min_cols = { compact = 2, medium = 3, regular = 4, wide = 6, ultrawide = 8 }
-max_cols = { compact = 2, medium = 4, regular = 6, wide = 8, ultrawide = 10 }
+min_cols = { compact = 2, medium = 3, regular = 4, wide = 5, ultrawide = 6 }
+max_cols = { compact = 2, medium = 4, regular = 5, wide = 6, ultrawide = 8 }
 gestures = ["pan_2d", "pinch_zoom", "context_action"]
 items = [
   "Super Mario Bros. 3 (NES)",
@@ -67,7 +67,7 @@ sections = [
   { title = "Visuals", fields = [
     { id = "lib_set_shaders", kind = "toggle", label = "CRT Shaders", bind = "visual.crt_shaders" },
     { id = "lib_set_bezels", kind = "toggle", label = "Bezels", bind = "visual.bezels" },
-    { id = "lib_set_fit", kind = "select", label = "Default Fit", bind = "visual.placement", items = ["bezel", "bezel_fractional", "game", "game_fractional"] },
+    { id = "lib_set_fit", kind = "select", label = "Default Fit", bind = "visual.placement", items = ["Integer Bezel", "Full Bezel", "Integer Game", "Full Game"] },
     { id = "lib_set_perf", kind = "toggle", label = "Speed Overlay", bind = "visual.performance_overlay" },
   ]},
   { title = "Library & Paths", fields = [
@@ -76,7 +76,7 @@ sections = [
   ]},
   { title = "Controller & Interface", fields = [
     { id = "lib_set_pad", kind = "select", label = "P1 Controller", bind = "input.p1_layout", items = ["Standard", "Six-Button", "Wiimote", "Twin-Stick"] },
-    { id = "lib_set_theme", kind = "select", label = "Theme", bind = "ui.theme", items = ["horizon-es-de", "slate-es-de", "linear-es-de", "modern-es-de"] },
+    { id = "lib_set_theme", kind = "select", label = "Theme", bind = "ui.theme", items = ["Horizon", "Slate", "Linear", "Modern"] },
     { id = "lib_set_goals_drawer", kind = "button", label = "Goals & Telemetry", action = "debug.goals.open" },
   ]},
 ]

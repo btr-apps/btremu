@@ -93,12 +93,14 @@ class BtrEmuUiCli {
 		self._spec.flag("--audit", "Audit src/ui/btremu.ui.toml and src/ui/library.ui.toml across all 7 canonical profiles + Steam Deck 1280x800");
 		self._spec.flag("--mcp-stdio", "Serve BTREmu commands over JSON-RPC 2.0 MCP on stdin/stdout without opening a window");
 		self._spec.flag("--live", "Run visible paced live playback when combined with --play-goal");
+		self._spec.flag("--sandbox-launch", "Use non-destructive sandbox launch executor instead of spawning host emulators");
 		self._spec.option("--mode", "MODE", "UI view to launch or inspect: library or gameplay (default: library)", "-m", "library");
 		self._spec.option("--theme", "THEME", "Presentation mode: native (default) or studio-dark (opt-in themed)", "", "native");
 		self._spec.option("--project", "DIR", "Repository root containing src/ui/*.ui.toml and goals.toml", "-p", "");
 		self._spec.option("--goals-manifest", "FILE", "Optional path to goals.toml (default: <project>/goals.toml)", "", "");
 		self._spec.option("--telemetry-db", "FILE", "Optional local telemetry SQLite database path", "", "");
 		self._spec.option("--library-index", "FILE", "Optional mapped library.index file to populate the Game Library", "", "");
+		self._spec.option("--library-fixture", "FILE", "Optional JSON library fixture file for isolated QA/driver sessions", "", "");
 		self._spec.option("--btremu-home", "DIR", "Optional BTREmu settings directory for persisting btremu.json changes", "", "");
 		self._spec.option("--mcp-socket", "PATH", "Optional LocalSession socket path to serve live MCP alongside the window", "", "");
 		self._spec.option("--viewport", "WxH", "Print solved layout rects for a logical WxH viewport instead of opening a window", "", "");
@@ -213,14 +215,17 @@ class BtrEmuUiCli {
 		string settingsHome = parsed.option("btremu-home").trim();
 		if (settingsHome.isEmpty()) { settingsHome = Environment.get("BTREMU_HOME", ""); }
 		BtrEmuLiveLaunchExecutor liveLauncher = BtrEmuLiveLaunchExecutor(BtrEmuUiCli.resolveBtremuBin(projectRoot), projectRoot, settingsHome);
+		IBtrEmuLaunchExecutor activeLauncher = parsed.flag("sandbox-launch") ? (IBtrEmuLaunchExecutor)BtrEmuSandboxLaunchExecutor() : (IBtrEmuLaunchExecutor)liveLauncher;
 
 		try {
-			BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot, manifest, liveLauncher, telemetryDb);
+			BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot, manifest, activeLauncher, telemetryDb);
 			try {
 				adaptiveUi.setThemedMode(theme == "studio-dark");
 				if (!settingsHome.isEmpty()) { adaptiveUi.state.loadSettingsFromHome(FileSystem.absolutePath(settingsHome)); }
 				string indexPath = parsed.option("library-index").trim();
 				if (!indexPath.isEmpty()) { adaptiveUi.state.loadFromLibraryIndex(FileSystem.absolutePath(indexPath)); }
+				string fixturePath = parsed.option("library-fixture").trim();
+				if (!fixturePath.isEmpty()) { adaptiveUi.state.loadFromFixtureJson(FileSystem.absolutePath(fixturePath)); }
 
 				if (parsed.flag("audit")) { return self.runAudit(adaptiveUi); }
 				string playTarget = parsed.option("play-goal").trim();

@@ -30,9 +30,9 @@ gestures = ["pan_2d", "pinch_zoom", "context_action"]
 preset = "flow_bar"
 height = { pointer = 44, touch = 52 }
 items = [
-  { id = "hud_menu", preset = "button", title = "Menu", icon = "line.3.horizontal", action = "quick_menu.toggle", priority = 1 },
-  { id = "hud_save", preset = "button", title = "Save", icon = "square.and.arrow.down", action = "state.save", priority = 2 },
-  { id = "hud_load", preset = "button", title = "Load", icon = "arrow.counterclockwise", action = "state.load", priority = 2 },
+  { id = "hud_menu", preset = "button", title = "Menu", icon = "line.3.horizontal.decrease", action = "quick_menu.toggle", priority = 1 },
+  { id = "hud_save", preset = "button", title = "Save", icon = "square.and.arrow.up", action = "state.save", priority = 2 },
+  { id = "hud_load", preset = "button", title = "Load", icon = "arrow.uturn.backward", action = "state.load", priority = 2 },
   { id = "hud_slot", preset = "label", text = "{state.slot_label}", mono_digits = true, priority = 2 },
   { id = "hud_ffwd", preset = "toggle", label = "Fast", bind = "emu.fast_forward", priority = 3 },
   { id = "hud_settings", preset = "button", title = "Settings", icon = "slider.horizontal.3", action = "settings.open", priority = 3 },
@@ -75,7 +75,7 @@ sections = [
   { title = "Visuals", fields = [
     { id = "set_shaders", kind = "toggle", label = "CRT Shaders", bind = "visual.crt_shaders" },
     { id = "set_bezels", kind = "toggle", label = "Bezels", bind = "visual.bezels" },
-    { id = "set_fit", kind = "select", label = "Default Fit", bind = "visual.placement", items = ["bezel", "bezel_fractional", "game", "game_fractional"] },
+    { id = "set_fit", kind = "select", label = "Default Fit", bind = "visual.placement", items = ["Integer Bezel", "Full Bezel", "Integer Game", "Full Game"] },
     { id = "set_perf", kind = "toggle", label = "Speed Overlay", bind = "visual.performance_overlay" },
   ]},
   { title = "Library & Paths", fields = [
@@ -84,7 +84,7 @@ sections = [
   ]},
   { title = "Controller & Interface", fields = [
     { id = "set_pad_layout", kind = "select", label = "P1 Controller", bind = "input.p1_layout", items = ["Standard", "Six-Button", "Wiimote", "Twin-Stick"] },
-    { id = "set_theme", kind = "select", label = "Theme", bind = "ui.theme", items = ["horizon-es-de", "slate-es-de", "linear-es-de", "modern-es-de"] },
+    { id = "set_theme", kind = "select", label = "Theme", bind = "ui.theme", items = ["Horizon", "Slate", "Linear", "Modern"] },
     { id = "set_goals_drawer", kind = "button", label = "Goals & Telemetry", action = "debug.goals.open" },
     { id = "set_reset", kind = "button", label = "Reset Settings", action = "settings.reset" },
   ]},

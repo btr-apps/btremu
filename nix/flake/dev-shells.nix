@@ -1,8 +1,9 @@
-{ btrc, forAllSystems, mkPkgs, ... }:
+{ btrc, forAllSystems, ... }:
 
 forAllSystems (system:
   let
-    pkgs = mkPkgs system;
+    # Match btrc's nixpkgs so btrc-gpu, btrc-build, gcc, GTK4/libadwaita, and Qt6 share one glibc.
+    pkgs = btrc.inputs.nixpkgs.legacyPackages.${system};
     lib = pkgs.lib;
   in {
     default = pkgs.mkShell ({
@@ -24,6 +25,7 @@ forAllSystems (system:
         pkgs.libglvnd.dev
         pkgs.qt6.qtbase
         pkgs.qt6.qtwayland
+        pkgs.xvfb-run
       ];
     } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
       BTRC_GSETTINGS_SCHEMAS = "${pkgs.gtk4}/share/gsettings-schemas/${pkgs.gtk4.name}/glib-2.0/schemas";

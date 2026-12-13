@@ -20,6 +20,7 @@ import Library.UI.Declarative.GalleryCards;
 import Library.UI.Declarative.UIPresentation;
 import Library.UI.Native;
 import Library.UI.Native.ContinuousGesture;
+import Library.UI.Native.UIAppDriver;
 import Library.UI.Native.ViewportMetrics;
 import Library.UI.Prefabs.GoalsDrawer;
 import Library.UI.Prefabs.TelemetryAttach;
@@ -318,6 +319,7 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost, IBtrEmuDebugHost {
 	public MountedWindow mountAdaptiveWindow(UIWindowSpec spec, bool showWindow = true) {
 		MountedWindow mounted = UI.mount(spec, showWindow);
 		self._mountedWindow = mounted;
+		UIAppDriver.attachCommands(self.app.commands);
 		self.telemetryBridge.close();
 		self.telemetryBridge = TelemetryAttach.attach("btremu", self.app.commands, mounted.window(), "0.2.0", self._telemetryDbPath);
 		self.telemetrySettings = TelemetrySettingsController(self.telemetryBridge);
@@ -341,6 +343,7 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost, IBtrEmuDebugHost {
 			self._goalsWindow = null;
 		}
 		self._mountedWindow = null;
+		UIAppDriver.attachCommands(null);
 		self.goalsDrawer.close();
 		self.telemetryBridge.close();
 		self.app.close();
