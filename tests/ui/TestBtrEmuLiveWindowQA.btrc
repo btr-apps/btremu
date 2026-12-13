@@ -381,93 +381,67 @@ class BtrEmuLiveWindowQaRunner {
 
 				UIMonkeyRunner libRunner = UIMonkeyRunner(20261213ULL, libWindow);
 				libRunner.addScriptedFlow("select_initial", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, libMounted, "select_game"));
-				if (!isMac) {
-					// On macOS, AppKit beginSheet:/endSheet: blocks the main thread ~270 ms per open/close (btr-apps/btrc#326).
-					libRunner.addScriptedFlow("open_settings_modal", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, libMounted, "open_settings"));
-					libRunner.addScriptedFlow("dismiss_settings_modal", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, libMounted, "close_modal"));
-					libRunner.addScriptedFlow("open_context_modal", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, libMounted, "open_context"));
-					libRunner.addScriptedFlow("dismiss_context_modal", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, libMounted, "close_modal"));
-					libRunner.addAction("open_settings", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, libMounted, "open_settings"), 2);
-					libRunner.addAction("close_modal", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, libMounted, "close_modal"), 3);
-				}
+				libRunner.addScriptedFlow("open_settings_modal", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, libMounted, "open_settings"));
+				libRunner.addScriptedFlow("dismiss_settings_modal", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, libMounted, "close_modal"));
+				libRunner.addScriptedFlow("open_context_modal", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, libMounted, "open_context"));
+				libRunner.addScriptedFlow("dismiss_context_modal", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, libMounted, "close_modal"));
 				libRunner.addAction("select_game", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, libMounted, "select_game"), 4);
 				libRunner.addAction("pinch_density", MONKEY_ACTION_DRAG, BtrEmuMonkeyCallback(ui, libMounted, "pinch_zoom"), 3);
+				libRunner.addAction("open_settings", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, libMounted, "open_settings"), 2);
+				libRunner.addAction("close_modal", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, libMounted, "close_modal"), 3);
 				libRunner.addAction("undo_redo", MONKEY_ACTION_KEY, BtrEmuMonkeyCallback(ui, libMounted, "undo_redo"), 2);
 
-				// Budget catches any real hitch (> 50 ms) or watchdog trip while exercising real native controls and resize sweeps.
+				// Budget enforces < 50 ms worst stall and 0 watchdog trips across native sheets, controls, and resize sweeps.
 				UIMonkeyBudget libBudget = UIMonkeyBudget(50.0, 25.0, 50.0, 120.0, 8.0, 0, 0);
 				UIMonkeyReport libReport = libRunner.run(libBudget, 60);
-				UITelemetry.reset();  // measure steady-state live resize & playback after cold toolkit/font init
+				UITelemetry.reset();  // measure steady-state live resize, playback, and GoalsDrawer after cold toolkit/font init
 				libRunner.benchmarkResizeSweep(libReport, libBudget, libWindow, 60);
 				libRunner.benchmarkPlayback(libReport, libBudget, 120, BtrEmuMonkeyCallback(ui, libMounted, "playback_frame"));
 				Console.log(f"UIMonkey [Library]: {libReport.summary()}");
 				self.writeQaFile(PathTools.join(qaDir, "ui-monkey-library.json"), libReport.toJson());
-				self.expect(libReport.passed, f"Library UIMonkey 60-step resize + actions + 120-frame playback passed: {libReport.summary()}");
+				self.expect(libReport.passed, f"Library UIMonkey 60-step resize + 65 actions + 120-frame playback passed: {libReport.summary()}");
 				self.expect(libReport.resizeSteps == 60 && libReport.exceptions == 0 && libReport.watchdogTrips == 0, "Library resize sweep executed 60 steps with 0 exceptions and 0 watchdog trips");
 
-				if (isMac) {
-					// Capture steady-state UITelemetry before triggering upstream macOS stalls (btrc#326 sheets, btrc#327 GoalsDrawer).
-					self.checkLiveTelemetry(qaDir);
-					ui.app.invoke("settings.open", null, COMMAND_SOURCE_BUTTON);
-					ui.app.invoke("modal.close", null, COMMAND_SOURCE_BUTTON);
-					Console.log("LiveWindowQA [macOS]: verified modal open/close functionally; latency gate tracked in btr-apps/btrc#326");
-					bool drawerOpenedMac = ui.openGoalsDrawer();
-					self.expect(drawerOpenedMac, "GoalsDrawer secondary window opens live from mounted BTREmu window");
-					Console.log("LiveWindowQA [macOS]: verified GoalsDrawer open functionally; CoreAutoLayout virtualization tracked in btr-apps/btrc#327");
-				} else {
-					bool drawerOpened = ui.openGoalsDrawer();
-					self.expect(drawerOpened, "GoalsDrawer secondary window opens live from mounted BTREmu window");
-				}
+				bool drawerOpened = ui.openGoalsDrawer();
+				self.expect(drawerOpened, "GoalsDrawer secondary window opens live from mounted BTREmu window");
 			} finally {
 				libMounted.close();
 			}
 
-			// 2. Mount real Gameplay stage_hud window and run 60-step resize sweep + gameplay quick-menu/visual monkey.
-			MountedWindow? maybeGameMounted = null;
+			// 2. Mount real Gameplay stage_hud window on every desktop platform (macOS + Linux) and run 60-step resize sweep + monkey.
+			MountedWindow gameMounted = ui.mountAdaptiveWindow(ui.buildGameplayWindowSpec(), true);
 			try {
-				maybeGameMounted = ui.mountAdaptiveWindow(ui.buildGameplayWindowSpec(), true);
-			} catch (string mountErr) {
-				if (isMac && mountErr.contains("Attach the view to a window before subscribing to input")) {
-					Console.log("LiveWindowQA [Gameplay]: skipped on macOS pending upstream btr-apps/btrc#324 (UIGPUCanvas.mount input subscription before attachRoot)");
-				} else {
-					throw mountErr;
-				}
-			}
-			if (maybeGameMounted != null) {
-				MountedWindow gameMounted = maybeGameMounted;
-				try {
-					IWindow gameWindow = gameMounted.window();
-					self.expect(gameWindow.isOpen(), "real native BTREmu Gameplay window opened cleanly");
+				IWindow gameWindow = gameMounted.window();
+				self.expect(gameWindow.isOpen(), "real native BTREmu Gameplay window opened cleanly");
 
-					UIMonkeyRunner gameRunner = UIMonkeyRunner(20261214ULL, gameWindow);
-					gameRunner.addScriptedFlow("toggle_quick_menu_open", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, gameMounted, "toggle_quick_menu"));
-					gameRunner.addScriptedFlow("cycle_shader", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_shader"));
-					gameRunner.addScriptedFlow("cycle_bezel", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_bezel"));
-					gameRunner.addScriptedFlow("cycle_fit", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_fit"));
-					gameRunner.addScriptedFlow("open_save_states", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, gameMounted, "open_save_states"));
-					gameRunner.addScriptedFlow("close_save_states", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, gameMounted, "close_modal"));
-					gameRunner.addAction("toggle_quick_menu", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, gameMounted, "toggle_quick_menu"), 3);
-					gameRunner.addAction("cycle_shader", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_shader"), 3);
-					gameRunner.addAction("cycle_bezel", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_bezel"), 2);
-					gameRunner.addAction("save_and_slot", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "save_and_slot"), 3);
-					gameRunner.addAction("undo_redo", MONKEY_ACTION_KEY, BtrEmuMonkeyCallback(ui, gameMounted, "undo_redo"), 2);
+				UIMonkeyRunner gameRunner = UIMonkeyRunner(20261214ULL, gameWindow);
+				gameRunner.addScriptedFlow("toggle_quick_menu_open", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, gameMounted, "toggle_quick_menu"));
+				gameRunner.addScriptedFlow("cycle_shader", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_shader"));
+				gameRunner.addScriptedFlow("cycle_bezel", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_bezel"));
+				gameRunner.addScriptedFlow("cycle_fit", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_fit"));
+				gameRunner.addScriptedFlow("open_save_states", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, gameMounted, "open_save_states"));
+				gameRunner.addScriptedFlow("close_save_states", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, gameMounted, "close_modal"));
+				gameRunner.addAction("toggle_quick_menu", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, gameMounted, "toggle_quick_menu"), 3);
+				gameRunner.addAction("cycle_shader", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_shader"), 3);
+				gameRunner.addAction("cycle_bezel", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_bezel"), 2);
+				gameRunner.addAction("save_and_slot", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "save_and_slot"), 3);
+				gameRunner.addAction("undo_redo", MONKEY_ACTION_KEY, BtrEmuMonkeyCallback(ui, gameMounted, "undo_redo"), 2);
 
-					UIMonkeyBudget gameBudget = UIMonkeyBudget(50.0, 25.0, 50.0, 120.0, 8.0, 0, 0);
-					UIMonkeyReport gameReport = gameRunner.run(gameBudget, 60);
-					UITelemetry.reset();
-					gameRunner.benchmarkResizeSweep(gameReport, gameBudget, gameWindow, 60);
-					gameRunner.benchmarkPlayback(gameReport, gameBudget, 120, BtrEmuMonkeyCallback(ui, gameMounted, "playback_frame"));
-					Console.log(f"UIMonkey [Gameplay]: {gameReport.summary()}");
-					self.writeQaFile(PathTools.join(qaDir, "ui-monkey-gameplay.json"), gameReport.toJson());
-					self.expect(gameReport.passed, f"Gameplay UIMonkey 60-step resize + 66 actions + 120-frame playback passed: {gameReport.summary()}");
-					self.expect(gameReport.resizeSteps == 60 && gameReport.exceptions == 0 && gameReport.watchdogTrips == 0, "Gameplay resize sweep executed 60 steps with 0 exceptions and 0 watchdog trips");
-				} finally {
-					gameMounted.close();
-				}
+				UIMonkeyBudget gameBudget = UIMonkeyBudget(50.0, 25.0, 50.0, 120.0, 8.0, 0, 0);
+				UIMonkeyReport gameReport = gameRunner.run(gameBudget, 60);
+				UITelemetry.reset();
+				gameRunner.benchmarkResizeSweep(gameReport, gameBudget, gameWindow, 60);
+				gameRunner.benchmarkPlayback(gameReport, gameBudget, 120, BtrEmuMonkeyCallback(ui, gameMounted, "playback_frame"));
+				Console.log(f"UIMonkey [Gameplay]: {gameReport.summary()}");
+				self.writeQaFile(PathTools.join(qaDir, "ui-monkey-gameplay.json"), gameReport.toJson());
+				self.expect(gameReport.passed, f"Gameplay UIMonkey 60-step resize + 66 actions + 120-frame playback passed: {gameReport.summary()}");
+				self.expect(gameReport.resizeSteps == 60 && gameReport.exceptions == 0 && gameReport.watchdogTrips == 0, "Gameplay resize sweep executed 60 steps with 0 exceptions and 0 watchdog trips");
+			} finally {
+				gameMounted.close();
 			}
 
-			// 3. On non-macOS (Linux GTK4/libadwaita), snapshot live UITelemetry after BOTH Library + Gameplay windows.
-			if (!isMac) { self.checkLiveTelemetry(qaDir); }
+			// 3. Snapshot live UITelemetry JSON after both Library + GoalsDrawer + Gameplay windows.
+			self.checkLiveTelemetry(qaDir);
 		} finally {
 			if (telemetryStarted) { UITelemetry.stop(); }
 			ui.close();

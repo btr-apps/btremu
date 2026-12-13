@@ -1,6 +1,6 @@
 # The composed bundle: CLI, ES-DE, emulators, launcher shims. Its root is BTREMU_ASSET_ROOT.
 # `platform` picks the system bindings and the default target: linux-desktop or macos.
-{ lib, symlinkJoin, makeWrapper, btremuCli, esDe, emulatorPackages ? [ ], extraPackages ? [ ], repositoryRoot, platform ? "linux" }:
+{ lib, symlinkJoin, makeWrapper, btremuCli, btremuUi ? null, esDe, emulatorPackages ? [ ], extraPackages ? [ ], repositoryRoot, platform ? "linux" }:
 
 let
   systemsDir = repositoryRoot + "/resources/systems";
@@ -20,7 +20,7 @@ let
 in
 symlinkJoin {
   name = "btremu";
-  paths = [ btremuCli esDe ] ++ emulatorPackages ++ extraPackages;
+  paths = [ btremuCli esDe ] ++ lib.optional (btremuUi != null) btremuUi ++ emulatorPackages ++ extraPackages;
   nativeBuildInputs = [ makeWrapper ];
 
   postBuild = ''
@@ -30,6 +30,17 @@ symlinkJoin {
       --set BTREMU_SOURCE_ROOT "$out/share/btremu/resources" \
       --set-default BTREMU_TARGET "${defaultTarget}" \
       --prefix PATH : "$out/bin"
+    ${lib.optionalString (btremuUi != null) ''
+    rm -f "$out/bin/btremu-ui"
+    makeWrapper "$out/lib/btremu/btremu-ui" "$out/bin/btremu-ui" \
+      --set-default BTREMU_PROJECT "$out/share/btremu" \
+      --set BTREMU_ASSET_ROOT "$out" \
+      --set BTREMU_SOURCE_ROOT "$out/share/btremu/resources" \
+      --set-default BTREMU_TARGET "${defaultTarget}" \
+      --prefix PATH : "$out/bin" \
+      ${lib.optionalString (platform == "linux" && (btremuUi.passthru.gsettingsSchemas or "") != "") ''--set-default BTRC_GSETTINGS_SCHEMAS "${btremuUi.passthru.gsettingsSchemas}"''} \
+      ${lib.optionalString (platform == "linux" && (btremuUi.passthru.waylandClientLib or "") != "") ''--set-default BTRC_WAYLAND_CLIENT_LIB "${btremuUi.passthru.waylandClientLib}"''}
+    ''}
     ${lib.concatMapStrings shim platformEmulators}
 
     cat > "$out/bin/btremu-es-de" <<LAUNCHER

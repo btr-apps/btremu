@@ -10,10 +10,14 @@ forAllSystems (system:
     lib = pkgs.lib;
     repositoryRoot = ../..;
     btrcpy = btrc.packages.${system}.btrcpy;
+    btrcc = btrc.packages.${system}.btrcc;
+    btrcGpu = btrc.packages.${system}.btrc-gpu;
     nativePlan = btrc.packages.${system}.btrc-native-plan;
+    btrcPkgs = btrc.inputs.nixpkgs.legacyPackages.${system};
     btremuProgram = pkgs.callPackage ../btremu_program.nix { inherit btrcpy nativePlan steamPackage; };
     btremuSource = pkgs.callPackage ../btremu_source.nix { };
     btremuCli = pkgs.callPackage ../btremu_cli.nix { inherit btremuProgram btremuSource; };
+    btremuUi = btrcPkgs.callPackage ../btremu_ui.nix { inherit btrcc nativePlan btrcGpu steamPackage btremuSource; };
     bezelTree = pkgs.callPackage ../bezel_tree.nix { inherit repositoryRoot; };
     bezelLayers = pkgs.callPackage ../bezel_layers.nix { inherit repositoryRoot; };
     btremuCursor = pkgs.callPackage ../btremu_cursor.nix { inherit btrcpy repositoryRoot; };
@@ -24,6 +28,7 @@ forAllSystems (system:
       btremu-program = btremuProgram;
       btremu-source = btremuSource;
       btremu-cli = btremuCli;
+      btremu-ui = btremuUi;
       btremu-cursor = btremuCursor;
       bezel-tree = bezelTree;
       bezel-layers = bezelLayers;
@@ -42,7 +47,7 @@ forAllSystems (system:
           else esde.packages.${system}.default;
         retroarchAutoconfig = pkgs.callPackage ../retroarch_autoconfig.nix { inherit repositoryRoot; };  # first, so the Deck profiles win the merged autoconfig dir
         btremu = pkgs.callPackage ../btremu_bundle.nix {
-          inherit btremuCli esDe repositoryRoot platform;
+          inherit btremuCli btremuUi esDe repositoryRoot platform;
           emulatorPackages = lib.attrValues emulatorPackages ++ emulators.corePackages;
           extraPackages = [ retroarchAutoconfig pkgs.retroarch-joypad-autoconfig btremuRenderer visualAssets.combined bezelLayers ]
             ++ lib.optionals (platform == "linux") [ btremuCursor ];

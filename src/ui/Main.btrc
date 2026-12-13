@@ -117,6 +117,11 @@ class BtrEmuUiCli {
 	}
 
 	private class string resolveBtremuBin(string projectRoot) {
+		string assetRoot = Environment.get("BTREMU_ASSET_ROOT", "");
+		if (!assetRoot.isEmpty()) {
+			string bundled = PathTools.join(assetRoot, "bin/btremu");
+			if (FileSystem.isFile(bundled)) { return bundled; }
+		}
 		string candidate = PathTools.join(projectRoot, "build/bin/btremu");
 		if (FileSystem.isFile(candidate)) { return candidate; }
 		return "";

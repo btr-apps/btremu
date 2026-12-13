@@ -30,18 +30,19 @@ gestures = ["pan_2d", "pinch_zoom", "context_action"]
 preset = "flow_bar"
 height = { pointer = 44, touch = 52 }
 items = [
-  { id = "hud_menu", preset = "button", title = "Menu", icon = "line.3.horizontal.decrease", action = "quick_menu.toggle", priority = 1 },
-  { id = "hud_save", preset = "button", title = "Save", icon = "square.and.arrow.up", action = "state.save", priority = 2 },
-  { id = "hud_load", preset = "button", title = "Load", icon = "arrow.uturn.backward", action = "state.load", priority = 2 },
+  { id = "hud_menu", preset = "button", title = "Menu", icon = "line.3.horizontal.decrease", min_width = 88, action = "quick_menu.toggle", priority = 1 },
+  { id = "hud_save", preset = "button", title = "Save", icon = "square.and.arrow.up", min_width = 84, action = "state.save", priority = 2 },
+  { id = "hud_load", preset = "button", title = "Load", icon = "arrow.uturn.backward", min_width = 84, action = "state.load", priority = 2 },
   { id = "hud_slot", preset = "label", text = "{state.slot_label}", mono_digits = true, priority = 2 },
   { id = "hud_ffwd", preset = "toggle", label = "Fast", bind = "emu.fast_forward", priority = 3 },
-  { id = "hud_settings", preset = "button", title = "Settings", icon = "slider.horizontal.3", action = "settings.open", priority = 3 },
+  { id = "hud_settings", preset = "button", title = "Settings", icon = "slider.horizontal.3", min_width = 108, action = "settings.open", priority = 3 },
 ]
 
 [slots.corner_hud]
 label = "{system.badge}"
-width = 156
-height = 44
+width = 96
+height = 36
+child = { id = "corner_badge", preset = "label", text = "{system.badge}", mono_digits = true }
 
 [slots.overlay_drawer]
 title = "Quick Menu"

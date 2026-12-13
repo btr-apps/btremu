@@ -8,6 +8,7 @@ let
     fileset = lib.fileset.unions [
       (repositoryRoot + "/resources")
       (repositoryRoot + "/src/ui")
+      (repositoryRoot + "/goals.toml")
     ];
   };
 in
@@ -22,6 +23,7 @@ stdenvNoCC.mkDerivation {
     cp -r resources "$out/share/btremu/resources"
     mkdir -p "$out/share/btremu/src"
     cp -r src/ui "$out/share/btremu/src/ui"
+    cp goals.toml "$out/share/btremu/goals.toml"
   '';
 
   meta = {
