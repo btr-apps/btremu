@@ -213,9 +213,9 @@ class AuditFixesSpecContract {
 	}
 
 	class void cacheServer(Contract contract, Fixture fixture) {
-		string makefile = FileSystem.readText(PathTools.join(fixture.project, "Makefile"));
-		contract.lacks(makefile, "python3", "Makefile has zero Python calls");
-		contract.contains(makefile, "cache serve --port", "Makefile cache-serve invokes pure-BTRC btremu cache serve");
+		string manifest = FileSystem.readText(PathTools.join(fixture.project, "btrc.toml"));
+		contract.lacks(manifest, "python3", "btrc.toml tasks have zero Python calls");
+		contract.contains(manifest, "cache serve --port", "btrc.toml cache-serve task invokes pure-BTRC btremu cache serve");
 		string cacheDir = PathTools.join(fixture.scratch, "audit-cache-dir");
 		FileSystem.mkdirp(PathTools.join(cacheDir, "nar"));
 		FileSystem.writeText(PathTools.join(cacheDir, "nix-cache-info"), "StoreDir: /nix/store\nPriority: 30\n");

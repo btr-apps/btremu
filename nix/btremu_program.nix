@@ -2,7 +2,7 @@
 { lib, stdenv, btrcpy, nativePlan, libxcb, steamPackage }:
 
 let
-  repositoryRoot = ..;
+  repositoryRoot = ../.;
   programSource = lib.fileset.toSource {
     root = repositoryRoot;
     fileset = lib.fileset.unions [

@@ -771,9 +771,7 @@ class BtrEmuVulkanFrames {  // the semaphore-chained composition: three frames i
 		return imported;
 	}
 
-	class bool available(struct BtrEmuVulkanDevice* device, const struct VkPresentInfoKHR* info) {
-		return device->semaphores && !device->semaphoresFailed && BtrEmuVulkan.interop.importSemaphores != null && info->swapchainCount == 1u && device->createSemaphore != null && device->semaphoreFd != null;
-	}
+	class bool available(struct BtrEmuVulkanDevice* device, const struct VkPresentInfoKHR* info) { return device->semaphores && !device->semaphoresFailed && BtrEmuVulkan.interop.importSemaphores != null && info->swapchainCount == 1u && device->createSemaphore != null && device->semaphoreFd != null; }
 
 	// One swapchain's present with the GPU ordering every step: returns the present's result, or 1 when this
 	// frame could not be set up (the caller composes with fences instead).

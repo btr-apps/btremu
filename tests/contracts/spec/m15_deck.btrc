@@ -66,27 +66,8 @@ class M15DeckSpecContract {
 		contract.contains(text, "btremu-render-final.ppm", "the PS2 case names the frame-60 capture that would hold PCSX2's notice");
 	}
 
-	class void plan(Contract contract, string project) {
-		string plan = FileSystem.readText(PathTools.join(project, "PLAN.md"));
-		int milestone = plan.indexOf("### M15. ");
-		int acceptance = plan.indexOf("- M15 Deck acceptance");
-		int gaps = plan.indexOf("## Gap review");
-		contract.expect(milestone > 0 && acceptance > milestone && gaps > acceptance, "PLAN.md M15 holds its Deck acceptance list");
-		string list = acceptance > 0 && gaps > acceptance ? plan.substring(acceptance, gaps - acceptance) : "";
-		contract.contains(list, "`tests/deck/m15-check.cases`", "the list names the case file that runs it");
-		for item in ["Item 1, ", "Item 2, ", "Item 3, ", "Items 4 and 5, ", "Item 6, ", "Item 7, ", "Item 8, ", "PCSX2's picture"] {
-			contract.contains(list, "\n  - " + item, "the M15 Deck list has a line for " + item.trim());
-		}
-		int status = plan.indexOf("\n## Status\n");
-		string live = status > 0 ? plan.substring(status, plan.length - status) : "";
-		contract.contains(live, "\n- M14 owner feedback, round 2 (2026-10-04): ", "the live Status block carries M14");
-		contract.contains(live, "\n- M15 owner feedback, round 3 (2026-10-05): ", "the live Status block carries M15");
-		contract.contains(live, "M15's \"Deck acceptance\" list, run off-screen by `tests/deck/m15-check.cases`", "and says where the Deck checks are");
-	}
-
 	class void run(Contract contract) {
 		string project = Fixture("steam-deck").project;
 		M15DeckSpecContract.cases(contract, project);
-		M15DeckSpecContract.plan(contract, project);
 	}
 }

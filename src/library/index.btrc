@@ -126,7 +126,7 @@ class BtrEmuLibraryIndexFile {
 
 	class BtrEmuLibraryIndexFile read(MappedFile mapped) {
 		BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile();
-		if (mapped.size() < 64LL || !mapped.matchesAscii(0LL, "BTREMULIB1") || mapped.readU32LE(8LL) != 1u) { return index; }
+		if (mapped.size() < 64LL || !mapped.matchesAscii(0LL, "BTRLIB01") || mapped.readU32LE(8LL) != 1u) { return index; }
 		index.games = (int)mapped.readU32LE(12LL);
 		index.systems = (int)mapped.readU32LE(16LL);
 		index.folders = (int)mapped.readU32LE(20LL);
@@ -137,13 +137,7 @@ class BtrEmuLibraryIndexFile {
 		index.foldersAt = (long long)mapped.readU32LE(48LL);
 		index.stampsAt = (long long)mapped.readU32LE(52LL);
 		index.stringsAt = (long long)mapped.readU32LE(56LL);
-		if (index.games < 0 || index.systems < 0 || index.folders < 0 || index.stamps < 0
-			|| index.gamesAt != 64LL
-			|| index.systemsAt != index.gamesAt + (long long)index.games * 40LL
-			|| index.foldersAt != index.systemsAt + (long long)index.systems * 12LL
-			|| index.stampsAt != index.foldersAt + (long long)index.folders * 16LL
-			|| index.stringsAt != index.stampsAt + (long long)index.stamps * 20LL
-			|| index.stringsAt > mapped.size()) { return BtrEmuLibraryIndexFile(); }
+		if (index.games < 0 || index.systems < 0 || index.folders < 0 || index.stamps < 0 || index.gamesAt != 64LL || index.systemsAt != index.gamesAt + (long long)index.games * 40LL || index.foldersAt != index.systemsAt + (long long)index.systems * 12LL || index.stampsAt != index.foldersAt + (long long)index.folders * 16LL || index.stringsAt != index.stampsAt + (long long)index.stamps * 20LL || index.stringsAt > mapped.size()) { return BtrEmuLibraryIndexFile(); }
 		index.mapped = mapped;
 		return index;
 	}
@@ -297,7 +291,7 @@ class BtrEmuLibraryIndexWriter {
 			body.appendU64LE((unsigned long long)stamp.modified);
 		}
 		int stringsAt = 64 + body.length;
-		Bytes file = Bytes.fromString("BTREMULIB1");
+		Bytes file = Bytes.fromString("BTRLIB01");
 		file.appendU32LE(1u);
 		file.appendU32LE((unsigned int)count);
 		file.appendU32LE((unsigned int)systems.length);

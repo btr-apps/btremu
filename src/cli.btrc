@@ -1,4 +1,3 @@
-#include <stdlib.h>
 import Library.System.CLI;
 import Library.System.Terminal.Console;
 import Library.System.FileSystem;
@@ -66,7 +65,7 @@ class BtrEmuCli {
 		help.item("version", "Print the BTREmu version.");
 		help.section("Common options");
 		help.item("--target T", "Target id (default: $BTREMU_TARGET or linux-desktop). $BTREMU_ROOT names the library root in place of the target's paths.root.");
-		help.item("--project DIR", "Config root (default: $BTREMU_SOURCE_ROOT or ./config).");
+		help.item("--project DIR", "Config root (default: $BTREMU_SOURCE_ROOT or ./resources).");
 		help.item("--asset-root DIR", "Bundle root with bin/ and lib/ (default: $BTREMU_ASSET_ROOT).");
 		help.item("--btremu-home DIR", "User settings home (default: $BTREMU_HOME or <root>/settings/<target>).");
 		help.item("--settings-json JSON", "Highest-precedence settings overlay.");
@@ -119,7 +118,7 @@ class BtrEmuCli {
 		BtrEmuPaths.prepareDirectory(plan.stateRoot());
 		BtrEmuLibraryReport library = BtrEmuLibraryIndex.refresh(model, plan);  // one stat per ROM folder when nothing changed
 		BtrEmuEsDeDocuments.gamelistsOnly(esDeHome, library.complete);
-		if (getenv("BTREMU_LIBRARY_DEBUG") != null) { Console.error("btremu: " + library.line()); }
+		if (Environment.has("BTREMU_LIBRARY_DEBUG")) { Console.error("btremu: " + library.line()); }
 		Console.log(f"prepared {esDeHome}");
 		return 0;
 	}
@@ -214,7 +213,7 @@ class BtrEmuCli {
 		}
 		long long checked = BtrEmuClock.microseconds();
 		BtrEmuLaunchPlan launch = BtrEmuLauncher.plan(model, plan, emulator, system, core, rom, diagnostics);
-		if (getenv("BTREMU_LAUNCH_TIMING") != null) {
+		if (Environment.has("BTREMU_LAUNCH_TIMING")) {
 			long long planned = BtrEmuClock.microseconds();
 			Console.error(f"btremu: launch planned in {planned - started} us: load {loaded - started}, resolve {resolved - loaded}, check {checked - resolved} ({(checkedBefore ? "stamp matched" : "checked")}), plan {planned - checked}");
 		}

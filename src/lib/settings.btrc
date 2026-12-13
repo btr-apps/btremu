@@ -39,8 +39,7 @@ class BtrEmuSettingsChange {
 		if (!BtrEmuPaths.ownedPlace(self.stateRoot, self.history) || FileSystem.isSymlink(self.history) || !FileSystem.isFile(self.history)) { return false; }
 		JSONValue record = BtrEmuJson.readFile(self.history);
 		if (!record.isObject() || BtrEmuJson.textAt(record, "home") != self.home) { return false; }
-		if (!BtrEmuJson.get(record, "existed").isBool() || !BtrEmuJson.get(record, "exists").isBool()
-			|| !BtrEmuJson.get(record, "before").isString() || !BtrEmuJson.get(record, "after").isString()) { return false; }
+		if (!BtrEmuJson.get(record, "existed").isBool() || !BtrEmuJson.get(record, "exists").isBool() || !BtrEmuJson.get(record, "before").isString() || !BtrEmuJson.get(record, "after").isString()) { return false; }
 		if (FileSystem.isFile(self.file) != BtrEmuJson.boolAt(record, "exists", false)) { return false; }
 		if (FileSystem.isFile(self.file) && FileSystem.readText(self.file) != BtrEmuJson.textAt(record, "after")) { return false; }
 		if (BtrEmuJson.boolAt(record, "existed", false)) {

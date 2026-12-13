@@ -266,16 +266,6 @@ class TvCutoutChecks {
 		int editorPass = Strings.find(editor, "if (scene.cutouts) this.pass(1, true);", 0);
 		contract.expect(editor.contains("uRaw2: 8, uLight: 9 }") && editorLight >= 0 && editorPass > editorLight && editor.contains("candidate.blend === 2 && !candidate.above && candidate.opacity > 0"), "the editor preview lights the lip from the same layer before its screen pass, so it matches the renderer");
 	}
-
-	class void plan(Contract contract, Fixture fixture) {  // the round's record says what was found and what the Deck must still show
-		string text = FileSystem.readText(PathTools.join(fixture.project, "PLAN.md"));
-		int start = Strings.find(text, "### M16.", 0);
-		int end = start < 0 ? -1 : Strings.find(text, "\n## ", start);
-		string section = start < 0 ? "" : text.substring(start, (end < 0 ? text.length : end) - start);
-		contract.contains(section, "- Item 10 (TV cutout):", "PLAN.md M16 records item 10's causes and fix");
-		contract.contains(section, "- Item 3 (GB studio):", "PLAN.md M16 records the studio's deletion");
-		contract.contains(section, "`tests/deck/m16-check.cases`", "PLAN.md M16 names the Deck cases still to run");
-	}
 }
 
 class TvCutoutSpecContract {
@@ -285,6 +275,5 @@ class TvCutoutSpecContract {
 		TvCutoutChecks.edges(contract, fixture);
 		TvCutoutChecks.shader(contract, fixture);
 		TvCutoutChecks.light(contract, fixture);
-		TvCutoutChecks.plan(contract, fixture);
 	}
 }

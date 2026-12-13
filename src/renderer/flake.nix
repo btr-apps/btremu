@@ -3,10 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/e554fab72f81915600f3f449b786fd9af40439a5";
-    btrc = {
-      url = "github:btr-apps/btrc";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    btrc.url = "github:btr-apps/btrc";  # keeps its own nixpkgs for Darwin-cached python314
   };
 
   outputs = { self, nixpkgs, btrc }:

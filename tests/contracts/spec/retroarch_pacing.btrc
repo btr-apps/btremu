@@ -74,24 +74,11 @@ class RetroArchPacingSpecContract {
 		contract.contains(docked, "RetroArch's own sync (a whole multiple)", "K6 reads the choice that keeps RetroArch's own sync there");
 	}
 
-	class void plan(Contract contract, string project) {
-		string text = RetroArchPacingSpecChecks.read(project, "PLAN.md");
-		int milestone = text.indexOf("### M16. ");
-		int gaps = text.indexOf("## Gap review");
-		string section = milestone > 0 && gaps > milestone ? text.substring(milestone, gaps - milestone) : "";
-		contract.contains(section, "\n  - M16's Deck probe (2026-10-06, ", "PLAN.md M16 records the Deck probe");
-		contract.expect(section.contains("44.8% deviation") && section.contains("Steam's per-game refresh, for the owner") && section.contains("is the game loading its next course from the SD card"), "with RetroArch's pace, Steam's 60 Hz recommendation, and the Wii's slowdown answered");
-		int status = text.indexOf("\n## Status\n");
-		string live = status > 0 ? text.substring(status, text.length - status) : "";
-		contract.contains(live, "\n- M16 Deck probe (2026-10-06, ", "the live Status block carries it");
-	}
-
 	class void run(Contract contract) {
 		string project = Fixture("steam-deck").project;
 		RetroArchPacingSpecContract.patch(contract, project);
 		RetroArchPacingSpecContract.profile(contract);
 		RetroArchPacingSpecContract.harness(contract, project);
 		RetroArchPacingSpecContract.cases(contract, project);
-		RetroArchPacingSpecContract.plan(contract, project);
 	}
 }

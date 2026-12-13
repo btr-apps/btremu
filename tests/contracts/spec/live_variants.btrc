@@ -255,10 +255,10 @@ class LiveVariantRasterSpec {  // the toast band and the menu rows in the 384x46
 		contract.expect(strcmp(row, "RESUME") == 0, "live: other rows keep their label alone");
 		long long now = RendererClock.milliseconds();
 		RendererMenuRaster.render(&state, now);
-		int quiet = LiveVariantTools.lit(state.menu_pixels, 150, 20, 250, 40);
+		int quiet = LiveVariantTools.lit(state.menu_pixels, 180, 20, 280, 40);
 		state.toast_until_ms = now + 1000LL;
 		RendererMenuRaster.render(&state, now);
-		int toasted = LiveVariantTools.lit(state.menu_pixels, 150, 20, 250, 40);
+		int toasted = LiveVariantTools.lit(state.menu_pixels, 180, 20, 280, 40);
 		contract.expect(quiet == 0 && toasted > 40, f"live: with the menu open a toast takes the BTREMU header's place ({quiet} then {toasted})");
 		free(state.menu_pixels);
 	}

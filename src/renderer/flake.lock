@@ -2,25 +2,39 @@
   "nodes": {
     "btrc": {
       "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
+        "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796977578,
-        "narHash": "sha256-wKaLHTNHUwuO4ZRfmyYUuQtPw5XzEoZJG804LZi1UvU=",
-        "owner": "schiffy91",
+        "lastModified": 1797158975,
+        "narHash": "sha256-xs7XtKDYF+2zp4qgUPm+Zr+v+ONTrdgDDXVBT4JOrBs=",
+        "owner": "btr-apps",
         "repo": "btrc",
-        "rev": "a8190af30d07e2d9395fdc96a2e3f8a13de44291",
+        "rev": "067524ab5ba1704673153745d8192e761598ba3c",
         "type": "github"
       },
       "original": {
-        "owner": "schiffy91",
+        "owner": "btr-apps",
         "repo": "btrc",
         "type": "github"
       }
     },
     "nixpkgs": {
+      "locked": {
+        "lastModified": 1796171705,
+        "narHash": "sha256-I9pn9wdXH4dhwQGMhbLLtUeVp1t4Rh1Y9s1PMA6SPaY=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "38ecf12a383071a988ae94e929e06447d74a34e4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-26.05-darwin",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_2": {
       "locked": {
         "lastModified": 1789684949,
         "narHash": "sha256-ZKhUe/2IJUq1JhKxKMu8rbkgSGmPP2ZCqlIPn40aGCM=",
@@ -39,7 +53,7 @@
     "root": {
       "inputs": {
         "btrc": "btrc",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs_2"
       }
     }
   },

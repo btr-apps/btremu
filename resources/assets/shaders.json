@@ -24,7 +24,7 @@
       "path": "handheld/shaders/lcd-cgwg/lcd-grid-v2.slang",
       "source_sha256": "dc77b29530e5b771f12a5a2dd68c390805139bc25d84a30dead021fd38e581c5",
       "patch": "shader-patches/lcd-grid-v2-edge.patch",
-      "sha256": "3f4cf1a8166a1207513ade6d6b1d50c3dc65b2f589c288d818138904a69d7c60",
+      "sha256": "fa318cb4158fe55a99a177185bbfde72229cbd1a6e1abe9000dee5ff026453d6",
       "doc": {
         "why": "lcd-grid-v2 lights each output pixel from its 2x2 source neighbours through texelFetchOffset, and a fetch past the source's edge returns black, so the outermost row and column of every edge pixel were drawn darker (the GBC and GBA default looks, the DS and 3DS grid looks). wrap_mode cannot reach a fetch. The patch clamps the fetched texel onto the source, as clamp_to_edge does for a sampled read: an edge pixel's outside neighbour is itself, every in-range fetch is unchanged, so the interior is identical.",
         "provenance": "libretro/slang-shaders 4812a82f6c9a11cc8b5a7447040a98c9fc80c00e, handheld/shaders/lcd-cgwg/lcd-grid-v2.slang (cgwg's LCD grid); only its fetch_offset macro changes."

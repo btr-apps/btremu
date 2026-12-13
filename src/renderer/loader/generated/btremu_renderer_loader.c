@@ -13,11 +13,32 @@
 #include "dlfcn_abi.h"
 #include <dlfcn.h>
 #include <stdatomic.h>
+#ifdef _WIN32
+#undef near
+#undef far
+#undef pascal
+#undef cdecl
+#ifdef FAR
+#undef FAR
+#define FAR
+#endif
+#ifdef NEAR
+#undef NEAR
+#define NEAR
+#endif
+#endif
+
+/* Heap blocks the allocator helpers below have handed out since the program
+ * started: objects, closures, collection storage, string copies and the
+ * string registry's own tables. One relaxed atomic add per allocation keeps
+ * it cheap enough to stay on; it only ever grows. */
+static _Atomic unsigned long long __btrc_allocations;
 
 static inline void* __btrc_safe_calloc(size_t count, size_t size) {
     if (size != 0 && count > SIZE_MAX / size) { fprintf(stderr, "btrc: calloc size overflow\n"); exit(1); }
     void* result = calloc(count, size);
     if (!result && count != 0 && size != 0) { fprintf(stderr, "btrc: out of memory (calloc %zu bytes)\n", count * size); exit(1); }
+    atomic_fetch_add_explicit(&__btrc_allocations, 1ULL, memory_order_relaxed);
     return result;
 }
 
@@ -46,11 +67,7 @@ typedef struct {
     int abandon_count;
     int abandon_cap;
 } __btrc_tls_record;
-#ifdef BTRC_SINGLE_THREADED
-static __btrc_tls_record __btrc_tls;
-#else
 static _Thread_local __btrc_tls_record __btrc_tls;
-#endif
 
 static inline void __btrc_copy_error_message(
         char* destination, size_t capacity, const char* source) {
@@ -65,18 +82,13 @@ static inline void __btrc_copy_error_message(
     destination[length] = '\0';
 }
 
-/* Type-erased ARC metadata shared by ownership paths. */
-#ifdef BTRC_SINGLE_THREADED
-typedef int __btrc_arc_count;
-#define __BTRC_ARC_AT(T) T
-#define __BTRC_AL(p, mo) (*(p))
-#define __BTRC_AS(p, v, mo) ((void)(*(p) = (v)))
-#else
+/* Type-erased ARC metadata shared by ownership paths. Macro parameters use
+ * reserved names: this helper is always emitted, and the reference compiler
+ * reads its text for the type names it keeps alive. */
 typedef _Atomic int __btrc_arc_count;
-#define __BTRC_ARC_AT(T) _Atomic(T)
-#define __BTRC_AL(p, mo) atomic_load_explicit((p), (mo))
-#define __BTRC_AS(p, v, mo) atomic_store_explicit((p), (v), (mo))
-#endif
+#define __BTRC_ARC_AT(__btrc_t) _Atomic(__btrc_t)
+#define __BTRC_AL(__btrc_p, __btrc_mo) atomic_load_explicit((__btrc_p), (__btrc_mo))
+#define __BTRC_AS(__btrc_p, __btrc_v, __btrc_mo) atomic_store_explicit((__btrc_p), (__btrc_v), (__btrc_mo))
 typedef struct __btrc_arc_type __btrc_arc_type;
 typedef struct __btrc_arc_incoming __btrc_arc_incoming;
 typedef enum {

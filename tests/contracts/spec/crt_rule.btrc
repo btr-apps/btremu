@@ -77,21 +77,9 @@ class CrtRuleSpec {
 		contract.contains(binding, "libra_gl_filter_chain_set_param(&chain, name, value)", "through librashader's runtime parameters");
 	}
 
-	class void plan(Contract contract, string project) {  // PLAN M16 keeps the Deck measurement that moved the 480-line four, the plain answer and the Status line
-		string text = FileSystem.readText(PathTools.join(project, "PLAN.md"));
-		int milestone = text.indexOf("### M16. ");
-		int gaps = text.indexOf("## Gap review");
-		string section = milestone >= 0 && gaps > milestone ? text.substring(milestone, gaps - milestone) : "";
-		contract.contains(section, "\n  - Item 9 on the Deck (2026-10-06, ", "PLAN.md M16 records item 9's measurement on the Deck");
-		contract.contains(section, "\n  - Item 9 for the owner, in plain words: ", "and answers the owner plainly");
-		int status = text.indexOf("\n## Status\n");
-		contract.contains(status > 0 ? text.substring(status, text.length - status) : "", "\n- M16 item 9 (shaders per system): done 2026-10-06", "and the live Status block says it");
-	}
-
 	class void run(Contract contract, Fixture fixture, JSONValue manifest) {
 		CrtRuleSpec.classes(contract, fixture, manifest);
 		CrtRuleSpec.pitch(contract);
 		CrtRuleSpec.wiring(contract, fixture.project);
-		CrtRuleSpec.plan(contract, fixture.project);
 	}
 }

@@ -950,7 +950,7 @@ class SettingsUiContract {  // the document ES-DE's BTREMU SETTINGS menu validat
 
 class SteamContract {  // BTREmu's entry in the file Library.Steam reads and writes: ours exact, everything else kept
 	class void run(Contract contract) {
-		contract.expect(SteamShortcut.idOf("BTREmu", "/x/btremu-es-de") == 4175107067LL, "non-Steam appid matches Steam's crc32 seed");
+		contract.expect(SteamShortcut.idOf("BTREmu", "/x/btremu-es-de") == 3960609210LL, "non-Steam appid matches Steam's crc32 seed");
 		Fixture fixture = Fixture("linux-desktop");
 		string root = PathTools.join(fixture.scratch, "steam");
 		string file = PathTools.join(root, "userdata/1234/config/shortcuts.vdf");

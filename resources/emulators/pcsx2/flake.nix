@@ -8,10 +8,7 @@
       url = "path:../../../src/renderer";
       inputs = { nixpkgs.follows = "nixpkgs"; btrc.follows = "btrc"; };  # one btrc pin, shared with the renderer
     };
-    btrc = {
-      url = "github:btr-apps/btrc";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    btrc.url = "github:btr-apps/btrc";  # keeps its own nixpkgs for Darwin-cached python314
   };
 
   outputs = { self, nixpkgs, source, renderer, ... }:

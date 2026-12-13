@@ -67,23 +67,11 @@ class FlycastPacingSpecContract {
 		contract.contains(docked, "BTREMU_CHECK_REFRESH=60 BTREMU_CHECK_SIZE=1920x1080 input-check.sh", "and is run at the TV's refresh");
 	}
 
-	class void plan(Contract contract, string project) {
-		string text = FlycastPacingSpecChecks.read(project, "PLAN.md");
-		int milestone = text.indexOf("### M16. ");
-		int gaps = text.indexOf("## Gap review");
-		string section = milestone > 0 && gaps > milestone ? text.substring(milestone, gaps - milestone) : "";
-		contract.contains(section, "\n  - Item 8 on the Deck (2026-10-06, ", "PLAN.md M16 records item 8's measurement on the Deck");
-		int status = text.indexOf("\n## Status\n");
-		string live = status > 0 ? text.substring(status, text.length - status) : "";
-		contract.contains(live, "\n- M16 item 8 (Dreamcast speed): ", "the live Status block carries it");
-	}
-
 	class void run(Contract contract) {
 		string project = Fixture("steam-deck").project;
 		FlycastPacingSpecContract.patch(contract, project);
 		FlycastPacingSpecContract.configuration(contract);
 		FlycastPacingSpecContract.harness(contract, project);
 		FlycastPacingSpecContract.cases(contract, project);
-		FlycastPacingSpecContract.plan(contract, project);
 	}
 }

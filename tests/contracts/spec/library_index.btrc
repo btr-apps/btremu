@@ -46,7 +46,6 @@ class LibraryIndexSpecContract {
 		string completed = FileSystem.readText(snesList);
 		contract.expect(completed.contains("<rating>0.8</rating>") && completed.contains("<path>./Sub/Beta.smc</path>") && completed.contains("<name>Beta</name>") && completed.contains("<path>./Gone.sfc</path>"), "library: the gamelist gains the missing ROM and keeps the user's entries");
 		contract.expect(FileSystem.readText(PathTools.join(gamelists, "gba/gamelist.xml")).contains("<path>./Gamma.gba</path>"), "library: a system without a gamelist gets one");
-
 		BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(plan));
 		int alpha = LibraryIndexSpecFiles.row(index, "snes/Alpha.sfc");
 		contract.expect(index.games == 3 && alpha >= 0, "library: the mapped index holds every row");
@@ -61,11 +60,9 @@ class LibraryIndexSpecContract {
 		}
 		BtrEmuLibraryReport second = BtrEmuLibraryIndex.refresh(fixture.model, plan);
 		contract.expect(second.foldersListed == 0 && second.foldersKept == 3 && second.gamelistsRead == 0 && !second.written && second.games == 3, "library: an unchanged library is one stat per folder and no write: " + second.line());
-
 		FileSystem.writeText(snesList, completed.replace("\t<game>\n\t\t<path>./Gone.sfc</path>\n\t\t<name>Gone</name>\n\t</game>\n", ""));
 		BtrEmuLibraryReport third = BtrEmuLibraryIndex.refresh(fixture.model, plan);
 		contract.expect(third.complete && third.entriesMissing == 0 && third.gamelistsRead == 1, "library: with every entry on disk the gamelists are complete: " + third.line());
-
 		FileSystem.writeText(PathTools.join(roms, "snes/Delta.sfc"), "rom");
 		LibraryIndexSpecFiles.age(PathTools.join(roms, "snes"), 50LL);
 		BtrEmuLibraryReport fourth = BtrEmuLibraryIndex.refresh(fixture.model, plan);
@@ -77,13 +74,11 @@ class LibraryIndexSpecContract {
 		index.close();
 		contract.expect(mapping != null && !mapping.isOpen() && index.title(0) == "", "library: closing releases the mapping and disables row reads");
 		updated.close();
-
 		string truncated = PathTools.join(fixture.scratch, "incomplete.index");
 		var header = FileSystem.readBytes(BtrEmuLibraryIndexFile.path(plan)).slice(0, 64);
 		FileSystem.writeBytes(truncated, header);
 		var incomplete = BtrEmuLibraryIndexFile.open(truncated);
 		contract.expect(incomplete.games == 0 && incomplete.mapped == null, "library: a header without its columns is rejected");
-
 		string home = PathTools.join(fixture.scratch, "library-spec/es-de");
 		contract.expect(BtrEmuEsDeDocuments.gamelistsOnly(home, true) && FileSystem.readText(PathTools.join(home, "settings/es_settings.xml")).contains("<bool name=\"ParseGamelistOnly\" value=\"true\" />"), "library: complete gamelists turn on ParseGamelistOnly");
 		contract.expect(BtrEmuEsDeDocuments.gamelistsOnly(home, false) && FileSystem.readText(PathTools.join(home, "settings/es_settings.xml")).contains("<bool name=\"ParseGamelistOnly\" value=\"false\" />"), "library: incomplete gamelists keep ES-DE's scan");

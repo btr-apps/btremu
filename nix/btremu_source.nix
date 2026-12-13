@@ -2,7 +2,7 @@
 { lib, stdenvNoCC }:
 
 let
-  repositoryRoot = ..;
+  repositoryRoot = ../.;
   runtimeSource = lib.fileset.toSource {
     root = repositoryRoot;
     fileset = lib.fileset.unions [

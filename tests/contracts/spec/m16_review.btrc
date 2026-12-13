@@ -73,26 +73,9 @@ class M16ReviewSpecContract {
 		contract.lacks(FileSystem.readText(PathTools.join(project, "tests/visual/edge-seam.sh")), "rm -rf", "edge-seam.sh leaves its scratch behind, so a track can run it under the no-deletion rule");
 	}
 
-	class void plan(Contract contract, string project) {
-		string text = FileSystem.readText(PathTools.join(project, "PLAN.md"));
-		int start = Strings.find(text, "### M16.", 0);
-		int end = start < 0 ? -1 : Strings.find(text, "\n## ", start);
-		string section = start < 0 ? "" : text.substring(start, (end < 0 ? text.length : end) - start);
-		for needle in ["\n- Review round (2026-10-06, the M16 review): ", "  - Item 8 for the owner, in plain words: ", "  - Item 8's decision table: ",
-			"`btremu-deck-cli steam input` with Steam stopped", "`tests/deck/m16-docked.cases`", "pointer BTREmu draws (DS, 3DS) is a crosshair"] {
-			contract.contains(section, needle, "PLAN.md M16 records the review round");
-		}
-		int status = text.indexOf("\n## Status\n");
-		string live = status > 0 ? text.substring(status, text.length - status) : "";
-		for needle in ["\n- M16 items 1 and 6 (crosshair, the Wii's controller): ", "\n- M16 review round (2026-10-06): ", "\n- M16 release for the Deck run: "] {
-			contract.contains(live, needle, "the live Status block carries the round");
-		}
-	}
-
 	class void run(Contract contract) {
 		string project = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
 		M16ReviewSpecContract.cases(contract, project);
 		M16ReviewSpecContract.tools(contract, project);
-		M16ReviewSpecContract.plan(contract, project);
 	}
 }

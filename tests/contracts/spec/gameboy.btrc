@@ -152,7 +152,7 @@ class GameBoySpecBezels {
 		bool gone = !FileSystem.exists(PathTools.join(fixture.project, "resources/bezels/gb-studio")) && !FileSystem.exists(PathTools.join(fixture.project, "resources/assets/bezels/gb/classic.png")) && !assets.has("assets/bezels/gb/classic.png");
 		contract.expect(gone, "the studio package, its render and the render's recipe are gone (M16 item 3, the owner asked for the deletion)");
 		for logical in ["assets/bezels/gb/dmg-shell.png", "assets/bezels/gb/dmg-glass.png"] {  // Duimon derivatives are baked at build time, never committed
-			contract.expect(!FileSystem.isFile(PathTools.join(fixture.project, "config/" + logical)) && BtrEmuJson.intAt(assets.get(logical), "output.width", 0) > 0 && !BtrEmuJson.textAt(assets.get(logical), "from").isEmpty(), logical + ": baked from its recipe over the pinned upstream, not committed");
+			contract.expect(!FileSystem.isFile(PathTools.join(fixture.project, "resources/" + logical)) && BtrEmuJson.intAt(assets.get(logical), "output.width", 0) > 0 && !BtrEmuJson.textAt(assets.get(logical), "from").isEmpty(), logical + ": baked from its recipe over the pinned upstream, not committed");
 		}
 	}
 }

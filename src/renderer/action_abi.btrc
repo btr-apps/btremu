@@ -121,7 +121,12 @@ class BtrEmuActions {
 
 	class string extensionIdentity(int action) {
 		int slot = action - BtrEmuActions.extensionBase();
-		return slot >= 0 && slot < BtrEmuActionExtensionCount ? BtrEmuActionExtensionIds[slot].value : "";
+		if (slot < 0 || slot >= BtrEmuActionExtensionCount) { return ""; }
+		size_t length = strlen(BtrEmuActionExtensionIds[slot].value);
+		char* copy = (char*)malloc(length + (size_t)1);
+		if (copy == null) { return ""; }
+		memcpy(copy, BtrEmuActionExtensionIds[slot].value, length + (size_t)1);
+		return __btrc_string_adopt(copy);
 	}
 
 	class int code(string actionId) {

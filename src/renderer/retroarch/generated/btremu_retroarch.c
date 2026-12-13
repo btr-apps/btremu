@@ -16,11 +16,32 @@
 #include <btremu_renderer.h>
 #define btremuRetroArchGeometry() (&video_state_get_ptr()->av_info.geometry)
 #include <stdatomic.h>
+#ifdef _WIN32
+#undef near
+#undef far
+#undef pascal
+#undef cdecl
+#ifdef FAR
+#undef FAR
+#define FAR
+#endif
+#ifdef NEAR
+#undef NEAR
+#define NEAR
+#endif
+#endif
+
+/* Heap blocks the allocator helpers below have handed out since the program
+ * started: objects, closures, collection storage, string copies and the
+ * string registry's own tables. One relaxed atomic add per allocation keeps
+ * it cheap enough to stay on; it only ever grows. */
+static _Atomic unsigned long long __btrc_allocations;
 
 static inline void* __btrc_safe_calloc(size_t count, size_t size) {
     if (size != 0 && count > SIZE_MAX / size) { fprintf(stderr, "btrc: calloc size overflow\n"); exit(1); }
     void* result = calloc(count, size);
     if (!result && count != 0 && size != 0) { fprintf(stderr, "btrc: out of memory (calloc %zu bytes)\n", count * size); exit(1); }
+    atomic_fetch_add_explicit(&__btrc_allocations, 1ULL, memory_order_relaxed);
     return result;
 }
 
@@ -51,24 +72,10 @@ static inline unsigned long long __btrc_div_g_ullong(unsigned long long a, unsig
     if (b == 0ULL) { fprintf(stderr, "Division by zero\n"); exit(1); }
     return a / b;
 }
-static inline float __btrc_div_g_float(float a, float b) {
-    if (b == 0.0F) { fprintf(stderr, "Division by zero\n"); exit(1); }
-    return a / b;
-}
-static inline double __btrc_div_g_double(double a, double b) {
-    if (b == 0.0) { fprintf(stderr, "Division by zero\n"); exit(1); }
-    return a / b;
-}
-static inline long double __btrc_div_g_ldouble(long double a, long double b) {
-    if (b == 0.0L) { fprintf(stderr, "Division by zero\n"); exit(1); }
-    return a / b;
-}
 #define __btrc_div(a, b) (_Generic(((a) + (b)), \
     int: __btrc_div_g_int, unsigned int: __btrc_div_g_uint, \
     long: __btrc_div_g_long, unsigned long: __btrc_div_g_ulong, \
-    long long: __btrc_div_g_llong, unsigned long long: __btrc_div_g_ullong, \
-    float: __btrc_div_g_float, double: __btrc_div_g_double, \
-    long double: __btrc_div_g_ldouble)((a), (b)))
+    long long: __btrc_div_g_llong, unsigned long long: __btrc_div_g_ullong)((a), (b)))
 
 static inline int __btrc_mod_g_int(int a, int b) {
     if (b == 0) { fprintf(stderr, "Modulo by zero\n"); exit(1); }
@@ -141,11 +148,7 @@ typedef struct {
     int abandon_count;
     int abandon_cap;
 } __btrc_tls_record;
-#ifdef BTRC_SINGLE_THREADED
-static __btrc_tls_record __btrc_tls;
-#else
 static _Thread_local __btrc_tls_record __btrc_tls;
-#endif
 
 static inline void __btrc_copy_error_message(
         char* destination, size_t capacity, const char* source) {
@@ -160,18 +163,13 @@ static inline void __btrc_copy_error_message(
     destination[length] = '\0';
 }
 
-/* Type-erased ARC metadata shared by ownership paths. */
-#ifdef BTRC_SINGLE_THREADED
-typedef int __btrc_arc_count;
-#define __BTRC_ARC_AT(T) T
-#define __BTRC_AL(p, mo) (*(p))
-#define __BTRC_AS(p, v, mo) ((void)(*(p) = (v)))
-#else
+/* Type-erased ARC metadata shared by ownership paths. Macro parameters use
+ * reserved names: this helper is always emitted, and the reference compiler
+ * reads its text for the type names it keeps alive. */
 typedef _Atomic int __btrc_arc_count;
-#define __BTRC_ARC_AT(T) _Atomic(T)
-#define __BTRC_AL(p, mo) atomic_load_explicit((p), (mo))
-#define __BTRC_AS(p, v, mo) atomic_store_explicit((p), (v), (mo))
-#endif
+#define __BTRC_ARC_AT(__btrc_t) _Atomic(__btrc_t)
+#define __BTRC_AL(__btrc_p, __btrc_mo) atomic_load_explicit((__btrc_p), (__btrc_mo))
+#define __BTRC_AS(__btrc_p, __btrc_v, __btrc_mo) atomic_store_explicit((__btrc_p), (__btrc_v), (__btrc_mo))
 typedef struct __btrc_arc_type __btrc_arc_type;
 typedef struct __btrc_arc_incoming __btrc_arc_incoming;
 typedef enum {
@@ -259,7 +257,7 @@ typedef struct BtrEmuRetroArchPointerBridge BtrEmuRetroArchPointerBridge;
 
 typedef void* (*__btrc_fn_ZQfk2t23_b8_766f6964p1n0o0a0q0k0t23_b8_63686172p1n0o0a0q1k0)(const char*);
 
-typedef int (*__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t70_b54_7374727563742053656d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t74_b58_7374727563742053656d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t76_b60_7374727563742053656d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)(struct BtrEmuRenderPointerMap*, struct BtrEmuRenderPointerQuery*, struct BtrEmuRenderPointerResult*);
+typedef int (*__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t74_b58_73747275637420427472456d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t78_b62_73747275637420427472456d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t80_b64_73747275637420427472456d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)(struct BtrEmuRenderPointerMap*, struct BtrEmuRenderPointerQuery*, struct BtrEmuRenderPointerResult*);
 
 struct BtrEmuRetroArchSurface {
     char id[64];
@@ -280,7 +278,7 @@ struct BtrEmuRetroArchSurfaceContract {
 
 struct BtrEmuRetroArchPointerRuntime {
     struct BtrEmuRenderPointerMap map;
-    __btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t70_b54_7374727563742053656d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t74_b58_7374727563742053656d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t76_b60_7374727563742053656d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0 map_pointer;
+    __btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t74_b58_73747275637420427472456d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t78_b62_73747275637420427472456d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t80_b64_73747275637420427472456d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0 map_pointer;
     unsigned long long map_generation;
     unsigned long long context_generation;
     int touch_index;
@@ -488,14 +486,14 @@ float BtrEmuRetroArchCoreAxis_x(float compositeWidth, float surfaceWidth, float 
     if ((compositeWidth <= 0.0f) || (surfaceWidth <= 0.0f)) {
         return 0.0f;
     }
-    return ((float)__btrc_div(((float)(((compositeWidth - surfaceWidth) * 0.5f) + (normalized * surfaceWidth))), ((float)compositeWidth)));
+    return ((((compositeWidth - surfaceWidth) * 0.5f) + (normalized * surfaceWidth)) / compositeWidth);
 }
 
 float BtrEmuRetroArchCoreAxis_y(float rowsBefore, float surfaceHeight, float compositeHeight, float normalized) {
     if (compositeHeight <= 0.0f) {
         return 0.0f;
     }
-    return ((float)__btrc_div(((float)(rowsBefore + (normalized * surfaceHeight))), ((float)compositeHeight)));
+    return ((rowsBefore + (normalized * surfaceHeight)) / compositeHeight);
 }
 
 bool BtrEmuRetroArchCoreAxis_declared(BtrEmuRetroArchSurfaceContract* contract, int surface) {
@@ -999,7 +997,7 @@ bool BtrEmuRetroArchFrameBridge_build(struct BtrEmuRenderFrameGl* frame, uint64_
     (void)((frame->color_buffer = colorBuffer));
     (void)((frame->framebuffer_width = framebufferWidth));
     (void)((frame->framebuffer_height = framebufferHeight));
-    (void)((frame->presentation_aspect = ((float)__btrc_div(((float)((float)viewportWidth)), ((float)((float)viewportHeight))))));
+    (void)((frame->presentation_aspect = (((float)viewportWidth) / ((float)viewportHeight))));
     (void)((frame->layout_variant = BTREMU_RENDER_LAYOUT_AUTO));
     (void)((frame->get_proc = getProc));
     (void)((frame->context_generation = contextGeneration));
@@ -1072,13 +1070,13 @@ bool BtrEmuRetroArchPointerBridge_sameMap(struct BtrEmuRenderPointerMap* first, 
 
 void BtrEmuRetroArchPointerBridge_clear(bool requireRelease) {
     (void)(btremuRetroArchDisplayLock(video_state_get_ptr()));
-    if ((((BtrEmuRetroArchPointer.map_pointer != ((__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t70_b54_7374727563742053656d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t74_b58_7374727563742053656d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t76_b60_7374727563742053656d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)0)) || (BtrEmuRetroArchPointer.captured != 0)) || (BtrEmuRetroArchPointer.down != 0)) || ((BtrEmuRetroArchPointer.release_required == 0) && requireRelease)) {
+    if ((((BtrEmuRetroArchPointer.map_pointer != ((__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t74_b58_73747275637420427472456d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t78_b62_73747275637420427472456d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t80_b64_73747275637420427472456d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)0)) || (BtrEmuRetroArchPointer.captured != 0)) || (BtrEmuRetroArchPointer.down != 0)) || ((BtrEmuRetroArchPointer.release_required == 0) && requireRelease)) {
         unsigned long long __btrc_call_result_1;
         (void)((__btrc_call_result_1 = BtrEmuRetroArchGeneration_next(BtrEmuRetroArchPointer.map_generation)));
         (void)((BtrEmuRetroArchPointer.map_generation = __btrc_call_result_1));
     }
     (void)(memset((&BtrEmuRetroArchPointer.map), 0, sizeof(struct BtrEmuRenderPointerMap)));
-    (void)((BtrEmuRetroArchPointer.map_pointer = ((__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t70_b54_7374727563742053656d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t74_b58_7374727563742053656d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t76_b60_7374727563742053656d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)0)));
+    (void)((BtrEmuRetroArchPointer.map_pointer = ((__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t74_b58_73747275637420427472456d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t78_b62_73747275637420427472456d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t80_b64_73747275637420427472456d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)0)));
     (void)((BtrEmuRetroArchPointer.context_generation = 0ULL));
     (void)((BtrEmuRetroArchPointer.touch_index = (-1)));
     (void)((BtrEmuRetroArchPointer.captured = 0));
@@ -1191,7 +1189,7 @@ void BtrEmuRetroArchPointerBridge_sample(int16_t screenX, int16_t screenY, bool 
     }
     struct BtrEmuRenderPointerMap map;
     (void)(memset((&map), 0, sizeof(struct BtrEmuRenderPointerMap)));
-    __btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t70_b54_7374727563742053656d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t74_b58_7374727563742053656d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t76_b60_7374727563742053656d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0 mapPointer = ((__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t70_b54_7374727563742053656d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t74_b58_7374727563742053656d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t76_b60_7374727563742053656d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)0);
+    __btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t74_b58_73747275637420427472456d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t78_b62_73747275637420427472456d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t80_b64_73747275637420427472456d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0 mapPointer = ((__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t74_b58_73747275637420427472456d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t78_b62_73747275637420427472456d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t80_b64_73747275637420427472456d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)0);
     unsigned long long mapGeneration = 0ULL;
     unsigned long long contextGeneration = 0ULL;
     int touchIndex = (-1);
@@ -1212,7 +1210,7 @@ void BtrEmuRetroArchPointerBridge_sample(int16_t screenX, int16_t screenY, bool 
     (void)(memset((&result), 0, sizeof(struct BtrEmuRenderPointerResult)));
     bool mapped = false;
     bool __btrc_cond_value_1;
-    __btrc_cond_value_1 = (!(!(((allowed && (mapPointer != ((__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t70_b54_7374727563742053656d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t74_b58_7374727563742053656d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t76_b60_7374727563742053656d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)0))) && (touchIndex >= 0)) && (touchIndex < map.surface_count))));
+    __btrc_cond_value_1 = (!(!(((allowed && (mapPointer != ((__btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t74_b58_73747275637420427472456d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t78_b62_73747275637420427472456d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t80_b64_73747275637420427472456d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0)0))) && (touchIndex >= 0)) && (touchIndex < map.surface_count))));
     if (__btrc_cond_value_1) {
         bool __btrc_call_result_2;
         (void)((__btrc_call_result_2 = BtrEmuRetroArchGeneration_active(contextGeneration)));
@@ -1308,8 +1306,8 @@ void BtrEmuRetroArchPointerBridge_sample(int16_t screenX, int16_t screenY, bool 
     }
     bool contextLocked = __btrc_cond_value_14;
     (void)(btremuRetroArchDisplayLock(video_state_get_ptr()));
-    __btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t70_b54_7374727563742053656d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t74_b58_7374727563742053656d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t76_b60_7374727563742053656d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0 __btrc_fn_left_16;
-    __btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t70_b54_7374727563742053656d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t74_b58_7374727563742053656d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t76_b60_7374727563742053656d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0 __btrc_fn_right_17;
+    __btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t74_b58_73747275637420427472456d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t78_b62_73747275637420427472456d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t80_b64_73747275637420427472456d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0 __btrc_fn_left_16;
+    __btrc_fn_ZQfk4t21_b6_696e74p0n0o0a0q0k0t74_b58_73747275637420427472456d7552656e646572506f696e7465724d6170p1n0o0a0q0k0t78_b62_73747275637420427472456d7552656e646572506f696e7465725175657279p1n0o0a0q0k0t80_b64_73747275637420427472456d7552656e646572506f696e746572526573756c74p1n0o0a0q0k0 __btrc_fn_right_17;
     bool stable = (((contextLocked && (BtrEmuRetroArchPointer.map_generation == mapGeneration)) && ((__btrc_fn_left_16 = BtrEmuRetroArchPointer.map_pointer), (__btrc_fn_right_17 = mapPointer), (__btrc_fn_left_16 == __btrc_fn_right_17))) && (BtrEmuRetroArchPointer.context_generation == contextGeneration));
     unsigned long long __btrc_call_result_18;
     (void)((__btrc_call_result_18 = BtrEmuRetroArchGeneration_next(BtrEmuRetroArchPointer.snapshot_generation)));

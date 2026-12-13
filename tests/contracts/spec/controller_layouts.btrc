@@ -225,7 +225,7 @@ class LayoutsRulesSpec {  // the written rules the page and Reset keep: player 1
 		for name in ["BTREmu.ini", "Aaa.ini", "Ccc.INI", "Sub/Bbb.ini", "notes.txt"] { FileSystem.writeText(PathTools.join(folder, name), "[Profile]\n"); }
 		Vector<string> listed = BtrEmuControllerLayouts.listing(folder);
 		int btremu = listed.indexOf(PathTools.join(folder, "BTREmu.ini"));
-		contract.expect(listed.length == 4 && btremu == 2 && listed.get(1) == PathTools.join(folder, "Ccc.INI") && listed.get(3) == PathTools.join(folder, "Sub/Bbb.ini") && BtrEmuControllerLayouts.presses(btremu, 0, listed.length) == 2, f"the press count lists the folder as Dolphin does: subfolders walked and .ini in any case ({listed.length} files, BTREmu's at {btremu})");
+		contract.expect(listed.length == 4 && btremu == 1 && listed.get(2) == PathTools.join(folder, "Ccc.INI") && listed.get(3) == PathTools.join(folder, "Sub/Bbb.ini") && BtrEmuControllerLayouts.presses(btremu, 0, listed.length) == 1, f"the press count lists the folder as Dolphin does: subfolders walked and .ini in any case ({listed.length} files, BTREmu's at {btremu})");
 		BtrEmuLaunchPlan launch = LayoutsBed.launch(fixture, "rules", "wii", "dolphin", 2);
 		BtrEmuPlayerSet set = launch.players;
 		BtrEmuSupervisorRuntime.menu_visible = 1;

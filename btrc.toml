@@ -374,7 +374,7 @@ pure_allow_paths = [
 
 [task.ui-audit]
 description = "Audit src/ui/btremu.ui.toml and src/ui/library.ui.toml across all 7 canonical screen profiles and modals"
-cmd = ["/bin/sh", "-c", "build/tools/btrc-ui-preview src/ui/btremu.ui.toml --audit && build/tools/btrc-ui-preview src/ui/library.ui.toml --audit"]
+cmd = ["/bin/sh", "-c", "btrc-ui-preview src/ui/btremu.ui.toml --audit && btrc-ui-preview src/ui/library.ui.toml --audit"]
 
 [task.repo-check]
 description = "Verify repository content policy (no unreviewed media, keys, or generated payloads)"

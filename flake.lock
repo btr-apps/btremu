@@ -5,15 +5,15 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796977578,
-        "narHash": "sha256-wKaLHTNHUwuO4ZRfmyYUuQtPw5XzEoZJG804LZi1UvU=",
-        "owner": "schiffy91",
+        "lastModified": 1797158975,
+        "narHash": "sha256-xs7XtKDYF+2zp4qgUPm+Zr+v+ONTrdgDDXVBT4JOrBs=",
+        "owner": "btr-apps",
         "repo": "btrc",
-        "rev": "a8190af30d07e2d9395fdc96a2e3f8a13de44291",
+        "rev": "067524ab5ba1704673153745d8192e761598ba3c",
         "type": "github"
       },
       "original": {
-        "owner": "schiffy91",
+        "owner": "btr-apps",
         "repo": "btrc",
         "type": "github"
       }
@@ -26,11 +26,11 @@
         "source": "source"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/azahar",
+        "path": "./resources/emulators/retroarch/cores/azahar",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/azahar",
+        "path": "./resources/emulators/retroarch/cores/azahar",
         "type": "path"
       },
       "parent": []
@@ -43,11 +43,11 @@
         "source": "source_2"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/citra",
+        "path": "./resources/emulators/retroarch/cores/citra",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/citra",
+        "path": "./resources/emulators/retroarch/cores/citra",
         "type": "path"
       },
       "parent": []
@@ -60,11 +60,11 @@
         "source": "source_3"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/desmume",
+        "path": "./resources/emulators/retroarch/cores/desmume",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/desmume",
+        "path": "./resources/emulators/retroarch/cores/desmume",
         "type": "path"
       },
       "parent": []
@@ -77,11 +77,11 @@
         "source": "source_4"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/flycast",
+        "path": "./resources/emulators/retroarch/cores/flycast",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/flycast",
+        "path": "./resources/emulators/retroarch/cores/flycast",
         "type": "path"
       },
       "parent": []
@@ -94,11 +94,11 @@
         "source": "source_5"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/gambatte",
+        "path": "./resources/emulators/retroarch/cores/gambatte",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/gambatte",
+        "path": "./resources/emulators/retroarch/cores/gambatte",
         "type": "path"
       },
       "parent": []
@@ -111,11 +111,11 @@
         "source": "source_6"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/genesis_plus_gx",
+        "path": "./resources/emulators/retroarch/cores/genesis_plus_gx",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/genesis_plus_gx",
+        "path": "./resources/emulators/retroarch/cores/genesis_plus_gx",
         "type": "path"
       },
       "parent": []
@@ -128,11 +128,11 @@
         "source": "source_7"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/mednafen_psx",
+        "path": "./resources/emulators/retroarch/cores/mednafen_psx",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/mednafen_psx",
+        "path": "./resources/emulators/retroarch/cores/mednafen_psx",
         "type": "path"
       },
       "parent": []
@@ -145,11 +145,11 @@
         "source": "source_8"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/melonds",
+        "path": "./resources/emulators/retroarch/cores/melonds",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/melonds",
+        "path": "./resources/emulators/retroarch/cores/melonds",
         "type": "path"
       },
       "parent": []
@@ -162,11 +162,11 @@
         "source": "source_9"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/mesen",
+        "path": "./resources/emulators/retroarch/cores/mesen",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/mesen",
+        "path": "./resources/emulators/retroarch/cores/mesen",
         "type": "path"
       },
       "parent": []
@@ -179,11 +179,11 @@
         "source": "source_10"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/mgba",
+        "path": "./resources/emulators/retroarch/cores/mgba",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/mgba",
+        "path": "./resources/emulators/retroarch/cores/mgba",
         "type": "path"
       },
       "parent": []
@@ -196,11 +196,11 @@
         "source": "source_11"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/mupen64plus_next",
+        "path": "./resources/emulators/retroarch/cores/mupen64plus_next",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/mupen64plus_next",
+        "path": "./resources/emulators/retroarch/cores/mupen64plus_next",
         "type": "path"
       },
       "parent": []
@@ -213,11 +213,11 @@
         "source": "source_12"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/ppsspp",
+        "path": "./resources/emulators/retroarch/cores/ppsspp",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/ppsspp",
+        "path": "./resources/emulators/retroarch/cores/ppsspp",
         "type": "path"
       },
       "parent": []
@@ -230,11 +230,11 @@
         "source": "source_13"
       },
       "locked": {
-        "path": "./config/emulators/retroarch/cores/snes9x",
+        "path": "./resources/emulators/retroarch/cores/snes9x",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch/cores/snes9x",
+        "path": "./resources/emulators/retroarch/cores/snes9x",
         "type": "path"
       },
       "parent": []
@@ -247,11 +247,11 @@
         "source": "source_14"
       },
       "locked": {
-        "path": "./config/emulators/azahar",
+        "path": "./resources/emulators/azahar",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/azahar",
+        "path": "./resources/emulators/azahar",
         "type": "path"
       },
       "parent": []
@@ -264,11 +264,11 @@
         "source": "source_15"
       },
       "locked": {
-        "path": "./config/emulators/cemu",
+        "path": "./resources/emulators/cemu",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/cemu",
+        "path": "./resources/emulators/cemu",
         "type": "path"
       },
       "parent": []
@@ -281,11 +281,11 @@
         "source": "source_16"
       },
       "locked": {
-        "path": "./config/emulators/dolphin",
+        "path": "./resources/emulators/dolphin",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/dolphin",
+        "path": "./resources/emulators/dolphin",
         "type": "path"
       },
       "parent": []
@@ -298,11 +298,11 @@
         "source": "source_17"
       },
       "locked": {
-        "path": "./config/emulators/flycast",
+        "path": "./resources/emulators/flycast",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/flycast",
+        "path": "./resources/emulators/flycast",
         "type": "path"
       },
       "parent": []
@@ -315,11 +315,11 @@
         "source": "source_18"
       },
       "locked": {
-        "path": "./config/emulators/melonds",
+        "path": "./resources/emulators/melonds",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/melonds",
+        "path": "./resources/emulators/melonds",
         "type": "path"
       },
       "parent": []
@@ -338,11 +338,11 @@
         "source": "source_19"
       },
       "locked": {
-        "path": "./config/emulators/pcsx2",
+        "path": "./resources/emulators/pcsx2",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/pcsx2",
+        "path": "./resources/emulators/pcsx2",
         "type": "path"
       },
       "parent": []
@@ -355,11 +355,11 @@
         "source": "source_20"
       },
       "locked": {
-        "path": "./config/emulators/ppsspp",
+        "path": "./resources/emulators/ppsspp",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/ppsspp",
+        "path": "./resources/emulators/ppsspp",
         "type": "path"
       },
       "parent": []
@@ -372,11 +372,11 @@
         "source": "source_21"
       },
       "locked": {
-        "path": "./config/emulators/ryujinx",
+        "path": "./resources/emulators/ryujinx",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/ryujinx",
+        "path": "./resources/emulators/ryujinx",
         "type": "path"
       },
       "parent": []
@@ -387,11 +387,11 @@
         "source": "source_22"
       },
       "locked": {
-        "path": "./packaging/esde",
+        "path": "./nix/esde",
         "type": "path"
       },
       "original": {
-        "path": "./packaging/esde",
+        "path": "./nix/esde",
         "type": "path"
       },
       "parent": []
@@ -477,11 +477,11 @@
         "source": "source_23"
       },
       "locked": {
-        "path": "./config/emulators/retroarch",
+        "path": "./resources/emulators/retroarch",
         "type": "path"
       },
       "original": {
-        "path": "./config/emulators/retroarch",
+        "path": "./resources/emulators/retroarch",
         "type": "path"
       },
       "parent": []
@@ -934,15 +934,15 @@
         ]
       },
       "locked": {
-        "lastModified": 1796261412,
-        "narHash": "sha256-GOxrgvfHdmzh5RQfssAcugGDbNvDUkqKLTHpKNDq9nQ=",
-        "owner": "schiffy91",
+        "lastModified": 1797155987,
+        "narHash": "sha256-mNq0y74FwvDAOgzgWrMxbGFwAAQqCQkuYzbuX9mrifg=",
+        "owner": "schiffy-gaming",
         "repo": "steam-cli",
-        "rev": "bde10811c7d20522a64ef7a785d287012a4186ac",
+        "rev": "b3e3d778a316470eddbac67665658a8e75bd36cc",
         "type": "github"
       },
       "original": {
-        "owner": "schiffy91",
+        "owner": "schiffy-gaming",
         "repo": "steam-cli",
         "type": "github"
       }

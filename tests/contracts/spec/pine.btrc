@@ -94,7 +94,6 @@ class PineSpecContract {
 		int saved = BtrEmuPine.state(28099, true, 3);
 		PineSpecServer.reap(child);
 		contract.expect(child > 0 && saved == 1 && PineSpecServer.recorded(record, 9, 3), "pine: a save sends MsgSaveState for the slot and counts PCSX2's done");
-
 		child = PineSpecServer.serve(socketPath, record, 255);
 		int loaded = BtrEmuPine.state(28099, false, 4);
 		PineSpecServer.reap(child);

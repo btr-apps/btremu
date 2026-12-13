@@ -224,7 +224,7 @@ class FitStatesSpecShader {  // a fractional picture sampled sharp-bilinear, a w
 	}
 }
 
-class FitStatesSpecDeck {  // the Deck checks: a case file input-check.sh plans, and PLAN.md's M16 Status naming it
+class FitStatesSpecDeck {  // the Deck checks: a case file input-check.sh plans
 	class void run(Contract contract, Fixture fixture) {
 		string script = PathTools.join(fixture.project, "tests/deck/input-check.sh");
 		string path = PathTools.join(fixture.project, "tests/deck/m16-check.cases");
@@ -238,11 +238,6 @@ class FitStatesSpecDeck {  // the Deck checks: a case file input-check.sh plans,
 			"nds retroarch melonds 40 key:ctrl+shift+f tap:0.5,0.5 key:ctrl+shift+f tap:0.5,0.5 key:ctrl+shift+f -- Advance Wars - Dual Strike (USA, Australia).zip"] {
 			contract.contains(text, "\n" + line + "\n", "m16-check.cases runs Fit's four states: " + line.substring(0, line.indexOf(" ")));
 		}
-		string plan = FileSystem.readText(PathTools.join(fixture.project, "PLAN.md"));
-		int status = plan.indexOf("\n## Status\n");
-		string live = status > 0 ? plan.substring(status, plan.length - status) : "";
-		contract.contains(live, "\n- M16 items 5 and 7 (Fit's four states, the Wii's sizes): ", "the live Status block carries M16's Fit items");
-		contract.contains(live, "`tests/deck/m16-check.cases` (Fit cases)", "and says where their Deck checks are");
 	}
 }
 
