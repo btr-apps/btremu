@@ -67,6 +67,7 @@ class RendererCrossFade {
 			gl->texture_parameter((unsigned int)RGL_TEXTURE_2D, (unsigned int)RGL_TEXTURE_MAX_LEVEL, 0);
 			gl->texture_parameter((unsigned int)RGL_TEXTURE_2D, (unsigned int)RGL_TEXTURE_MIN_FILTER, RGL_NEAREST);
 			gl->texture_parameter((unsigned int)RGL_TEXTURE_2D, (unsigned int)RGL_TEXTURE_MAG_FILTER, RGL_NEAREST);
+			RendererGlStateGuard.saveUnpack(gl);
 			gl->bind_buffer((unsigned int)RGL_PIXEL_UNPACK_BUFFER, 0);
 			gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, composed->width, composed->height, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, null);
 			gl->bind_framebuffer((unsigned int)RGL_DRAW_FRAMEBUFFER, fade->framebuffer);

@@ -188,8 +188,19 @@ class RendererPostUiCompositor {
 		if (mode == BTREMU_RENDER_POST_NOTHING) { return RendererPostUiCompositor.warm(gl, resources, frame, state); }
 		state->menu_warmed = 1;
 		bool toastOnly = mode == BTREMU_RENDER_POST_TOAST;
+		int toastActive = RendererToast.active(state, now) ? 1 : 0;
 		int drawn = toastOnly ? RendererPostUiCompositor.toastHeight() : RendererMenuRaster.height(state);  // the texture's top rows: a longer menu grows downward
-		unsigned long long contentKey = RendererMenuRaster.contentKey(state, toastOnly, now);  // what the raster draws from, hashed in place of its 700 KB of pixels
+		unsigned long long contentKey = 0ULL;
+		if (state->model_generation != 0ULL && state->cached_generation == state->model_generation && state->cached_toast_only == (toastOnly ? 1 : 0) && state->cached_toast_active == toastActive && state->cached_content_key >= 2ULL) {
+			contentKey = state->cached_content_key;  // G6: O(1) dirty generation match — zero snprintf, zero hashing, zero raster
+		} else {
+			contentKey = RendererMenuRaster.contentKey(state, toastOnly, now);
+			if (state->model_generation == 0ULL) { state->model_generation = 1ULL; }
+			state->cached_generation = state->model_generation;
+			state->cached_toast_only = toastOnly ? 1 : 0;
+			state->cached_toast_active = toastActive;
+			state->cached_content_key = contentKey;
+		}
 		if (!RendererPostUiCompositor.current(gl, resources, BTREMU_RENDER_MENU_WIDTH, drawn, contentKey)) {
 			if (toastOnly ? !RendererMenuRaster.renderToast(state) : !RendererMenuRaster.render(state, now)) { return false; }
 			if (!RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, BTREMU_RENDER_MENU_WIDTH, drawn, contentKey)) { return false; }
@@ -285,6 +296,7 @@ class RendererFinalEvidence {
 		}
 		char path[8192];
 		if (!RendererStatePaths.path(path, sizeof(path), "btremu-render-final.ppm")) { path[0] = 0; }
+		RendererGlStateGuard.savePack(gl);
 		if ((int)btremu_evidence_issue(loader, frame->context_generation, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height, frame->frame_id, lanes, laneCount, path) == 0) {
 			state->capture_attempts = state->capture_attempts + 1;
 			RendererFinalEvidence.retry(state, BTREMU_RENDER_CAPTURE_READBACK_FAILED);

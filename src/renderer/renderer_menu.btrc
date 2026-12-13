@@ -71,6 +71,11 @@ struct RendererPostUiState {
 	unsigned char* menu_pixels;
 	int menu_warmed;  // the menu pass has drawn once in this context, so a press never waits for its program (RendererPostUiCompositor.warm)
 	long long rewind_until_ms;  // active rewind window for shader frame direction (-1 while rewinding, 1 forward)
+	unsigned long long model_generation;  // G6 dirty counter: bumped only when menu/toast model mutates
+	unsigned long long cached_generation;  // generation corresponding to cached_content_key
+	unsigned long long cached_content_key;  // cached RendererMenuRaster.contentKey for O(1) steady-frame skip
+	int cached_toast_active;
+	int cached_toast_only;
 };
 
 class RendererToast {
@@ -89,6 +94,7 @@ class RendererToast {
 		BtrEmuToastText.compose(state->toast, RendererToast.characters() + 1, pattern, slot, label);
 		state->toast_until_ms = state->toast[0] != 0 ? now + RendererToast.durationMs() : 0LL;
 		state->toast_pending = 0;
+		state->model_generation = state->model_generation + 1ULL;
 	}
 
 	class bool active(struct RendererPostUiState* state, long long now) { return state != null && state->toast[0] != 0 && now < state->toast_until_ms; }
@@ -397,6 +403,7 @@ class RendererMenuModel {
 		} else if (action == BtrEmuActions.speedRewind()) {
 			if (RendererToast.fresh(record, now)) { state->rewind_until_ms = now + 250LL; }
 		}
+		state->model_generation = state->model_generation + 1ULL;
 	}
 }
 

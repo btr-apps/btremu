@@ -274,7 +274,8 @@ int btremu_render_game_gl(struct BtrEmuRenderFrameGl* frame) {
 		RendererPhaseOwnership.acceptGame(&BtrEmuRenderer.pending, frame, contextGeneration);
 		return BTREMU_RENDER_PASSTHROUGH;
 	}
-	if (!RendererGlStateGuard.save(&BtrEmuRenderer.gl, &BtrEmuRenderer.game_state)) {
+	bool withLibrashader = BtrEmuRenderer.config.shaders_enabled != 0 || RendererStaged.active != 0 || BtrEmuRenderer.post_ui.shader_request >= 0 || BtrEmuRenderer.post_ui.shaders_toggles != 0;
+	if (!RendererGlStateGuard.saveGame(&BtrEmuRenderer.gl, &BtrEmuRenderer.game_state, withLibrashader)) {
 		RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
 		if (BtrEmuRendererReceipts.failureTransition(BTREMU_RENDER_GL_UNAVAILABLE, &BtrEmuRenderer.game_failure_status)) {
 			RendererStateFiles.appendReceipt("game", frame, contextGeneration, 0, BTREMU_RENDER_GL_UNAVAILABLE, 0, 0ULL, -1, &BtrEmuRenderer.config, &BtrEmuRenderer.resources, null, null);

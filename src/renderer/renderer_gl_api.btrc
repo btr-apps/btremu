@@ -170,7 +170,9 @@ struct RendererGlApi {
 
 struct RendererGlState {
 	int valid;
-	int full_guard;  // 1 full game/librashader guard, 0 lightweight post-UI guard
+	int guard_mode;  // 2 full game+librashader guard, 1 compositor-only game guard (units 0..9), 0 post-UI guard (unit 3)
+	int pack_saved;  // 1 once PIXEL_PACK_BUFFER and PACK_* were lazily saved before glReadPixels
+	int unpack_saved;  // 1 once PIXEL_UNPACK_BUFFER and UNPACK_* were lazily saved before texture upload/resize
 	int program;
 	int vertex_array;
 	int active_texture;
@@ -447,6 +449,7 @@ class RendererGlAtomicComposition {
 				target->configured = 1;
 			}
 			if (resized) {
+				RendererGlStateGuard.saveUnpack(gl);
 				gl->bind_buffer((unsigned int)RGL_PIXEL_UNPACK_BUFFER, 0);
 				gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, width, height, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, null);
 				if (!RendererGlErrors.none(gl)) { target->complete = 0; return false; }
@@ -495,6 +498,8 @@ class RendererGlAtomicComposition {
 	}
 }
 
+struct RendererGlState* RendererActiveGlState = null;
+
 class RendererGlStateGuard {
 	class int integer(struct RendererGlApi* gl, unsigned int name) {
 		int value = 0;
@@ -502,27 +507,70 @@ class RendererGlStateGuard {
 		return value;
 	}
 
-	class bool saveWith(struct RendererGlApi* gl, struct RendererGlState* state, bool fullGuard) {
+	class void savePack(struct RendererGlApi* gl) {  // lazy: steady frames never read pixels, saving 9 queries + 9 restores per phase
+		struct RendererGlState* state = RendererActiveGlState;
+		if (gl == null || state == null || state->valid == 0 || state->pack_saved != 0) { return; }
+		state->pack_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_PIXEL_PACK_BUFFER_BINDING);
+		unsigned int packNames[8] = {
+			(unsigned int)RGL_PACK_SWAP_BYTES, (unsigned int)RGL_PACK_LSB_FIRST,
+			(unsigned int)RGL_PACK_ROW_LENGTH, (unsigned int)RGL_PACK_IMAGE_HEIGHT,
+			(unsigned int)RGL_PACK_SKIP_PIXELS, (unsigned int)RGL_PACK_SKIP_ROWS,
+			(unsigned int)RGL_PACK_SKIP_IMAGES, (unsigned int)RGL_PACK_ALIGNMENT
+		};
+		for (int index = 0; index < 8; index++) {
+			state->pack[index] = RendererGlStateGuard.integer(gl, packNames[index]);
+		}
+		state->pack_saved = 1;
+	}
+
+	class void saveUnpack(struct RendererGlApi* gl) {  // lazy: steady frames never upload or resize textures, saving 9 queries + 9 restores per phase
+		struct RendererGlState* state = RendererActiveGlState;
+		if (gl == null || state == null || state->valid == 0 || state->unpack_saved != 0) { return; }
+		state->unpack_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_PIXEL_UNPACK_BUFFER_BINDING);
+		unsigned int unpackNames[8] = {
+			(unsigned int)RGL_UNPACK_SWAP_BYTES, (unsigned int)RGL_UNPACK_LSB_FIRST,
+			(unsigned int)RGL_UNPACK_ROW_LENGTH, (unsigned int)RGL_UNPACK_IMAGE_HEIGHT,
+			(unsigned int)RGL_UNPACK_SKIP_PIXELS, (unsigned int)RGL_UNPACK_SKIP_ROWS,
+			(unsigned int)RGL_UNPACK_SKIP_IMAGES, (unsigned int)RGL_UNPACK_ALIGNMENT
+		};
+		for (int index = 0; index < 8; index++) {
+			state->unpack[index] = RendererGlStateGuard.integer(gl, unpackNames[index]);
+		}
+		state->unpack_saved = 1;
+	}
+
+	class bool saveMode(struct RendererGlApi* gl, struct RendererGlState* state, int guardMode) {
 		if (gl == null || state == null) { return false; }
 		state->valid = 0;
+		state->pack_saved = 0;
+		state->unpack_saved = 0;
 		int units = gl->max_texture_units;
 		if (units <= 0) {
 			units = RendererGlStateGuard.integer(gl, (unsigned int)RGL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
 			gl->max_texture_units = units;
 		}
 		if (units < BTREMU_RENDER_TEXTURE_UNITS || units > 1024) { return false; }
-		state->full_guard = fullGuard ? 1 : 0;
+		state->guard_mode = guardMode;
 		state->program = RendererGlStateGuard.integer(gl, (unsigned int)RGL_CURRENT_PROGRAM);
 		state->vertex_array = RendererGlStateGuard.integer(gl, (unsigned int)RGL_VERTEX_ARRAY_BINDING);
 		state->active_texture = RendererGlStateGuard.integer(gl, (unsigned int)RGL_ACTIVE_TEXTURE);
-		if (fullGuard) {
-			state->guarded_units = units < BTREMU_RENDER_GUARDED_TEXTURE_UNITS ? units : BTREMU_RENDER_GUARDED_TEXTURE_UNITS;
+		if (guardMode >= 1) {
+			int wantUnits = guardMode >= 2 ? BTREMU_RENDER_GUARDED_TEXTURE_UNITS : BTREMU_RENDER_TEXTURE_UNITS;
+			state->guarded_units = units < wantUnits ? units : wantUnits;
 			for (int unit = 0; unit < state->guarded_units; unit++) {
 				gl->active_texture((unsigned int)(RGL_TEXTURE0 + unit));
 				state->textures[unit] = RendererGlStateGuard.integer(gl, (unsigned int)RGL_TEXTURE_BINDING_2D);
 				state->samplers[unit] = RendererGlStateGuard.integer(gl, (unsigned int)RGL_SAMPLER_BINDING);
 			}
 			gl->active_texture((unsigned int)state->active_texture);
+		} else {
+			state->guarded_units = 0;
+			gl->active_texture((unsigned int)(RGL_TEXTURE0 + 3));
+			state->textures[3] = RendererGlStateGuard.integer(gl, (unsigned int)RGL_TEXTURE_BINDING_2D);
+			state->samplers[3] = RendererGlStateGuard.integer(gl, (unsigned int)RGL_SAMPLER_BINDING);
+			gl->active_texture((unsigned int)state->active_texture);
+		}
+		if (guardMode >= 2) {
 			state->uniform_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_UNIFORM_BUFFER_BINDING);
 			for (int index = 0; index < BTREMU_RENDER_GUARDED_UNIFORM_BUFFERS; index++) {
 				gl->get_integer_indexed((unsigned int)RGL_UNIFORM_BUFFER_BINDING, (unsigned int)index, &state->uniform_buffers[index]);
@@ -533,36 +581,12 @@ class RendererGlStateGuard {
 			gl->get_integer((unsigned int)RGL_SCISSOR_BOX, state->scissor);
 			state->array_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_ARRAY_BUFFER_BINDING);
 			state->element_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_ELEMENT_ARRAY_BUFFER_BINDING);
-		} else {
-			state->guarded_units = 0;
-			gl->active_texture((unsigned int)(RGL_TEXTURE0 + 3));
-			state->textures[3] = RendererGlStateGuard.integer(gl, (unsigned int)RGL_TEXTURE_BINDING_2D);
-			state->samplers[3] = RendererGlStateGuard.integer(gl, (unsigned int)RGL_SAMPLER_BINDING);
-			gl->active_texture((unsigned int)state->active_texture);
 		}
 		gl->get_integer((unsigned int)RGL_VIEWPORT, state->viewport);
 		state->draw_framebuffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_DRAW_FRAMEBUFFER_BINDING);
 		state->read_framebuffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_READ_FRAMEBUFFER_BINDING);
 		state->draw_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_DRAW_BUFFER);
 		state->read_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_READ_BUFFER);
-		state->pack_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_PIXEL_PACK_BUFFER_BINDING);
-		state->unpack_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_PIXEL_UNPACK_BUFFER_BINDING);
-		unsigned int packNames[8] = {
-			(unsigned int)RGL_PACK_SWAP_BYTES, (unsigned int)RGL_PACK_LSB_FIRST,
-			(unsigned int)RGL_PACK_ROW_LENGTH, (unsigned int)RGL_PACK_IMAGE_HEIGHT,
-			(unsigned int)RGL_PACK_SKIP_PIXELS, (unsigned int)RGL_PACK_SKIP_ROWS,
-			(unsigned int)RGL_PACK_SKIP_IMAGES, (unsigned int)RGL_PACK_ALIGNMENT
-		};
-		unsigned int unpackNames[8] = {
-			(unsigned int)RGL_UNPACK_SWAP_BYTES, (unsigned int)RGL_UNPACK_LSB_FIRST,
-			(unsigned int)RGL_UNPACK_ROW_LENGTH, (unsigned int)RGL_UNPACK_IMAGE_HEIGHT,
-			(unsigned int)RGL_UNPACK_SKIP_PIXELS, (unsigned int)RGL_UNPACK_SKIP_ROWS,
-			(unsigned int)RGL_UNPACK_SKIP_IMAGES, (unsigned int)RGL_UNPACK_ALIGNMENT
-		};
-		for (int index = 0; index < 8; index++) {
-			state->pack[index] = RendererGlStateGuard.integer(gl, packNames[index]);
-			state->unpack[index] = RendererGlStateGuard.integer(gl, unpackNames[index]);
-		}
 		unsigned int blendNames[6] = {
 			(unsigned int)RGL_BLEND_SRC_RGB, (unsigned int)RGL_BLEND_DST_RGB,
 			(unsigned int)RGL_BLEND_SRC_ALPHA, (unsigned int)RGL_BLEND_DST_ALPHA,
@@ -583,19 +607,24 @@ class RendererGlStateGuard {
 		}
 		gl->get_boolean((unsigned int)RGL_COLOR_WRITEMASK, state->color_mask);
 		gl->get_boolean((unsigned int)RGL_DEPTH_WRITEMASK, &state->depth_mask);
-		if (fullGuard) {
+		if (guardMode >= 1) {
 			int stencil = RendererGlStateGuard.integer(gl, (unsigned int)RGL_STENCIL_WRITEMASK);
 			state->stencil_front_mask = (unsigned int)stencil;
 			stencil = RendererGlStateGuard.integer(gl, (unsigned int)RGL_STENCIL_BACK_WRITEMASK);
 			state->stencil_back_mask = (unsigned int)stencil;
 		}
 		state->valid = 1;
+		RendererActiveGlState = state;
 		return true;
 	}
 
-	class bool save(struct RendererGlApi* gl, struct RendererGlState* state) { return RendererGlStateGuard.saveWith(gl, state, true); }
+	class bool saveWith(struct RendererGlApi* gl, struct RendererGlState* state, bool fullGuard) { return RendererGlStateGuard.saveMode(gl, state, fullGuard ? 2 : 0); }
 
-	class bool savePostUi(struct RendererGlApi* gl, struct RendererGlState* state) { return RendererGlStateGuard.saveWith(gl, state, false); }
+	class bool saveGame(struct RendererGlApi* gl, struct RendererGlState* state, bool withLibrashader) { return RendererGlStateGuard.saveMode(gl, state, withLibrashader ? 2 : 1); }
+
+	class bool save(struct RendererGlApi* gl, struct RendererGlState* state) { return RendererGlStateGuard.saveMode(gl, state, 2); }
+
+	class bool savePostUi(struct RendererGlApi* gl, struct RendererGlState* state) { return RendererGlStateGuard.saveMode(gl, state, 0); }
 
 	class void restoreCapability(struct RendererGlApi* gl, unsigned int capability, unsigned char enabled) {
 		if (enabled != 0) { gl->enable(capability); }
@@ -604,6 +633,7 @@ class RendererGlStateGuard {
 
 	class void restore(struct RendererGlApi* gl, struct RendererGlState* state) {
 		if (gl == null || state == null || state->valid == 0) { return; }
+		if (RendererActiveGlState == state) { RendererActiveGlState = null; }
 		gl->bind_framebuffer((unsigned int)RGL_DRAW_FRAMEBUFFER, (unsigned int)state->draw_framebuffer);
 		gl->draw_buffer((unsigned int)state->draw_buffer);
 		gl->bind_framebuffer((unsigned int)RGL_READ_FRAMEBUFFER, (unsigned int)state->read_framebuffer);
@@ -612,42 +642,51 @@ class RendererGlStateGuard {
 		gl->blend_equation_separate((unsigned int)state->blend[4], (unsigned int)state->blend[5]);
 		gl->color_mask(state->color_mask[0], state->color_mask[1], state->color_mask[2], state->color_mask[3]);
 		gl->depth_mask(state->depth_mask);
-		if (state->full_guard != 0) {
+		if (state->guard_mode >= 1) {
 			gl->stencil_mask_separate((unsigned int)RGL_FRONT, state->stencil_front_mask);
 			gl->stencil_mask_separate((unsigned int)RGL_BACK, state->stencil_back_mask);
 		}
-		unsigned int packNames[8] = {
-			(unsigned int)RGL_PACK_SWAP_BYTES, (unsigned int)RGL_PACK_LSB_FIRST,
-			(unsigned int)RGL_PACK_ROW_LENGTH, (unsigned int)RGL_PACK_IMAGE_HEIGHT,
-			(unsigned int)RGL_PACK_SKIP_PIXELS, (unsigned int)RGL_PACK_SKIP_ROWS,
-			(unsigned int)RGL_PACK_SKIP_IMAGES, (unsigned int)RGL_PACK_ALIGNMENT
-		};
-		unsigned int unpackNames[8] = {
-			(unsigned int)RGL_UNPACK_SWAP_BYTES, (unsigned int)RGL_UNPACK_LSB_FIRST,
-			(unsigned int)RGL_UNPACK_ROW_LENGTH, (unsigned int)RGL_UNPACK_IMAGE_HEIGHT,
-			(unsigned int)RGL_UNPACK_SKIP_PIXELS, (unsigned int)RGL_UNPACK_SKIP_ROWS,
-			(unsigned int)RGL_UNPACK_SKIP_IMAGES, (unsigned int)RGL_UNPACK_ALIGNMENT
-		};
-		for (int index = 0; index < 8; index++) {
-			gl->pixel_store(packNames[index], state->pack[index]);
-			gl->pixel_store(unpackNames[index], state->unpack[index]);
+		if (state->pack_saved != 0) {
+			unsigned int packNames[8] = {
+				(unsigned int)RGL_PACK_SWAP_BYTES, (unsigned int)RGL_PACK_LSB_FIRST,
+				(unsigned int)RGL_PACK_ROW_LENGTH, (unsigned int)RGL_PACK_IMAGE_HEIGHT,
+				(unsigned int)RGL_PACK_SKIP_PIXELS, (unsigned int)RGL_PACK_SKIP_ROWS,
+				(unsigned int)RGL_PACK_SKIP_IMAGES, (unsigned int)RGL_PACK_ALIGNMENT
+			};
+			for (int index = 0; index < 8; index++) { gl->pixel_store(packNames[index], state->pack[index]); }
+			gl->bind_buffer((unsigned int)RGL_PIXEL_PACK_BUFFER, (unsigned int)state->pack_buffer);
 		}
-		if (state->full_guard != 0) {
+		if (state->unpack_saved != 0) {
+			unsigned int unpackNames[8] = {
+				(unsigned int)RGL_UNPACK_SWAP_BYTES, (unsigned int)RGL_UNPACK_LSB_FIRST,
+				(unsigned int)RGL_UNPACK_ROW_LENGTH, (unsigned int)RGL_UNPACK_IMAGE_HEIGHT,
+				(unsigned int)RGL_UNPACK_SKIP_PIXELS, (unsigned int)RGL_UNPACK_SKIP_ROWS,
+				(unsigned int)RGL_UNPACK_SKIP_IMAGES, (unsigned int)RGL_UNPACK_ALIGNMENT
+			};
+			for (int index = 0; index < 8; index++) { gl->pixel_store(unpackNames[index], state->unpack[index]); }
+			gl->bind_buffer((unsigned int)RGL_PIXEL_UNPACK_BUFFER, (unsigned int)state->unpack_buffer);
+		}
+		if (state->guard_mode >= 2) {
 			gl->bind_buffer((unsigned int)RGL_ARRAY_BUFFER, (unsigned int)state->array_buffer);
 			gl->bind_vertex_array((unsigned int)state->vertex_array);
 			gl->bind_buffer((unsigned int)RGL_ELEMENT_ARRAY_BUFFER, (unsigned int)state->element_buffer);
 		} else {
 			gl->bind_vertex_array((unsigned int)state->vertex_array);
 		}
-		gl->bind_buffer((unsigned int)RGL_PIXEL_PACK_BUFFER, (unsigned int)state->pack_buffer);
-		gl->bind_buffer((unsigned int)RGL_PIXEL_UNPACK_BUFFER, (unsigned int)state->unpack_buffer);
-		if (state->full_guard != 0) {
+		if (state->guard_mode >= 1) {
 			for (int unit = 0; unit < state->guarded_units; unit++) {
 				gl->active_texture((unsigned int)(RGL_TEXTURE0 + unit));
 				gl->bind_texture((unsigned int)RGL_TEXTURE_2D, (unsigned int)state->textures[unit]);
 				gl->bind_sampler((unsigned int)unit, (unsigned int)state->samplers[unit]);
 			}
 			gl->active_texture((unsigned int)state->active_texture);
+		} else {
+			gl->active_texture((unsigned int)(RGL_TEXTURE0 + 3));
+			gl->bind_texture((unsigned int)RGL_TEXTURE_2D, (unsigned int)state->textures[3]);
+			gl->bind_sampler(3u, (unsigned int)state->samplers[3]);
+			gl->active_texture((unsigned int)state->active_texture);
+		}
+		if (state->guard_mode >= 2) {
 			for (int index = 0; index < BTREMU_RENDER_GUARDED_UNIFORM_BUFFERS; index++) {
 				unsigned int buffer = (unsigned int)state->uniform_buffers[index];
 				if (buffer != 0u && state->uniform_buffer_sizes[index] > 0) {
@@ -659,11 +698,6 @@ class RendererGlStateGuard {
 			gl->bind_buffer((unsigned int)RGL_UNIFORM_BUFFER, (unsigned int)state->uniform_buffer);
 			gl->clear_color(state->clear_color[0], state->clear_color[1], state->clear_color[2], state->clear_color[3]);
 			gl->scissor(state->scissor[0], state->scissor[1], state->scissor[2], state->scissor[3]);
-		} else {
-			gl->active_texture((unsigned int)(RGL_TEXTURE0 + 3));
-			gl->bind_texture((unsigned int)RGL_TEXTURE_2D, (unsigned int)state->textures[3]);
-			gl->bind_sampler(3u, (unsigned int)state->samplers[3]);
-			gl->active_texture((unsigned int)state->active_texture);
 		}
 		gl->use_program((unsigned int)state->program);
 		gl->viewport(state->viewport[0], state->viewport[1], state->viewport[2], state->viewport[3]);

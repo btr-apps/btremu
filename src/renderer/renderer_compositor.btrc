@@ -214,6 +214,11 @@ struct RendererGlResources {
 	struct RendererGlAtomicTarget underlay;  // the background and the layers under the screens, drawn once per look
 	unsigned long long underlay_key;  // what the underlay was drawn from (RendererUnderlay.key), 0 when never
 	int underlay_draws;  // times it was drawn, for BTREMU_RENDER_DEBUG
+	int raw_configured[2];  // 1 once raw_textures[i] has had its sampler parameters configured in this context
+	int shader_configured[2];  // 1 once shader_textures[i] has had its sampler parameters configured in this context
+	unsigned long long last_composed_frame_id;  // G4 damage gate: last frame_id held in composition
+	unsigned long long last_composed_look_key;  // G4 damage gate: look/geometry key matching last_composed_frame_id
+	int duplicate_frame_skips;  // G4 counter: duplicate frames committed directly via single blit
 };
 
 BtrEmuLibrashaderOpenGLChain? RendererShaderLane0;
@@ -462,6 +467,7 @@ class RendererResources {
 	}
 
 	class void normalizeUnpack(struct RendererGlApi* gl) {
+		RendererGlStateGuard.saveUnpack(gl);
 		gl->bind_buffer((unsigned int)RGL_PIXEL_UNPACK_BUFFER, 0);
 		gl->pixel_store((unsigned int)RGL_UNPACK_SWAP_BYTES, 0);
 		gl->pixel_store((unsigned int)RGL_UNPACK_LSB_FIRST, 0);
@@ -736,9 +742,14 @@ class RendererShaderPasses {
 
 	class bool presetAvailable(struct RendererConfig* config) { return RendererConfiguration.shaderAvailable(config); }
 
-	class bool prepareTexture(struct RendererGlApi* gl, unsigned int texture, int width, int height, bool resize, int filter) {
+	class bool prepareTexture(struct RendererGlApi* gl, unsigned int texture, int width, int height, bool resize, int filter, int* configured) {
 		if (resize) { RendererGlErrors.clear(gl); } else { RendererGlErrors.mark(gl); }
-		RendererResources.configureTexture(gl, texture, filter);
+		if (resize || configured == null || *configured == 0) {
+			RendererResources.configureTexture(gl, texture, filter);
+			if (configured != null) { *configured = 1; }
+		} else {
+			gl->bind_texture((unsigned int)RGL_TEXTURE_2D, texture);
+		}
 		if (resize) {
 			RendererResources.normalizeUnpack(gl);
 			gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, width, height, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, null);
@@ -759,10 +770,10 @@ class RendererShaderPasses {
 		gl->bind_sampler(0, 0);
 		if (!RendererShaderPasses.prepareTexture(gl,
 			resources->raw_textures[index], lane->native_width,
-			lane->native_height, nativeChanged, RGL_NEAREST)  // the core's pixels: the unfiltered picture and the reflections' source-pixel grid
+			lane->native_height, nativeChanged, RGL_NEAREST, &resources->raw_configured[index])  // the core's pixels: the unfiltered picture and the reflections' source-pixel grid
 			|| !RendererShaderPasses.prepareTexture(gl,
 			resources->shader_textures[index], lane->output_width,
-			lane->output_height, outputChanged, RGL_LINEAR)) {  // already screen-sized: only the curvature resamples it, and point sampling bends its scanlines into rings
+			lane->output_height, outputChanged, RGL_LINEAR, &resources->shader_configured[index])) {  // already screen-sized: only the curvature resamples it, and point sampling bends its scanlines into rings
 			return false;
 		}
 		resources->lane_native_width[index] = lane->native_width;
@@ -1041,9 +1052,32 @@ class RendererCompositor {
 		RendererCompositor.set4(gl, index == 0 ? resources->uniform_surround : resources->uniform_surround2, look ? screen->surround_r : 0.0f, look ? screen->surround_g : 0.0f, look ? screen->surround_b : 0.0f, 1.0f);
 	}
 
+	class unsigned long long lookKey(struct RendererGlResources* resources, struct RendererConfig* config, struct BtrEmuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, bool staging) {
+		unsigned long long hash = 14695981039346656037ULL;
+		int header[11] = {config->active_variant, config->bezels_enabled, config->shaders_enabled, config->placement, config->frame_direction, frame->framebuffer_width, frame->framebuffer_height, geometry->framed, geometry->lane_count, (int)resources->program, staging ? 1 : 0};
+		hash = RendererUnderlay.mix(hash, header, (int)sizeof(header));
+		float rects[8] = {geometry->bezel_x, geometry->bezel_y, geometry->bezel_width, geometry->bezel_height, geometry->background_x, geometry->background_y, geometry->background_width, geometry->background_height};
+		hash = RendererUnderlay.mix(hash, rects, (int)sizeof(rects));
+		for (int index = 0; index < geometry->lane_count && index < 2; index++) {
+			struct RendererLaneGeometry* lane = &geometry->lanes[index];
+			int laneData[11] = {lane->source_x, lane->source_y, lane->source_width, lane->source_height, lane->output_x, lane->output_y, lane->output_width, lane->output_height, lane->native_width, lane->native_height, lane->rotation};
+			hash = RendererUnderlay.mix(hash, laneData, (int)sizeof(laneData));
+		}
+		hash = RendererUnderlay.mix(hash, &resources->underlay_key, (int)sizeof(resources->underlay_key));
+		return hash == 0ULL ? 1ULL : hash;
+	}
+
 	class int game(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererConfig* config, struct BtrEmuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, bool staging) {
 		int filtered[2] = {0, 0};
 		RendererGlErrors.clear(gl);  // the frame's errors start here: one more check at the end covers every step
+		unsigned long long currentLook = RendererCompositor.lookKey(resources, config, frame, geometry, staging);
+		if (!staging && frame->frame_id != 0ULL && frame->frame_id == resources->last_composed_frame_id && currentLook == resources->last_composed_look_key && !RendererCrossFade.fading(&resources->fade) && resources->composition.complete != 0 && resources->composition.width == frame->framebuffer_width && resources->composition.height == frame->framebuffer_height) {
+			if (RendererGlAtomicComposition.commit(gl, &resources->composition, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height)) {
+				resources->duplicate_frame_skips = resources->duplicate_frame_skips + 1;
+				return BTREMU_RENDER_APPLIED;
+			}
+			resources->last_composed_frame_id = 0ULL;
+		}
 		resources->shader_actual = 0;
 		resources->bezel_actual = 0;
 		RendererAssetContract.report(config, resources, geometry->lane_count);
@@ -1180,7 +1214,14 @@ class RendererCompositor {
 		if (!RendererGlAtomicComposition.commit(gl, &resources->composition, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height)) {
 			resources->shader_actual = 0;
 			resources->bezel_actual = 0;
+			resources->last_composed_frame_id = 0ULL;
 			return RendererResourceFailure.set(resources, BTREMU_RENDER_PIPELINE_FAILED, "composition_commit_failed");
+		}
+		if (!staging && !RendererCrossFade.fading(&resources->fade)) {
+			resources->last_composed_frame_id = frame->frame_id;
+			resources->last_composed_look_key = currentLook;
+		} else {
+			resources->last_composed_frame_id = 0ULL;
 		}
 		RendererPhases.mark(6);
 		return BTREMU_RENDER_APPLIED;
