@@ -4,6 +4,7 @@
 # across Phone (390x844), Tablet (768x1024), iPad (1024x768), Steam Deck / Laptop (1280x800),
 # Desktop (1440x900), 4K / Studio (2560x1440), and Tall Vertical (1080x1920) viewports,
 # plus Context Menu and BTREmu Settings (`inspector_form`) modals.
+# Native OS controls are the default; themed mode is opt-in via `--theme studio-dark`.
 
 schema = 1
 
@@ -13,7 +14,6 @@ width = 1280
 height = 800
 min_width = 360
 min_height = 540
-theme = "studio-dark"
 gestures = "continuous_n_finger"
 
 [layout]

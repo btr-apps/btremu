@@ -1,5 +1,8 @@
-//! Standalone pure-BTRC adaptive UI entrypoint (`btremu-ui`) for BTREmu's declarative `.ui.toml` shell.
+//! Standalone pure-BTRC adaptive UI entrypoint (`btremu-ui`) for BTREmu's declarative `.ui.toml` shell,
+//! `Library.Core.Commands` dispatcher, and `Library.Interop.MCP` server.
 
+import Library.Interop.MCP.SessionTransport;
+import Library.Interop.MCP.StdioTransport;
 import Library.System.CLI;
 import Library.System.FileSystem;
 import Library.System.Platform;
@@ -10,16 +13,21 @@ import Library.UI.Native.ViewportMetrics;
 
 import ./BtrEmuAdaptiveUi.btrc;
 
-/// Command-line driver for `btremu-ui` (live adaptive mount or headless 7-screen + Steam Deck audit).
+/// Command-line driver for `btremu-ui` (live adaptive mount, MCP server, or headless 7-screen + Steam Deck audit).
 class BtrEmuUiCli {
 	private CLISpec _spec;
 
 	/// Configures declarative CLI options for `btremu-ui`.
 	public BtrEmuUiCli() {
-		self._spec = CLISpec("btremu-ui", "BTREmu declarative .ui.toml adaptive UI shell and headless layout auditor");
+		self._spec = CLISpec("btremu-ui", "BTREmu declarative .ui.toml adaptive UI shell, MCP server, and headless layout auditor");
 		self._spec.flag("--audit", "Audit src/ui/btremu.ui.toml and src/ui/library.ui.toml across all 7 canonical profiles + Steam Deck 1280x800");
+		self._spec.flag("--mcp-stdio", "Serve BTREmu commands over JSON-RPC 2.0 MCP on stdin/stdout without opening a window");
 		self._spec.option("--mode", "MODE", "UI view to launch or inspect: library or gameplay (default: library)", "-m", "library");
+		self._spec.option("--theme", "THEME", "Presentation mode: native (default) or studio-dark (opt-in themed)", "", "native");
 		self._spec.option("--project", "DIR", "Repository root containing src/ui/btremu.ui.toml and src/ui/library.ui.toml", "-p", "");
+		self._spec.option("--library-index", "FILE", "Optional mapped library.index file to populate the Game Library", "", "");
+		self._spec.option("--btremu-home", "DIR", "Optional BTREmu settings directory for persisting btremu.json changes", "", "");
+		self._spec.option("--mcp-socket", "PATH", "Optional LocalSession socket path to serve live MCP alongside the window", "", "");
 		self._spec.option("--viewport", "WxH", "Print solved layout rects for a logical WxH viewport instead of opening a window", "", "");
 	}
 
@@ -62,7 +70,14 @@ class BtrEmuUiCli {
 		return audit.passed ? 0 : 1;
 	}
 
-	/// Parses arguments and runs audit, viewport inspection, or live adaptive window presentation.
+	@blocking(io)
+	private int serveStdio(BtrEmuAdaptiveUi adaptiveUi) {
+		MCPStdio.serve(adaptiveUi.app.mcpServer);
+		return 0;
+	}
+
+	/// Parses arguments and runs audit, viewport inspection, MCP stdio, or live adaptive window presentation.
+	@blocking(io)
 	public int run(Vector<string> arguments) {
 		CLIArgs cliArgs = CLIArgs.from(arguments);
 		CLIParsed parsed = self._spec.parseArgs(cliArgs);
@@ -81,21 +96,44 @@ class BtrEmuUiCli {
 			Console.error(f"btremu-ui: unsupported --mode '{mode}' (expected 'library' or 'gameplay')");
 			return 2;
 		}
+		string theme = parsed.option("theme").trim().toLower();
+		if (theme != "native" && theme != "studio-dark") {
+			Console.error(f"btremu-ui: unsupported --theme '{theme}' (expected 'native' or 'studio-dark')");
+			return 2;
+		}
 
 		try {
 			BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot);
-			if (parsed.flag("audit")) { return self.runAudit(adaptiveUi); }
-			string viewportSpec = parsed.option("viewport").trim();
-			if (!viewportSpec.isEmpty()) { return self.inspectViewport(adaptiveUi, mode, viewportSpec); }
-
-			UIWindowSpec spec = mode == "gameplay" ? adaptiveUi.buildGameplayWindowSpec() : adaptiveUi.buildLibraryWindowSpec();
-			MountedWindow mounted = adaptiveUi.mountAdaptiveWindow(spec, true);
 			try {
-				GUI.run();
+				adaptiveUi.setThemedMode(theme == "studio-dark");
+				string settingsHome = parsed.option("btremu-home").trim();
+				if (settingsHome.isEmpty()) { settingsHome = Environment.get("BTREMU_HOME", ""); }
+				if (!settingsHome.isEmpty()) { adaptiveUi.state.loadSettingsFromHome(FileSystem.absolutePath(settingsHome)); }
+				string indexPath = parsed.option("library-index").trim();
+				if (!indexPath.isEmpty()) { adaptiveUi.state.loadFromLibraryIndex(FileSystem.absolutePath(indexPath)); }
+
+				if (parsed.flag("audit")) { return self.runAudit(adaptiveUi); }
+				if (parsed.flag("mcp-stdio")) { return self.serveStdio(adaptiveUi); }
+				string viewportSpec = parsed.option("viewport").trim();
+				if (!viewportSpec.isEmpty()) { return self.inspectViewport(adaptiveUi, mode, viewportSpec); }
+
+				string mcpSocket = parsed.option("mcp-socket").trim();
+				if (mcpSocket.isEmpty()) { mcpSocket = Environment.get("BTREMU_MCP_SOCKET", ""); }
+				MCPSessionServer? mcpSession = mcpSocket.isEmpty() ? null : adaptiveUi.app.openSessionServer(mcpSocket);
+
+				UIWindowSpec spec = mode == "gameplay" ? adaptiveUi.buildGameplayWindowSpec() : adaptiveUi.buildLibraryWindowSpec();
+				MountedWindow mounted = adaptiveUi.mountAdaptiveWindow(spec, true);
+				try {
+					GUI.run();
+				} finally {
+					adaptiveUi.state.flushSettings();
+					mounted.close();
+					if (mcpSession != null) { mcpSession.close(); }
+				}
+				return 0;
 			} finally {
-				mounted.close();
+				adaptiveUi.close();
 			}
-			return 0;
 		} catch (string error) {
 			Console.error(f"btremu-ui: {error}");
 			return 1;

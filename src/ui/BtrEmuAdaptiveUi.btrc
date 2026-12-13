@@ -1,18 +1,23 @@
-//! Declarative `.ui.toml` adaptive layout loader, reactive binder, and 7-screen + Steam Deck auditor for BTREmu.
+//! Declarative `.ui.toml` adaptive layout loader, reactive binder, `Core.Commands` / MCP host,
+//! native modal presenter, and 7-screen + Steam Deck auditor for BTREmu.
 //!
 //! Uses `UITemplateCache` (`Library.UI.Declarative.UITemplate`), `ViewportMetrics`,
-//! `ContinuousTransformSolver`, and `IView.onContextAction` with zero OS-specific UI hacks.
+//! `ContinuousTransformSolver`, `IView.onContextAction`, `Library.Core.Commands`,
+//! `Library.Interop.MCP`, and `Library.UI.Declarative.UIPresentation` with zero OS-specific hacks.
 
 import Library.Core.Collections.Vector;
+import Library.Core.Commands.Command;
 import Library.System.FileSystem;
 import Library.Testing.ResponsiveMatrix;
 import Library.UI.Declarative;
 import Library.UI.Declarative.AdaptiveLayout;
 import Library.UI.Declarative.AdaptivePresets;
+import Library.UI.Declarative.UIPresentation;
 import Library.UI.Native;
 import Library.UI.Native.ContinuousGesture;
 import Library.UI.Native.ViewportMetrics;
 
+import ./BtrEmuCommands.btrc;
 import ./BtrEmuUiInteractions.btrc;
 import ./BtrEmuUiState.btrc;
 
@@ -34,10 +39,12 @@ class BtrEmuLayoutAuditSummary {
 	public bool passed() { return self.totalChecks > 0 && self.passedChecks == self.totalChecks && self.violations.isEmpty(); }
 }
 
-/// Coordinates BTREmu's declarative `.ui.toml` templates, reactive bindings, gestures, and responsive viewports.
-class BtrEmuAdaptiveUi {
-	/// Reactive UI state bound to `.ui.toml` widgets and actions.
+/// Coordinates BTREmu's declarative `.ui.toml` templates, commands, MCP bridge, native modals, and gestures.
+class BtrEmuAdaptiveUi implements IBtrEmuModalHost {
+	/// Reactive UI state bound to `.ui.toml` widgets and commands.
 	public BtrEmuUiState state;
+	/// Unified command dispatcher, undo/redo history, MCP server, `GoalsMCP`, and zero-alloc action ring.
+	public BtrEmuCommandApp app;
 	/// Continuous pan + pinch density transform handler for the Game Library and Gameplay canvas.
 	public BtrEmuLibraryTransformHandler transformHandler;
 	/// Continuous N-finger / scroll / magnify solver feeding `transformHandler`.
@@ -50,10 +57,13 @@ class BtrEmuAdaptiveUi {
 	public string gameplayTemplatePath;
 	/// Absolute or project-relative path to `src/ui/library.ui.toml`.
 	public string libraryTemplatePath;
+	private bool _themedMode = false;
+	private MountedWindow? _mountedWindow = null;
 
-	/// Initializes BTREmu's declarative UI coordinator rooted at `projectRoot`.
+	/// Initializes BTREmu's declarative UI coordinator rooted at `projectRoot` (native OS presentation by default).
 	public BtrEmuAdaptiveUi(string projectRoot) {
 		self.state = BtrEmuUiState();
+		self.app = BtrEmuCommandApp(self.state, self);
 		self.transformHandler = BtrEmuLibraryTransformHandler(null);
 		self.transformSolver = ContinuousTransformSolver(self.transformHandler, 2);
 		self.contextHandler = BtrEmuContextActionHandler(self.state);
@@ -68,13 +78,40 @@ class BtrEmuAdaptiveUi {
 	/// Converts a `ResponsiveViewportProfile` into an exact `ViewportMetrics` instance.
 	class ViewportMetrics profileMetrics(ResponsiveViewportProfile profile) { return ViewportMetrics(profile.logicalWidth, profile.logicalHeight, profile.backingScale, ViewportMetrics.modalityFromNativeCode(profile.modalityCode()), profile.safeAreaTop, profile.safeAreaBottom, profile.safeAreaLeft, profile.safeAreaRight); }
 
-	/// Builds the complete reactive `UITemplateBindings` shared by `src/ui/library.ui.toml` and `src/ui/btremu.ui.toml`.
+	/// Enables or disables opt-in themed (`studio-dark`) mode; false uses native platform controls (default).
+	public void setThemedMode(bool enabled) { self._themedMode = enabled; }
+
+	/// Reports whether opt-in themed mode is enabled.
+	public bool themedMode() { return self._themedMode; }
+
+	/// Presents a named `.ui.toml` modal sheet on the active mounted window (if mounted).
+	public bool presentModal(string name) {
+		MountedWindow? mounted = self._mountedWindow;
+		if (mounted == null) { return false; }
+		try {
+			mounted.present(name);
+			return true;
+		} catch (string error) {
+			return false;
+		}
+	}
+
+	/// Dismisses a named `.ui.toml` modal sheet on the active mounted window (if mounted).
+	public bool dismissModal(string name) {
+		MountedWindow? mounted = self._mountedWindow;
+		if (mounted == null) { return false; }
+		return mounted.dismiss(name);
+	}
+
+	/// Builds the complete reactive `UITemplateBindings` routing every action through `Core.Commands`.
 	public UITemplateBindings buildBindings() {
 		BtrEmuUiState uiState = self.state;
+		BtrEmuCommandApp commandApp = self.app;
 		return UITemplateBindings()
 			.bindString("library.title", uiState.libraryTitle)
 			.bindString("game.title", uiState.gameTitle)
 			.bindString("system.badge", uiState.systemBadge)
+			.bindString("state.slot_label", uiState.slotLabel)
 			.bindStringList("library.gallery", uiState.libraryGames)
 			.bindInt("game.emulator", uiState.emulatorChoiceIndex)
 			.bindBool("game.mods_enabled", uiState.gameModsEnabled)
@@ -92,14 +129,23 @@ class BtrEmuAdaptiveUi {
 			.bindString("paths.bios", uiState.biosPath)
 			.bindInt("input.p1_layout", uiState.controllerLayoutIndex)
 			.bindInt("ui.theme", uiState.themeIndex)
-			.onAction("quick_menu.toggle", () => { uiState.toggleQuickMenu(); })
-			.onAction("state.save", () => { uiState.saveState(); })
-			.onAction("state.load", () => { uiState.loadState(); })
-			.onAction("settings.open", () => { uiState.settingsModalOpen = true; uiState.lastAction = "settings.open"; })
-			.onAction("settings.reset", () => { uiState.resetSettings(); })
-			.onAction("game.launch", () => { uiState.lastAction = "game.launch"; uiState.closeContextMenu(); })
-			.onAction("game.restart", () => { uiState.lastAction = "game.restart"; })
-			.onAction("game.quit", () => { uiState.lastAction = "game.quit"; }).onTransform("library.gallery", self.transformHandler).onTransform("emulator.framebuffer", self.transformHandler).onTransform("continuous_n_finger", self.transformHandler).onContextAction("library.gallery", self.contextHandler).onContextAction("emulator.framebuffer", self.contextHandler).onContextAction("context_action", self.contextHandler);
+			.onAction("quick_menu.toggle", () => { commandApp.invoke("quick-menu.toggle", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("state.save", () => { commandApp.invoke("state.save", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("state.load", () => { commandApp.invoke("state.load", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("settings.open", () => { commandApp.invoke("settings.open", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("save_states.open", () => { commandApp.invoke("save-states.open", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("library_switcher.open", () => { commandApp.invoke("library-switcher.open", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("settings.reset", () => { commandApp.invoke("settings.reset", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("game.launch", () => { commandApp.invoke("game.launch", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("game.restart", () => { commandApp.invoke("game.restart", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("game.quit", () => { commandApp.invoke("game.quit", null, COMMAND_SOURCE_BUTTON); }).onTransform("library.gallery", self.transformHandler).onTransform("emulator.framebuffer", self.transformHandler).onTransform("continuous_n_finger", self.transformHandler).onContextAction("library.gallery", self.contextHandler).onContextAction("emulator.framebuffer", self.contextHandler).onContextAction("context_action", self.contextHandler);
+	}
+
+	private UIWindowSpec applyPresentation(UIWindowSpec spec) {
+		if (self._themedMode) {
+			spec.presentation(UI_PRESENTATION_THEMED).theme(UIThemeTokens.studioDark());
+		}
+		return spec;
 	}
 
 	/// Loads (or hot-reloads) `src/ui/btremu.ui.toml` through `UITemplateCache`.
@@ -109,23 +155,29 @@ class BtrEmuAdaptiveUi {
 	public UITemplate loadLibraryTemplate() { return self.templateCache.loadToml(self.libraryTemplatePath); }
 
 	/// Builds a live `UIWindowSpec` for the Gameplay Quick-Menu shell (`src/ui/btremu.ui.toml`).
-	public UIWindowSpec buildGameplayWindowSpec() { return self.loadGameplayTemplate().build(self.buildBindings()); }
+	public UIWindowSpec buildGameplayWindowSpec() { return self.applyPresentation(self.loadGameplayTemplate().build(self.buildBindings())); }
 
 	/// Builds a live `UIWindowSpec` for the Game Library gallery (`src/ui/library.ui.toml`).
-	public UIWindowSpec buildLibraryWindowSpec() { return self.loadLibraryTemplate().build(self.buildBindings()); }
+	public UIWindowSpec buildLibraryWindowSpec() { return self.applyPresentation(self.loadLibraryTemplate().build(self.buildBindings())); }
 
-	/// Mounts a window spec and wires `ContinuousTransformSolver` + `IView.onContextAction` on its interactive surfaces.
+	/// Mounts a window spec, wires native modal sheets, and attaches `ContinuousTransformSolver` + `IView.onContextAction`.
 	public MountedWindow mountAdaptiveWindow(UIWindowSpec spec, bool showWindow = true) {
 		MountedWindow mounted = UI.mount(spec, showWindow);
+		self._mountedWindow = mounted;
+		IView? stageView = mounted.viewById("primary_canvas");
 		IView? rootView = mounted.rootView();
-		if (rootView != null) {
+		if (stageView != null) {
+			BtrEmuViewInteractionBinder.attach(stageView, self.transformSolver, self.contextHandler, mounted.scope());
+		} else if (rootView != null) {
 			BtrEmuViewInteractionBinder.attach(rootView, self.transformSolver, self.contextHandler, mounted.scope());
 		}
-		IView? stageView = mounted.viewById("primary_canvas");
-		if (stageView != null && stageView != rootView) {
-			BtrEmuViewInteractionBinder.attach(stageView, self.transformSolver, self.contextHandler, mounted.scope());
-		}
 		return mounted;
+	}
+
+	/// Detaches any mounted window reference and closes the action channel cleanly.
+	public void close() {
+		self._mountedWindow = null;
+		self.app.close();
 	}
 
 	/// Solves and audits `templatePath` across all 7 canonical `ResponsiveLayoutMatrix` profiles, Steam Deck `1280x800`, and every modal.
@@ -157,9 +209,9 @@ class BtrEmuAdaptiveUi {
 
 	private void auditOneSnapshot(BtrEmuLayoutAuditSummary summary, string label, AdaptiveLayoutSnapshot snapshot) {
 		AdaptiveLayoutAuditResult result = snapshot.audit();
-		summary.totalChecks++;
+		summary.totalChecks = summary.totalChecks + 1;
 		if (result.passed) {
-			summary.passedChecks++;
+			summary.passedChecks = summary.passedChecks + 1;
 			return;
 		}
 		for (int index = 0; index < result.violations.length; index++) {

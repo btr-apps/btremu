@@ -1,7 +1,14 @@
 //! Pure-BTRC automated verification for BTREmu's declarative `.ui.toml` adaptive layouts,
-//! continuous pan/pinch density gestures, and unified context-action dispatch.
+//! native default vs opt-in themed presentation, continuous pan/pinch density gestures,
+//! unified context-action dispatch, `Library.Core.Commands` universal undo/redo,
+//! `Library.Interop.MCP` (`MCPServer` + `MCPSessionServer` + `GoalsMCP`), real `btremu.json`
+//! settings persistence, and zero-alloc `ShmRecordRing` action channel dispatch.
 
+import Library.Core.Commands.Command;
+import Library.Core.Data.JSON;
 import Library.Core.Math;
+import Library.Interop.MCP.SessionTransport;
+import Library.Net.IPC.LocalSession;
 import Library.System.FileSystem;
 import Library.System.Platform;
 import Library.System.Terminal.Console;
@@ -9,28 +16,33 @@ import Library.Testing.ResponsiveMatrix;
 import Library.UI.Declarative;
 import Library.UI.Declarative.AdaptiveLayout;
 import Library.UI.Declarative.AdaptivePresets;
+import Library.UI.Declarative.UIPresentation;
 import Library.UI.Native.App;
 import Library.UI.Native.ContextInteraction;
 import Library.UI.Native.ContinuousGesture;
 import Library.UI.Native.ViewportMetrics;
 
+import ../../src/ipc/ActionChannel.btrc;
 import ../../src/ui/BtrEmuAdaptiveUi.btrc;
+import ../../src/ui/BtrEmuCommands.btrc;
 import ../../src/ui/BtrEmuUiInteractions.btrc;
 import ../../src/ui/BtrEmuUiState.btrc;
 
-/// End-to-end verification suite for BTREmu's adaptive UI layer.
+/// End-to-end verification suite for BTREmu's adaptive UI, commands, MCP, and action channel layer.
 class BtrEmuAdaptiveUiVerification {
 	private int _passed = 0;
 	private int _failed = 0;
 
 	private void expect(bool condition, string message) {
 		if (condition) {
-			self._passed++;
+			self._passed = self._passed + 1;
 		} else {
-			self._failed++;
+			self._failed = self._failed + 1;
 			Console.error(f"FAIL: {message}");
 		}
 	}
+
+	private Vector<BtrEmuLibraryEntry> fixtureEntries() { return [BtrEmuLibraryEntry("Super Mario Bros. 3", "nes", "nes/smb3.nes", "nes/covers/smb3.png"), BtrEmuLibraryEntry("Chrono Trigger", "snes", "snes/chrono.sfc", "snes/covers/chrono.png"), BtrEmuLibraryEntry("Metroid Fusion", "gba", "gba/fusion.gba", "gba/covers/fusion.png"), BtrEmuLibraryEntry("The Legend of Zelda: Wind Waker", "gc", "gc/windwaker.rvz", "gc/covers/ww.png"), BtrEmuLibraryEntry("Shadow of the Colossus", "ps2", "ps2/sotc.chd", "ps2/covers/sotc.png"), BtrEmuLibraryEntry("Super Mario Galaxy", "wii", "wii/galaxy.rvz", "wii/covers/galaxy.png"),]; }
 
 	private void testSevenScreenAndSteamDeckAudits(BtrEmuAdaptiveUi adaptiveUi) {
 		BtrEmuLayoutAuditSummary gameplayAudit = adaptiveUi.auditTemplate(adaptiveUi.gameplayTemplatePath);
@@ -55,10 +67,10 @@ class BtrEmuAdaptiveUiVerification {
 		if (!tempDir.isEmpty()) {
 			try {
 				string livePath = PathTools.join(tempDir, "live.ui.toml");
-				FileSystem.writeAtomic(livePath, "schema = 1\n[window]\ntitle = \"BTREmu V1\"\ntheme = \"studio-dark\"\n[layout]\npreset = \"gallery\"\nmin_card_width = 160\n", 0o600);
+				FileSystem.writeAtomic(livePath, "schema = 1\n[window]\ntitle = \"BTREmu V1\"\n[layout]\npreset = \"gallery\"\nmin_card_width = 160\n", 0o600);
 				UITemplate firstLoad = adaptiveUi.templateCache.loadToml(livePath);
 				int parsesAfterFirst = adaptiveUi.templateCache.parseCount();
-				FileSystem.writeAtomic(livePath, "schema = 1\n[window]\ntitle = \"BTREmu V2\"\ntheme = \"studio-light\"\n[layout]\npreset = \"stage_hud\"\n[slots.primary_canvas]\npreset = \"gpu_canvas\"\n", 0o600);
+				FileSystem.writeAtomic(livePath, "schema = 1\n[window]\ntitle = \"BTREmu V2\"\n[layout]\npreset = \"stage_hud\"\n[slots.primary_canvas]\npreset = \"gpu_canvas\"\n", 0o600);
 				UITemplate secondLoad = adaptiveUi.templateCache.loadToml(livePath);
 				self.expect(firstLoad.presetName() == "gallery" && secondLoad.presetName() == "stage_hud" && adaptiveUi.templateCache.parseCount() == parsesAfterFirst + 1, "UITemplateCache auto-invalidates and hot-reloads modified .ui.toml files");
 			} finally {
@@ -109,7 +121,6 @@ class BtrEmuAdaptiveUiVerification {
 		handler.setViewportMetrics(studioMetrics);
 		ContinuousTransformSolver solver = ContinuousTransformSolver(handler, 2);
 
-		// Drive raw 2-finger simultaneous pan (+30, +20) AND pinch outward (1.8x spread) with zero axis locking.
 		Vector<AppTouch> startTouches = [
 			AppTouch(1LL, APP_TOUCH_BEGAN, 0.45, 0.50, 350.0, 300.0, APP_TOUCH_DIRECT),
 			AppTouch(2LL, APP_TOUCH_BEGAN, 0.55, 0.50, 450.0, 300.0, APP_TOUCH_DIRECT),
@@ -139,19 +150,16 @@ class BtrEmuAdaptiveUiVerification {
 		BtrEmuUiState uiState = adaptiveUi.state;
 		BtrEmuContextActionHandler contextHandler = adaptiveUi.contextHandler;
 
-		// 1. Secondary right-click -> context menu
 		AppPointerEvent rightClick = AppPointerEvent(APP_POINTER_PRESSED, APP_POINTER_BUTTON_SECONDARY, 240.0, 180.0, AppKeyModifiers(false, false, false, false), 1, 1000ULL, false);
 		self.expect(contextHandler.handlePointerEvent(rightClick, false), "mouse right-click triggers context action");
 		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_SECONDARY_CLICK, "right-click opens context menu with secondary-click source");
 		uiState.closeContextMenu();
 
-		// 2. Control+Click -> same context menu
 		AppPointerEvent controlClick = AppPointerEvent(APP_POINTER_PRESSED, APP_POINTER_BUTTON_PRIMARY, 280.0, 210.0, AppKeyModifiers(false, true, false, false), 1, 1500ULL, false);
 		self.expect(contextHandler.handlePointerEvent(controlClick, true), "Control+Click triggers context action");
 		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_CONTROL_CLICK, "Control+Click opens context menu with control-click source");
 		uiState.closeContextMenu();
 
-		// 3. 500 ms direct-touch stationary long-press -> same context menu
 		AppTouch fingerDown = AppTouch(7LL, APP_TOUCH_BEGAN, 0.3, 0.4, 320.0, 260.0, APP_TOUCH_DIRECT);
 		self.expect(!contextHandler.handleTouchEvent(AppTouchEvent(2.0, [fingerDown], 1280.0, 800.0)), "initial touch down arms long-press without immediate trigger");
 		self.expect(!contextHandler.pollLongPressTimer(2.4), "400 ms hold does not fire prematurely");
@@ -159,51 +167,168 @@ class BtrEmuAdaptiveUiVerification {
 		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_TOUCH_LONG_PRESS && uiState.contextAnchorX == 320.0, "touch long-press opens context menu at finger anchor");
 		uiState.closeContextMenu();
 
-		// 4. Keyboard Shift+F10 accessibility menu -> same context menu
 		AppKeyboardEvent shiftF10 = AppKeyboardEvent(APP_KEY_PRESSED, APP_KEY_F10, AppKeyModifiers(true, false, false, false));
 		self.expect(contextHandler.handleKeyboardEvent(shiftF10, 400.0, 300.0), "keyboard Shift+F10 triggers context action");
 		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_KEYBOARD_MENU, "Shift+F10 opens context menu with keyboard source");
 		uiState.closeContextMenu();
 
-		// 5. Controller context button -> exact same context menu
 		self.expect(contextHandler.triggerFromController(640.0, 400.0), "controller context button triggers context action");
 		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_CONTROLLER_BUTTON && uiState.contextAnchorX == 640.0, "controller context button opens identical context menu at focused card");
 		self.expect(uiState.contextTriggerCount == 5, f"all 5 modalities routed through one unified context handler (count={uiState.contextTriggerCount})");
+		uiState.closeContextMenu();
 	}
 
-	private void testWindowSpecBuildingAndReactiveBindings(BtrEmuAdaptiveUi adaptiveUi) {
-		UIWindowSpec librarySpec = adaptiveUi.buildLibraryWindowSpec();
-		UIWindowSpec gameplaySpec = adaptiveUi.buildGameplayWindowSpec();
-		self.expect(librarySpec.title() == "BTREmu — Game Library", f"library window interpolates reactive title (got '{librarySpec.title()}')");
-		self.expect(gameplaySpec.title() == "BTREmu — Chrono Trigger (SNES)", f"gameplay window interpolates reactive title (got '{gameplaySpec.title()}')");
-		self.expect(librarySpec.isDark() && gameplaySpec.isDark(), "studio-dark theme sets dark native window appearance");
-		self.expect(librarySpec.gestureMode() == "continuous_n_finger" && gameplaySpec.gestureMode() == "continuous_n_finger", "both windows enable continuous N-finger gesture policy");
+	private void testNativeDefaultAndOptInThemedPresentation(BtrEmuAdaptiveUi adaptiveUi) {
+		// G9 / B5: native OS controls by default (no explicit theme tokens), themed studio-dark strictly opt-in.
+		adaptiveUi.setThemedMode(false);
+		UIWindowSpec nativeLibrary = adaptiveUi.buildLibraryWindowSpec();
+		UIWindowSpec nativeGameplay = adaptiveUi.buildGameplayWindowSpec();
+		self.expect(nativeLibrary.title() == "BTREmu — Game Library", f"library window interpolates reactive title (got '{nativeLibrary.title()}')");
+		self.expect(nativeGameplay.title() == "BTREmu — Super Mario Bros. 3", f"gameplay window interpolates real selected game title (got '{nativeGameplay.title()}')");
+		self.expect(nativeLibrary.themeTokens() == null && nativeGameplay.themeTokens() == null, "native default windows do not force themed studio-dark tokens");
+		self.expect(nativeLibrary.presentationSetting() == UI_PRESENTATION_INHERIT && nativeGameplay.presentationSetting() == UI_PRESENTATION_INHERIT, "native default windows inherit platform presentation");
+		self.expect(nativeLibrary.gestureMode() == "continuous_n_finger" && nativeGameplay.gestureMode() == "continuous_n_finger", "both windows enable continuous N-finger gesture policy");
 
-		UITemplateBindings bindings = adaptiveUi.buildBindings();
-		IUIAction? toggleAction = bindings.action("quick_menu.toggle");
-		self.expect(bindings.stringListCell("library.gallery") != null, "the gallery and its gestures share the layout binding");
-		IUIAction? saveAction = bindings.action("state.save");
-		self.expect(toggleAction != null && saveAction != null, "declarative actions bind cleanly");
-		if (toggleAction != null) { toggleAction.invoke(); }
-		if (saveAction != null) { saveAction.invoke(); }
-		self.expect(adaptiveUi.state.quickMenuOpen, "invoking the bound toggle opens the Quick Menu");
+		adaptiveUi.setThemedMode(true);
+		UIWindowSpec themedLibrary = adaptiveUi.buildLibraryWindowSpec();
+		UIWindowSpec themedGameplay = adaptiveUi.buildGameplayWindowSpec();
+		self.expect(themedLibrary.presentationSetting() == UI_PRESENTATION_THEMED && themedGameplay.presentationSetting() == UI_PRESENTATION_THEMED, "opt-in themed mode selects UI_PRESENTATION_THEMED");
+		self.expect(themedLibrary.isDark() && themedGameplay.isDark(), "opt-in studio-dark theme sets dark window appearance");
+		adaptiveUi.setThemedMode(false);
+	}
+
+	@blocking(io)
+	private void testCommandsUndoRedoAndDiskSettings(BtrEmuAdaptiveUi adaptiveUi) {
+		string tempHome = FileSystem.tempDir("btremu-ui-settings-");
+		self.expect(!tempHome.isEmpty(), "created isolated BTREmu home for settings persistence test");
+		adaptiveUi.state.loadSettingsFromHome(tempHome);
+		try {
+			// Select game #1 (Chrono Trigger, SNES) and verify honest badge + undo/redo.
+			CommandOutcome sel = adaptiveUi.app.invoke("library.select", JSONValue.parse("{\"index\": 1}"), COMMAND_SOURCE_BUTTON);
+			self.expect(sel.ok() && adaptiveUi.state.gameTitle == "Chrono Trigger" && adaptiveUi.state.systemBadge == "SNES · Slot 0", f"library.select updates real game title and SNES badge (got '{adaptiveUi.state.systemBadge}')");
+
+			// Step save slot via command and verify reactive slotLabel + ShmRecordRing packet.
+			CommandOutcome slotOut = adaptiveUi.app.invoke("state.slot.select", JSONValue.parse("{\"slot\": 3}"), COMMAND_SOURCE_BUTTON);
+			self.expect(slotOut.ok() && adaptiveUi.state.saveSlotIndex == 3 && adaptiveUi.state.slotLabel == "Slot 3" && adaptiveUi.state.systemBadge == "SNES · Slot 3", "state.slot.select updates slot, slotLabel, and corner badge");
+
+			// Switch shader and Fit placement; confirm zero-alloc ShmRecordRing received packets.
+			CommandOutcome shd = adaptiveUi.app.invoke("visual.shader.select", JSONValue.parse("{\"index\": 2}"), COMMAND_SOURCE_BUTTON);
+			CommandOutcome fit = adaptiveUi.app.invoke("visual.placement.select", JSONValue.parse("{\"index\": 2}"), COMMAND_SOURCE_BUTTON);
+			self.expect(shd.ok() && fit.ok() && adaptiveUi.state.shaderIndex == 2 && adaptiveUi.state.placementIndex == 2, "visual.shader.select and visual.placement.select apply through Core.Commands");
+
+			// Persist a real setting into btremu.json via non-blocking command + flushSettings() and prove undo restores disk state cleanly.
+			string settingsFile = PathTools.join(tempHome, "btremu.json");
+			CommandOutcome putRes = adaptiveUi.app.invoke("settings.set", JSONValue.parse("{\"path\": \"visual.crt_shaders\", \"value\": \"false\"}"), COMMAND_SOURCE_BUTTON);
+			self.expect(putRes.ok() && !adaptiveUi.state.globalShadersEnabled && adaptiveUi.state.flushSettings() && FileSystem.isFile(settingsFile) && FileSystem.readText(settingsFile).contains("\"crt_shaders\": false"), "settings.set updates UI state non-blockingly and flushes btremu.json");
+			CommandOutcome undoDisk = adaptiveUi.app.undo();
+			self.expect(undoDisk.ok() && adaptiveUi.state.globalShadersEnabled && adaptiveUi.state.flushSettings() && !FileSystem.isFile(settingsFile), "history.undo reverts both UI state and newly created btremu.json on flush");
+			CommandOutcome redoDisk = adaptiveUi.app.redo();
+			self.expect(redoDisk.ok() && !adaptiveUi.state.globalShadersEnabled && adaptiveUi.state.flushSettings() && FileSystem.isFile(settingsFile), "history.redo re-applies both UI state and btremu.json on flush");
+
+			// Reset settings and prove undo restores prior settings and btremu.json.
+			CommandOutcome resetRes = adaptiveUi.app.invoke("settings.reset", null, COMMAND_SOURCE_BUTTON);
+			self.expect(resetRes.ok() && adaptiveUi.state.globalShadersEnabled && adaptiveUi.state.shaderIndex == 0 && adaptiveUi.state.flushSettings() && !FileSystem.isFile(settingsFile), "settings.reset restores defaults and removes btremu.json on flush");
+			CommandOutcome undoReset = adaptiveUi.app.undo();
+			self.expect(undoReset.ok() && !adaptiveUi.state.globalShadersEnabled && adaptiveUi.state.shaderIndex == 2 && adaptiveUi.state.flushSettings() && FileSystem.isFile(settingsFile), "undo after settings.reset restores exact prior settings and btremu.json on flush");
+
+			// Modal open/close commands + undo.
+			CommandOutcome openSet = adaptiveUi.app.invoke("settings.open", null, COMMAND_SOURCE_BUTTON);
+			self.expect(openSet.ok() && adaptiveUi.state.settingsModalOpen && adaptiveUi.state.activeModal == "settings", "settings.open opens Settings modal through Core.Commands");
+			CommandOutcome undoModal = adaptiveUi.app.undo();
+			self.expect(undoModal.ok() && !adaptiveUi.state.settingsModalOpen && adaptiveUi.state.activeModal.isEmpty(), "undo closes Settings modal cleanly");
+
+			// Bound declarative actions invoke real Core.Commands and emit over ShmRecordRing.
+			int sentBefore = adaptiveUi.app.actionChannel.sentCount();
+			UITemplateBindings bindings = adaptiveUi.buildBindings();
+			IUIAction? toggleAction = bindings.action("quick_menu.toggle");
+			IUIAction? saveAction = bindings.action("state.save");
+			self.expect(bindings.stringListCell("library.gallery") != null && bindings.stringCell("state.slot_label") != null, "declarative bindings expose library.gallery and state.slot_label");
+			self.expect(toggleAction != null && saveAction != null, "declarative actions bind cleanly");
+			if (toggleAction != null) { toggleAction.invoke(); }
+			if (saveAction != null) { saveAction.invoke(); }
+			self.expect(adaptiveUi.state.quickMenuOpen && adaptiveUi.state.sessionStatus == "queued" && adaptiveUi.app.actionChannel.sentCount() >= sentBefore + 2, "declarative UI actions route through Core.Commands and emit zero-alloc ShmRecordRing packets");
+
+			// Drain ShmRecordRing via tryReceiveSpan and verify packet wire integrity.
+			unsigned char rxBuf[56];
+			BtrEmuActionPacket pkt = BtrEmuActionPacket();
+			int drained = 0;
+			int lastCode = 0;
+			while (adaptiveUi.app.actionChannel.tryReceiveSpan(Span(rxBuf)) == 56) {
+				if (BtrEmuActionCodec.decodeHeader(Span(rxBuf), pkt)) {
+					drained = drained + 1;
+					lastCode = pkt.action;
+				}
+			}
+			self.expect(drained >= 5 && lastCode == BtrEmuActionCodes.stateSave(), f"ShmRecordRing drained {drained} valid 56-byte packets ending in stateSave ({lastCode})");
+		} finally {
+			adaptiveUi.state.settingsHome = "";
+			if (!tempHome.isEmpty()) { FileSystem.removeRecursive(tempHome); }
+		}
+	}
+
+	private void testMcpServerAndSessionParity(BtrEmuAdaptiveUi adaptiveUi) {
+		// G16: MCP JSON-RPC 2.0 calls run on the same Commands dispatcher as UI actions + GoalsMCP tools.
+		string initReply = adaptiveUi.app.handleMcpText("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"qa\",\"version\":\"1.0\"}}}");
+		self.expect(initReply.contains("\"name\":\"btremu\""), "MCP initialize identifies btremu server");
+
+		string toolsReply = adaptiveUi.app.handleMcpText("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}");
+		self.expect(toolsReply.contains("history.undo") && toolsReply.contains("history.redo") && toolsReply.contains("btremu.state") && toolsReply.contains("library.select") && toolsReply.contains("settings.set") && toolsReply.contains("goals.list") && toolsReply.contains("telemetry.status"), "MCP tools/list exposes BTREmu, undo/redo, goals.*, and telemetry.* tools");
+
+		// Mutate state over MCP and verify live UI state updates in the same session.
+		string selectReply = adaptiveUi.app.handleMcpText("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"library.select\",\"arguments\":{\"index\":4}}}");
+		self.expect(selectReply.contains("\"isError\":false") || !selectReply.contains("\"isError\":true"), "MCP library.select succeeds");
+		self.expect(adaptiveUi.state.selectedGameIndex == 4 && adaptiveUi.state.gameTitle == "Shadow of the Colossus" && adaptiveUi.state.selectedSystem == "ps2", f"MCP library.select updates live UI state to PS2 game (got '{adaptiveUi.state.gameTitle}')");
+
+		string stateReply = adaptiveUi.app.handleMcpText("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"btremu.state\",\"arguments\":{}}}");
+		self.expect(stateReply.contains("Shadow of the Colossus") && stateReply.contains("PS2"), "MCP btremu.state query reports live selected game and system");
+
+		// Undo over MCP restores prior selection (Chrono Trigger, SNES).
+		string undoReply = adaptiveUi.app.handleMcpText("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"history.undo\",\"arguments\":{}}}");
+		self.expect(!undoReply.contains("\"isError\":true") && adaptiveUi.state.selectedGameIndex == 1 && adaptiveUi.state.gameTitle == "Chrono Trigger", "MCP history.undo restores UI selection in the same session");
+
+		// GoalsMCP tools answer live queries.
+		string goalsReply = adaptiveUi.app.handleMcpText("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"goals.list\",\"arguments\":{}}}");
+		string telemetryReply = adaptiveUi.app.handleMcpText("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"telemetry.status\",\"arguments\":{}}}");
+		self.expect(goalsReply.contains("btremu") && !goalsReply.contains("\"isError\":true"), "GoalsMCP goals.list responds for btremu");
+		self.expect(!telemetryReply.contains("\"isError\":true"), "GoalsMCP telemetry.status responds cleanly");
+
+		// Verify persistent LocalSession MCPSessionServer opens cleanly.
+		string sockDir = FileSystem.tempDir("btremu-mcp-sock-");
+		if (!sockDir.isEmpty()) {
+			try {
+				string sockPath = PathTools.join(sockDir, "btremu.sock");
+				MCPSessionServer? sessionServer = adaptiveUi.app.openSessionServer(sockPath);
+				self.expect(sessionServer != null, "MCPSessionServer opens on LocalSession socket");
+				if (sessionServer != null) { sessionServer.close(); }
+			} finally {
+				FileSystem.removeRecursive(sockDir);
+			}
+		}
 	}
 
 	/// Runs all verification checks and returns 0 on full pass.
+	@blocking(io)
 	public int run() {
 		string projectRoot = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
 		BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot);
-		self.testSevenScreenAndSteamDeckAudits(adaptiveUi);
-		self.testResponsiveColumnDensityAndCanvasShare(adaptiveUi);
-		self.testContinuousLibraryPanAndPinchDensity(adaptiveUi);
-		self.testUnifiedContextActions(adaptiveUi);
-		self.testWindowSpecBuildingAndReactiveBindings(adaptiveUi);
+		try {
+			adaptiveUi.state.setEntries(self.fixtureEntries());
+			self.testSevenScreenAndSteamDeckAudits(adaptiveUi);
+			self.testResponsiveColumnDensityAndCanvasShare(adaptiveUi);
+			self.testContinuousLibraryPanAndPinchDensity(adaptiveUi);
+			self.testUnifiedContextActions(adaptiveUi);
+			self.testNativeDefaultAndOptInThemedPresentation(adaptiveUi);
+			self.testCommandsUndoRedoAndDiskSettings(adaptiveUi);
+			self.testMcpServerAndSessionParity(adaptiveUi);
+		} finally {
+			adaptiveUi.close();
+		}
 
 		if (self._failed > 0) {
 			Console.error(f"FAIL: {self._failed} failed, {self._passed} passed");
 			return 1;
 		}
-		Console.log(f"PASS: {self._passed} adaptive UI checks");
+		Console.log(f"PASS: {self._passed} adaptive UI, Core.Commands, MCP, and ShmRecordRing checks");
 		return 0;
 	}
 }
