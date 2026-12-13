@@ -32,9 +32,21 @@ class BtrEmuActionCodes {
 
 	class int placementSelect() { return 81; }
 
+	class int outputSelect() { return 82; }
+
+	class int layoutSelect() { return 83; }
+
+	class int playerAssign() { return 84; }
+
+	class int resetNotice() { return 85; }
+
+	class int menuPage() { return 86; }
+
 	class int restartNotice() { return 87; }
 
 	class int scaleSelect() { return 88; }
+
+	class int speedRewind() { return 89; }
 }
 
 /// Wire-compatible fixed 56-byte BTREmu action record matching `BtrEmuActionRecord` in `src/renderer/action_abi.btrc`.

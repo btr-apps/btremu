@@ -1,0 +1,932 @@
+# BTREmu Canonical Schema-1 Goals Manifest (btr-apps/btremu#13, btr-apps/btrc#301)
+#
+# Maps 100% of BTREmu's product goals -> top 25+ end-to-end user journeys ->
+# Core.Commands / MCP actions, with non-destructive GoalSandbox seed fixtures
+# and 5-check verification (truth, parity, undo, craft, budget).
+
+schema = 1
+app = "btremu"
+version = "0.2.0"
+
+[scale]
+target = "10000 ROMs across 16 systems"
+items = 10000
+
+[budget]
+frame_ms = 8.33
+first_frame_ms = 50.0
+memory_mb = 512.0
+audio_deadline_ms = 5.0
+zero_alloc_frame = true
+
+# ============================================================================
+# Top-Level Product Goals (7 domains)
+# ============================================================================
+
+[[goal]]
+id = "g.library"
+title = "Library & ROM Ingest"
+description = "Open the mapped library instantly on the first frame, discover ROM changes incrementally, browse virtualized box art smoothly, and reject invalid content safely."
+priority = "p0"
+journeys = [
+  "j.01.library-open-refresh",
+  "j.02.gallery-scroll-select",
+  "j.03.game-context-actions",
+  "j.06.reject-invalid-content",
+]
+
+[[goal]]
+id = "g.launch"
+title = "Launch & Session Lifecycle"
+description = "Pick cores, toggle per-game mods, launch single- and multi-disc games cleanly with warm plan caching, apply pending boot choices on restart, and quit back to the same card."
+priority = "p0"
+journeys = [
+  "j.05.pick-core-and-launch",
+  "j.07.toggle-texture-mods",
+  "j.08.launch-multidisc-playlist",
+  "j.24.apply-pending-via-restart",
+  "j.25.quit-to-library",
+]
+
+[[goal]]
+id = "g.visuals"
+title = "Shaders, Bezels, Fit & Cadence"
+description = "Switch shaders, bezels, integer/fractional Fit modes, output aspects, and internal render scales live without dropping refreshes or leaving stale state."
+priority = "p0"
+journeys = [
+  "j.15.switch-shader-live",
+  "j.16.switch-bezel-live",
+  "j.17.cycle-fit-placement",
+  "j.18.switch-output-aspect",
+  "j.19.change-render-scale",
+]
+
+[[goal]]
+id = "g.saves"
+title = "Save States, Captures & Time Control"
+description = "Select save slots cleanly, persist and restore save states with verified receipts, capture screenshots asynchronously, and hold fast-forward or rewind without audio glitches."
+priority = "p0"
+journeys = [
+  "j.10.choose-save-slot",
+  "j.11.save-state-current-slot",
+  "j.12.load-and-undo-save-state",
+  "j.13.resume-from-library",
+  "j.14.capture-screenshot",
+  "j.23.fast-forward-and-rewind",
+]
+
+[[goal]]
+id = "g.input"
+title = "Controllers, Touch & Steam Deck"
+description = "Assign multiplayer pads and controller layouts, survive hotplug reconnects cleanly, and map dual-screen touch and Wii pointer coordinates accurately across Fit modes."
+priority = "p1"
+journeys = [
+  "j.20.assign-player-and-layout",
+  "j.21.controller-reconnect",
+  "j.22.secondary-touch-and-pointer",
+]
+
+[[goal]]
+id = "g.settings"
+title = "Settings, Quick Menu & Native Overlay"
+description = "Drive native OS settings modals and the in-game Quick Menu through universal Core.Commands undo/redo with atomic btremu.json persistence."
+priority = "p0"
+journeys = [
+  "j.04.change-and-reset-settings",
+  "j.09.quick-menu-overlay",
+]
+
+[[goal]]
+id = "g.diagnostics"
+title = "Goals, Telemetry & MCP Parity"
+description = "Expose every action over MCP with parity, keep local telemetry off by default with zero overhead, and run non-destructive GoalSandbox playback from Debug -> Goals & Telemetry."
+priority = "p1"
+journeys = [
+  "j.26.goals-drawer-sandbox",
+  "j.27.mcp-parity",
+]
+
+# ============================================================================
+# End-to-End User Journeys (All 25 from btremu#13 + Goals/MCP Diagnostics)
+# ============================================================================
+
+[[journey]]
+id = "j.01.library-open-refresh"
+title = "Open the library and refresh after adding a game"
+description = "Map library.index atomically, reload after an added ROM, and list every entry without duplicates."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.reload", "library.list", "btremu.state"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.reload"
+label = "Trigger atomic library reload"
+expect_key = "pending"
+expect_value = "true"
+
+[[journey.steps]]
+action = "library.list"
+label = "Read mapped library rows"
+
+[[journey.steps]]
+action = "btremu.state"
+label = "Verify library state snapshot"
+
+[[journey]]
+id = "j.02.gallery-scroll-select"
+title = "Scroll, pinch, resize, and select a box-art card"
+description = "Resolve selected ROM by stable index across the virtualized mapped gallery and reverse selection cleanly."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "library-switcher.open", "modal.close"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 2}"
+label = "Select Metroid Fusion in mapped gallery"
+expect_key = "after"
+expect_value = "2"
+
+[[journey.steps]]
+action = "library-switcher.open"
+label = "Open Library Switcher modal"
+expect_key = "modal"
+expect_value = "library_switcher"
+
+[[journey.steps]]
+action = "modal.close"
+label = "Dismiss Library Switcher modal"
+expect_key = "modal"
+expect_value = ""
+
+[[journey]]
+id = "j.03.game-context-actions"
+title = "Open and dismiss game actions with mouse, touch, keys, and pad"
+description = "Open the game_context modal anchored to the chosen card, retain game identity, and dismiss cleanly without writing disk state."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "modal.open", "modal.close"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 1}"
+label = "Select Tetris card"
+
+[[journey.steps]]
+action = "modal.open"
+args = "{\"name\": \"game_context\"}"
+label = "Open Game Actions context modal"
+expect_key = "modal"
+expect_value = "game_context"
+
+[[journey.steps]]
+action = "modal.close"
+label = "Dismiss Game Actions modal"
+expect_key = "modal"
+expect_value = ""
+
+[[journey]]
+id = "j.04.change-and-reset-settings"
+title = "Change and reset settings with universal undo/redo"
+description = "Open native Settings modal, modify btremu.json settings reversibly, reset to defaults, and verify undo/redo parity."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["settings.open", "settings.set", "settings.reset", "modal.close"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "settings.open"
+label = "Open BTREmu Settings modal"
+expect_key = "modal"
+expect_value = "settings"
+
+[[journey.steps]]
+action = "settings.set"
+args = "{\"path\": \"visual.bezels\", \"value\": \"false\"}"
+label = "Toggle bezels off in settings"
+expect_key = "value"
+expect_value = "false"
+
+[[journey.steps]]
+action = "settings.reset"
+label = "Reset settings to defaults"
+expect_key = "reset"
+expect_value = "true"
+
+[[journey.steps]]
+action = "modal.close"
+label = "Close Settings modal"
+
+[[journey]]
+id = "j.05.pick-core-and-launch"
+title = "Pick a core override and launch a compatible game"
+description = "Choose a library title, select an emulator/core override, and execute a verified non-destructive launch."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "game.emulator.select", "game.launch"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 0}"
+label = "Select Super Mario World (SNES)"
+
+[[journey.steps]]
+action = "game.emulator.select"
+args = "{\"index\": 1}"
+label = "Pick RetroArch override"
+expect_key = "after"
+expect_value = "1"
+
+[[journey.steps]]
+action = "game.launch"
+label = "Launch selected game"
+
+[[journey]]
+id = "j.06.reject-invalid-content"
+title = "Reject out-of-range selection or invalid modal cleanly"
+description = "Refuse invalid inputs without spawning a child process or corrupting user settings."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "modal.open", "btremu.state"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 9999}"
+expect_ok = false
+label = "Reject out-of-range game index"
+
+[[journey.steps]]
+action = "modal.open"
+args = "{\"name\": \"nonexistent_modal\"}"
+expect_ok = false
+label = "Reject unknown modal name"
+
+[[journey.steps]]
+action = "btremu.state"
+label = "Confirm state stayed clean after refusal"
+
+[[journey]]
+id = "j.07.toggle-texture-mods"
+title = "Enable or disable per-game texture mods"
+description = "Toggle per-game texture mods reversibly and verify active state before launch."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "game.mods.toggle"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 4}"
+label = "Select Super Mario Galaxy (Wii)"
+
+[[journey.steps]]
+action = "game.mods.toggle"
+args = "{\"enabled\": false}"
+label = "Disable per-game texture mods"
+expect_key = "enabled"
+expect_value = "false"
+
+[[journey]]
+id = "j.08.launch-multidisc-playlist"
+title = "Launch a multi-disc playlist game"
+description = "Select a multi-disc .m3u playlist entry and launch without breaking disc-1 routing."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "game.launch", "btremu.state"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 3}"
+label = "Select Metal Gear Solid (.m3u playlist)"
+
+[[journey.steps]]
+action = "game.launch"
+label = "Launch multi-disc playlist"
+
+[[journey.steps]]
+action = "btremu.state"
+label = "Verify selected playlist path"
+
+[[journey]]
+id = "j.09.quick-menu-overlay"
+title = "Open and close the Quick Menu overlay"
+description = "Toggle the gameplay Quick Menu overlay cleanly over ShmRecordRing and reverse it with undo/redo."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["quick-menu.toggle"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "quick-menu.toggle"
+args = "{\"enabled\": true}"
+label = "Open Quick Menu overlay"
+expect_key = "enabled"
+expect_value = "true"
+
+[[journey.steps]]
+action = "quick-menu.toggle"
+args = "{\"enabled\": false}"
+label = "Close Quick Menu overlay"
+expect_key = "enabled"
+expect_value = "false"
+
+[[journey]]
+id = "j.10.choose-save-slot"
+title = "Choose and cycle save-state slots"
+description = "Step save-state slots and select explicit slots while keeping HUD badge, modal, and ShmRecordRing synchronized."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["state.slot.select", "state.slot.next", "save-states.open", "modal.close"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "save-states.open"
+label = "Open Save States modal"
+expect_key = "modal"
+expect_value = "save_states"
+
+[[journey.steps]]
+action = "state.slot.select"
+args = "{\"slot\": 2}"
+label = "Select Slot 2"
+expect_key = "after"
+expect_value = "2"
+
+[[journey.steps]]
+action = "state.slot.next"
+label = "Advance to Slot 3"
+expect_key = "slot"
+expect_value = "3"
+
+[[journey.steps]]
+action = "modal.close"
+label = "Close Save States modal"
+
+[[journey]]
+id = "j.11.save-state-current-slot"
+title = "Save state to the current slot"
+description = "Select slot and dispatch a zero-alloc ShmRecordRing save-state action."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["state.slot.select", "state.save"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "state.slot.select"
+args = "{\"slot\": 1}"
+label = "Select Slot 1"
+
+[[journey.steps]]
+action = "state.save"
+label = "Dispatch save state on Slot 1"
+expect_key = "action"
+expect_value = "state.save"
+
+[[journey]]
+id = "j.12.load-and-undo-save-state"
+title = "Load a save state on the selected slot"
+description = "Load the active slot over ShmRecordRing and verify truthful backend status."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["state.slot.select", "state.load"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "state.slot.select"
+args = "{\"slot\": 1}"
+label = "Select Slot 1"
+
+[[journey.steps]]
+action = "state.load"
+label = "Dispatch load state on Slot 1"
+expect_key = "action"
+expect_value = "state.load"
+
+[[journey]]
+id = "j.13.resume-from-library"
+title = "Resume an existing game from the library"
+description = "Select a game from the library, launch, and queue resume load for its active save slot."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "game.launch", "state.load"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 0}"
+label = "Select Super Mario World"
+
+[[journey.steps]]
+action = "game.launch"
+label = "Launch game for resume"
+
+[[journey.steps]]
+action = "state.load"
+label = "Load active save slot"
+
+[[journey]]
+id = "j.14.capture-screenshot"
+title = "Capture an asynchronous screenshot"
+description = "Trigger screenshot capture over ShmRecordRing without stalling the render thread."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["capture.screenshot", "btremu.state"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "capture.screenshot"
+label = "Queue async screenshot capture"
+expect_key = "action"
+expect_value = "capture.screenshot"
+
+[[journey.steps]]
+action = "btremu.state"
+label = "Verify screenshot counter incremented"
+
+[[journey]]
+id = "j.15.switch-shader-live"
+title = "Change or toggle the CRT/LCD shader live"
+description = "Select a shader preset index live via Core.Commands and ShmRecordRing with undo/redo."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["visual.shader.select"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "visual.shader.select"
+args = "{\"index\": 1}"
+label = "Switch active shader preset to index 1"
+expect_key = "after"
+expect_value = "1"
+
+[[journey]]
+id = "j.16.switch-bezel-live"
+title = "Change or toggle the bezel variant live"
+description = "Switch bezel variant live with non-blocking handoff and full undo/redo."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["visual.bezel.select"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "visual.bezel.select"
+args = "{\"index\": 2}"
+label = "Switch active bezel variant to index 2"
+expect_key = "after"
+expect_value = "2"
+
+[[journey]]
+id = "j.17.cycle-fit-placement"
+title = "Cycle integer and fractional Fit placement modes"
+description = "Switch between bezel, bezel_fractional, game, and game_fractional placement cleanly."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["visual.placement.select"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "visual.placement.select"
+args = "{\"index\": 2}"
+label = "Switch Fit mode to Integer Game (2)"
+expect_key = "after"
+expect_value = "2"
+
+[[journey]]
+id = "j.18.switch-output-aspect"
+title = "Switch output aspect without automatic restart"
+description = "Select 16:9 output aspect, flag pending restart cleanly, and allow reverting before restart."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["visual.output.select", "btremu.state"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "visual.output.select"
+args = "{\"index\": 1}"
+label = "Switch output aspect to 16:9 (pending restart)"
+expect_key = "after"
+expect_value = "1"
+
+[[journey.steps]]
+action = "btremu.state"
+label = "Verify pending restart flag"
+
+[[journey]]
+id = "j.19.change-render-scale"
+title = "Change internal render scale"
+description = "Select 2x internal render scale with live/boot routing and full undo back to native 1x."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["visual.render-scale.select"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "visual.render-scale.select"
+args = "{\"index\": 1}"
+label = "Switch internal render scale to 2x"
+expect_key = "after"
+expect_value = "1"
+
+[[journey]]
+id = "j.20.assign-player-and-layout"
+title = "Assign a second player pad and change controller layout"
+description = "Assign Player 2 to pad 1 and switch Player 1 layout reversibly over Core.Commands and ShmRecordRing."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["player.assign", "player.layout.select"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "player.assign"
+args = "{\"player\": 2, \"pad\": 1}"
+label = "Assign Player 2 to Pad 1"
+expect_key = "pad"
+expect_value = "1"
+
+[[journey.steps]]
+action = "player.layout.select"
+args = "{\"index\": 2}"
+label = "Switch controller layout to Wiimote (2)"
+expect_key = "after"
+expect_value = "2"
+
+[[journey]]
+id = "j.21.controller-reconnect"
+title = "Reconnect a controller and resume navigation"
+description = "Reassign player pad after disconnect/reconnect and confirm menu toggle remains responsive."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["player.assign", "quick-menu.toggle"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "player.assign"
+args = "{\"player\": 1, \"pad\": 0}"
+label = "Reconnect Player 1 on Pad 0"
+expect_key = "pad"
+expect_value = "0"
+
+[[journey.steps]]
+action = "quick-menu.toggle"
+args = "{\"enabled\": true}"
+label = "Verify Quick Menu opens cleanly after reconnect"
+
+[[journey]]
+id = "j.22.secondary-touch-and-pointer"
+title = "Select dual-screen/pointer game and align Fit mode"
+description = "Select Wii/dual-screen game, switch Fit placement, and confirm layout/pointer mode state stays aligned."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "visual.placement.select", "player.layout.select"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 4}"
+label = "Select Super Mario Galaxy (Wii pointer)"
+
+[[journey.steps]]
+action = "visual.placement.select"
+args = "{\"index\": 1}"
+label = "Switch Fit mode to Full Bezel"
+
+[[journey.steps]]
+action = "player.layout.select"
+args = "{\"index\": 2}"
+label = "Select Wiimote pointer layout"
+
+[[journey]]
+id = "j.23.fast-forward-and-rewind"
+title = "Toggle fast-forward and rewind then return to normal speed"
+description = "Enable fast-forward and rewind buffer cleanly, emit rewind wire action, and restore normal speed."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["speed.fast-forward.toggle", "speed.rewind.toggle"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "speed.fast-forward.toggle"
+args = "{\"enabled\": true}"
+label = "Enable fast-forward"
+expect_key = "enabled"
+expect_value = "true"
+
+[[journey.steps]]
+action = "speed.rewind.toggle"
+args = "{\"enabled\": true}"
+label = "Enable rewind buffer"
+expect_key = "enabled"
+expect_value = "true"
+
+[[journey.steps]]
+action = "speed.fast-forward.toggle"
+args = "{\"enabled\": false}"
+label = "Return to normal speed"
+expect_key = "enabled"
+expect_value = "false"
+
+[[journey]]
+id = "j.24.apply-pending-via-restart"
+title = "Apply pending boot settings via Restart Game"
+description = "Stage a pending output aspect change, invoke game.restart, and confirm pending state clears cleanly."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["visual.output.select", "game.restart", "btremu.state"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "visual.output.select"
+args = "{\"index\": 1}"
+label = "Stage 16:9 output aspect change"
+
+[[journey.steps]]
+action = "game.restart"
+label = "Restart game to apply pending setting"
+expect_key = "action"
+expect_value = "game.restart"
+
+[[journey.steps]]
+action = "btremu.state"
+label = "Verify pending restart flag cleared"
+
+[[journey]]
+id = "j.25.quit-to-library"
+title = "Quit active game cleanly and return to the same library card"
+description = "Invoke game.quit, close the Quick Menu overlay, and retain the previously selected library card."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "game.launch", "game.quit", "btremu.state"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 5}"
+label = "Select Shadow of the Colossus (PS2)"
+
+[[journey.steps]]
+action = "game.launch"
+label = "Launch selected game"
+
+[[journey.steps]]
+action = "game.quit"
+label = "Quit game back to library"
+expect_key = "action"
+expect_value = "game.quit"
+
+[[journey.steps]]
+action = "btremu.state"
+label = "Confirm selected card preserved after quit"
+
+[[journey]]
+id = "j.26.goals-drawer-sandbox"
+title = "Open Debug -> Goals & Telemetry drawer and inspect coverage"
+description = "Open the embedded Goals & Telemetry inspector cleanly with local telemetry off by default."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["debug.goals.open", "btremu.state"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "debug.goals.open"
+label = "Open Goals & Telemetry inspector"
+expect_key = "opened"
+expect_value = "true"
+
+[[journey.steps]]
+action = "btremu.state"
+label = "Verify app state after opening Goals inspector"
+
+[[journey]]
+id = "j.27.mcp-parity"
+title = "Verify MCP and UI command parity across library, visuals, and settings"
+description = "Exercise representative commands identically over UI and MCP with matching state and undo history."
+fixture = "tests/fixtures/goals/sample-library"
+actions = ["library.select", "visual.shader.select", "settings.set", "btremu.state"]
+variants = ["default"]
+
+[[journey.steps]]
+action = "library.select"
+args = "{\"index\": 1}"
+label = "Select game via shared command dispatcher"
+
+[[journey.steps]]
+action = "visual.shader.select"
+args = "{\"index\": 2}"
+label = "Select shader preset via shared command dispatcher"
+
+[[journey.steps]]
+action = "settings.set"
+args = "{\"path\": \"visual.crt_shaders\", \"value\": \"true\"}"
+label = "Update setting via shared command dispatcher"
+
+[[journey.steps]]
+action = "btremu.state"
+label = "Read live state snapshot"
+
+# ============================================================================
+# Action Registry (100% 1:1 with BtrEmuCommandApp Core.Commands)
+# ============================================================================
+
+[[action]]
+id = "library.select"
+title = "Select Library Game"
+command = "library.select"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "library.reload"
+title = "Reload Mapped Library Index"
+command = "library.reload"
+kind = "action"
+undoable = false
+
+[[action]]
+id = "library.list"
+title = "List Library Entries"
+command = "library.list"
+kind = "query"
+undoable = false
+
+[[action]]
+id = "btremu.state"
+title = "Read Live BTREmu State"
+command = "btremu.state"
+kind = "query"
+undoable = false
+
+[[action]]
+id = "settings.set"
+title = "Set User Setting"
+command = "settings.set"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "settings.reset"
+title = "Reset Settings to Defaults"
+command = "settings.reset"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "visual.shader.select"
+title = "Select Shader Preset"
+command = "visual.shader.select"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "visual.bezel.select"
+title = "Select Bezel Variant"
+command = "visual.bezel.select"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "visual.placement.select"
+title = "Select Fit Placement Mode"
+command = "visual.placement.select"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "visual.output.select"
+title = "Select Output Aspect"
+command = "visual.output.select"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "visual.render-scale.select"
+title = "Select Internal Render Scale"
+command = "visual.render-scale.select"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "game.emulator.select"
+title = "Select Per-Game Emulator Override"
+command = "game.emulator.select"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "game.mods.toggle"
+title = "Toggle Per-Game Texture Mods"
+command = "game.mods.toggle"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "state.slot.select"
+title = "Select Save Slot"
+command = "state.slot.select"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "state.slot.next"
+title = "Cycle Next Save Slot"
+command = "state.slot.next"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "state.save"
+title = "Save State"
+command = "state.save"
+kind = "action"
+undoable = false
+
+[[action]]
+id = "state.load"
+title = "Load State"
+command = "state.load"
+kind = "action"
+undoable = false
+
+[[action]]
+id = "capture.screenshot"
+title = "Capture Screenshot"
+command = "capture.screenshot"
+kind = "action"
+undoable = false
+
+[[action]]
+id = "speed.fast-forward.toggle"
+title = "Toggle Fast-Forward"
+command = "speed.fast-forward.toggle"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "speed.rewind.toggle"
+title = "Toggle Rewind Buffer"
+command = "speed.rewind.toggle"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "player.layout.select"
+title = "Select Controller Layout"
+command = "player.layout.select"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "player.assign"
+title = "Assign Player Pad"
+command = "player.assign"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "game.launch"
+title = "Launch Selected Game"
+command = "game.launch"
+kind = "action"
+undoable = false
+
+[[action]]
+id = "game.restart"
+title = "Restart Active Game"
+command = "game.restart"
+kind = "action"
+undoable = false
+
+[[action]]
+id = "game.quit"
+title = "Quit Active Game"
+command = "game.quit"
+kind = "action"
+undoable = false
+
+[[action]]
+id = "quick-menu.toggle"
+title = "Toggle Quick Menu Overlay"
+command = "quick-menu.toggle"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "modal.open"
+title = "Open Named Modal Sheet"
+command = "modal.open"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "modal.close"
+title = "Close Active Modal Sheet"
+command = "modal.close"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "settings.open"
+title = "Open Settings Modal"
+command = "settings.open"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "save-states.open"
+title = "Open Save States Modal"
+command = "save-states.open"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "library-switcher.open"
+title = "Open Library Switcher Modal"
+command = "library-switcher.open"
+kind = "edit"
+undoable = true
+
+[[action]]
+id = "debug.goals.open"
+title = "Open Goals & Telemetry Drawer"
+command = "debug.goals.open"
+kind = "action"
+undoable = false

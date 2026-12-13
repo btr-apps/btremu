@@ -324,7 +324,6 @@ target = "host"
 [bin.btremu]
 entry = "src/btremu.btrc"
 
-# A design prototype (audit G9): no emulator, launch or save behind it yet.
 [bin.btremu-contracts]
 entry = "tests/contracts/main.btrc"
 
@@ -375,6 +374,18 @@ pure_allow_paths = [
 [task.ui-audit]
 description = "Audit src/ui/btremu.ui.toml and src/ui/library.ui.toml across all 7 canonical screen profiles and modals"
 cmd = ["/bin/sh", "-c", "btrc-ui-preview src/ui/btremu.ui.toml --audit && btrc-ui-preview src/ui/library.ui.toml --audit"]
+
+[task.goals-run]
+description = "Run BTREmu 5-check GoalRunner suite in GoalSandbox and emit build/goals/btremu.json receipts"
+cmd = ["/bin/sh", "-c", "btrc-build test ui --filter TestBtrEmuGoalsSuite"]
+
+[task.goals-play]
+description = "Play a BTREmu Goal, Journey, or Action inside an isolated GoalSandbox via btremu-ui"
+cmd = ["build/bin/btremu-ui"]
+
+[task.goals-check]
+description = "Validate goals.toml, 100% Core.Commands coverage, and strict 5-check receipts"
+cmd = ["/bin/sh", "-c", "btrc-build task goals-run && btrc-build goals check --strict --manifest goals.toml --commands build/goals/commands.json"]
 
 [task.repo-check]
 description = "Verify repository content policy (no unreviewed media, keys, or generated payloads)"

@@ -122,6 +122,24 @@ class BtrEmuUiState {
 	@state public int placementIndex = 0;
 	/// Active internal render-scale choice (`1x`, `2x`, `3x`, `4x`).
 	@state public int renderScaleIndex = 0;
+	/// Active output aspect choice (`0=4:3`, `1=16:9`).
+	@state public int outputAspectIndex = 0;
+	/// True when an output aspect or boot-only choice awaits `game.restart`.
+	@state public bool outputPendingRestart = false;
+	/// Assigned pad slot per player (players 1..4; -1 unassigned).
+	public Vector<int> playerPads = [0, -1, -1, -1];
+	/// Number of asynchronous screenshots queued in this session.
+	public int screenshotCount = 0;
+	/// Whether the embedded `Debug -> Goals & Telemetry` drawer is open.
+	@state public bool goalsDrawerOpen = false;
+	/// Last ROM path submitted to the launch executor.
+	public string lastLaunchedRom = "";
+	/// Last system id submitted to the launch executor.
+	public string lastLaunchedSystem = "";
+	/// Last launch refusal or error message, if any.
+	public string launchError = "";
+	/// Kept-open read-only mapped `library.index` for zero-copy O(1) gallery virtualization.
+	private BtrEmuLibraryIndexFile? _mappedIndex = null;
 	/// Global CRT shaders default switch (`visual.crt_shaders`).
 	@state public bool globalShadersEnabled = true;
 	/// Global bezels default switch (`visual.bezels`).
@@ -200,6 +218,7 @@ class BtrEmuUiState {
 
 	/// Replaces the loaded library entries and refreshes reactive titles and selection.
 	public void setEntries(Vector<BtrEmuLibraryEntry> nextEntries) {
+		self.closeMappedIndex();
 		self.entries = nextEntries;
 		Vector<string> titles = [];
 		for entry in nextEntries { titles.push(entry.title); }
@@ -215,6 +234,77 @@ class BtrEmuUiState {
 		int idx = self.selectedGameIndex;
 		if (idx < 0 || idx >= nextEntries.length) { idx = 0; }
 		self.selectGame(idx);
+	}
+
+	/// Releases any open mapped `library.index` handle. Idempotent.
+	public void closeMappedIndex() {
+		BtrEmuLibraryIndexFile? index = self._mappedIndex;
+		if (index != null) {
+			index.close();
+			self._mappedIndex = null;
+		}
+	}
+
+	/// True when the library is backed directly by a read-only mmap `library.index`.
+	public bool hasMappedIndex() {
+		BtrEmuLibraryIndexFile? index = self._mappedIndex;
+		return index != null && index.mapped != null;
+	}
+
+	/// Total games available from either the mapped `library.index` or in-memory entries.
+	public int libraryCount() {
+		BtrEmuLibraryIndexFile? index = self._mappedIndex;
+		if (index != null && index.mapped != null) { return index.games; }
+		return self.entries.length;
+	}
+
+	/// Returns the display title at `row` in O(1) without copying the full library.
+	public string titleAt(int row) {
+		BtrEmuLibraryIndexFile? index = self._mappedIndex;
+		if (index != null && index.mapped != null) {
+			if (row < 0 || row >= index.games) { return ""; }
+			string title = index.title(row);
+			return title.isEmpty() ? PathTools.basename(index.gamePath(row)) : title;
+		}
+		if (row < 0 || row >= self.entries.length) { return ""; }
+		return self.entries.get(row).title;
+	}
+
+	/// Reads one `BtrEmuLibraryEntry` at `row` from the mapped index or in-memory vector.
+	public BtrEmuLibraryEntry? entryAt(int row) {
+		BtrEmuLibraryIndexFile? index = self._mappedIndex;
+		if (index != null && index.mapped != null) {
+			if (row < 0 || row >= index.games) { return null; }
+			string sysId = index.systemId(index.system(row));
+			string path = index.gamePath(row);
+			string title = index.title(row);
+			string art = index.art(row);
+			return BtrEmuLibraryEntry(title.isEmpty() ? PathTools.basename(path) : title, sysId, path, art);
+		}
+		if (row < 0 || row >= self.entries.length) { return null; }
+		return self.entries.get(row);
+	}
+
+	/// Loads seed entries from a GoalSandbox `library.json` fixture file.
+	@blocking(io)
+	public int loadFromFixtureJson(string jsonPath) {
+		if (jsonPath.isEmpty() || !FileSystem.isFile(jsonPath)) { return 0; }
+		JSONValue root = JSONValue.parse(FileSystem.readText(jsonPath));
+		if (root == null || root.isError() || !root.isObject()) { return 0; }
+		JSONValue? games = root.get("games");
+		if (games == null || !games.isArray()) { return 0; }
+		Vector<BtrEmuLibraryEntry> loaded = [];
+		for (int i = 0; i < games.length; i++) {
+			JSONValue item = games.at(i);
+			if (!item.isObject()) { continue; }
+			string title = item.has("title") ? item.get("title").asString() : "";
+			string sys = item.has("system") ? item.get("system").asString() : "";
+			string path = item.has("path") ? item.get("path").asString() : "";
+			string art = item.has("art") ? item.get("art").asString() : "";
+			if (!title.isEmpty() && !path.isEmpty()) { loaded.push(BtrEmuLibraryEntry(title, sys, path, art)); }
+		}
+		self.setEntries(loaded);
+		return loaded.length;
 	}
 
 	/// Loads existing `$BTREMU_HOME/btremu.json` into the in-memory `settingsDocument` mirror off the UI frame path.
@@ -250,39 +340,53 @@ class BtrEmuUiState {
 		return ok;
 	}
 
-	/// Loads real game rows from a mapped columnar `library.index` file (`src/library/index.btrc`).
+	/// Opens a mapped columnar `library.index` (`src/library/index.btrc`) directly with zero full-library title copies.
 	@blocking(io)
 	public int loadFromLibraryIndex(string indexPath) {
 		self.libraryIndexPath = indexPath;
+		self.closeMappedIndex();
 		if (indexPath.isEmpty() || !FileSystem.isFile(indexPath)) {
 			self.setEntries([]);
 			return 0;
 		}
 		BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile.open(indexPath);
-		Vector<BtrEmuLibraryEntry> loaded = [];
-		for (int row = 0; row < index.games; row++) {
-			string sysId = index.systemId(index.system(row));
-			string title = index.title(row);
-			string path = index.gamePath(row);
-			string art = index.art(row);
-			string display = title.isEmpty() ? PathTools.basename(path) : title;
-			loaded.push(BtrEmuLibraryEntry(display, sysId, path, art));
+		if (index.mapped == null || index.games <= 0) {
+			index.close();
+			self.setEntries([]);
+			return 0;
 		}
-		index.close();
-		self.setEntries(loaded);
-		return loaded.length;
+		self._mappedIndex = index;
+		self.entries = [];
+		self.libraryGames = [];
+		int idx = self.selectedGameIndex;
+		if (idx < 0 || idx >= index.games) { idx = 0; }
+		self.selectGame(idx);
+		return index.games;
 	}
 
-	/// Selects the game at `index`, updating reactive title, system, path, and corner badge.
+	/// Selects the game at `index` in O(1), updating reactive title, system, path, and corner badge.
 	public bool selectGame(int index) {
-		if (index < 0 || index >= self.entries.length) { return false; }
-		BtrEmuLibraryEntry entry = self.entries.get(index);
+		BtrEmuLibraryEntry? entry = self.entryAt(index);
+		if (entry == null) { return false; }
 		self.selectedGameIndex = index;
 		self.gameTitle = entry.title;
 		self.selectedSystem = entry.system;
 		self.selectedGamePath = entry.gamePath;
 		self.refreshBadges();
 		return true;
+	}
+
+	/// Assigns `pad` (`-1..3`) to 1-based `player` (`1..4`).
+	public bool setPlayerPad(int player, int pad) {
+		if (player < 1 || player > self.playerPads.length || pad < -1 || pad > 3) { return false; }
+		self.playerPads.set(player - 1, pad);
+		return true;
+	}
+
+	/// Reads the assigned pad index for 1-based `player` (`1..4`).
+	public int playerPad(int player) {
+		if (player < 1 || player > self.playerPads.length) { return -1; }
+		return self.playerPads.get(player - 1);
 	}
 
 	/// Sets the active save slot clamped to `0..4` and updates reactive badges.

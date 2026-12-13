@@ -242,7 +242,7 @@ class BtrEmuAdaptiveUiVerification {
 			UITemplateBindings bindings = adaptiveUi.buildBindings();
 			IUIAction? toggleAction = bindings.action("quick_menu.toggle");
 			IUIAction? saveAction = bindings.action("state.save");
-			self.expect(bindings.stringListCell("library.gallery") != null && bindings.stringCell("state.slot_label") != null, "declarative bindings expose library.gallery and state.slot_label");
+			self.expect(bindings.galleryTitles("library.gallery") != null && bindings.gallerySelection("library.gallery") != null && bindings.stringCell("state.slot_label") != null, "declarative bindings expose virtualized library.gallery and state.slot_label");
 			self.expect(toggleAction != null && saveAction != null, "declarative actions bind cleanly");
 			if (toggleAction != null) { toggleAction.invoke(); }
 			if (saveAction != null) { saveAction.invoke(); }

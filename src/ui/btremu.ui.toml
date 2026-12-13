@@ -85,6 +85,7 @@ sections = [
   { title = "Controller & Interface", fields = [
     { id = "set_pad_layout", kind = "select", label = "P1 Controller", bind = "input.p1_layout", items = ["Standard", "Six-Button", "Wiimote", "Twin-Stick"] },
     { id = "set_theme", kind = "select", label = "Theme", bind = "ui.theme", items = ["horizon-es-de", "slate-es-de", "linear-es-de", "modern-es-de"] },
+    { id = "set_goals_drawer", kind = "button", label = "Goals & Telemetry", action = "debug.goals.open" },
     { id = "set_reset", kind = "button", label = "Reset Settings", action = "settings.reset" },
   ]},
 ]

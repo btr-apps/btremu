@@ -7,19 +7,126 @@
 
 import Library.Core.Collections.Vector;
 import Library.Core.Commands.Command;
+import Library.Core.Data.JSON;
 import Library.System.FileSystem;
+import Library.Testing.Goals.GoalManifest;
+import Library.Testing.Goals.GoalPlayer;
+import Library.Testing.Goals.GoalSandbox;
 import Library.Testing.ResponsiveMatrix;
 import Library.UI.Declarative;
 import Library.UI.Declarative.AdaptiveLayout;
 import Library.UI.Declarative.AdaptivePresets;
+import Library.UI.Declarative.GalleryCards;
 import Library.UI.Declarative.UIPresentation;
 import Library.UI.Native;
 import Library.UI.Native.ContinuousGesture;
 import Library.UI.Native.ViewportMetrics;
+import Library.UI.Prefabs.GoalsDrawer;
+import Library.UI.Prefabs.TelemetryAttach;
+import Library.UI.Prefabs.TelemetrySettingsRow;
 
 import ./BtrEmuCommands.btrc;
 import ./BtrEmuUiInteractions.btrc;
 import ./BtrEmuUiState.btrc;
+
+/// Zero-copy virtualized title source reading directly from mapped `BtrEmuLibraryIndexFile` (or fixture entries).
+class BtrEmuMappedGallerySource implements IGalleryTitles {
+	private BtrEmuUiState _state;
+
+	public BtrEmuMappedGallerySource(BtrEmuUiState state) { self._state = state; }
+
+	public int count() { return self._state.libraryCount(); }
+
+	public string title(int index) { return self._state.titleAt(index); }
+}
+
+/// Non-destructive `IGoalPlayLifecycle` isolating live user state during `GoalsDrawer` playback.
+class BtrEmuGoalPlayLifecycle implements IGoalPlayLifecycle {
+	private BtrEmuUiState _state;
+	private BtrEmuCommandApp _app;
+	private IBtrEmuLaunchExecutor? _liveExecutor;
+	private BtrEmuSettingsSnapshot? _savedSettings = null;
+	private Vector<BtrEmuLibraryEntry> _savedEntries = [];
+	private int _savedSelection = -1;
+	private string _savedSettingsHome = "";
+	private string _savedIndexPath = "";
+	private bool _savedDirty = false;
+	private bool _active = false;
+
+	public BtrEmuGoalPlayLifecycle(BtrEmuUiState state, BtrEmuCommandApp app, IBtrEmuLaunchExecutor? liveExecutor = null) {
+		self._state = state;
+		self._app = app;
+		self._liveExecutor = liveExecutor;
+	}
+
+	public void onPlaybackStarted(string journeyId, string variant, GoalSandbox? sandbox) {
+		(void)journeyId;
+		(void)variant;
+		if (self._active) { return; }
+		self._active = true;
+		self._savedSettings = self._state.snapshotSettings();
+		self._savedEntries = self._state.entries;
+		self._savedSelection = self._state.selectedGameIndex;
+		self._savedSettingsHome = self._state.settingsHome;
+		self._savedIndexPath = self._state.libraryIndexPath;
+		self._savedDirty = self._state.settingsDirty;
+		self._app.setLaunchExecutor(null);
+		self._state.settingsHome = sandbox != null ? sandbox.statePath() : "";
+		self._state.settingsDirty = false;
+		if (self._state.libraryCount() <= 0) {
+			self._state.setEntries([
+				BtrEmuLibraryEntry("Super Mario World", "snes", "snes/Super Mario World.sfc"),
+				BtrEmuLibraryEntry("Tetris", "gb", "gb/Tetris.gb"),
+				BtrEmuLibraryEntry("Metroid Fusion", "gba", "gba/Metroid Fusion.gba"),
+				BtrEmuLibraryEntry("Metal Gear Solid (Disc 1)", "psx", "psx/Metal Gear Solid.m3u"),
+				BtrEmuLibraryEntry("Super Mario Galaxy", "wii", "wii/Super Mario Galaxy.rvz"),
+				BtrEmuLibraryEntry("Shadow of the Colossus", "ps2", "ps2/Shadow of the Colossus.chd"),
+			]);
+		}
+	}
+
+	public void onPlaybackFinished(GoalPlayResult result) {
+		(void)result;
+		if (!self._active) { return; }
+		self._active = false;
+		BtrEmuSettingsSnapshot? snap = self._savedSettings;
+		if (snap != null) { self._state.restoreSettings(snap); }
+		self._state.settingsHome = self._savedSettingsHome;
+		self._state.libraryIndexPath = self._savedIndexPath;
+		self._state.settingsDirty = self._savedDirty;
+		if (!self._savedEntries.isEmpty()) { self._state.setEntries(self._savedEntries); }
+		if (self._savedSelection >= 0 && self._savedSelection < self._state.libraryCount()) {
+			self._state.selectGame(self._savedSelection);
+		}
+		self._state.setActiveModal("");
+		self._state.quickMenuOpen = false;
+		self._state.sessionStatus = "idle";
+		self._app.setLaunchExecutor(self._liveExecutor);
+	}
+}
+/// Bridges native `GallerySelection` events into `Core.Commands` (`library.select` and `game.launch`).
+class BtrEmuGalleryActions implements IGalleryActions {
+	private BtrEmuCommandApp _app;
+
+	public BtrEmuGalleryActions(BtrEmuCommandApp app) { self._app = app; }
+
+	@ui
+	public void selected(int index) {
+		if (index < 0) { return; }
+		JSONValue args = JSONValue.makeObject();
+		args.set("index", JSONValue.makeInt(index));
+		self._app.invoke("library.select", args, COMMAND_SOURCE_BUTTON);
+	}
+
+	@ui
+	public void activate(int index) {
+		if (index < 0) { return; }
+		JSONValue args = JSONValue.makeObject();
+		args.set("index", JSONValue.makeInt(index));
+		self._app.invoke("library.select", args, COMMAND_SOURCE_BUTTON);
+		self._app.invoke("game.launch", null, COMMAND_SOURCE_BUTTON);
+	}
+}
 
 /// Summary of auditing one `.ui.toml` template across canonical screen profiles and modals.
 class BtrEmuLayoutAuditSummary {
@@ -39,12 +146,16 @@ class BtrEmuLayoutAuditSummary {
 	public bool passed() { return self.totalChecks > 0 && self.passedChecks == self.totalChecks && self.violations.isEmpty(); }
 }
 
-/// Coordinates BTREmu's declarative `.ui.toml` templates, commands, MCP bridge, native modals, and gestures.
-class BtrEmuAdaptiveUi implements IBtrEmuModalHost {
+/// Coordinates BTREmu's declarative `.ui.toml` templates, commands, MCP bridge, native modals, virtualized gallery, telemetry, and Goals drawer.
+class BtrEmuAdaptiveUi implements IBtrEmuModalHost, IBtrEmuDebugHost {
 	/// Reactive UI state bound to `.ui.toml` widgets and commands.
 	public BtrEmuUiState state;
 	/// Unified command dispatcher, undo/redo history, MCP server, `GoalsMCP`, and zero-alloc action ring.
 	public BtrEmuCommandApp app;
+	/// Zero-copy virtualized title source bound directly to `library.gallery`.
+	public BtrEmuMappedGallerySource gallerySource;
+	/// Native gallery selection and activation handler bridged to `Core.Commands`.
+	public GallerySelection gallerySelection;
 	/// Continuous pan + pinch density transform handler for the Game Library and Gameplay canvas.
 	public BtrEmuLibraryTransformHandler transformHandler;
 	/// Continuous N-finger / scroll / magnify solver feeding `transformHandler`.
@@ -53,23 +164,44 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost {
 	public BtrEmuContextActionHandler contextHandler;
 	/// Modification-time hot-reloading cache for `src/ui/btremu.ui.toml` and `src/ui/library.ui.toml`.
 	public UITemplateCache templateCache;
+	/// Repository or bundle root used for templates, `goals.toml`, and sandbox fixtures.
+	public string projectRoot;
 	/// Absolute or project-relative path to `src/ui/btremu.ui.toml`.
 	public string gameplayTemplatePath;
 	/// Absolute or project-relative path to `src/ui/library.ui.toml`.
 	public string libraryTemplatePath;
+	/// Path to BTREmu's canonical `goals.toml` manifest.
+	public string goalsManifestPath;
+	/// Zero-overhead local opt-in telemetry bridge (OFF by default).
+	public UITelemetryBridge telemetryBridge;
+	/// Standard opt-in telemetry Settings row controller (OFF by default).
+	public TelemetrySettingsController telemetrySettings;
+	/// Embedded `Debug -> Goals & Telemetry` inspector drawer controller sharing `app.goalPlayer`.
+	public GoalsDrawerController goalsDrawer;
 	private bool _themedMode = false;
+	private string _telemetryDbPath = "";
 	private MountedWindow? _mountedWindow = null;
+	private MountedWindow? _goalsWindow = null;
 
-	/// Initializes BTREmu's declarative UI coordinator rooted at `projectRoot` (native OS presentation by default).
-	public BtrEmuAdaptiveUi(string projectRoot) {
+	/// Initializes BTREmu's declarative UI coordinator rooted at `projectRoot` (native OS presentation and telemetry OFF by default).
+	public BtrEmuAdaptiveUi(string projectRoot, GoalManifest? manifest = null, IBtrEmuLaunchExecutor? launchExecutor = null, string telemetryDbPath = "") {
+		self.projectRoot = projectRoot;
+		self._telemetryDbPath = telemetryDbPath;
 		self.state = BtrEmuUiState();
-		self.app = BtrEmuCommandApp(self.state, self);
+		self.app = BtrEmuCommandApp(self.state, self, manifest, launchExecutor, self);
+		self.gallerySource = BtrEmuMappedGallerySource(self.state);
+		self.gallerySelection = GallerySelection(BtrEmuGalleryActions(self.app));
 		self.transformHandler = BtrEmuLibraryTransformHandler(null);
 		self.transformSolver = ContinuousTransformSolver(self.transformHandler, 2);
 		self.contextHandler = BtrEmuContextActionHandler(self.state);
 		self.templateCache = UITemplateCache();
 		self.gameplayTemplatePath = PathTools.join(projectRoot, "src/ui/btremu.ui.toml");
 		self.libraryTemplatePath = PathTools.join(projectRoot, "src/ui/library.ui.toml");
+		self.goalsManifestPath = PathTools.join(projectRoot, "goals.toml");
+		self.telemetryBridge = TelemetryAttach.attach("btremu", self.app.commands, null, "0.2.0", telemetryDbPath);
+		self.telemetrySettings = TelemetrySettingsController(self.telemetryBridge);
+		self.app.goalPlayer.observeLifecycle(BtrEmuGoalPlayLifecycle(self.state, self.app, launchExecutor));
+		self.goalsDrawer = GoalsDrawerController(self.app.goalManifest, self.app.commands, self.goalsManifestPath, projectRoot, null, self.telemetryBridge, self.app.goalPlayer);
 	}
 
 	/// Canonical Steam Deck handheld `ViewportMetrics` (`1280x800`, 1x, hybrid touch + controller/pointer).
@@ -103,7 +235,27 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost {
 		return mounted.dismiss(name);
 	}
 
-	/// Builds the complete reactive `UITemplateBindings` routing every action through `Core.Commands`.
+	/// Opens the secondary native `Debug -> Goals & Telemetry` inspector window (or marks open in headless mode).
+	public bool openGoalsDrawer() {
+		MountedWindow? mounted = self._mountedWindow;
+		if (mounted == null) { return true; }
+		MountedWindow? existing = self._goalsWindow;
+		if (existing != null) {
+			try {
+				if (existing.window().isOpen()) { return true; }
+			} catch (string ignored) {
+				self._goalsWindow = null;
+			}
+		}
+		try {
+			self._goalsWindow = GoalsDrawer.openWindow(self.goalsDrawer, self.telemetrySettings, 760.0, 580.0);
+			return true;
+		} catch (string ignored) {
+			return false;
+		}
+	}
+
+	/// Builds the complete reactive `UITemplateBindings` routing every action through `Core.Commands` and virtualized `IGalleryBindings`.
 	public UITemplateBindings buildBindings() {
 		BtrEmuUiState uiState = self.state;
 		BtrEmuCommandApp commandApp = self.app;
@@ -112,7 +264,7 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost {
 			.bindString("game.title", uiState.gameTitle)
 			.bindString("system.badge", uiState.systemBadge)
 			.bindString("state.slot_label", uiState.slotLabel)
-			.bindStringList("library.gallery", uiState.libraryGames)
+			.bindGallery("library.gallery", self.gallerySource, self.gallerySelection)
 			.bindInt("game.emulator", uiState.emulatorChoiceIndex)
 			.bindBool("game.mods_enabled", uiState.gameModsEnabled)
 			.bindInt("state.slot", uiState.saveSlotIndex)
@@ -132,13 +284,15 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost {
 			.onAction("quick_menu.toggle", () => { commandApp.invoke("quick-menu.toggle", null, COMMAND_SOURCE_BUTTON); })
 			.onAction("state.save", () => { commandApp.invoke("state.save", null, COMMAND_SOURCE_BUTTON); })
 			.onAction("state.load", () => { commandApp.invoke("state.load", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("capture.screenshot", () => { commandApp.invoke("capture.screenshot", null, COMMAND_SOURCE_BUTTON); })
 			.onAction("settings.open", () => { commandApp.invoke("settings.open", null, COMMAND_SOURCE_BUTTON); })
 			.onAction("save_states.open", () => { commandApp.invoke("save-states.open", null, COMMAND_SOURCE_BUTTON); })
 			.onAction("library_switcher.open", () => { commandApp.invoke("library-switcher.open", null, COMMAND_SOURCE_BUTTON); })
 			.onAction("settings.reset", () => { commandApp.invoke("settings.reset", null, COMMAND_SOURCE_BUTTON); })
 			.onAction("game.launch", () => { commandApp.invoke("game.launch", null, COMMAND_SOURCE_BUTTON); })
 			.onAction("game.restart", () => { commandApp.invoke("game.restart", null, COMMAND_SOURCE_BUTTON); })
-			.onAction("game.quit", () => { commandApp.invoke("game.quit", null, COMMAND_SOURCE_BUTTON); }).onTransform("library.gallery", self.transformHandler).onTransform("emulator.framebuffer", self.transformHandler).onTransform("continuous_n_finger", self.transformHandler).onContextAction("library.gallery", self.contextHandler).onContextAction("emulator.framebuffer", self.contextHandler).onContextAction("context_action", self.contextHandler);
+			.onAction("game.quit", () => { commandApp.invoke("game.quit", null, COMMAND_SOURCE_BUTTON); })
+			.onAction("debug.goals.open", () => { commandApp.invoke("debug.goals.open", null, COMMAND_SOURCE_BUTTON); }).onTransform("library.gallery", self.transformHandler).onTransform("emulator.framebuffer", self.transformHandler).onTransform("continuous_n_finger", self.transformHandler).onContextAction("library.gallery", self.contextHandler).onContextAction("emulator.framebuffer", self.contextHandler).onContextAction("context_action", self.contextHandler);
 	}
 
 	private UIWindowSpec applyPresentation(UIWindowSpec spec) {
@@ -160,10 +314,15 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost {
 	/// Builds a live `UIWindowSpec` for the Game Library gallery (`src/ui/library.ui.toml`).
 	public UIWindowSpec buildLibraryWindowSpec() { return self.applyPresentation(self.loadLibraryTemplate().build(self.buildBindings())); }
 
-	/// Mounts a window spec, wires native modal sheets, and attaches `ContinuousTransformSolver` + `IView.onContextAction`.
+	/// Mounts a window spec, attaches `TelemetryAttach`, wires native modal sheets, and attaches `ContinuousTransformSolver` + `IView.onContextAction`.
 	public MountedWindow mountAdaptiveWindow(UIWindowSpec spec, bool showWindow = true) {
 		MountedWindow mounted = UI.mount(spec, showWindow);
 		self._mountedWindow = mounted;
+		self.telemetryBridge.close();
+		self.telemetryBridge = TelemetryAttach.attach("btremu", self.app.commands, mounted.window(), "0.2.0", self._telemetryDbPath);
+		self.telemetrySettings = TelemetrySettingsController(self.telemetryBridge);
+		self.goalsDrawer.close();
+		self.goalsDrawer = GoalsDrawerController(self.app.goalManifest, self.app.commands, self.goalsManifestPath, self.projectRoot, null, self.telemetryBridge, self.app.goalPlayer);
 		IView? stageView = mounted.viewById("primary_canvas");
 		IView? rootView = mounted.rootView();
 		if (stageView != null) {
@@ -174,9 +333,16 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost {
 		return mounted;
 	}
 
-	/// Detaches any mounted window reference and closes the action channel cleanly.
+	/// Detaches any mounted window references, telemetry bridge, goals drawer, and action channel cleanly.
 	public void close() {
+		MountedWindow? gw = self._goalsWindow;
+		if (gw != null) {
+			gw.close();
+			self._goalsWindow = null;
+		}
 		self._mountedWindow = null;
+		self.goalsDrawer.close();
+		self.telemetryBridge.close();
 		self.app.close();
 	}
 

@@ -1,34 +1,110 @@
 //! Standalone pure-BTRC adaptive UI entrypoint (`btremu-ui`) for BTREmu's declarative `.ui.toml` shell,
-//! `Library.Core.Commands` dispatcher, and `Library.Interop.MCP` server.
+//! `Library.Core.Commands` dispatcher, `Library.Interop.MCP` server, and non-destructive `GoalSandbox` player.
 
 import Library.Interop.MCP.SessionTransport;
 import Library.Interop.MCP.StdioTransport;
 import Library.System.CLI;
 import Library.System.FileSystem;
 import Library.System.Platform;
+import Library.System.Process;
+import Library.System.Telemetry.SessionStore;
 import Library.System.Terminal.Console;
+import Library.Testing.Goals.GoalManifest;
+import Library.Testing.Goals.GoalPlayer;
+import Library.Testing.Goals.GoalSandbox;
 import Library.UI.Declarative;
 import Library.UI.Declarative.AdaptiveLayout;
 import Library.UI.Native.ViewportMetrics;
 
 import ./BtrEmuAdaptiveUi.btrc;
+import ./BtrEmuCommands.btrc;
 
-/// Command-line driver for `btremu-ui` (live adaptive mount, MCP server, or headless 7-screen + Steam Deck audit).
+/// Non-destructive `GoalSandbox` launch executor recording launch identity without spawning host emulators.
+class BtrEmuSandboxLaunchExecutor implements IBtrEmuLaunchExecutor {
+	public int launchCount = 0;
+	public string lastSystem = "";
+	public string lastGamePath = "";
+	public int lastEmulatorIndex = 0;
+
+	public BtrEmuSandboxLaunchExecutor() {}
+
+	public BtrEmuLaunchOutcome launchGame(string system, string gamePath, int emulatorIndex) {
+		if (system.isEmpty() || gamePath.isEmpty()) {
+			return BtrEmuLaunchOutcome(false, "failed", "missing system or ROM path");
+		}
+		self.launchCount = self.launchCount + 1;
+		self.lastSystem = system;
+		self.lastGamePath = gamePath;
+		self.lastEmulatorIndex = emulatorIndex;
+		return BtrEmuLaunchOutcome(true, "playing");
+	}
+}
+
+/// Live UI launch executor queuing validated `btremu launch` requests off the `@ui` command path.
+class BtrEmuLiveLaunchExecutor implements IBtrEmuLaunchExecutor {
+	public string btremuBin;
+	public string projectRoot;
+	public string settingsHome;
+	public string pendingSystem = "";
+	public string pendingGamePath = "";
+	public int pendingEmulatorIndex = 0;
+	public bool hasPending = false;
+
+	public BtrEmuLiveLaunchExecutor(string btremuBin, string projectRoot, string settingsHome) {
+		self.btremuBin = btremuBin;
+		self.projectRoot = projectRoot;
+		self.settingsHome = settingsHome;
+	}
+
+	public BtrEmuLaunchOutcome launchGame(string system, string gamePath, int emulatorIndex) {
+		if (system.isEmpty() || gamePath.isEmpty()) {
+			return BtrEmuLaunchOutcome(false, "failed", "select a valid game before launching");
+		}
+		self.pendingSystem = system;
+		self.pendingGamePath = gamePath;
+		self.pendingEmulatorIndex = emulatorIndex;
+		self.hasPending = true;
+		return BtrEmuLaunchOutcome(true, "launching");
+	}
+
+	/// Executes any queued launch via `btremu launch` off the UI thread.
+	@blocking(io)
+	public int flushPendingLaunch() {
+		if (!self.hasPending) { return 0; }
+		self.hasPending = false;
+		if (self.btremuBin.isEmpty() || !FileSystem.isFile(self.btremuBin)) { return 1; }
+		Vector<string> args = ["launch", "--system", self.pendingSystem, "--library-game", self.pendingGamePath, "--project", self.projectRoot];
+		if (!self.settingsHome.isEmpty()) {
+			args.push("--btremu-home");
+			args.push(self.settingsHome);
+		}
+		ExecResult result = Process.run(self.btremuBin, args, cwd=self.projectRoot);
+		return result.code;
+	}
+}
+
+/// Command-line driver for `btremu-ui` (live adaptive mount, MCP server, goal playback, or headless 7-screen + Steam Deck audit).
 class BtrEmuUiCli {
 	private CLISpec _spec;
 
 	/// Configures declarative CLI options for `btremu-ui`.
 	public BtrEmuUiCli() {
-		self._spec = CLISpec("btremu-ui", "BTREmu declarative .ui.toml adaptive UI shell, MCP server, and headless layout auditor");
+		self._spec = CLISpec("btremu-ui", "BTREmu declarative .ui.toml adaptive UI shell, MCP server, goal player, and headless layout auditor");
 		self._spec.flag("--audit", "Audit src/ui/btremu.ui.toml and src/ui/library.ui.toml across all 7 canonical profiles + Steam Deck 1280x800");
 		self._spec.flag("--mcp-stdio", "Serve BTREmu commands over JSON-RPC 2.0 MCP on stdin/stdout without opening a window");
+		self._spec.flag("--live", "Run visible paced live playback when combined with --play-goal");
 		self._spec.option("--mode", "MODE", "UI view to launch or inspect: library or gameplay (default: library)", "-m", "library");
 		self._spec.option("--theme", "THEME", "Presentation mode: native (default) or studio-dark (opt-in themed)", "", "native");
-		self._spec.option("--project", "DIR", "Repository root containing src/ui/btremu.ui.toml and src/ui/library.ui.toml", "-p", "");
+		self._spec.option("--project", "DIR", "Repository root containing src/ui/*.ui.toml and goals.toml", "-p", "");
+		self._spec.option("--goals-manifest", "FILE", "Optional path to goals.toml (default: <project>/goals.toml)", "", "");
+		self._spec.option("--telemetry-db", "FILE", "Optional local telemetry SQLite database path", "", "");
 		self._spec.option("--library-index", "FILE", "Optional mapped library.index file to populate the Game Library", "", "");
 		self._spec.option("--btremu-home", "DIR", "Optional BTREmu settings directory for persisting btremu.json changes", "", "");
 		self._spec.option("--mcp-socket", "PATH", "Optional LocalSession socket path to serve live MCP alongside the window", "", "");
 		self._spec.option("--viewport", "WxH", "Print solved layout rects for a logical WxH viewport instead of opening a window", "", "");
+		self._spec.option("--play-goal", "ID", "Play one Goal, Journey, or Action ID non-destructively inside a GoalSandbox", "", "");
+		self._spec.option("--variant", "NAME", "Scenario variant for --play-goal (default: default)", "", "default");
+		self._spec.option("--pace-ms", "MS", "Step delay in milliseconds for --play-goal (default: 0)", "", "0");
 	}
 
 	private class string resolveProjectRoot(string declared) {
@@ -36,6 +112,12 @@ class BtrEmuUiCli {
 		string envRoot = Environment.get("BTREMU_PROJECT", "");
 		if (!envRoot.isEmpty()) { return FileSystem.absolutePath(envRoot); }
 		return Platform.currentDirectory();
+	}
+
+	private class string resolveBtremuBin(string projectRoot) {
+		string candidate = PathTools.join(projectRoot, "build/bin/btremu");
+		if (FileSystem.isFile(candidate)) { return candidate; }
+		return "";
 	}
 
 	private int runAudit(BtrEmuAdaptiveUi adaptiveUi) {
@@ -76,7 +158,29 @@ class BtrEmuUiCli {
 		return 0;
 	}
 
-	/// Parses arguments and runs audit, viewport inspection, MCP stdio, or live adaptive window presentation.
+	@blocking(io)
+	private int playGoal(BtrEmuAdaptiveUi adaptiveUi, string targetId, string variant, int paceMs, string projectRoot, string telemetryDb) {
+		string fixtureSrc = PathTools.join(projectRoot, "tests/fixtures/goals/sample-library");
+		GoalSandbox sandbox = FileSystem.isDir(fixtureSrc) ? GoalSandbox.open("btremu", fixtureSrc) : GoalSandbox.openEmpty("btremu");
+		SessionStore store = telemetryDb.isEmpty() ? SessionStore.inMemory() : SessionStore.open(telemetryDb);
+		try {
+			adaptiveUi.app.setLaunchExecutor(BtrEmuSandboxLaunchExecutor());
+			adaptiveUi.state.loadFromFixtureJson(PathTools.join(sandbox.workspacePath(), "library.json"));
+			adaptiveUi.state.loadSettingsFromHome(sandbox.workspacePath());
+			GoalPlayer player = GoalPlayer(adaptiveUi.app.goalManifest, adaptiveUi.app.commands, store);
+			GoalPlayOptions opts = GoalPlayOptions(variant, paceMs < 0 ? 0 : paceMs, SESSION_KIND_PLAYBACK);
+			opts.fixtureRoot = projectRoot;
+			GoalPlayResult res = player.playAll(targetId, opts);
+			Console.log(f"goals play '{targetId}' ({variant}): {(res.succeeded() ? "PASS" : "FAIL")} ({res.stepsPassed}/{res.stepsRun} steps)");
+			if (!res.succeeded() && !res.error.isEmpty()) { Console.error(f"  {res.error}"); }
+			return res.succeeded() ? 0 : 1;
+		} finally {
+			store.close();
+			sandbox.close();
+		}
+	}
+
+	/// Parses arguments and runs audit, viewport inspection, MCP stdio, goal playback, or live adaptive window presentation.
 	@blocking(io)
 	public int run(Vector<string> arguments) {
 		CLIArgs cliArgs = CLIArgs.from(arguments);
@@ -102,17 +206,27 @@ class BtrEmuUiCli {
 			return 2;
 		}
 
+		string manifestPath = parsed.option("goals-manifest").trim();
+		if (manifestPath.isEmpty()) { manifestPath = PathTools.join(projectRoot, "goals.toml"); }
+		GoalManifest? manifest = BtrEmuCommandApp.loadManifestOrNull(manifestPath);
+		string telemetryDb = parsed.option("telemetry-db").trim();
+		string settingsHome = parsed.option("btremu-home").trim();
+		if (settingsHome.isEmpty()) { settingsHome = Environment.get("BTREMU_HOME", ""); }
+		BtrEmuLiveLaunchExecutor liveLauncher = BtrEmuLiveLaunchExecutor(BtrEmuUiCli.resolveBtremuBin(projectRoot), projectRoot, settingsHome);
+
 		try {
-			BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot);
+			BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot, manifest, liveLauncher, telemetryDb);
 			try {
 				adaptiveUi.setThemedMode(theme == "studio-dark");
-				string settingsHome = parsed.option("btremu-home").trim();
-				if (settingsHome.isEmpty()) { settingsHome = Environment.get("BTREMU_HOME", ""); }
 				if (!settingsHome.isEmpty()) { adaptiveUi.state.loadSettingsFromHome(FileSystem.absolutePath(settingsHome)); }
 				string indexPath = parsed.option("library-index").trim();
 				if (!indexPath.isEmpty()) { adaptiveUi.state.loadFromLibraryIndex(FileSystem.absolutePath(indexPath)); }
 
 				if (parsed.flag("audit")) { return self.runAudit(adaptiveUi); }
+				string playTarget = parsed.option("play-goal").trim();
+				if (!playTarget.isEmpty()) {
+					return self.playGoal(adaptiveUi, playTarget, parsed.option("variant").trim(), Strings.toInt(parsed.option("pace-ms").trim()), projectRoot, telemetryDb);
+				}
 				if (parsed.flag("mcp-stdio")) { return self.serveStdio(adaptiveUi); }
 				string viewportSpec = parsed.option("viewport").trim();
 				if (!viewportSpec.isEmpty()) { return self.inspectViewport(adaptiveUi, mode, viewportSpec); }
@@ -130,6 +244,7 @@ class BtrEmuUiCli {
 					mounted.close();
 					if (mcpSession != null) { mcpSession.close(); }
 				}
+				if (liveLauncher.hasPending) { return liveLauncher.flushPendingLaunch(); }
 				return 0;
 			} finally {
 				adaptiveUi.close();

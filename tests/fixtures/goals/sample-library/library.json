@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "description": "Read-only GoalSandbox seed library for non-destructive BTREmu goal journeys.",
+  "games": [
+    {
+      "title": "Super Mario World",
+      "system": "snes",
+      "path": "snes/Super Mario World.sfc",
+      "art": "snes/covers/Super Mario World.png"
+    },
+    {
+      "title": "Tetris",
+      "system": "gb",
+      "path": "gb/Tetris.gb",
+      "art": "gb/covers/Tetris.png"
+    },
+    {
+      "title": "Metroid Fusion",
+      "system": "gba",
+      "path": "gba/Metroid Fusion.gba",
+      "art": "gba/covers/Metroid Fusion.png"
+    },
+    {
+      "title": "Metal Gear Solid (Disc 1)",
+      "system": "psx",
+      "path": "psx/Metal Gear Solid.m3u",
+      "art": "psx/covers/Metal Gear Solid.png"
+    },
+    {
+      "title": "Super Mario Galaxy",
+      "system": "wii",
+      "path": "wii/Super Mario Galaxy.rvz",
+      "art": "wii/covers/Super Mario Galaxy.png"
+    },
+    {
+      "title": "Shadow of the Colossus",
+      "system": "ps2",
+      "path": "ps2/Shadow of the Colossus.chd",
+      "art": "ps2/covers/Shadow of the Colossus.png"
+    }
+  ]
+}

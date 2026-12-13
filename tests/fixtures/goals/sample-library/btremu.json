@@ -1,0 +1,11 @@
+{
+  "visual": {
+    "crt_shaders": true,
+    "bezels": true,
+    "placement": "bezel",
+    "performance_overlay": false
+  },
+  "ui": {
+    "theme": "horizon-es-de"
+  }
+}

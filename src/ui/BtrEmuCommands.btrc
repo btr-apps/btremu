@@ -14,6 +14,7 @@ import Library.Core.Commands.UndoHistory;
 import Library.Core.Data.JSON;
 import Library.Interop.MCP.MCPServer;
 import Library.Interop.MCP.SessionTransport;
+import Library.System.FileSystem;
 import Library.System.Telemetry.SessionStore;
 import Library.Testing.Goals.GoalManifest;
 import Library.Testing.Goals.GoalPlayer;
@@ -30,6 +31,29 @@ interface IBtrEmuModalHost {
 
 	/// Dismisses the named modal sheet if currently open.
 	bool dismissModal(string name);
+}
+
+/// Result returned by `IBtrEmuLaunchExecutor.launchGame`.
+class BtrEmuLaunchOutcome {
+	public bool ok;
+	public string status;
+	public string error;
+
+	public BtrEmuLaunchOutcome(bool ok, string status, string error = "") {
+		self.ok = ok;
+		self.status = status;
+		self.error = error;
+	}
+}
+
+/// Host contract for executing `game.launch` (real `btremu launch` in live UI, sandboxed in tests).
+interface IBtrEmuLaunchExecutor {
+	BtrEmuLaunchOutcome launchGame(string system, string gamePath, int emulatorIndex);
+}
+
+/// Host contract for opening the embedded `Debug -> Goals & Telemetry` inspector drawer.
+interface IBtrEmuDebugHost {
+	bool openGoalsDrawer();
 }
 
 /// Reversible edit for integer state selections (`library.select`, `state.slot.select`, `visual.*`, `game.emulator.select`).
@@ -57,8 +81,13 @@ class BtrEmuIntEdit implements IEdit {
 		else if (self._field == "shaderIndex") { self._state.shaderIndex = value; }
 		else if (self._field == "bezelIndex") { self._state.bezelIndex = value; }
 		else if (self._field == "placementIndex") { self._state.placementIndex = value; }
+		else if (self._field == "outputAspectIndex") {
+			self._state.outputAspectIndex = value;
+			self._state.outputPendingRestart = value != 0;
+		}
 		else if (self._field == "renderScaleIndex") { self._state.renderScaleIndex = value; }
 		else if (self._field == "emulatorChoiceIndex") { self._state.emulatorChoiceIndex = value; }
+		else if (self._field == "controllerLayoutIndex") { self._state.controllerLayoutIndex = value; }
 		if (self._wireAction > 0) { self._channel.sendAction(self._wireAction, value, 0); }
 	}
 
@@ -97,6 +126,8 @@ class BtrEmuBoolEdit implements IEdit {
 	private void applyValue(bool value) {
 		if (self._field == "quickMenuOpen") { self._state.quickMenuOpen = value; }
 		else if (self._field == "gameModsEnabled") { self._state.gameModsEnabled = value; }
+		else if (self._field == "fastForwardEnabled") { self._state.fastForwardEnabled = value; }
+		else if (self._field == "rewindEnabled") { self._state.rewindEnabled = value; }
 		if (self._wireAction > 0) { self._channel.sendAction(self._wireAction, value ? 1 : 0, 0); }
 	}
 
@@ -259,7 +290,7 @@ class BtrEmuIntSelectCommand implements ICommand {
 
 	/// Enabled whenever the target domain is non-empty.
 	public CommandAvailability availability(CommandArguments? args) {
-		if (self._field == "selectedGameIndex" && self._state.entries.isEmpty()) {
+		if (self._field == "selectedGameIndex" && self._state.libraryCount() <= 0) {
 			return CommandAvailability.disabled("library has no games loaded");
 		}
 		return CommandAvailability.enabled();
@@ -268,7 +299,7 @@ class BtrEmuIntSelectCommand implements ICommand {
 	/// Applies the bounded selection and returns a reversible `BtrEmuIntEdit`.
 	public CommandResult perform(CommandArguments args, CommandContext context) {
 		int target = (int)args.integer(self._argName);
-		int upper = self._field == "selectedGameIndex" ? self._state.entries.length - 1 : self._maxVal;
+		int upper = self._field == "selectedGameIndex" ? self._state.libraryCount() - 1 : self._maxVal;
 		if (target < self._minVal || target > upper) {
 			return CommandResult.refuse(f"{self._commandName}: {self._argName} {target} out of range [{self._minVal}..{upper}]");
 		}
@@ -278,8 +309,10 @@ class BtrEmuIntSelectCommand implements ICommand {
 		else if (self._field == "shaderIndex") { before = self._state.shaderIndex; }
 		else if (self._field == "bezelIndex") { before = self._state.bezelIndex; }
 		else if (self._field == "placementIndex") { before = self._state.placementIndex; }
+		else if (self._field == "outputAspectIndex") { before = self._state.outputAspectIndex; }
 		else if (self._field == "renderScaleIndex") { before = self._state.renderScaleIndex; }
 		else if (self._field == "emulatorChoiceIndex") { before = self._state.emulatorChoiceIndex; }
+		else if (self._field == "controllerLayoutIndex") { before = self._state.controllerLayoutIndex; }
 
 		BtrEmuIntEdit edit = BtrEmuIntEdit(self._state, self._channel, self._field, before, target, self._wireAction);
 		edit.redo();
@@ -341,7 +374,11 @@ class BtrEmuBoolToggleCommand implements ICommand {
 
 	/// Toggles or sets the flag and records a reversible `BtrEmuBoolEdit`.
 	public CommandResult perform(CommandArguments args, CommandContext context) {
-		bool before = self._field == "quickMenuOpen" ? self._state.quickMenuOpen : self._state.gameModsEnabled;
+		bool before = false;
+		if (self._field == "quickMenuOpen") { before = self._state.quickMenuOpen; }
+		else if (self._field == "gameModsEnabled") { before = self._state.gameModsEnabled; }
+		else if (self._field == "fastForwardEnabled") { before = self._state.fastForwardEnabled; }
+		else if (self._field == "rewindEnabled") { before = self._state.rewindEnabled; }
 		bool after = args.has("enabled") ? args.flag("enabled") : !before;
 		BtrEmuBoolEdit edit = BtrEmuBoolEdit(self._state, self._channel, self._field, before, after, self._wireAction);
 		edit.redo();
@@ -349,6 +386,90 @@ class BtrEmuBoolToggleCommand implements ICommand {
 		JSONValue out = JSONValue.makeObject();
 		out.set("enabled", JSONValue.makeBool(after));
 		return CommandResult.done(edit, out);
+	}
+}
+
+/// Reversible edit for `player.assign` mapping a player slot (`1..4`) to a pad index (`-1..3`).
+class BtrEmuPlayerAssignEdit implements IEdit {
+	private BtrEmuUiState _state;
+	private BtrEmuActionChannel _channel;
+	private int _player;
+	private int _beforePad;
+	private int _afterPad;
+
+	public BtrEmuPlayerAssignEdit(BtrEmuUiState state, BtrEmuActionChannel channel, int player, int beforePad, int afterPad) {
+		self._state = state;
+		self._channel = channel;
+		self._player = player;
+		self._beforePad = beforePad;
+		self._afterPad = afterPad;
+	}
+
+	private void apply(int pad) {
+		self._state.setPlayerPad(self._player, pad);
+		self._channel.sendAction(BtrEmuActionCodes.playerAssign(), pad < 0 ? 0 : pad, self._player);
+	}
+
+	public void undo() { self.apply(self._beforePad); }
+
+	public void redo() { self.apply(self._afterPad); }
+
+	public long long sizeBytes() { return 48LL; }
+
+	public bool merge(IEdit later) { return false; }
+}
+
+/// Command handler for `player.assign`.
+class BtrEmuPlayerAssignCommand implements ICommand {
+	private BtrEmuUiState _state;
+	private BtrEmuActionChannel _channel;
+
+	public BtrEmuPlayerAssignCommand(BtrEmuUiState state, BtrEmuActionChannel channel) {
+		self._state = state;
+		self._channel = channel;
+	}
+
+	public CommandAvailability availability(CommandArguments? args) { return CommandAvailability.enabled(); }
+
+	public CommandResult perform(CommandArguments args, CommandContext context) {
+		int player = (int)args.integer("player");
+		int pad = (int)args.integer("pad");
+		if (player < 1 || player > 4 || pad < -1 || pad > 3) {
+			return CommandResult.refuse(f"player.assign: invalid player={player} or pad={pad}");
+		}
+		int before = self._state.playerPad(player);
+		BtrEmuPlayerAssignEdit edit = BtrEmuPlayerAssignEdit(self._state, self._channel, player, before, pad);
+		edit.redo();
+		self._state.lastAction = "player.assign";
+		JSONValue out = JSONValue.makeObject();
+		out.set("player", JSONValue.makeInt(player));
+		out.set("pad", JSONValue.makeInt(pad));
+		return CommandResult.done(edit, out);
+	}
+}
+
+/// Command handler for `debug.goals.open` presenting the embedded `GoalsDrawer` window.
+class BtrEmuDebugGoalsCommand implements ICommand {
+	private BtrEmuUiState _state;
+	private IBtrEmuDebugHost? _host;
+
+	public BtrEmuDebugGoalsCommand(BtrEmuUiState state, IBtrEmuDebugHost? host = null) {
+		self._state = state;
+		self._host = host;
+	}
+
+	public void setHost(IBtrEmuDebugHost? host) { self._host = host; }
+
+	public CommandAvailability availability(CommandArguments? args) { return CommandAvailability.enabled(); }
+
+	public CommandResult perform(CommandArguments args, CommandContext context) {
+		IBtrEmuDebugHost? host = self._host;
+		bool opened = host != null ? host.openGoalsDrawer() : true;
+		self._state.goalsDrawerOpen = opened;
+		self._state.lastAction = "debug.goals.open";
+		JSONValue out = JSONValue.makeObject();
+		out.set("opened", JSONValue.makeBool(opened));
+		return CommandResult.done(null, out);
 	}
 }
 
@@ -469,27 +590,32 @@ class BtrEmuLibraryReloadCommand implements ICommand {
 		self._state.libraryReloadRequested = true;
 		self._state.lastAction = "library.reload";
 		JSONValue out = JSONValue.makeObject();
-		out.set("count", JSONValue.makeInt(self._state.entries.length));
+		out.set("count", JSONValue.makeInt(self._state.libraryCount()));
 		out.set("path", JSONValue.makeString(self._state.libraryIndexPath));
 		out.set("pending", JSONValue.makeBool(true));
 		return CommandResult.done(null, out);
 	}
 }
 
-/// Command handler for runtime session actions (`state.save`, `state.load`, `game.launch`, `game.restart`, `game.quit`).
+/// Command handler for runtime session actions (`state.save`, `state.load`, `capture.screenshot`, `game.launch`, `game.restart`, `game.quit`).
 class BtrEmuSessionActionCommand implements ICommand {
 	private BtrEmuUiState _state;
 	private BtrEmuActionChannel _channel;
 	private string _actionName;
 	private int _wireAction;
+	private IBtrEmuLaunchExecutor? _executor;
 
-	/// Creates a session action handler dispatching over `BtrEmuActionChannel`.
-	public BtrEmuSessionActionCommand(BtrEmuUiState state, BtrEmuActionChannel channel, string actionName, int wireAction) {
+	/// Creates a session action handler dispatching over `BtrEmuActionChannel` and optional launch executor.
+	public BtrEmuSessionActionCommand(BtrEmuUiState state, BtrEmuActionChannel channel, string actionName, int wireAction, IBtrEmuLaunchExecutor? executor = null) {
 		self._state = state;
 		self._channel = channel;
 		self._actionName = actionName;
 		self._wireAction = wireAction;
+		self._executor = executor;
 	}
+
+	/// Sets or replaces the live launch executor.
+	public void setExecutor(IBtrEmuLaunchExecutor? executor) { self._executor = executor; }
 
 	/// `game.launch` requires a selected library entry; other actions remain available.
 	public CommandAvailability availability(CommandArguments? args) {
@@ -504,12 +630,30 @@ class BtrEmuSessionActionCommand implements ICommand {
 		bool sent = self._wireAction > 0 ? self._channel.sendAction(self._wireAction, self._state.saveSlotIndex, 1) : true;
 		if (self._actionName == "game.launch") {
 			self._state.closeContextMenu();
-			self._state.sessionStatus = "queued";
+			self._state.launchError = "";
+			IBtrEmuLaunchExecutor? executor = self._executor;
+			if (executor != null) {
+				BtrEmuLaunchOutcome launched = executor.launchGame(self._state.selectedSystem, self._state.selectedGamePath, self._state.emulatorChoiceIndex);
+				self._state.lastLaunchedSystem = self._state.selectedSystem;
+				self._state.lastLaunchedRom = self._state.selectedGamePath;
+				self._state.sessionStatus = launched.status;
+				self._state.launchError = launched.error;
+				if (!launched.ok) { return CommandResult.refuse(launched.error.isEmpty() ? "launch failed" : launched.error); }
+			} else {
+				self._state.lastLaunchedSystem = self._state.selectedSystem;
+				self._state.lastLaunchedRom = self._state.selectedGamePath;
+				self._state.sessionStatus = "queued";
+			}
 		} else if (self._actionName == "game.restart") {
+			self._state.outputPendingRestart = false;
 			self._state.sessionStatus = sent ? "restarting" : "no_session";
 		} else if (self._actionName == "game.quit") {
 			self._state.quickMenuOpen = false;
-			self._state.sessionStatus = "stopping";
+			self._state.outputPendingRestart = false;
+			self._state.sessionStatus = "idle";
+		} else if (self._actionName == "capture.screenshot") {
+			self._state.screenshotCount = self._state.screenshotCount + 1;
+			self._state.sessionStatus = sent ? "captured" : "no_session";
 		} else {
 			self._state.sessionStatus = sent ? "queued" : "no_session";
 		}
@@ -541,7 +685,8 @@ class BtrEmuStateQuery implements IQuery {
 	/// Returns a JSON snapshot of live app state.
 	public JSONValue read(CommandArguments args) {
 		JSONValue out = JSONValue.makeObject();
-		out.set("libraryCount", JSONValue.makeInt(self._state.entries.length));
+		out.set("libraryCount", JSONValue.makeInt(self._state.libraryCount()));
+		out.set("mappedIndexOpen", JSONValue.makeBool(self._state.hasMappedIndex()));
 		out.set("selectedGameIndex", JSONValue.makeInt(self._state.selectedGameIndex));
 		out.set("gameTitle", JSONValue.makeString(self._state.gameTitle));
 		out.set("selectedSystem", JSONValue.makeString(self._state.selectedSystem));
@@ -552,14 +697,22 @@ class BtrEmuStateQuery implements IQuery {
 		out.set("shaderIndex", JSONValue.makeInt(self._state.shaderIndex));
 		out.set("bezelIndex", JSONValue.makeInt(self._state.bezelIndex));
 		out.set("placementIndex", JSONValue.makeInt(self._state.placementIndex));
+		out.set("outputAspectIndex", JSONValue.makeInt(self._state.outputAspectIndex));
+		out.set("outputPendingRestart", JSONValue.makeBool(self._state.outputPendingRestart));
 		out.set("renderScaleIndex", JSONValue.makeInt(self._state.renderScaleIndex));
+		out.set("controllerLayoutIndex", JSONValue.makeInt(self._state.controllerLayoutIndex));
+		out.set("player1Pad", JSONValue.makeInt(self._state.playerPad(1)));
+		out.set("player2Pad", JSONValue.makeInt(self._state.playerPad(2)));
 		out.set("emulatorChoiceIndex", JSONValue.makeInt(self._state.emulatorChoiceIndex));
 		out.set("gameModsEnabled", JSONValue.makeBool(self._state.gameModsEnabled));
+		out.set("fastForwardEnabled", JSONValue.makeBool(self._state.fastForwardEnabled));
 		out.set("globalShadersEnabled", JSONValue.makeBool(self._state.globalShadersEnabled));
 		out.set("globalBezelsEnabled", JSONValue.makeBool(self._state.globalBezelsEnabled));
 		out.set("performanceOverlayEnabled", JSONValue.makeBool(self._state.performanceOverlayEnabled));
 		out.set("rewindEnabled", JSONValue.makeBool(self._state.rewindEnabled));
+		out.set("screenshotCount", JSONValue.makeInt(self._state.screenshotCount));
 		out.set("quickMenuOpen", JSONValue.makeBool(self._state.quickMenuOpen));
+		out.set("goalsDrawerOpen", JSONValue.makeBool(self._state.goalsDrawerOpen));
 		out.set("activeModal", JSONValue.makeString(self._state.activeModal));
 		out.set("sessionStatus", JSONValue.makeString(self._state.sessionStatus));
 		out.set("lastAction", JSONValue.makeString(self._state.lastAction));
@@ -580,11 +733,13 @@ class BtrEmuLibraryListQuery implements IQuery {
 	/// Creates the `library.list` query handler.
 	public BtrEmuLibraryListQuery(BtrEmuUiState state) { self._state = state; }
 
-	/// Returns an array of loaded game rows.
+	/// Returns an array of loaded game rows (reads directly from mapped index when open).
 	public JSONValue read(CommandArguments args) {
 		JSONValue rows = JSONValue.makeArray();
-		for (int i = 0; i < self._state.entries.length; i++) {
-			BtrEmuLibraryEntry entry = self._state.entries.get(i);
+		int count = self._state.libraryCount();
+		for (int i = 0; i < count; i++) {
+			BtrEmuLibraryEntry? entry = self._state.entryAt(i);
+			if (entry == null) { continue; }
 			JSONValue item = JSONValue.makeObject();
 			item.set("index", JSONValue.makeInt(i));
 			item.set("title", JSONValue.makeString(entry.title));
@@ -607,28 +762,42 @@ class BtrEmuCommandApp {
 	public MCPServer mcpServer;
 	/// Zero-allocation `ShmRecordRing` channel carrying 56-byte wire action records.
 	public BtrEmuActionChannel actionChannel;
-	/// In-memory telemetry session store attached to `GoalsMCP`.
-	public SessionStore telemetryStore;
-	/// Baseline goals manifest (expanded to full `goals.toml` in Phase 4 Batch 2).
+	/// Loaded schema-1 `goals.toml` manifest.
 	public GoalManifest goalManifest;
-	/// Deterministic journey player created by `GoalsMCP.attachApp`.
+	/// Shared deterministic journey player created by `GoalsMCP.attachApp`.
 	public GoalPlayer goalPlayer;
 	private Vector<BtrEmuModalCommand> _modalCommands = [];
+	private BtrEmuSessionActionCommand? _launchCommand = null;
+	private BtrEmuDebugGoalsCommand? _debugGoalsCommand = null;
 
-	/// Initializes BTREmu's unified command registry, MCP server, `GoalsMCP` tools, and action ring.
-	public BtrEmuCommandApp(BtrEmuUiState state, IBtrEmuModalHost? modalHost = null) {
+	/// Initializes BTREmu's unified command registry, MCP server, `GoalsMCP` tools (lazy store=null), and action ring.
+	public BtrEmuCommandApp(BtrEmuUiState state, IBtrEmuModalHost? modalHost = null, GoalManifest? manifest = null, IBtrEmuLaunchExecutor? launchExecutor = null, IBtrEmuDebugHost? debugHost = null) {
 		self.state = state;
 		self.commands = Commands();
 		self.actionChannel = BtrEmuActionChannel(256);
-		self.telemetryStore = SessionStore.inMemory();
-		self.goalManifest = GoalManifest("btremu", "0.2.0");
-		self.goalManifest.budget = GoalBudget(16.67, 100.0, 512.0, 0.0, true);
-		self.registerCommands(modalHost);
-		self.goalPlayer = GoalsMCP.attachApp(self.commands, self.goalManifest, self.telemetryStore);
+		if (manifest != null) {
+			self.goalManifest = manifest;
+		} else {
+			self.goalManifest = GoalManifest("btremu", "0.2.0");
+			self.goalManifest.budget = GoalBudget(8.33, 50.0, 512.0, 5.0, true);
+		}
+		self.registerCommands(modalHost, launchExecutor, debugHost);
+		self.goalPlayer = GoalsMCP.attachApp(self.commands, self.goalManifest, null);
 		self.mcpServer = MCPServer(self.commands, "btremu", "0.2.0");
 	}
 
-	private void registerCommands(IBtrEmuModalHost? modalHost) {
+	/// Loads `goals.toml` from `manifestPath` when present, returning `null` if absent or unreadable.
+	@blocking(io)
+	class GoalManifest? loadManifestOrNull(string manifestPath) {
+		if (manifestPath.isEmpty() || !FileSystem.isFile(manifestPath)) { return null; }
+		try {
+			return GoalManifest.load(manifestPath);
+		} catch (string ignored) {
+			return null;
+		}
+	}
+
+	private void registerCommands(IBtrEmuModalHost? modalHost, IBtrEmuLaunchExecutor? launchExecutor, IBtrEmuDebugHost? debugHost) {
 		CommandRegistry reg = self.commands.registry;
 		reg.add(CommandSpec.edit("library.select", "Select Game").describe("Selects a game in the loaded library by index.").argument(ArgumentSpec.integer("index").atLeast(0LL)), BtrEmuIntSelectCommand(self.state, self.actionChannel, "library.select", "selectedGameIndex", "index", 0, 0, 0));
 		reg.add(CommandSpec.action("library.reload", "Reload Library").describe("Loads game rows from the mapped columnar library.index file.").argument(ArgumentSpec.text("path").optional()), BtrEmuLibraryReloadCommand(self.state));
@@ -641,6 +810,7 @@ class BtrEmuCommandApp {
 		reg.add(CommandSpec.edit("visual.shader.select", "Select Shader").describe("Switches active shader preset index.").argument(ArgumentSpec.integer("index").atLeast(0LL).atMost(16LL)), BtrEmuIntSelectCommand(self.state, self.actionChannel, "visual.shader.select", "shaderIndex", "index", 0, 16, BtrEmuActionCodes.shaderSelect()));
 		reg.add(CommandSpec.edit("visual.bezel.select", "Select Bezel").describe("Switches active bezel variant index.").argument(ArgumentSpec.integer("index").atLeast(0LL).atMost(16LL)), BtrEmuIntSelectCommand(self.state, self.actionChannel, "visual.bezel.select", "bezelIndex", "index", 0, 16, BtrEmuActionCodes.bezelSelect()));
 		reg.add(CommandSpec.edit("visual.placement.select", "Select Fit Mode").describe("Switches Fit placement mode (0=bezel, 1=bezel_fractional, 2=game, 3=game_fractional).").argument(ArgumentSpec.integer("index").atLeast(0LL).atMost(3LL)), BtrEmuIntSelectCommand(self.state, self.actionChannel, "visual.placement.select", "placementIndex", "index", 0, 3, BtrEmuActionCodes.placementSelect()));
+		reg.add(CommandSpec.edit("visual.output.select", "Select Output Aspect").describe("Switches output aspect choice (0=4:3, 1=16:9) without automatic restart.").argument(ArgumentSpec.integer("index").atLeast(0LL).atMost(1LL)), BtrEmuIntSelectCommand(self.state, self.actionChannel, "visual.output.select", "outputAspectIndex", "index", 0, 1, BtrEmuActionCodes.outputSelect()));
 		reg.add(CommandSpec.edit("visual.render-scale.select", "Select Render Scale").describe("Switches internal render scale index (0=1x .. 3=4x).").argument(ArgumentSpec.integer("index").atLeast(0LL).atMost(3LL)), BtrEmuIntSelectCommand(self.state, self.actionChannel, "visual.render-scale.select", "renderScaleIndex", "index", 0, 3, BtrEmuActionCodes.scaleSelect()));
 		reg.add(CommandSpec.edit("game.emulator.select", "Select Emulator").describe("Selects per-game emulator override index.").argument(ArgumentSpec.integer("index").atLeast(0LL).atMost(8LL)), BtrEmuIntSelectCommand(self.state, self.actionChannel, "game.emulator.select", "emulatorChoiceIndex", "index", 0, 8, 0));
 		reg.add(CommandSpec.edit("game.mods.toggle", "Toggle Texture Mods").describe("Toggles per-game texture mods.").argument(ArgumentSpec.flag("enabled").optional()), BtrEmuBoolToggleCommand(self.state, self.actionChannel, "game.mods.toggle", "gameModsEnabled", 0));
@@ -649,9 +819,17 @@ class BtrEmuCommandApp {
 		reg.add(CommandSpec.edit("state.slot.next", "Next Save Slot").describe("Advances save-state slot modulo 5."), BtrEmuSlotNextCommand(self.state, self.actionChannel));
 		reg.add(CommandSpec.action("state.save", "Save State").describe("Queues a save-state wire action over ShmRecordRing."), BtrEmuSessionActionCommand(self.state, self.actionChannel, "state.save", BtrEmuActionCodes.stateSave()));
 		reg.add(CommandSpec.action("state.load", "Load State").describe("Queues a load-state wire action over ShmRecordRing."), BtrEmuSessionActionCommand(self.state, self.actionChannel, "state.load", BtrEmuActionCodes.stateLoad()));
-		reg.add(CommandSpec.action("game.launch", "Launch Game").describe("Queues launch for the selected library game."), BtrEmuSessionActionCommand(self.state, self.actionChannel, "game.launch", 0));
-		reg.add(CommandSpec.action("game.restart", "Restart Game").describe("Queues restart of the active game session."), BtrEmuSessionActionCommand(self.state, self.actionChannel, "game.restart", BtrEmuActionCodes.restartNotice()));
-		reg.add(CommandSpec.action("game.quit", "Quit Game").describe("Queues quit of the active game session."), BtrEmuSessionActionCommand(self.state, self.actionChannel, "game.quit", BtrEmuActionCodes.appQuit()));
+		reg.add(CommandSpec.action("capture.screenshot", "Capture Screenshot").describe("Queues an asynchronous screenshot capture over ShmRecordRing."), BtrEmuSessionActionCommand(self.state, self.actionChannel, "capture.screenshot", BtrEmuActionCodes.screenshot()));
+		reg.add(CommandSpec.edit("speed.fast-forward.toggle", "Toggle Fast-Forward").describe("Toggles fast-forward playback speed.").argument(ArgumentSpec.flag("enabled").optional()), BtrEmuBoolToggleCommand(self.state, self.actionChannel, "speed.fast-forward.toggle", "fastForwardEnabled", 0));
+		reg.add(CommandSpec.edit("speed.rewind.toggle", "Toggle Rewind Buffer").describe("Toggles rewind buffer and notifies the renderer.").argument(ArgumentSpec.flag("enabled").optional()), BtrEmuBoolToggleCommand(self.state, self.actionChannel, "speed.rewind.toggle", "rewindEnabled", BtrEmuActionCodes.speedRewind()));
+		reg.add(CommandSpec.edit("player.layout.select", "Select Controller Layout").describe("Switches controller layout index (0..3).").argument(ArgumentSpec.integer("index").atLeast(0LL).atMost(3LL)), BtrEmuIntSelectCommand(self.state, self.actionChannel, "player.layout.select", "controllerLayoutIndex", "index", 0, 3, BtrEmuActionCodes.layoutSelect()));
+		reg.add(CommandSpec.edit("player.assign", "Assign Player Pad").describe("Assigns a controller pad index (-1..3) to a player slot (1..4).").argument(ArgumentSpec.integer("player").atLeast(1LL).atMost(4LL)).argument(ArgumentSpec.integer("pad").atLeast(-1LL).atMost(3LL)), BtrEmuPlayerAssignCommand(self.state, self.actionChannel));
+
+		BtrEmuSessionActionCommand launchCmd = BtrEmuSessionActionCommand(self.state, self.actionChannel, "game.launch", 0, launchExecutor);
+		self._launchCommand = launchCmd;
+		reg.add(CommandSpec.action("game.launch", "Launch Game").describe("Launches the selected library game via the configured executor."), launchCmd);
+		reg.add(CommandSpec.action("game.restart", "Restart Game").describe("Applies pending boot choices and restarts the active game session."), BtrEmuSessionActionCommand(self.state, self.actionChannel, "game.restart", BtrEmuActionCodes.restartNotice()));
+		reg.add(CommandSpec.action("game.quit", "Quit Game").describe("Stops the active game session and returns to the selected library card."), BtrEmuSessionActionCommand(self.state, self.actionChannel, "game.quit", BtrEmuActionCodes.appQuit()));
 		reg.add(CommandSpec.edit("quick-menu.toggle", "Toggle Quick Menu").describe("Toggles the gameplay Quick Menu overlay drawer.").argument(ArgumentSpec.flag("enabled").optional()), BtrEmuBoolToggleCommand(self.state, self.actionChannel, "quick-menu.toggle", "quickMenuOpen", BtrEmuActionCodes.menuToggle()));
 
 		BtrEmuModalCommand openModal = BtrEmuModalCommand(self.state, modalHost, "", false);
@@ -665,11 +843,27 @@ class BtrEmuCommandApp {
 		reg.add(CommandSpec.edit("settings.open", "Open Settings").describe("Opens the BTREmu Settings modal sheet."), openSettings);
 		reg.add(CommandSpec.edit("save-states.open", "Open Save States").describe("Opens the Save States modal sheet."), openSaveStates);
 		reg.add(CommandSpec.edit("library-switcher.open", "Open Library Switcher").describe("Opens the Game Library switcher modal sheet."), openLibrarySwitcher);
+
+		BtrEmuDebugGoalsCommand debugGoals = BtrEmuDebugGoalsCommand(self.state, debugHost);
+		self._debugGoalsCommand = debugGoals;
+		reg.add(CommandSpec.action("debug.goals.open", "Open Goals & Telemetry").describe("Opens the embedded Debug -> Goals & Telemetry inspector drawer."), debugGoals);
 	}
 
 	/// Updates the native modal host on all modal commands when a window mounts or closes.
 	public void setModalHost(IBtrEmuModalHost? modalHost) {
 		for cmd in self._modalCommands { cmd.setHost(modalHost); }
+	}
+
+	/// Updates the launch executor for `game.launch`.
+	public void setLaunchExecutor(IBtrEmuLaunchExecutor? executor) {
+		BtrEmuSessionActionCommand? cmd = self._launchCommand;
+		if (cmd != null) { cmd.setExecutor(executor); }
+	}
+
+	/// Updates the debug host for `debug.goals.open`.
+	public void setDebugHost(IBtrEmuDebugHost? host) {
+		BtrEmuDebugGoalsCommand? cmd = self._debugGoalsCommand;
+		if (cmd != null) { cmd.setHost(host); }
 	}
 
 	/// Invokes a named command through `Library.Core.Commands`.
@@ -687,6 +881,9 @@ class BtrEmuCommandApp {
 	/// Opens a persistent `LocalSession` MCP server bound to `socketPath`.
 	public MCPSessionServer? openSessionServer(string socketPath) { return MCPSessionServer.open(self.mcpServer, socketPath); }
 
-	/// Releases the shared-memory action channel endpoints.
-	public void close() { self.actionChannel.close(); }
+	/// Releases the shared-memory action channel and mapped library index cleanly.
+	public void close() {
+		self.actionChannel.close();
+		self.state.closeMappedIndex();
+	}
 }
