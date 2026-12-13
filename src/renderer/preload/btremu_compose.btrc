@@ -9,13 +9,12 @@
 //   (a whole multiple when BTREMU_RENDER_FRAME_INTEGER=1, as Azahar's use_integer_scaling does) and
 //   centered; each screen is cut from it at the box's scale.
 // The last composition's pointer map is kept, so a touch hook can turn a click on the composed
-// picture back into the point the emulator drew there. The map is written at present on the render
-// thread and read by the toolkit's input thread (Qt's GUI thread for Azahar), so one mutex guards it.
-// That thread also reports the window pointer (btremu_pointer_sample), and each composed frame carries
-// it as the cursor BTREmu draws on a touch system, under its own mutex.
+// picture back into the point the emulator drew there. The map is published at present on the render
+// thread and read by the toolkit's input thread (Qt's GUI thread for Azahar) via a lock-free snapshot.
+// That thread also publishes the window pointer (btremu_pointer_sample) through its own lock-free
+// snapshot so each composed frame carries the touch cursor with zero mutexes.
 // The map also turns the window pointer an emulator aims (Dolphin's Wii Remote IR, which it reads with
 // XIQueryPointer) into the point it drew under the finger: btremu_preload.btrc, on the declared pointer screen.
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

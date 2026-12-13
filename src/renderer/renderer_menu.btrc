@@ -224,6 +224,11 @@ class RendererMenuModel {
 		state->apply_countdown = 0;
 		state->toast[0] = 0;
 		state->toast_until_ms = 0LL;
+		char* startupToast = getenv("BTREMU_MENU_STARTUP_TOAST");
+		if (startupToast != null && startupToast[0] != 0) {
+			snprintf(state->toast, (size_t)(RendererToast.characters() + 1), "%s", startupToast);
+			state->toast_until_ms = RendererClock.milliseconds() + 3500LL;
+		}
 		RendererMenuModel.loadItems(state);
 		state->page = 0;
 		char* layout = getenv("BTREMU_MENU_LAYOUT");

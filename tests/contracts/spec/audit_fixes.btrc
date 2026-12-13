@@ -8,13 +8,16 @@ import Library.Net.HTTP;
 #include <stdlib.h>
 #include <string.h>
 #include "btremu_evdev.h"
+#include "btremu_cursor_cache.h"
 import ../support.btrc;
 import ../../../src/lib/json.btrc;
 import ../../../src/lib/paths.btrc;
+import ../../../src/launch/display_cadence.btrc;
 import ../../../src/launch/process.btrc;
 import ../../../src/launch/plan.btrc;
 import ../../../src/launch/paced_keys.btrc;
 import ../../../src/launch/supervisor.btrc;
+import ../../../src/steam/shortcuts.btrc;
 import ../../../src/cache/serve.btrc;
 import ../../../src/renderer/action_abi.btrc;
 import ../../../src/renderer/renderer_menu.btrc;
@@ -55,22 +58,78 @@ class AuditFixesSpecContract {
 				"autosave_interval = \"10\"",
 				"sort_savefiles_enable = \"true\"",
 				"sort_savestates_enable = \"true\"",
-				"savestate_thumbnail_enable = \"true\"",
-				"rewind_enable = \"true\"",
+				"savestate_thumbnail_enable = \"false\"",
+				"rewind_enable = \"false\"",
 				"rewind_buffer_size = \"67108864\"",
 				"video_hard_sync = \"true\"",
 				"video_hard_sync_frames = \"0\"",
 				"video_max_swapchain_images = \"2\"",
-				"audio_latency = \"32\"",
+				"video_frame_delay_auto = \"true\"",
+				"audio_latency = \"20\"",
 				"audio_rate_control = \"true\"",
 				"audio_rate_control_delta = \"0.005\""
 			] {
 				contract.contains(config, expected, targetLabel + " retroarch.cfg contains " + expected);
 			}
+			string platformName = targetLabel == "macos" ? "macos" : "linux";
+			JSONValue platform = current.emulatorOf("retroarch").platform(platformName);
+			for lightCore in ["gambatte", "genesis_plus_gx", "mesen", "mgba", "snes9x"] {
+				string overrides = BtrEmuLauncher.coreOverrides(current.plan, platform, lightCore);
+				contract.contains(overrides, "preemptive_frames_enable = \"true\"", f"{targetLabel} {lightCore} enables preemptive_frames_enable (G14)");
+				contract.contains(overrides, "run_ahead_frames = \"1\"", f"{targetLabel} {lightCore} sets run_ahead_frames = 1 (G14)");
+			}
+			for heavyCore in ["mupen64plus_next", "mednafen_psx", "desmume"] {
+				string overrides = BtrEmuLauncher.coreOverrides(current.plan, platform, heavyCore);
+				contract.lacks(overrides, "preemptive_frames_enable", f"{targetLabel} {heavyCore} keeps preemptive frames off for heavy 3D/dual-screen CPU headroom");
+			}
 		}
 		string macConfig = macFixture.profile("retroarch", "retroarch.cfg");
 		contract.contains(macConfig, "input_joypad_driver = \"mfi\"", "macOS RetroArch uses MFi joypad driver");
 		contract.contains(macConfig, "input_driver = \"cocoa\"", "macOS RetroArch uses Cocoa input driver");
+	}
+
+	class void lockFreeCursorPreloadAndCadence(Contract contract, Fixture fixture) {
+		// G13: lock-free atomic cursor preload cache replaces pthread_mutex_t
+		string cursorPreload = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/preload/btremu_cursor_preload.btrc"));
+		string composePreload = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/preload/btremu_compose.btrc"));
+		contract.lacks(cursorPreload, "pthread_mutex", "G13: btremu_cursor_preload.btrc has zero pthread_mutex_t");
+		contract.lacks(cursorPreload, "<pthread.h>", "G13: btremu_cursor_preload.btrc drops pthread.h");
+		contract.lacks(composePreload, "<pthread.h>", "G13: btremu_compose.btrc drops unused pthread.h");
+		contract.contains(cursorPreload, "btremu_cursor_cache_lookup", "G13: btremu_cursor_preload uses lock-free atomic lookup");
+		struct BtrEmuCursorCache cache;
+		btremu_cursor_cache_reset(&cache);
+		int dummyDisplayA = 1;
+		int dummyDisplayB = 2;
+		void* resolved = null;
+		contract.expect(btremu_cursor_symbol_resolved(&cache, 0, &resolved) == 0, "G13: unresolved symbol slot reports 0");
+		btremu_cursor_symbol_publish(&cache, 0, null);
+		contract.expect(btremu_cursor_symbol_resolved(&cache, 0, &resolved) == 1 && resolved == null, "G13: absent symbol sentinel caches null without re-running dlsym");
+		btremu_cursor_symbol_publish(&cache, 1, &dummyDisplayA);
+		contract.expect(btremu_cursor_symbol_resolved(&cache, 1, &resolved) == 1 && resolved == &dummyDisplayA, "G13: published symbol pointer returns cleanly via acquire load");
+		contract.expect(btremu_cursor_cache_lookup(&cache, &dummyDisplayA) == 0UL, "G13: uncached display returns 0");
+		contract.expect(btremu_cursor_cache_store(&cache, &dummyDisplayA, 101UL) == 101UL && btremu_cursor_cache_store(&cache, &dummyDisplayB, 202UL) == 202UL, "G13: CAS store inserts two Display entries");
+		contract.expect(btremu_cursor_cache_lookup(&cache, &dummyDisplayA) == 101UL && btremu_cursor_cache_lookup(&cache, &dummyDisplayB) == 202UL, "G13: wait-free lookup returns both cached cursors");
+		contract.expect(btremu_cursor_cache_store(&cache, &dummyDisplayA, 999UL) == 101UL, "G13: duplicate store keeps first published cursor");
+
+		// G15: Deck OLED 90 Hz vs 60/120 Hz / VRR cadence policy and one-time toast
+		contract.expect(BtrEmuDisplayCadence.isEvenCadence(60.0, 60.0, false) && BtrEmuDisplayCadence.isEvenCadence(120.0, 60.0, false) && BtrEmuDisplayCadence.isEvenCadence(240.0, 60.0, false), "G15: 60/120/240 Hz are even cadences for 60 fps content");
+		contract.expect(BtrEmuDisplayCadence.isEvenCadence(90.0, 60.0, true), "G15: VRR is always an even cadence");
+		contract.expect(!BtrEmuDisplayCadence.isEvenCadence(90.0, 60.0, false), "G15: Deck OLED 90 Hz without VRR is uneven for 60 fps content");
+		contract.expect(BtrEmuDisplayCadence.targetRefreshHz(90.0, 60.0, false) == 60 && BtrEmuDisplayCadence.targetRefreshHz(120.0, 60.0, false) == 120 && BtrEmuDisplayCadence.targetRefreshHz(90.0, 60.0, true) == 0, "G15: target refresh picks 60 Hz for 90 Hz OLED, 120 Hz for 120 Hz, 0 for VRR");
+		Fixture deckFixture = Fixture("steam-deck");
+		contract.expect(BtrEmuShortcut.preferredRefreshHz(deckFixture.plan) == 60, "G15: steam-deck target declares preferred_refresh_hz = 60");
+		contract.contains(BtrEmuShortcut.refreshGuidance(deckFixture.plan), "60 Hz", "G15: steam shortcuts surfaces 60 Hz Quick Access guidance for Deck OLED");
+		string firstToast = BtrEmuDisplayCadence.oneTimeToast(deckFixture.plan, 90.0, false);
+		string secondToast = BtrEmuDisplayCadence.oneTimeToast(deckFixture.plan, 90.0, false);
+		contract.expect(firstToast == "SET 60 HZ IN STEAM QAM (90 HZ)" && firstToast.length <= RendererToast.characters(), "G15: uneven 90 Hz emits concise one-time toast within 31 chars: " + firstToast);
+		contract.expect(secondToast.isEmpty(), "G15: one-time cadence toast does not repeat once marker is written");
+		string savedStartup = Environment.get("BTREMU_MENU_STARTUP_TOAST", "");
+		setenv("BTREMU_MENU_STARTUP_TOAST", firstToast, 1);
+		struct RendererPostUiState cadenceUi;
+		memset(&cadenceUi, 0, sizeof(struct RendererPostUiState));
+		RendererMenuModel.initialize(&cadenceUi);
+		if (savedStartup.isEmpty()) { unsetenv("BTREMU_MENU_STARTUP_TOAST"); } else { setenv("BTREMU_MENU_STARTUP_TOAST", savedStartup, 1); }
+		contract.expect(strcmp(cadenceUi.toast, "SET 60 HZ IN STEAM QAM (90 HZ)") == 0 && RendererToast.active(&cadenceUi, RendererClock.milliseconds()), "G15: RendererMenuModel activates BTREMU_MENU_STARTUP_TOAST on startup");
 	}
 
 	class void macOsSavesAndControls(Contract contract, Fixture macFixture) {
@@ -291,6 +350,7 @@ class AuditFixesSpecContract {
 		Fixture macFixture = Fixture("macos");
 		AuditFixesSpecContract.shutdownAndSignals(contract, linuxFixture);
 		AuditFixesSpecContract.retroarchConfig(contract, linuxFixture, macFixture);
+		AuditFixesSpecContract.lockFreeCursorPreloadAndCadence(contract, linuxFixture);
 		AuditFixesSpecContract.macOsSavesAndControls(contract, macFixture);
 		AuditFixesSpecContract.envHygieneAndDefaultRoot(contract, linuxFixture, macFixture);
 		AuditFixesSpecContract.supervisorScheduler(contract);

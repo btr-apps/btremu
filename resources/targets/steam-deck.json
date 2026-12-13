@@ -33,6 +33,7 @@
     "name": "BTREmu",
     "launcher": "${home}/Applications/BTREmu/bin/btremu-deck",
     "start_dir": "${home}",
-    "input": "input/steam/steam_input.json"
+    "input": "input/steam/steam_input.json",
+    "preferred_refresh_hz": 60
   }
 }

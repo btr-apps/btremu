@@ -1,0 +1,70 @@
+//! Display refresh cadence policy for Steam Deck OLED 90 Hz vs 60/120 Hz / VRR pacing (G15).
+
+import Library.Core.Math;
+import Library.System.FileSystem;
+import Library.System.Platform;
+
+import ../lib/json.btrc;
+import ../lib/paths.btrc;
+import ../resolve.btrc;
+
+/// Evaluates display refresh cadence against 60 fps content and emits a one-time notice when uneven.
+class BtrEmuDisplayCadence {
+	/// Marker filename written in `stateRoot` after showing the one-time 60 Hz cadence hint.
+	class string noticeMarkerName() { return "display-cadence-noticed.txt"; }
+
+	/// Reports whether `refreshHz` delivers even pacing for `contentHz` (60/120/180/240 Hz within 1.5% skew, or VRR).
+	class bool isEvenCadence(double refreshHz, double contentHz, bool vrr) {
+		if (vrr || refreshHz <= 0.0 || contentHz <= 0.0) { return true; }
+		double ratio = refreshHz / contentHz;
+		int whole = (int)(ratio + 0.5);
+		if (whole < 1) { return false; }
+		double skew = Math.absDouble(refreshHz - (double)whole * contentHz) / refreshHz;
+		return skew <= 0.015;
+	}
+
+	/// Target refresh rate in Hz for the pacing gate (0 when VRR tracks content directly, 60/120 when even, 60 when uneven).
+	class int targetRefreshHz(double refreshHz, double contentHz, bool vrr) {
+		if (vrr) { return 0; }
+		int baseHz = contentHz > 0.0 ? (int)(contentHz + 0.5) : 60;
+		if (refreshHz <= 0.0) { return baseHz; }
+		if (BtrEmuDisplayCadence.isEvenCadence(refreshHz, contentHz, false)) { return (int)(refreshHz + 0.5); }
+		return baseHz;
+	}
+
+	/// Reads the active display refresh rate from runtime environment probes (`0.0` when unset).
+	class double detectedRefreshHz() {
+		string raw = Environment.get("BTREMU_DISPLAY_REFRESH_HZ", "");
+		if (raw.isEmpty()) { raw = Environment.get("GAMESCOPE_REFRESH", ""); }
+		if (raw.isEmpty()) { return 0.0; }
+		string trimmed = raw.trim();
+		int parsed = Strings.toInt(trimmed);
+		return parsed > 0 ? (double)parsed : 0.0;
+	}
+
+	/// Reports whether VRR / Adaptive Sync is advertised by the active display session.
+	class bool detectedVrr() {
+		string raw = Environment.get("BTREMU_DISPLAY_VRR", "").trim().toLower();
+		return raw == "1" || raw == "true" || raw == "yes";
+	}
+
+	/// Formats a concise toast string (<= 31 chars) advising the player to set 60 Hz in Steam Quick Access.
+	class string toastText(double refreshHz) {
+		int rounded = (int)(refreshHz + 0.5);
+		if (rounded > 0) { return f"SET 60 HZ IN STEAM QAM ({rounded} HZ)"; }
+		return "SET 60 HZ IN STEAM QUICK ACCESS";
+	}
+
+	/// Returns a one-time startup toast if `refreshHz` is uneven for 60 fps content, and records the marker in `plan.stateRoot()`.
+	class string oneTimeToast(BtrEmuPlan plan, double refreshHz, bool vrr) {
+		if (BtrEmuDisplayCadence.isEvenCadence(refreshHz, 60.0, vrr)) { return ""; }
+		string stateRoot = plan.stateRoot();
+		if (stateRoot.isEmpty()) { return ""; }
+		string marker = PathTools.join(stateRoot, BtrEmuDisplayCadence.noticeMarkerName());
+		if (FileSystem.isFile(marker)) { return ""; }
+		if (BtrEmuPaths.prepareDirectory(stateRoot)) {
+			BtrEmuPaths.writeOwned(stateRoot, marker, f"refresh_hz={(int)(refreshHz + 0.5)}\n");
+		}
+		return BtrEmuDisplayCadence.toastText(refreshHz);
+	}
+}

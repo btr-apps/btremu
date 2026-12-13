@@ -57,6 +57,14 @@ class BtrEmuShortcut {  // BTREmu's own entry in each Steam profile; the file it
 		return directory.isEmpty() ? BtrEmuPaths.home() : directory;
 	}
 
+	class int preferredRefreshHz(BtrEmuPlan plan) { return BtrEmuJson.intAt(BtrEmuShortcut.definition(plan), "preferred_refresh_hz", 0); }
+
+	class string refreshGuidance(BtrEmuPlan plan) {
+		int hz = BtrEmuShortcut.preferredRefreshHz(plan);
+		if (hz <= 0) { return ""; }
+		return f"Steam Deck OLED: set {BtrEmuShortcut.name(plan)}'s per-game Refresh Rate to {hz} Hz in Steam Quick Access (...) for even 60 fps pacing";
+	}
+
 	class int install(BtrEmuPlan plan, string steamRoot, bool force) {
 		string launcher = BtrEmuShortcut.launcher(plan);
 		if (launcher.isEmpty() || launcher.contains("${")) {
@@ -83,6 +91,8 @@ class BtrEmuShortcut {  // BTREmu's own entry in each Steam profile; the file it
 				return 1;
 			}
 		}
+		string guidance = BtrEmuShortcut.refreshGuidance(plan);
+		if (!guidance.isEmpty()) { Console.log(guidance); }
 		return 0;
 	}
 
@@ -111,6 +121,8 @@ class BtrEmuShortcut {  // BTREmu's own entry in each Steam profile; the file it
 				Console.log(f"{file}: unreadable ({error})");
 			}
 		}
+		string guidance = BtrEmuShortcut.refreshGuidance(plan);
+		if (!guidance.isEmpty()) { Console.log(guidance); }
 		return missing == 0 ? 0 : 1;
 	}
 }

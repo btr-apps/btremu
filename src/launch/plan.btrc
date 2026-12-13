@@ -12,6 +12,7 @@ import ../emit/render_variants.btrc;
 import ../emit/render_scale.btrc;
 import ../mods/install.btrc;
 import ../mods/report.btrc;
+import ./display_cadence.btrc;
 import ./pad_roster.btrc;
 import ./player_set.btrc;
 import ./playlist.btrc;
@@ -458,6 +459,13 @@ class BtrEmuLauncher {
 		}
 		if (!preloads.isEmpty()) { launch.environment.push(BtrEmuLauncher.prependEnvPath("LD_PRELOAD", preloads.join(":"))); }
 		launch.menuDrawn = BtrEmuJson.boolAt(platform, "render_hook", false) || preload || vulkan;  // no compositor here: the menu could never be seen
+		if (launch.menuDrawn) {
+			string cadenceToast = BtrEmuDisplayCadence.oneTimeToast(plan, BtrEmuDisplayCadence.detectedRefreshHz(), BtrEmuDisplayCadence.detectedVrr());
+			if (!cadenceToast.isEmpty()) {
+				launch.environment.push("BTREMU_MENU_STARTUP_TOAST=" + cadenceToast);
+				launch.notice = launch.notice.isEmpty() ? cadenceToast : launch.notice + "; " + cadenceToast;
+			}
+		}
 		launch.chordWindowMs = plan.input == null ? 250 : plan.input.chordWindowMs();
 		if (plan.input != null) { launch.quitButtons = plan.input.quitChord(); }
 		BtrEmuLauncher.inputContracts(launch, plan, platform, stateRoot, emulator);

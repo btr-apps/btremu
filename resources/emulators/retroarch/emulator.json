@@ -597,8 +597,28 @@
           ]
         },
         "core_overrides": {
+          "gambatte": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
+          },
+          "genesis_plus_gx": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
+          },
+          "mesen": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
+          },
+          "mgba": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
+          },
           "ppsspp": {
             "video_context_driver": "x"
+          },
+          "snes9x": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
           }
         },
         "audio_driver": "pulse",
@@ -1033,7 +1053,28 @@
             }
           ]
         },
-        "core_overrides": {},
+        "core_overrides": {
+          "gambatte": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
+          },
+          "genesis_plus_gx": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
+          },
+          "mesen": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
+          },
+          "mgba": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
+          },
+          "snes9x": {
+            "preemptive_frames_enable": "true",
+            "run_ahead_frames": "1"
+          }
+        },
         "audio_driver": "coreaudio",
         "joypad_driver": "mfi",
         "render_scale": {

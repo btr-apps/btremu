@@ -7,93 +7,57 @@
 // cursor (including the emulator's blank idle-hide cursor) through unchanged.
 
 #include <dlfcn.h>
-#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "btremu_cursor_cache.h"
 
-struct BtrEmuCursorEntry {
-	void* display;
-	unsigned long cursor;
-};
-
-struct BtrEmuCursorPreloadState {
-	struct BtrEmuCursorEntry entries[8];
-	int count;
-	__fn_ptr<int, void*, unsigned long, unsigned long> defineCursor;
-	__fn_ptr<int, void*, unsigned long> undefineCursor;
-	__fn_ptr<int, void*, int, unsigned long, unsigned long> defineInputCursor;
-	__fn_ptr<int, void*, int, unsigned long> undefineInputCursor;
-	__fn_ptr<unsigned long, void*, const char*> loadLibraryCursor;
-	__fn_ptr<unsigned long, void*, unsigned int> createFontCursor;
-};
-
-struct BtrEmuCursorPreloadState BtrEmuCursorPreloadData;
-pthread_mutex_t BtrEmuCursorPreloadLock = PTHREAD_MUTEX_INITIALIZER;
+struct BtrEmuCursorCache BtrEmuCursorCacheState;
 
 class BtrEmuCursorPreload {
+	class int symDefine() { return 0; }
+
+	class int symUndefine() { return 1; }
+
+	class int symDefineInput() { return 2; }
+
+	class int symUndefineInput() { return 3; }
+
+	class int symLoadLibrary() { return 4; }
+
+	class int symCreateFont() { return 5; }
+
 	class void bind(void* slot, void* symbol) {  // C11 forbids casting void* to a function pointer
 		memcpy(slot, &symbol, sizeof(symbol));
 	}
 
-	class void resolveSymbols() {
-		if (BtrEmuCursorPreloadData.defineCursor == null) {
-			BtrEmuCursorPreload.bind(&BtrEmuCursorPreloadData.defineCursor, dlsym(RTLD_NEXT, "XDefineCursor"));
-		}
-		if (BtrEmuCursorPreloadData.undefineCursor == null) {
-			BtrEmuCursorPreload.bind(&BtrEmuCursorPreloadData.undefineCursor, dlsym(RTLD_NEXT, "XUndefineCursor"));
-		}
-		if (BtrEmuCursorPreloadData.defineInputCursor == null) {
-			BtrEmuCursorPreload.bind(&BtrEmuCursorPreloadData.defineInputCursor, dlsym(RTLD_NEXT, "XIDefineCursor"));
-		}
-		if (BtrEmuCursorPreloadData.undefineInputCursor == null) {
-			BtrEmuCursorPreload.bind(&BtrEmuCursorPreloadData.undefineInputCursor, dlsym(RTLD_NEXT, "XIUndefineCursor"));
-		}
-		if (BtrEmuCursorPreloadData.loadLibraryCursor == null) {
-			BtrEmuCursorPreload.bind(&BtrEmuCursorPreloadData.loadLibraryCursor, dlsym(RTLD_DEFAULT, "XcursorLibraryLoadCursor"));
-		}
-		if (BtrEmuCursorPreloadData.createFontCursor == null) {
-			BtrEmuCursorPreload.bind(&BtrEmuCursorPreloadData.createFontCursor, dlsym(RTLD_DEFAULT, "XCreateFontCursor"));
-		}
+	class void* symbol(int slot, void* handle, const char* name) {  // lock-free acquire fast path; dlsym at most once
+		void* cached = null;
+		if (btremu_cursor_symbol_resolved(&BtrEmuCursorCacheState, slot, &cached) != 0) { return cached; }
+		return btremu_cursor_symbol_publish(&BtrEmuCursorCacheState, slot, dlsym(handle, name));
 	}
 
-	class unsigned long defaultCursor(void* display) {  // cached per Display*; 0 if Xcursor theme is inactive
+	class unsigned long defaultCursor(void* display) {  // wait-free cached per Display*; 0 if Xcursor theme is inactive
 		if (display == null) { return 0UL; }
 		const char* theme = getenv("XCURSOR_THEME");
 		if (theme == null || theme[0] == 0) { return 0UL; }
-		pthread_mutex_lock(&BtrEmuCursorPreloadLock);
-		BtrEmuCursorPreload.resolveSymbols();
-		for (int index = 0; index < BtrEmuCursorPreloadData.count; index++) {
-			if (BtrEmuCursorPreloadData.entries[index].display == display) {
-				unsigned long cached = BtrEmuCursorPreloadData.entries[index].cursor;
-				pthread_mutex_unlock(&BtrEmuCursorPreloadLock);
-				return cached;
-			}
-		}
-		__fn_ptr<unsigned long, void*, const char*> loadLibrary = BtrEmuCursorPreloadData.loadLibraryCursor;
-		__fn_ptr<unsigned long, void*, unsigned int> createFont = BtrEmuCursorPreloadData.createFontCursor;
-		pthread_mutex_unlock(&BtrEmuCursorPreloadLock);
+		unsigned long cached = btremu_cursor_cache_lookup(&BtrEmuCursorCacheState, display);
+		if (cached != 0UL) { return cached; }
 
+		__fn_ptr<unsigned long, void*, const char*> loadLibrary;
+		__fn_ptr<unsigned long, void*, unsigned int> createFont;
+		BtrEmuCursorPreload.bind(&loadLibrary, BtrEmuCursorPreload.symbol(BtrEmuCursorPreload.symLoadLibrary(), RTLD_DEFAULT, "XcursorLibraryLoadCursor"));
+		BtrEmuCursorPreload.bind(&createFont, BtrEmuCursorPreload.symbol(BtrEmuCursorPreload.symCreateFont(), RTLD_DEFAULT, "XCreateFontCursor"));
 		unsigned long cursor = 0UL;
 		if (loadLibrary != null) { cursor = loadLibrary(display, "default"); }
 		if (cursor == 0UL && createFont != null) { cursor = createFont(display, 68u); }  // XC_left_ptr -> Xcursor "left_ptr"
 		if (cursor == 0UL) { return 0UL; }
-
-		pthread_mutex_lock(&BtrEmuCursorPreloadLock);
-		if (BtrEmuCursorPreloadData.count < 8) {
-			BtrEmuCursorPreloadData.entries[BtrEmuCursorPreloadData.count].display = display;
-			BtrEmuCursorPreloadData.entries[BtrEmuCursorPreloadData.count].cursor = cursor;
-			BtrEmuCursorPreloadData.count = BtrEmuCursorPreloadData.count + 1;
-		}
-		pthread_mutex_unlock(&BtrEmuCursorPreloadLock);
-		return cursor;
+		return btremu_cursor_cache_store(&BtrEmuCursorCacheState, display, cursor);
 	}
 
 	class int define(void* display, unsigned long window, unsigned long cursor) {
-		pthread_mutex_lock(&BtrEmuCursorPreloadLock);
-		BtrEmuCursorPreload.resolveSymbols();
-		__fn_ptr<int, void*, unsigned long, unsigned long> realDefine = BtrEmuCursorPreloadData.defineCursor;
-		pthread_mutex_unlock(&BtrEmuCursorPreloadLock);
+		__fn_ptr<int, void*, unsigned long, unsigned long> realDefine;
+		BtrEmuCursorPreload.bind(&realDefine, BtrEmuCursorPreload.symbol(BtrEmuCursorPreload.symDefine(), RTLD_NEXT, "XDefineCursor"));
 		if (realDefine == null) { return 0; }
 		if (cursor == 0UL) {
 			unsigned long themed = BtrEmuCursorPreload.defaultCursor(display);
@@ -104,20 +68,17 @@ class BtrEmuCursorPreload {
 
 	class int undefine(void* display, unsigned long window) {
 		unsigned long themed = BtrEmuCursorPreload.defaultCursor(display);
-		pthread_mutex_lock(&BtrEmuCursorPreloadLock);
-		BtrEmuCursorPreload.resolveSymbols();
-		__fn_ptr<int, void*, unsigned long, unsigned long> realDefine = BtrEmuCursorPreloadData.defineCursor;
-		__fn_ptr<int, void*, unsigned long> realUndefine = BtrEmuCursorPreloadData.undefineCursor;
-		pthread_mutex_unlock(&BtrEmuCursorPreloadLock);
+		__fn_ptr<int, void*, unsigned long, unsigned long> realDefine;
+		__fn_ptr<int, void*, unsigned long> realUndefine;
+		BtrEmuCursorPreload.bind(&realDefine, BtrEmuCursorPreload.symbol(BtrEmuCursorPreload.symDefine(), RTLD_NEXT, "XDefineCursor"));
+		BtrEmuCursorPreload.bind(&realUndefine, BtrEmuCursorPreload.symbol(BtrEmuCursorPreload.symUndefine(), RTLD_NEXT, "XUndefineCursor"));
 		if (themed != 0UL && realDefine != null) { return realDefine(display, window, themed); }
 		return realUndefine != null ? realUndefine(display, window) : 0;
 	}
 
 	class int defineInput(void* display, int deviceId, unsigned long window, unsigned long cursor) {
-		pthread_mutex_lock(&BtrEmuCursorPreloadLock);
-		BtrEmuCursorPreload.resolveSymbols();
-		__fn_ptr<int, void*, int, unsigned long, unsigned long> realDefine = BtrEmuCursorPreloadData.defineInputCursor;
-		pthread_mutex_unlock(&BtrEmuCursorPreloadLock);
+		__fn_ptr<int, void*, int, unsigned long, unsigned long> realDefine;
+		BtrEmuCursorPreload.bind(&realDefine, BtrEmuCursorPreload.symbol(BtrEmuCursorPreload.symDefineInput(), RTLD_NEXT, "XIDefineCursor"));
 		if (realDefine == null) { return 0; }
 		if (cursor == 0UL) {
 			unsigned long themed = BtrEmuCursorPreload.defaultCursor(display);
@@ -128,11 +89,10 @@ class BtrEmuCursorPreload {
 
 	class int undefineInput(void* display, int deviceId, unsigned long window) {
 		unsigned long themed = BtrEmuCursorPreload.defaultCursor(display);
-		pthread_mutex_lock(&BtrEmuCursorPreloadLock);
-		BtrEmuCursorPreload.resolveSymbols();
-		__fn_ptr<int, void*, int, unsigned long, unsigned long> realDefine = BtrEmuCursorPreloadData.defineInputCursor;
-		__fn_ptr<int, void*, int, unsigned long> realUndefine = BtrEmuCursorPreloadData.undefineInputCursor;
-		pthread_mutex_unlock(&BtrEmuCursorPreloadLock);
+		__fn_ptr<int, void*, int, unsigned long, unsigned long> realDefine;
+		__fn_ptr<int, void*, int, unsigned long> realUndefine;
+		BtrEmuCursorPreload.bind(&realDefine, BtrEmuCursorPreload.symbol(BtrEmuCursorPreload.symDefineInput(), RTLD_NEXT, "XIDefineCursor"));
+		BtrEmuCursorPreload.bind(&realUndefine, BtrEmuCursorPreload.symbol(BtrEmuCursorPreload.symUndefineInput(), RTLD_NEXT, "XIUndefineCursor"));
 		if (themed != 0UL && realDefine != null) { return realDefine(display, deviceId, window, themed); }
 		return realUndefine != null ? realUndefine(display, deviceId, window) : 0;
 	}

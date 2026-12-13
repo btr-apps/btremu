@@ -304,7 +304,15 @@ class LaunchPlanContract {
 		string overrides = FileSystem.readText(PathTools.join(fixture.plan.stateRoot(), "retroarch/core-ppsspp.cfg"));
 		contract.contains(overrides, "video_context_driver = \"x\"", "ppsspp gets a GLX context: its GLX-built GLEW has no draw context under EGL");
 		contract.lacks(overrides, "video_driver = ", "ppsspp stays on the glcore driver the tap lives in");
-		contract.expect(!launch.argv.contains("--appendconfig"), "gambatte has no overrides");
+		contract.expect(launch.argv.contains("--appendconfig"), "gambatte appends G14 preemptive-frames overrides");
+		string gambatteOverrides = FileSystem.readText(PathTools.join(fixture.plan.stateRoot(), "retroarch/core-gambatte.cfg"));
+		contract.contains(gambatteOverrides, "preemptive_frames_enable = \"true\"", "gambatte enables preemptive_frames_enable");
+		contract.contains(gambatteOverrides, "run_ahead_frames = \"1\"", "gambatte sets run_ahead_frames = 1");
+		FileSystem.writeText(PathTools.join(assets, "lib/retroarch/cores/mupen64plus_next_libretro.so"), "");
+		FileSystem.mkdirp(PathTools.join(roms, "n64"));
+		FileSystem.writeText(PathTools.join(roms, "n64/Mario64.z64"), "");
+		BtrEmuLaunchPlan n64 = BtrEmuLauncher.plan(fixture.model, fixture.plan, "retroarch", "n64", "mupen64plus_next", "Mario64.z64", BtrEmuDiagnostics());
+		contract.expect(n64.ok() && !n64.argv.contains("--appendconfig"), "heavy 3D core mupen64plus_next has no per-core overrides");
 		string cards = PathTools.join(fixture.plan.path("saves"), "dolphin/GC");
 		FileSystem.mkdirp(cards);
 		FileSystem.writeText(PathTools.join(cards, "MemoryCardA.USA.raw"), "card");
