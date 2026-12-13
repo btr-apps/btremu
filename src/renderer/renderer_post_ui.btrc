@@ -1,4 +1,4 @@
-// Matched post-UI phase: the Semu menu or a toast drawn from the journal's state (renderer_menu), the
+// Matched post-UI phase: the BTREmu menu or a toast drawn from the journal's state (renderer_menu), the
 // evidence receipts, the final-frame capture, then the touch cursor (renderer_cursor), which no capture
 // holds. It reads only the supervisor journal and the frame's pointer sample; it never polls input.
 
@@ -37,17 +37,17 @@ class RendererStateFiles {
 	}
 
 	class char* originName(unsigned int origin) {
-		if (origin == (unsigned int)SEMU_RENDER_ORIGIN_TOP_LEFT) {
+		if (origin == (unsigned int)BTREMU_RENDER_ORIGIN_TOP_LEFT) {
 			return "top_left";
 		}
 		return "bottom_left";
 	}
 
-	class void appendReceipt(char* phase, struct SemuRenderFrameGl* frame, unsigned long long contextGeneration, int matched, int status, int actions, unsigned long long hash, int nonblank, struct RendererConfig* config, struct RendererGlResources* resources, struct RendererCompositionGeometry* geometry, struct RendererPostUiState* evidence) { RendererStateFiles.appendReceiptWith(phase, frame, contextGeneration, matched, status, actions, hash, nonblank, config, resources, geometry, evidence, null); }
+	class void appendReceipt(char* phase, struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration, int matched, int status, int actions, unsigned long long hash, int nonblank, struct RendererConfig* config, struct RendererGlResources* resources, struct RendererCompositionGeometry* geometry, struct RendererPostUiState* evidence) { RendererStateFiles.appendReceiptWith(phase, frame, contextGeneration, matched, status, actions, hash, nonblank, config, resources, geometry, evidence, null); }
 
-	class void appendReceiptWith(char* phase, struct SemuRenderFrameGl* frame, unsigned long long contextGeneration, int matched, int status, int actions, unsigned long long hash, int nonblank, struct RendererConfig* config, struct RendererGlResources* resources, struct RendererCompositionGeometry* geometry, struct RendererPostUiState* evidence, char* extra) {  // EXTRA: more key=value fields, a switch's timings
+	class void appendReceiptWith(char* phase, struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration, int matched, int status, int actions, unsigned long long hash, int nonblank, struct RendererConfig* config, struct RendererGlResources* resources, struct RendererCompositionGeometry* geometry, struct RendererPostUiState* evidence, char* extra) {  // EXTRA: more key=value fields, a switch's timings
 		char path[8192];
-		if (!RendererStatePaths.path(path, sizeof(path), "semu-render-evidence.log")) { return; }
+		if (!RendererStatePaths.path(path, sizeof(path), "btremu-render-evidence.log")) { return; }
 		FILE* file = fopen(path, "a");
 		if (file == null) { return; }
 		fprintf(file, "schema=3 phase=%s frame_id=%llu context_generation=%llu framebuffer=%u color_buffer=%u matched=%d status=%d actions=%d frame_hash=%016llx nonblank=%d", phase == null ? "unknown" : phase, frame == null ? 0ULL : frame->frame_id, contextGeneration, frame == null ? 0u : frame->framebuffer, frame == null ? 0u : frame->color_buffer, matched, status, actions, hash, nonblank);
@@ -96,18 +96,18 @@ class RendererPostUiCompositor {
 	class int toastHeight() { return 72 + 8 * 43 + 52; }  // a toast sits in the eight-row menu's frame, at that menu's scale
 
 	class void menuSize(int screenWidth, int screenHeight, int textureHeight, int* width, int* height) {  // the largest whole multiple of the drawn menu texture that fits
-		int across = screenWidth / SEMU_RENDER_MENU_WIDTH;
+		int across = screenWidth / BTREMU_RENDER_MENU_WIDTH;
 		int down = screenHeight / textureHeight;
 		int scale = across < down ? across : down;
 		if (scale >= 1) {
-			*width = scale * SEMU_RENDER_MENU_WIDTH;
+			*width = scale * BTREMU_RENDER_MENU_WIDTH;
 			*height = scale * textureHeight;
 			return;
 		}
-		float horizontal = (float)screenWidth / (float)SEMU_RENDER_MENU_WIDTH;  // a screen smaller than the texture: shrink to fit
+		float horizontal = (float)screenWidth / (float)BTREMU_RENDER_MENU_WIDTH;  // a screen smaller than the texture: shrink to fit
 		float vertical = (float)screenHeight / (float)textureHeight;
 		float shrink = horizontal < vertical ? horizontal : vertical;
-		*width = (int)((float)SEMU_RENDER_MENU_WIDTH * shrink);
+		*width = (int)((float)BTREMU_RENDER_MENU_WIDTH * shrink);
 		*height = (int)((float)textureHeight * shrink);
 	}
 
@@ -145,7 +145,7 @@ class RendererPostUiCompositor {
 		return uploaded;
 	}
 
-	class void quad(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, int x, int y, int width, int height) {  // the menu pass over the emulator's framebuffer at one rectangle
+	class void quad(struct RendererGlApi* gl, struct RendererGlResources* resources, struct BtrEmuRenderFrameGl* frame, int x, int y, int width, int height) {  // the menu pass over the emulator's framebuffer at one rectangle
 		gl->bind_framebuffer((unsigned int)RGL_DRAW_FRAMEBUFFER, frame->framebuffer);
 		gl->draw_buffer(frame->color_buffer);
 		gl->disable((unsigned int)RGL_DEPTH_TEST);
@@ -165,7 +165,7 @@ class RendererPostUiCompositor {
 		if (resources->uniform_menu_on >= 0) {
 			gl->uniform_1f(resources->uniform_menu_on, 1.0f);
 		}
-		RendererCompositor.drawPass(gl, resources, SEMU_RENDER_PASS_MENU, true);
+		RendererCompositor.drawPass(gl, resources, BTREMU_RENDER_PASS_MENU, true);
 	}
 
 	// The menu pass once, fully transparent, at the context's first composed frame: the driver builds
@@ -173,26 +173,26 @@ class RendererPostUiCompositor {
 	// llvmpipe that first build stalled the press's frame 0.7 s (M14 item 5, Next Bezel on Wii U).
 	// The texture has the toast's own size, as a driver may key the variant on it; the quad is one
 	// pixel at alpha 0, so the picture stays as it was.
-	class bool warm(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererPostUiState* state) {
+	class bool warm(struct RendererGlApi* gl, struct RendererGlResources* resources, struct BtrEmuRenderFrameGl* frame, struct RendererPostUiState* state) {
 		if (state->menu_warmed != 0) { return true; }
 		state->menu_warmed = 1;
 		if (!RendererMenuRaster.buffer(state)) { return false; }
-		if (!RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, SEMU_RENDER_MENU_WIDTH, RendererPostUiCompositor.toastHeight(), 1ULL)) { return false; }  // whatever the buffer holds, drawn at alpha 0
+		if (!RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, BTREMU_RENDER_MENU_WIDTH, RendererPostUiCompositor.toastHeight(), 1ULL)) { return false; }  // whatever the buffer holds, drawn at alpha 0
 		RendererPostUiCompositor.quad(gl, resources, frame, 0, 0, 1, 1);
 		return true;
 	}
 
-	class bool draw(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererPostUiState* state) {  // the open menu, else a toast in the same texture and pass, at the top
+	class bool draw(struct RendererGlApi* gl, struct RendererGlResources* resources, struct BtrEmuRenderFrameGl* frame, struct RendererPostUiState* state) {  // the open menu, else a toast in the same texture and pass, at the top
 		long long now = RendererClock.milliseconds();
 		int mode = RendererToast.mode(state, now);
-		if (mode == SEMU_RENDER_POST_NOTHING) { return RendererPostUiCompositor.warm(gl, resources, frame, state); }
+		if (mode == BTREMU_RENDER_POST_NOTHING) { return RendererPostUiCompositor.warm(gl, resources, frame, state); }
 		state->menu_warmed = 1;
-		bool toastOnly = mode == SEMU_RENDER_POST_TOAST;
+		bool toastOnly = mode == BTREMU_RENDER_POST_TOAST;
 		int drawn = toastOnly ? RendererPostUiCompositor.toastHeight() : RendererMenuRaster.height(state);  // the texture's top rows: a longer menu grows downward
 		unsigned long long contentKey = RendererMenuRaster.contentKey(state, toastOnly, now);  // what the raster draws from, hashed in place of its 700 KB of pixels
-		if (!RendererPostUiCompositor.current(gl, resources, SEMU_RENDER_MENU_WIDTH, drawn, contentKey)) {
+		if (!RendererPostUiCompositor.current(gl, resources, BTREMU_RENDER_MENU_WIDTH, drawn, contentKey)) {
 			if (toastOnly ? !RendererMenuRaster.renderToast(state) : !RendererMenuRaster.render(state, now)) { return false; }
-			if (!RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, SEMU_RENDER_MENU_WIDTH, drawn, contentKey)) { return false; }
+			if (!RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, BTREMU_RENDER_MENU_WIDTH, drawn, contentKey)) { return false; }
 		}
 		int width = 0;
 		int height = 0;
@@ -203,7 +203,7 @@ class RendererPostUiCompositor {
 		return true;
 	}
 
-	class bool drawCursor(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererCursorState* cursor) {  // last, so it sits above the bezel, the menu and the toast
+	class bool drawCursor(struct RendererGlApi* gl, struct RendererGlResources* resources, struct BtrEmuRenderFrameGl* frame, struct RendererCursorState* cursor) {  // last, so it sits above the bezel, the menu and the toast
 		if (cursor == null) { return true; }
 		gl->active_texture((unsigned int)(RGL_TEXTURE0 + 3));
 		gl->bind_sampler(3, 0);
@@ -212,7 +212,7 @@ class RendererPostUiCompositor {
 			RendererResources.configureTexture(gl, resources->cursor_texture, RGL_NEAREST);
 			RendererResources.normalizeUnpack(gl);
 			RendererGlErrors.clear(gl);
-			gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, SEMU_RENDER_CURSOR_WIDTH, SEMU_RENDER_CURSOR_HEIGHT, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, cursor->pixels);
+			gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, BTREMU_RENDER_CURSOR_WIDTH, BTREMU_RENDER_CURSOR_HEIGHT, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, cursor->pixels);
 			if (!RendererGlErrors.none(gl)) { return false; }
 			resources->cursor_uploaded = 1;
 		} else {
@@ -228,7 +228,7 @@ class RendererPostUiCompositor {
 class RendererFinalEvidence {
 	class void retry(struct RendererPostUiState* state, int outcome) {  // a failed capture, tried again next frame until the attempts run out
 		state->capture_outcome = outcome;
-		if (state->capture_attempts >= SEMU_RENDER_MAX_CAPTURE_ATTEMPTS) {
+		if (state->capture_attempts >= BTREMU_RENDER_MAX_CAPTURE_ATTEMPTS) {
 			state->capture_exhausted = 1;
 			state->screenshot_requested = 0;
 		}
@@ -236,38 +236,38 @@ class RendererFinalEvidence {
 
 	class bool finish(struct RendererPostUiState* state, unsigned long long* hash, int* nonblank) {  // the capture's result, a few frames after its copy was queued
 		state->capture_attempts = state->capture_attempts + 1;
-		if (semu_evidence_read_ok() == 0) {
-			RendererFinalEvidence.retry(state, SEMU_RENDER_CAPTURE_READBACK_FAILED);
+		if (btremu_evidence_read_ok() == 0) {
+			RendererFinalEvidence.retry(state, BTREMU_RENDER_CAPTURE_READBACK_FAILED);
 			return false;
 		}
-		*hash = (unsigned long long)semu_evidence_hash();
-		*nonblank = (int)semu_evidence_nonblank();
+		*hash = (unsigned long long)btremu_evidence_hash();
+		*nonblank = (int)btremu_evidence_nonblank();
 		if (*nonblank == 0) {
-			RendererFinalEvidence.retry(state, SEMU_RENDER_CAPTURE_BLANK);
+			RendererFinalEvidence.retry(state, BTREMU_RENDER_CAPTURE_BLANK);
 			return false;
 		}
-		if (semu_evidence_written() == 0) {
-			RendererFinalEvidence.retry(state, SEMU_RENDER_CAPTURE_WRITE_FAILED);
+		if (btremu_evidence_written() == 0) {
+			RendererFinalEvidence.retry(state, BTREMU_RENDER_CAPTURE_WRITE_FAILED);
 			return false;
 		}
-		state->capture_outcome = SEMU_RENDER_CAPTURE_WRITTEN;
+		state->capture_outcome = BTREMU_RENDER_CAPTURE_WRITTEN;
 		state->capture_count = state->capture_count + 1;
-		state->capture_frame_id = (unsigned long long)semu_evidence_frame();
+		state->capture_frame_id = (unsigned long long)btremu_evidence_frame();
 		state->screenshot_requested = 0;
-		if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: capture of frame %llu written off the render thread in %.1f ms\n", state->capture_frame_id, (double)semu_evidence_milliseconds()); }
+		if (getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: capture of frame %llu written off the render thread in %.1f ms\n", state->capture_frame_id, (double)btremu_evidence_milliseconds()); }
 		return true;
 	}
 
-	class bool capture(struct RendererGlApi* gl, struct SemuRenderFrameGl* frame, struct RendererPostUiState* state, struct RendererCompositionGeometry* geometry, unsigned long long* hash, int* nonblank) {  // queues the copy; the hash, check and file come frames later, off this thread
+	class bool capture(struct RendererGlApi* gl, struct BtrEmuRenderFrameGl* frame, struct RendererPostUiState* state, struct RendererCompositionGeometry* geometry, unsigned long long* hash, int* nonblank) {  // queues the copy; the hash, check and file come frames later, off this thread
 		if (gl == null || frame == null || state == null || geometry == null || hash == null || nonblank == null) {
 			return false;
 		}
 		*hash = 0ULL;
 		*nonblank = -1;
-		state->capture_outcome = SEMU_RENDER_CAPTURE_NONE;
+		state->capture_outcome = BTREMU_RENDER_CAPTURE_NONE;
 		void* loader = null;
 		memcpy(&loader, &frame->get_proc, sizeof(loader));
-		int polled = (int)semu_evidence_poll(loader, frame->context_generation);
+		int polled = (int)btremu_evidence_poll(loader, frame->context_generation);
 		if (polled == 2) { return RendererFinalEvidence.finish(state, hash, nonblank); }
 		if (polled == 1 || !RendererEvidencePolicy.due(state, frame)) { return true; }
 		if (frame->framebuffer_width > 16384 || frame->framebuffer_height > 16384) {
@@ -284,10 +284,10 @@ class RendererFinalEvidence {
 			lanes[laneIndex * 4 + 3] = geometry->lanes[laneIndex].output_height;
 		}
 		char path[8192];
-		if (!RendererStatePaths.path(path, sizeof(path), "semu-render-final.ppm")) { path[0] = 0; }
-		if ((int)semu_evidence_issue(loader, frame->context_generation, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height, frame->frame_id, lanes, laneCount, path) == 0) {
+		if (!RendererStatePaths.path(path, sizeof(path), "btremu-render-final.ppm")) { path[0] = 0; }
+		if ((int)btremu_evidence_issue(loader, frame->context_generation, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height, frame->frame_id, lanes, laneCount, path) == 0) {
 			state->capture_attempts = state->capture_attempts + 1;
-			RendererFinalEvidence.retry(state, SEMU_RENDER_CAPTURE_READBACK_FAILED);
+			RendererFinalEvidence.retry(state, BTREMU_RENDER_CAPTURE_READBACK_FAILED);
 			return false;
 		}
 		return true;
@@ -295,7 +295,7 @@ class RendererFinalEvidence {
 }
 
 class RendererPostUiPhase {
-	class bool prepare(struct RendererPostUiState* state, struct SemuRenderFrameGl* frame, int* consumed) {
+	class bool prepare(struct RendererPostUiState* state, struct BtrEmuRenderFrameGl* frame, int* consumed) {
 		if (state == null || frame == null || consumed == null) { return false; }
 		RendererMenuModel.initialize(state);
 		*consumed = 0;
@@ -303,13 +303,13 @@ class RendererPostUiPhase {
 		// alternate ordinary frames stay off the filesystem and an open menu remains immediate.
 		if (RendererActionConsumer.live() || RendererFrameSchedule.due(frame->frame_id, state->next_action_frame, state->visible)) {
 			*consumed = RendererActionConsumer.consume(state);
-			state->next_action_frame = RendererFrameSchedule.after(frame->frame_id, (unsigned long long)SEMU_RENDER_ACTION_POLL_INTERVAL);
+			state->next_action_frame = RendererFrameSchedule.after(frame->frame_id, (unsigned long long)BTREMU_RENDER_ACTION_POLL_INTERVAL);
 		}
-		state->capture_outcome = SEMU_RENDER_CAPTURE_NONE;
+		state->capture_outcome = BTREMU_RENDER_CAPTURE_NONE;
 		return RendererEvidencePolicy.needsGl(state, frame);
 	}
 
-	class bool apply(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererPostUiState* state, struct RendererCompositionGeometry* geometry, struct RendererCursorState* cursor, unsigned long long* hash, int* nonblank) {  // CURSOR: null while the crosshair is hidden
+	class bool apply(struct RendererGlApi* gl, struct RendererGlResources* resources, struct BtrEmuRenderFrameGl* frame, struct RendererPostUiState* state, struct RendererCompositionGeometry* geometry, struct RendererCursorState* cursor, unsigned long long* hash, int* nonblank) {  // CURSOR: null while the crosshair is hidden
 		if (!RendererPostUiCompositor.draw(gl, resources, frame, state)) {
 			return false;
 		}

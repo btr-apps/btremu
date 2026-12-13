@@ -56,17 +56,17 @@ class ModsSpecLaunch {
 			for emulatorId in emulators {
 				JSONValue platform = fixture.emulatorOf(emulatorId).platform(platforms.get(which));
 				if (platform == null || !platform.isObject()) { continue; }
-				JSONValue mods = SemuJson.get(platform, "state.mods");
-				contract.expect(mods.isObject() && SemuJson.get(mods, "kinds").isArray() && !SemuJson.textAt(mods, "doc").isEmpty(), emulatorId + " " + platforms.get(which) + " declares its mod kinds and says where its library is, or why it has none");
-				JSONValue kinds = SemuJson.get(mods, "kinds");
-				for (int index = 0; kinds.isArray() && index < kinds.length; index++) { found.push(emulatorId + ":" + SemuJson.textAt(kinds.at(index), "library") + ">" + SemuJson.textAt(kinds.at(index), "target")); }
+				JSONValue mods = BtrEmuJson.get(platform, "state.mods");
+				contract.expect(mods.isObject() && BtrEmuJson.get(mods, "kinds").isArray() && !BtrEmuJson.textAt(mods, "doc").isEmpty(), emulatorId + " " + platforms.get(which) + " declares its mod kinds and says where its library is, or why it has none");
+				JSONValue kinds = BtrEmuJson.get(mods, "kinds");
+				for (int index = 0; kinds.isArray() && index < kinds.length; index++) { found.push(emulatorId + ":" + BtrEmuJson.textAt(kinds.at(index), "library") + ">" + BtrEmuJson.textAt(kinds.at(index), "target")); }
 			}
 			contract.expect(found.join(" ") == wanted.get(which), platforms.get(which) + ": each emulator's kinds link into its own state: " + found.join(" "));
 		}
 	}
 
-	class string rendered(StandaloneSpecBed bed, SemuEmulator emulator, string file) {  // one profile file as the next launch would write it
-		for written in SemuProfiles.render(bed.fixture.model, bed.fixture.plan, emulator, SemuDiagnostics()) { if (written.path.endsWith(file)) { return written.content; } }
+	class string rendered(StandaloneSpecBed bed, BtrEmuEmulator emulator, string file) {  // one profile file as the next launch would write it
+		for written in BtrEmuProfiles.render(bed.fixture.model, bed.fixture.plan, emulator, BtrEmuDiagnostics()) { if (written.path.endsWith(file)) { return written.content; } }
 		return "";
 	}
 
@@ -75,13 +75,13 @@ class ModsSpecLaunch {
 		for row in cases {
 			Vector<string> field = Strings.split(row, "|");
 			StandaloneSpecBed bed = StandaloneSpecBed();
-			SemuEmulator emulator = bed.fixture.emulatorOf(field.get(0));
+			BtrEmuEmulator emulator = bed.fixture.emulatorOf(field.get(0));
 			contract.contains(ModsSpecLaunch.rendered(bed, emulator, field.get(4)), "\n" + field.get(5) + field.get(7) + "\n", field.get(0) + " keeps its texture switch off with no pack");
 			ModsSpecTree.write(PathTools.join(bed.fixture.plan.path("mods"), field.get(0) + "/textures/" + field.get(2) + "/" + field.get(3)), "pack");
 			bed.fixture.plan.tokens.put("state_root", bed.stateRoot(field.get(0)));
-			SemuModInstallReport report = SemuModInstaller.install(bed.fixture.plan, emulator, bed.fixture.systemOf(field.get(1)));
-			string target = SemuModKind.declared(bed.fixture.plan, emulator).get(0).target;
-			contract.expect(SemuPaths.linkDestination(PathTools.join(target, field.get(2))) == PathTools.join(bed.fixture.plan.path("mods"), field.get(0) + "/textures/" + field.get(2)), field.get(0) + " links the game's pack folder into its state: " + report.lines.join("; "));
+			BtrEmuModInstallReport report = BtrEmuModInstaller.install(bed.fixture.plan, emulator, bed.fixture.systemOf(field.get(1)));
+			string target = BtrEmuModKind.declared(bed.fixture.plan, emulator).get(0).target;
+			contract.expect(BtrEmuPaths.linkDestination(PathTools.join(target, field.get(2))) == PathTools.join(bed.fixture.plan.path("mods"), field.get(0) + "/textures/" + field.get(2)), field.get(0) + " links the game's pack folder into its state: " + report.lines.join("; "));
 			contract.contains(ModsSpecLaunch.rendered(bed, emulator, field.get(4)), "\n" + field.get(5) + field.get(6) + "\n", field.get(0) + " turns its texture switch on while a pack is installed");
 		}
 	}
@@ -93,12 +93,12 @@ class ModsSpecLaunch {
 		string mods = bed.fixture.plan.path("mods");
 		ModsSpecOwner.library(mods);
 		string before = ModsSpecTree.snapshot(mods);
-		SemuLaunchPlan launch = bed.launch("azahar", "n3ds", "Zelda.3ds");
+		BtrEmuLaunchPlan launch = bed.launch("azahar", "n3ds", "Zelda.3ds");
 		string report = launch.mods.join("\n");
 		string load = PathTools.join(bed.stateRoot("azahar"), "data/azahar-emu/load");
 		contract.expect(launch.ok(), "the azahar launch goes ahead: " + launch.error);
-		for title in ["0004000000033600", "0004000000125500", "0004000000077700"] { contract.expect(SemuPaths.linkDestination(PathTools.join(load, "mods/" + title)) == PathTools.join(mods, "azahar/mods/" + title), "the LayeredFS mod " + title + " is linked into load/mods: " + report); }
-		contract.expect(SemuPaths.linkDestination(PathTools.join(load, "textures/0004000000033600")) == PathTools.join(mods, "azahar/textures/0004000000033600") && !FileSystem.exists(PathTools.join(load, "textures/00040000000AEB00")), "the texture pack is linked and the empty title folder is not");
+		for title in ["0004000000033600", "0004000000125500", "0004000000077700"] { contract.expect(BtrEmuPaths.linkDestination(PathTools.join(load, "mods/" + title)) == PathTools.join(mods, "azahar/mods/" + title), "the LayeredFS mod " + title + " is linked into load/mods: " + report); }
+		contract.expect(BtrEmuPaths.linkDestination(PathTools.join(load, "textures/0004000000033600")) == PathTools.join(mods, "azahar/textures/0004000000033600") && !FileSystem.exists(PathTools.join(load, "textures/00040000000AEB00")), "the texture pack is linked and the empty title folder is not");
 		for title in ["0004000000044400", "0004000000055500", "0004000000066600"] { contract.expect(!FileSystem.exists(PathTools.join(load, "mods/" + title)) && !FileSystem.isSymlink(PathTools.join(load, "mods/" + title)), "a mod Azahar would refuse is not linked: " + title); }
 		for reason in ["0004000000044400: code.ips does not start with PATCH", "0004000000055500: exheader.bin is 2047 bytes, not 2048", "0004000000066600: code.bps carries metadata", "00040000000AEB00: empty"] { contract.contains(report, reason, "the launch reports why"); }
 		contract.expect(JSONValue.parse(launch.json()).get("mods").isArray(), "the printed plan carries the mods lines");
@@ -106,7 +106,7 @@ class ModsSpecLaunch {
 		for line in ["[Utility]\n", "custom_textures=false\n", "custom_textures\\default=false\n", "preload_textures=false\n", "preload_textures\\default=false\n", "async_custom_loading=true\n", "async_custom_loading\\default=false\n", "dump_textures=false\n", "Shortcuts\\Main%20Window\\Toggle%20Custom%20Textures\\KeySeq=\n"] { contract.contains(global, line, "the global qt-config.ini keeps textures off for every game, lazy and never preloaded"); }
 		contract.lacks(global, "custom_textures=true", "custom textures are never on globally");
 		contract.lacks(global, "preload_textures=true", "packs are never preloaded");
-		int scale = SemuComposedScale.of(bed.fixture.plan, bed.fixture.systemOf("n3ds"), "azahar");
+		int scale = BtrEmuComposedScale.of(bed.fixture.plan, bed.fixture.systemOf("n3ds"), "azahar");
 		string title = ModsSpecLaunch.ini(bed, "config/azahar-emu/custom/0004000000033600.ini");
 		for line in ["[Renderer]\n", "resolution_factor\\use_global=false\n", f"resolution_factor={scale}\n", "[Utility]\n", "custom_textures\\use_global=false\n", "custom_textures=true\n", "preload_textures=false\n", "async_custom_loading=true\n"] { contract.contains(title, line, "the game with a pack switches textures on for itself, at the composed scale"); }
 		contract.expect(!FileSystem.exists(PathTools.join(bed.stateRoot("azahar"), "config/azahar-emu/custom/0004000000125500.ini")), "a game with only a LayeredFS mod gets no per-title texture settings");
@@ -120,50 +120,50 @@ class ModsSpecLaunch {
 		StandaloneSpecBed bed = StandaloneSpecBed();
 		string mods = bed.fixture.plan.path("mods");
 		ModsSpecOwner.updates(bed);
-		SemuLaunchPlan plain = bed.launch("ryujinx", "switch", "Zelda.nsp");
+		BtrEmuLaunchPlan plain = bed.launch("ryujinx", "switch", "Zelda.nsp");
 		string config = FileSystem.readText(PathTools.join(bed.stateRoot("ryujinx"), "config/Ryujinx/Config.json"));
 		ModsSpecOwner.library(mods);
 		string before = ModsSpecTree.snapshot(mods);
-		SemuLaunchPlan launch = bed.launch("ryujinx", "switch", "Zelda.nsp");
+		BtrEmuLaunchPlan launch = bed.launch("ryujinx", "switch", "Zelda.nsp");
 		string root = PathTools.join(bed.stateRoot("ryujinx"), "config/Ryujinx");
 		string title = PathTools.join(root, "mods/contents/0100f2c0115b6000");
 		contract.expect(plain.ok() && launch.ok(), "both ryujinx launches go ahead: " + launch.error);
-		contract.expect(FileSystem.isDir(title) && !FileSystem.isSymlink(title) && SemuPaths.linkDestination(PathTools.join(title, "!!!TOTK Optimizer")) == PathTools.join(mods, "ryujinx/contents/0100f2c0115b6000/!!!TOTK Optimizer"), "the TotK mod is linked inside a real title folder: " + launch.mods.join("\n"));
+		contract.expect(FileSystem.isDir(title) && !FileSystem.isSymlink(title) && BtrEmuPaths.linkDestination(PathTools.join(title, "!!!TOTK Optimizer")) == PathTools.join(mods, "ryujinx/contents/0100f2c0115b6000/!!!TOTK Optimizer"), "the TotK mod is linked inside a real title folder: " + launch.mods.join("\n"));
 		contract.expect(!FileSystem.exists(PathTools.join(root, "games/0100f2c0115b6000/mods.json")), "no mods.json is written: an unlisted mod is enabled");
 		contract.expect(FileSystem.readText(PathTools.join(root, "Config.json")) == config, "Config.json is byte-identical to a launch with an empty library");
 		contract.expect(ModsSpecTree.snapshot(mods) == before, "the library is unchanged");
 		string updates = PathTools.join(bed.roms, "switch/updates/");
-		JSONValue chosen = SemuJson.readFile(PathTools.join(root, "games/0100f2c0115b6000/updates.json"));
+		JSONValue chosen = BtrEmuJson.readFile(PathTools.join(root, "games/0100f2c0115b6000/updates.json"));
 		Vector<string> games = FileSystem.listDir(PathTools.join(root, "games"));
 		contract.expect(games.contains("0100f2c0115b6000") && !games.contains("0100F2C0115B6000") && games.contains("0100abcd12340000"), "the choice folders are the title ids in lower case, exactly as Ryujinx reads them on a case-sensitive card: " + games.join(" "));
 		string zelda = updates + "The Legend of Zelda Tears of the Kingdom ";
-		contract.expect(SemuJson.textAt(chosen, "selected") == zelda + "[0100F2C0115B6800][v393216].nsp", "TotK boots its highest update, v393216: " + chosen.stringify());
-		contract.expect(SemuJson.strings(chosen.get("paths")).join("|") == zelda + "[0100F2C0115B6800][v196608].nsp|" + zelda + "[0100F2C0115B6800][v393216].nsp", "both of its updates are listed, never its DLC: " + chosen.stringify());
-		contract.expect(SemuJson.textAt(SemuJson.readFile(PathTools.join(root, "games/0100abcd12340000/updates.json")), "selected") == updates + "Other [0100ABCD12340800][v65536].nsp", "another title gets its own choice file");
+		contract.expect(BtrEmuJson.textAt(chosen, "selected") == zelda + "[0100F2C0115B6800][v393216].nsp", "TotK boots its highest update, v393216: " + chosen.stringify());
+		contract.expect(BtrEmuJson.strings(chosen.get("paths")).join("|") == zelda + "[0100F2C0115B6800][v196608].nsp|" + zelda + "[0100F2C0115B6800][v393216].nsp", "both of its updates are listed, never its DLC: " + chosen.stringify());
+		contract.expect(BtrEmuJson.textAt(BtrEmuJson.readFile(PathTools.join(root, "games/0100abcd12340000/updates.json")), "selected") == updates + "Other [0100ABCD12340800][v65536].nsp", "another title gets its own choice file");
 		contract.expect(!FileSystem.exists(PathTools.join(root, "games/0100f2c0115b7000")) && !FileSystem.exists(PathTools.join(root, "games/0100f2c0115b7001")), "a DLC file is no update");
 		rename(zelda + "[0100F2C0115B6800][v393216].nsp", PathTools.join(bed.fixture.scratch, "v393216.nsp"));
 		bed.launch("ryujinx", "switch", "Zelda.nsp");
-		contract.expect(SemuJson.textAt(SemuJson.readFile(PathTools.join(root, "games/0100f2c0115b6000/updates.json")), "selected") == zelda + "[0100F2C0115B6800][v196608].nsp", "with v393216 gone the choice falls to v196608");
+		contract.expect(BtrEmuJson.textAt(BtrEmuJson.readFile(PathTools.join(root, "games/0100f2c0115b6000/updates.json")), "selected") == zelda + "[0100F2C0115B6800][v196608].nsp", "with v393216 gone the choice falls to v196608");
 		string saved = FileSystem.readText(PathTools.join(root, "games/0100f2c0115b6000/updates.json"));
 		bed.fixture.plan.tokens.put("roms", PathTools.join(bed.fixture.scratch, "unmounted"));
 		bed.fixture.plan.tokens.put("state_root", bed.stateRoot("ryujinx"));
-		SemuModInstaller.install(bed.fixture.plan, bed.fixture.emulatorOf("ryujinx"), bed.fixture.systemOf("switch"));  // a launch would stop at the missing ROM first
+		BtrEmuModInstaller.install(bed.fixture.plan, bed.fixture.emulatorOf("ryujinx"), bed.fixture.systemOf("switch"));  // a launch would stop at the missing ROM first
 		contract.expect(FileSystem.readText(PathTools.join(root, "games/0100f2c0115b6000/updates.json")) == saved, "ROMs that are not mounted change no choice file");
 		bed.fixture.plan.tokens.put("roms", bed.roms);
 		rename(zelda + "[0100F2C0115B6800][v196608].nsp", PathTools.join(bed.fixture.scratch, "v196608.nsp"));
 		bed.launch("ryujinx", "switch", "Zelda.nsp");
-		contract.expect(!FileSystem.exists(PathTools.join(root, "games/0100f2c0115b6000/updates.json")) && FileSystem.isFile(PathTools.join(root, "games/0100abcd12340000/updates.json")), "a title with no update left loses Semu's choice file, the other keeps its own");
+		contract.expect(!FileSystem.exists(PathTools.join(root, "games/0100f2c0115b6000/updates.json")) && FileSystem.isFile(PathTools.join(root, "games/0100abcd12340000/updates.json")), "a title with no update left loses BTREmu's choice file, the other keeps its own");
 	}
 
 	class void scale(Contract contract) {  // the composed scale on the Deck, from the same arithmetic the placement spec pins
 		Fixture deck = Fixture("steam-deck");
 		RenderEnvSpecAssets.packages(deck.plan.assetRoot, deck.plan.configRoot);  // the bezel layers exist, as in the bundle
-		contract.expect(SemuComposedScale.of(deck.plan, deck.systemOf("n3ds"), "azahar") == 2, "the 3DS top screen is composed at 2x on the Deck's 1280x800, so Azahar renders a pack at 2x");
-		contract.expect(SemuComposedScale.of(deck.plan, deck.systemOf("psp"), "ppsspp") == 2 && SemuComposedScale.of(deck.plan, deck.systemOf("gb"), "retroarch") == 5, "one screen in game placement takes the largest step the screen holds: the PSP at 2x, the Game Boy at 5x");
-		SemuPlan docked = Fixture.resolved(deck.model, "steam-deck", deck.plan.semuHome, deck.plan.assetRoot, "{\"visual\":{\"display\":{\"width\":1920,\"height\":1080}}}", SemuDiagnostics());
-		contract.expect(SemuComposedScale.of(docked, deck.systemOf("n3ds"), "azahar") == 3, "at 1920x1080 the 3DS top screen is 3x");
-		SemuPlan bare = Fixture.resolved(deck.model, "steam-deck", deck.plan.semuHome, deck.plan.assetRoot, "{\"visual\":{\"bezels\":false}}", SemuDiagnostics());
-		contract.expect(SemuComposedScale.of(bare, deck.systemOf("n3ds"), "azahar") == 1, "without the shell both screens stack at the largest whole step, 1x at 1280x800");
+		contract.expect(BtrEmuComposedScale.of(deck.plan, deck.systemOf("n3ds"), "azahar") == 2, "the 3DS top screen is composed at 2x on the Deck's 1280x800, so Azahar renders a pack at 2x");
+		contract.expect(BtrEmuComposedScale.of(deck.plan, deck.systemOf("psp"), "ppsspp") == 2 && BtrEmuComposedScale.of(deck.plan, deck.systemOf("gb"), "retroarch") == 5, "one screen in game placement takes the largest step the screen holds: the PSP at 2x, the Game Boy at 5x");
+		BtrEmuPlan docked = Fixture.resolved(deck.model, "steam-deck", deck.plan.btremuHome, deck.plan.assetRoot, "{\"visual\":{\"display\":{\"width\":1920,\"height\":1080}}}", BtrEmuDiagnostics());
+		contract.expect(BtrEmuComposedScale.of(docked, deck.systemOf("n3ds"), "azahar") == 3, "at 1920x1080 the 3DS top screen is 3x");
+		BtrEmuPlan bare = Fixture.resolved(deck.model, "steam-deck", deck.plan.btremuHome, deck.plan.assetRoot, "{\"visual\":{\"bezels\":false}}", BtrEmuDiagnostics());
+		contract.expect(BtrEmuComposedScale.of(bare, deck.systemOf("n3ds"), "azahar") == 1, "without the shell both screens stack at the largest whole step, 1x at 1280x800");
 	}
 
 	class void run(Contract contract) {

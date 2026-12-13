@@ -122,14 +122,14 @@ class RendererDualShell {
 
 	class bool scaled(struct RendererDualPicture* main, struct RendererDualPicture* second, int placement, float* shell, int areaWidth, int areaHeight, struct RendererDualPlan* plan) {  // the non-integer states: the whole shell as large as the display holds, or both screens (at the shell's spacing) as large as it holds, the shell round them; each screen fills its picture rectangle
 		float box[4] = {shell[0], shell[1], shell[0] + shell[2], shell[1] + shell[3]};  // left, top, right, bottom in canvas pixels
-		if (placement == SEMU_PLACEMENT_GAME_FRACTIONAL) {
+		if (placement == BTREMU_PLACEMENT_GAME_FRACTIONAL) {
 			box[0] = main->x < second->x ? main->x : second->x;
 			box[1] = main->y < second->y ? main->y : second->y;
 			box[2] = main->x + main->width > second->x + second->width ? main->x + main->width : second->x + second->width;
 			box[3] = main->y + main->height > second->y + second->height ? main->y + main->height : second->y + second->height;
 		}
 		if (box[2] <= box[0] || box[3] <= box[1]) { return false; }
-		float slack = placement == SEMU_PLACEMENT_GAME_FRACTIONAL ? 1.0f : 1.01f;  // the shell, as in integer bezel, may leave 1% of itself past the edges; the screens never
+		float slack = placement == BTREMU_PLACEMENT_GAME_FRACTIONAL ? 1.0f : 1.01f;  // the shell, as in integer bezel, may leave 1% of itself past the edges; the screens never
 		float across = (float)areaWidth * slack / (box[2] - box[0]);
 		float down = (float)areaHeight * slack / (box[3] - box[1]);
 		plan->gain = across < down ? across : down;
@@ -146,7 +146,7 @@ class RendererDualShell {
 		plan->bezel_step = RendererDualShell.bezelStep(main, shell, areaWidth, areaHeight);
 		if (plan->bezel_step < 1) { return false; }
 		plan->main_step = plan->bezel_step;
-		int larger = placement == SEMU_PLACEMENT_GAME ? RendererDualShell.screenStep(main, second, areaWidth, areaHeight) : 0;  // game; bezel keeps the whole shell
+		int larger = placement == BTREMU_PLACEMENT_GAME ? RendererDualShell.screenStep(main, second, areaWidth, areaHeight) : 0;  // game; bezel keeps the whole shell
 		bool screen = larger > plan->bezel_step;
 		if (screen) { plan->main_step = larger; }
 		plan->gain = RendererDualShell.gain(main, plan->main_step);

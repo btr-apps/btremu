@@ -8,8 +8,8 @@
 import ./variant_keys.btrc;
 import ./action_abi.btrc;
 
-int SEMU_RENDER_OVERLAY_CAPACITY = 256;  // a section holds at most 36 keys today
-int SEMU_RENDER_LABEL_WIDTH = 32;  // one label and its terminator
+int BTREMU_RENDER_OVERLAY_CAPACITY = 256;  // a section holds at most 36 keys today
+int BTREMU_RENDER_LABEL_WIDTH = 32;  // one label and its terminator
 
 struct RendererVariantOverlay {  // one section: names and values point into text, which the overlay owns
 	int count;
@@ -43,9 +43,9 @@ struct RendererVariantCatalog {  // the header: what each kind offers, in the su
 	char scale_labels[10 * 32];
 };
 
-class RendererStatePaths {  // $SEMU_RENDER_STATE_DIR: the journal, the variants file and the evidence live there
+class RendererStatePaths {  // $BTREMU_RENDER_STATE_DIR: the journal, the variants file and the evidence live there
 	class char* root() {
-		char* root = getenv("SEMU_RENDER_STATE_DIR");
+		char* root = getenv("BTREMU_RENDER_STATE_DIR");
 		return root == null || root[0] == 0 ? null : root;
 	}
 
@@ -97,18 +97,18 @@ class RendererVariantFile {
 		int column = 0;
 		for (int index = 0; value != null && value[index] != 0 && value[index] != '\n' && count < RendererVariantKeys.choiceCapacity(); index++) {
 			if (value[index] == '|') {
-				output[count * SEMU_RENDER_LABEL_WIDTH + column] = 0;
-				if (ids && strcmp(output + count * SEMU_RENDER_LABEL_WIDTH, "none") == 0) { *noneIndex = count; }
+				output[count * BTREMU_RENDER_LABEL_WIDTH + column] = 0;
+				if (ids && strcmp(output + count * BTREMU_RENDER_LABEL_WIDTH, "none") == 0) { *noneIndex = count; }
 				count++;
 				column = 0;
-			} else if (column < SEMU_RENDER_LABEL_WIDTH - 1) {
-				output[count * SEMU_RENDER_LABEL_WIDTH + column] = value[index];
+			} else if (column < BTREMU_RENDER_LABEL_WIDTH - 1) {
+				output[count * BTREMU_RENDER_LABEL_WIDTH + column] = value[index];
 				column++;
 			}
 		}
 		if (column > 0 && count < RendererVariantKeys.choiceCapacity()) {
-			output[count * SEMU_RENDER_LABEL_WIDTH + column] = 0;
-			if (ids && strcmp(output + count * SEMU_RENDER_LABEL_WIDTH, "none") == 0) { *noneIndex = count; }
+			output[count * BTREMU_RENDER_LABEL_WIDTH + column] = 0;
+			if (ids && strcmp(output + count * BTREMU_RENDER_LABEL_WIDTH, "none") == 0) { *noneIndex = count; }
 			count++;
 		}
 		return count;
@@ -150,36 +150,36 @@ class RendererVariantFile {
 
 	class char* choiceLabel(struct RendererVariantCatalog* catalog, int action, int index) {  // a select record's label: its kind's list, "" when unknown
 		if (catalog == null || catalog->loaded == 0 || index < 0) { return ""; }
-		if (action == SemuActions.placementSelect()) { return index < catalog->placement_count ? catalog->placement_labels + index * SEMU_RENDER_LABEL_WIDTH : ""; }
-		if (action == SemuActions.outputSelect()) { return index < catalog->output_count ? catalog->output_labels + index * SEMU_RENDER_LABEL_WIDTH : ""; }
-		if (action == SemuActions.scaleSelect()) { return index < catalog->scale_count ? catalog->scale_labels + index * SEMU_RENDER_LABEL_WIDTH : ""; }
-		return RendererVariantFile.label(catalog, action == SemuActions.bezelSelect(), index);
+		if (action == BtrEmuActions.placementSelect()) { return index < catalog->placement_count ? catalog->placement_labels + index * BTREMU_RENDER_LABEL_WIDTH : ""; }
+		if (action == BtrEmuActions.outputSelect()) { return index < catalog->output_count ? catalog->output_labels + index * BTREMU_RENDER_LABEL_WIDTH : ""; }
+		if (action == BtrEmuActions.scaleSelect()) { return index < catalog->scale_count ? catalog->scale_labels + index * BTREMU_RENDER_LABEL_WIDTH : ""; }
+		return RendererVariantFile.label(catalog, action == BtrEmuActions.bezelSelect(), index);
 	}
 
 	class int scaleFactor(struct RendererVariantCatalog* catalog, int index) {  // 2 for "2x"; 0 when unknown
 		if (catalog == null || catalog->loaded == 0 || index < 0 || index >= catalog->scale_count) { return 0; }
-		int factor = atoi(catalog->scale_ids + index * SEMU_RENDER_LABEL_WIDTH);
+		int factor = atoi(catalog->scale_ids + index * BTREMU_RENDER_LABEL_WIDTH);
 		return factor >= 1 && factor <= 8 ? factor : 0;
 	}
 
 	class char* placementId(struct RendererVariantCatalog* catalog, int index) {  // bezel, game or fit; "" when unknown
 		if (catalog == null || catalog->loaded == 0 || index < 0 || index >= catalog->placement_count) { return ""; }
-		return catalog->placement_ids + index * SEMU_RENDER_LABEL_WIDTH;
+		return catalog->placement_ids + index * BTREMU_RENDER_LABEL_WIDTH;
 	}
 
 	class int count(struct RendererVariantCatalog* catalog, int action) {  // how many choices a select's kind offers
 		if (catalog == null || catalog->loaded == 0) { return 0; }
-		if (action == SemuActions.bezelSelect()) { return catalog->bezel_count; }
-		if (action == SemuActions.shaderSelect()) { return catalog->shader_count; }
-		if (action == SemuActions.placementSelect()) { return catalog->placement_count; }
-		if (action == SemuActions.scaleSelect()) { return catalog->scale_count; }
-		return action == SemuActions.outputSelect() ? catalog->output_count : 0;
+		if (action == BtrEmuActions.bezelSelect()) { return catalog->bezel_count; }
+		if (action == BtrEmuActions.shaderSelect()) { return catalog->shader_count; }
+		if (action == BtrEmuActions.placementSelect()) { return catalog->placement_count; }
+		if (action == BtrEmuActions.scaleSelect()) { return catalog->scale_count; }
+		return action == BtrEmuActions.outputSelect() ? catalog->output_count : 0;
 	}
 
 	class char* label(struct RendererVariantCatalog* catalog, bool bezel, int index) {  // the toast-safe label, "" when unknown
 		if (catalog == null || catalog->loaded == 0 || index < 0) { return ""; }
-		if (bezel) { return index < catalog->bezel_count ? catalog->bezel_labels + index * SEMU_RENDER_LABEL_WIDTH : ""; }
-		return index < catalog->shader_count ? catalog->shader_labels + index * SEMU_RENDER_LABEL_WIDTH : "";
+		if (bezel) { return index < catalog->bezel_count ? catalog->bezel_labels + index * BTREMU_RENDER_LABEL_WIDTH : ""; }
+		return index < catalog->shader_count ? catalog->shader_labels + index * BTREMU_RENDER_LABEL_WIDTH : "";
 	}
 
 	class bool section(char* path, int bezel, int shader, struct RendererVariantOverlay* overlay) {  // the [bezel,shader] block, split in place
@@ -208,7 +208,7 @@ class RendererVariantFile {
 		overlay->bezel = bezel;
 		overlay->shader = shader;
 		char* line = overlay->text;
-		while (*line != 0 && overlay->count < SEMU_RENDER_OVERLAY_CAPACITY) {
+		while (*line != 0 && overlay->count < BTREMU_RENDER_OVERLAY_CAPACITY) {
 			char* next = strchr(line, (int)'\n');
 			if (next != null) { *next = 0; }
 			char* equals = strchr(line, (int)'=');

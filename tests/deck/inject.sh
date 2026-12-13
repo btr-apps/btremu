@@ -4,12 +4,12 @@
 # which hands them to gamescope through libei (LIBEI_SOCKET in Xwayland's environment, seen on the
 # Deck), and gamescope gives them to the focused game. This script does the same with xdotool from
 # the second Xwayland of the case's private headless gamescope (--xwayland-count 2), on the clock
-# the virtual pad follows: token I fires FIRST + I*GAP seconds after SEMU_INJECT_START_MS (epoch
+# the virtual pad follows: token I fires FIRST + I*GAP seconds after BTREMU_INJECT_START_MS (epoch
 # milliseconds, taken when the pad started); a pad token is a pause here, as an X token is for the pad.
 #
 # It never types into a display it has not proven private. Its displays are the Xwaylands in its
 # own mount namespace (the case's bubblewrap) whose environment carries this case's
-# SEMU_INJECT_START_MS. wlroots double-forks Xwayland, so the process is a child of systemd --user,
+# BTREMU_INJECT_START_MS. wlroots double-forks Xwayland, so the process is a child of systemd --user,
 # never of gamescope (Game Mode's :0 and :1 have that parent on the Deck). Then the display rule
 # (--choose): exactly two, the game's DISPLAY one of them, both numbered 2 or higher (Game Mode's
 # own are :0 and :1), both sockets present in /tmp/.X11-unix, which must be a tmpfs mounted in this
@@ -23,17 +23,17 @@
 #
 # key:CHORD types CHORD (xdotool key --delay 80: the key is held about 40 ms), its key names mapped to the
 # X keysyms xdotool needs (ctrl+down types ctrl+Down: a name in the wrong case is ignored); key:A,B types A, then B
-# a second later, so a second press lands inside Semu's 3 s confirm window (Reset, Aspect). move:FX,FY moves the
+# a second later, so a second press lands inside BTREmu's 3 s confirm window (Reset, Aspect). move:FX,FY moves the
 # pointer to the fractions FX,FY of the touch screen as drawn now: parked at the top left, then moved
 # relatively, as Steam's trackpad mouse moves it. tap:FX,FY moves the same way, then clicks for
-# 0.15 s. The touch screen is surfaceN_content of the newest receipt in SEMU_INJECT_EVIDENCE from
-# byte SEMU_INJECT_EVIDENCE_FROM on (this launch's receipts, a bezel switch's included), N the
-# emulator's SEMU_RENDER_TOUCH_SURFACE_INDEX (on Wii, with no touch screen, the IR's
-# SEMU_RENDER_POINTER_SURFACE_INDEX); the rectangle counts framebuffer pixels from the bottom
-# left, and the framebuffer is taken to be the game's window. An emulator Semu does not compose
-# (standalone melonDS: no process of the case carries SEMU_RENDER_STATE_DIR) has no receipt, so its
-# fractions are of the whole screen, SEMU_INJECT_SCREEN (WxH, input-check.sh's gamescope size), the
-# note's surface "screen"; without it the token is skipped as before. SEMU_INJECT_ON=game types into the
+# 0.15 s. The touch screen is surfaceN_content of the newest receipt in BTREMU_INJECT_EVIDENCE from
+# byte BTREMU_INJECT_EVIDENCE_FROM on (this launch's receipts, a bezel switch's included), N the
+# emulator's BTREMU_RENDER_TOUCH_SURFACE_INDEX (on Wii, with no touch screen, the IR's
+# BTREMU_RENDER_POINTER_SURFACE_INDEX); the rectangle counts framebuffer pixels from the bottom
+# left, and the framebuffer is taken to be the game's window. An emulator BTREmu does not compose
+# (standalone melonDS: no process of the case carries BTREMU_RENDER_STATE_DIR) has no receipt, so its
+# fractions are of the whole screen, BTREMU_INJECT_SCREEN (WxH, input-check.sh's gamescope size), the
+# note's surface "screen"; without it the token is skipped as before. BTREMU_INJECT_ON=game types into the
 # game's own display instead, under the same rule. The rectangle is read a second before a move
 # or tap is due (the emulator found with one grep over every process's environment), so the
 # pointer moves on time; each note names the token's step and when it moved, pressed and released
@@ -44,7 +44,7 @@ fraction() {  # FX,FY: prints "FX FY" when both are numbers from 0 to 1
   printf '%s\n' "$1" | awk -F, 'NF == 2 && $1 ~ /^(0|1|0?\.[0-9]+|1\.0+)$/ && $2 ~ /^(0|1|0?\.[0-9]+|1\.0+)$/ { print $1, $2; found = 1 } END { exit !found }'
 }
 
-keysyms() {  # CHORD: Semu's lowercase key names (input.json, the cases) as the X keysyms xdotool needs, which are case-sensitive
+keysyms() {  # CHORD: BTREmu's lowercase key names (input.json, the cases) as the X keysyms xdotool needs, which are case-sensitive
   local word mapped result="" IFS=+
   for word in $1; do
     case "$word" in
@@ -116,7 +116,7 @@ choose() {  # MOUNTINFO SOCKETS GAME DISPLAY...: prints the display to type into
   done
   [ "$found" = yes ] || { echo "refused: the game's display ${game:-(none)} is not one of $*"; return 1; }
   [ -n "$other" ] || { echo "refused: both displays are the game's ($*)"; return 1; }
-  if [ "${SEMU_INJECT_ON:-other}" = game ]; then echo "$game"; else echo "$other"; fi
+  if [ "${BTREMU_INJECT_ON:-other}" = game ]; then echo "$game"; else echo "$other"; fi
 }
 
 case "${1:-}" in
@@ -126,22 +126,22 @@ esac
 [ "$#" -ge 2 ] || { echo "usage: inject.sh FIRST GAP TOKEN... | --plan FIRST GAP TOKEN... | --choose MOUNTINFO SOCKETS GAME DISPLAY..." >&2; exit 64; }
 first="$1"; gap="$2"; shift 2
 plan "$first" "$gap" "$@" > /dev/null || exit $?  # a malformed case sends nothing
-start_ms="${SEMU_INJECT_START_MS:-}"
-case "$start_ms" in ''|*[!0-9]*) echo "inject: refused: SEMU_INJECT_START_MS is not set; nothing sent"; exit 64 ;; esac
+start_ms="${BTREMU_INJECT_START_MS:-}"
+case "$start_ms" in ''|*[!0-9]*) echo "inject: refused: BTREMU_INJECT_START_MS is not set; nothing sent"; exit 64 ;; esac
 own() {  # PID: is this process in this case (this mount namespace, this case's clock)?
   [ "/proc/$1/ns/mnt" -ef /proc/self/ns/mnt ] || return 1  # the same namespace inode, without a fork per process
-  { tr '\0' '\n' < "/proc/$1/environ"; } 2>/dev/null | grep -q -x "SEMU_INJECT_START_MS=$start_ms"
+  { tr '\0' '\n' < "/proc/$1/environ"; } 2>/dev/null | grep -q -x "BTREMU_INJECT_START_MS=$start_ms"
 }
 
-emulator_environ() {  # the environ file of this case's emulator. It runs inside Semu's own bubblewrap, a nested mount
-  # namespace, so only the inherited SEMU_INJECT_START_MS tells it belongs to this case: one grep over every process's
+emulator_environ() {  # the environ file of this case's emulator. It runs inside BTREmu's own bubblewrap, a nested mount
+  # namespace, so only the inherited BTREMU_INJECT_START_MS tells it belongs to this case: one grep over every process's
   # environment finds the few that carry it (a fork per process took a second on the Deck), and the emulator is the one
-  # Semu gave a render state directory
+  # BTREmu gave a render state directory
   local carriers
-  carriers="$(grep -l -z -x "SEMU_INJECT_START_MS=$start_ms" /proc/[0-9]*/environ 2>/dev/null)"
+  carriers="$(grep -l -z -x "BTREMU_INJECT_START_MS=$start_ms" /proc/[0-9]*/environ 2>/dev/null)"
   [ -n "$carriers" ] || return 1
   printf '%s\n' "$carriers" | while IFS= read -r file; do
-    grep -q -z '^SEMU_RENDER_STATE_DIR=' "$file" 2>/dev/null && { echo "$file"; break; }
+    grep -q -z '^BTREMU_RENDER_STATE_DIR=' "$file" 2>/dev/null && { echo "$file"; break; }
   done
 }
 
@@ -163,18 +163,18 @@ touch_rect() {  # prints "LEFT TOP WIDTH HEIGHT FRAME_W FRAME_H SURFACE" for the
   local file environment="" index state line
   file="$(emulator_environ)"
   [ -n "$file" ] && environment="$({ tr '\0' '\n' < "$file"; } 2>/dev/null)"
-  if [ -z "$environment" ]; then  # no emulator of this case carries a render state: one Semu does not compose (standalone melonDS), so the fractions are of the whole screen
-    case "${SEMU_INJECT_SCREEN:-}" in
-      [0-9]*x[0-9]*) echo "0 0 ${SEMU_INJECT_SCREEN%x*} ${SEMU_INJECT_SCREEN#*x} ${SEMU_INJECT_SCREEN%x*} ${SEMU_INJECT_SCREEN#*x} screen"; return 0 ;;
+  if [ -z "$environment" ]; then  # no emulator of this case carries a render state: one BTREmu does not compose (standalone melonDS), so the fractions are of the whole screen
+    case "${BTREMU_INJECT_SCREEN:-}" in
+      [0-9]*x[0-9]*) echo "0 0 ${BTREMU_INJECT_SCREEN%x*} ${BTREMU_INJECT_SCREEN#*x} ${BTREMU_INJECT_SCREEN%x*} ${BTREMU_INJECT_SCREEN#*x} screen"; return 0 ;;
     esac
     echo "no emulator of this case is running"; return 1
   fi
-  index="$(printf '%s\n' "$environment" | sed -n 's/^SEMU_RENDER_TOUCH_SURFACE_INDEX=//p')"
-  [ -n "$index" ] || index="$(printf '%s\n' "$environment" | sed -n 's/^SEMU_RENDER_POINTER_SURFACE_INDEX=//p')"  # Wii: the screen the IR aims at
-  state="$(printf '%s\n' "$environment" | sed -n 's/^SEMU_RENDER_STATE_DIR=//p')"
-  [ -n "$index" ] || { echo "the emulator has no touch or pointer surface (no SEMU_RENDER_TOUCH_SURFACE_INDEX or SEMU_RENDER_POINTER_SURFACE_INDEX)"; return 1; }
-  [ "$state/semu-render-evidence.log" = "${SEMU_INJECT_EVIDENCE:-}" ] || { echo "the emulator writes $state/semu-render-evidence.log, not ${SEMU_INJECT_EVIDENCE:-(none)}"; return 1; }
-  line="$(tail -c +"${SEMU_INJECT_EVIDENCE_FROM:-1}" "$SEMU_INJECT_EVIDENCE" 2>/dev/null | grep "surface${index}_content=" | tail -1)"
+  index="$(printf '%s\n' "$environment" | sed -n 's/^BTREMU_RENDER_TOUCH_SURFACE_INDEX=//p')"
+  [ -n "$index" ] || index="$(printf '%s\n' "$environment" | sed -n 's/^BTREMU_RENDER_POINTER_SURFACE_INDEX=//p')"  # Wii: the screen the IR aims at
+  state="$(printf '%s\n' "$environment" | sed -n 's/^BTREMU_RENDER_STATE_DIR=//p')"
+  [ -n "$index" ] || { echo "the emulator has no touch or pointer surface (no BTREMU_RENDER_TOUCH_SURFACE_INDEX or BTREMU_RENDER_POINTER_SURFACE_INDEX)"; return 1; }
+  [ "$state/btremu-render-evidence.log" = "${BTREMU_INJECT_EVIDENCE:-}" ] || { echo "the emulator writes $state/btremu-render-evidence.log, not ${BTREMU_INJECT_EVIDENCE:-(none)}"; return 1; }
+  line="$(tail -c +"${BTREMU_INJECT_EVIDENCE_FROM:-1}" "$BTREMU_INJECT_EVIDENCE" 2>/dev/null | grep "surface${index}_content=" | tail -1)"
   [ -n "$line" ] || { echo "no receipt of this launch draws surface $index yet"; return 1; }
   printf '%s\n' "$line" | awk -v key="surface${index}_content" -v surface="$index" '{
       for (field = 1; field <= NF; field++) { split($field, pair, "="); value[pair[1]] = pair[2] }

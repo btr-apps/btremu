@@ -2,9 +2,9 @@
 // 0 is the loader's pass-through (no library). The renderer's install check runs both cases.
 import Library.System.Terminal.Console;
 
-import ./semu_renderer_loader.btrc;
+import ./btremu_renderer_loader.btrc;
 
 int main() {
-	Console.log(f"{semu_render_game_gl(null)}");
+	Console.log(f"{btremu_render_game_gl(null)}");
 	return 0;
 }

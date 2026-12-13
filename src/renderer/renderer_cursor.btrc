@@ -1,4 +1,4 @@
-// The pointer cursor Semu draws over a touch screen system, without GL: Steam's trackpad mouse is
+// The pointer cursor BTREmu draws over a touch screen system, without GL: Steam's trackpad mouse is
 // relative, so the player aims with this crosshair. It follows the emulator's pointer sample in the
 // frame, shows on motion or a press (held ones too), and hides after three idle seconds. Thin white
 // arms with a black outline read on light and dark pictures; the centre is a clear gap, and the
@@ -8,10 +8,10 @@
 #include <string.h>
 import ./renderer_abi.btrc;
 
-int SEMU_RENDER_CURSOR_WIDTH = 15;
-int SEMU_RENDER_CURSOR_HEIGHT = 15;
-int SEMU_RENDER_CURSOR_HOTSPOT = 7;  // the centre cell, across and down: the clear gap's middle
-int SEMU_RENDER_CURSOR_IDLE_MS = 3000;
+int BTREMU_RENDER_CURSOR_WIDTH = 15;
+int BTREMU_RENDER_CURSOR_HEIGHT = 15;
+int BTREMU_RENDER_CURSOR_HOTSPOT = 7;  // the centre cell, across and down: the clear gap's middle
+int BTREMU_RENDER_CURSOR_IDLE_MS = 3000;
 
 struct RendererCursorState {
 	int known;  // a sample arrived; cleared whenever the emulator stops reporting one
@@ -33,10 +33,10 @@ class RendererCursor {
 	}
 
 	class void raster(unsigned char* pixels) {  // RGBA rows top first, as the menu texture is
-		for (int line = 0; line < SEMU_RENDER_CURSOR_HEIGHT; line++) {
+		for (int line = 0; line < BTREMU_RENDER_CURSOR_HEIGHT; line++) {
 			const char* text = RendererCursor.row(line);
-			for (int column = 0; column < SEMU_RENDER_CURSOR_WIDTH; column++) {
-				unsigned char* pixel = pixels + (line * SEMU_RENDER_CURSOR_WIDTH + column) * 4;
+			for (int column = 0; column < BTREMU_RENDER_CURSOR_WIDTH; column++) {
+				unsigned char* pixel = pixels + (line * BTREMU_RENDER_CURSOR_WIDTH + column) * 4;
 				unsigned char level = text[column] == 'W' ? (unsigned char)255 : (unsigned char)0;
 				pixel[0] = level;
 				pixel[1] = level;
@@ -46,7 +46,7 @@ class RendererCursor {
 		}
 	}
 
-	class bool update(struct RendererCursorState* state, struct SemuRenderCursorGl* cursor, long long now) {  // true while the crosshair should show
+	class bool update(struct RendererCursorState* state, struct BtrEmuRenderCursorGl* cursor, long long now) {  // true while the crosshair should show
 		if (state == null) { return false; }
 		if (cursor == null || cursor->visible == 0) {  // forget it all: a returning pointer must move to show
 			state->known = 0;
@@ -70,7 +70,7 @@ class RendererCursor {
 		return true;
 	}
 
-	class bool visible(struct RendererCursorState* state, long long now) { return state != null && state->known != 0 && state->active_ms > 0LL && now - state->active_ms < (long long)SEMU_RENDER_CURSOR_IDLE_MS; }
+	class bool visible(struct RendererCursorState* state, long long now) { return state != null && state->known != 0 && state->active_ms > 0LL && now - state->active_ms < (long long)BTREMU_RENDER_CURSOR_IDLE_MS; }
 
 	class int scale(int framebufferHeight) {  // one whole step per 400 rows: 30 pixels across at 800
 		int steps = framebufferHeight / 400;
@@ -78,13 +78,13 @@ class RendererCursor {
 		return steps > 8 ? 8 : steps;
 	}
 
-	class int hotspot(int scale) { return SEMU_RENDER_CURSOR_HOTSPOT * scale + scale / 2; }  // the centre cell's middle pixel at a scale
+	class int hotspot(int scale) { return BTREMU_RENDER_CURSOR_HOTSPOT * scale + scale / 2; }  // the centre cell's middle pixel at a scale
 
 	class void placement(struct RendererCursorState* state, int framebufferHeight, struct RendererPixelRect* rectangle) {  // GL rows from the bottom, the centre on the pointer
 		int scale = RendererCursor.scale(framebufferHeight);
 		int offset = RendererCursor.hotspot(scale);
-		rectangle->width = SEMU_RENDER_CURSOR_WIDTH * scale;
-		rectangle->height = SEMU_RENDER_CURSOR_HEIGHT * scale;
+		rectangle->width = BTREMU_RENDER_CURSOR_WIDTH * scale;
+		rectangle->height = BTREMU_RENDER_CURSOR_HEIGHT * scale;
 		rectangle->x = state->x - offset;
 		rectangle->y = framebufferHeight - (state->y - offset) - rectangle->height;
 	}

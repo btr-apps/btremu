@@ -3,7 +3,7 @@
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-approved=config/input/steam/icons/APPROVED.txt
+approved=resources/input/steam/icons/APPROVED.txt
 objects=$(mktemp)
 trap 'rm -f "$objects"' EXIT
 if [ "$#" -eq 0 ]; then

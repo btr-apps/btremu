@@ -3,8 +3,8 @@
 // system's layouts with how this emulator applies each (live, or at Restart Game), which layout each
 // player's emulator runs now (the launch's or the last live switch), whether the game sees each
 // player's controller linked (a layout may unlink it: Dolphin's GameCube sends the Wii Remote away),
-// and the facts of the emulator's live switch (emulator.json controllers). SemuControllerLayouts and
-// SemuPlayersPage change it; the menu and the renderer show it.
+// and the facts of the emulator's live switch (emulator.json controllers). BtrEmuControllerLayouts and
+// BtrEmuPlayersPage change it; the menu and the renderer show it.
 
 import ../lib/json.btrc;
 import ../lib/paths.btrc;
@@ -12,7 +12,7 @@ import ../model.btrc;
 import ../resolve.btrc;
 import ../emit/players.btrc;
 
-class SemuPlayerSet {
+class BtrEmuPlayerSet {
 	public int count;  // players this game takes
 	public int padCount;  // pads in the launch's roster; 0 without one
 	public Vector<int> pads;  // per player: the roster pad, -1 none (player 1: its default pad)
@@ -29,7 +29,7 @@ class SemuPlayerSet {
 	public Vector<string> linkChords;  // per player: the emulator's own key that links or unlinks the controller (Connect Wii Remote N)
 	public Vector<bool> linked;  // per player: whether the game sees the controller linked now (every one at boot)
 	public string directory;  // the profile folder the emulator cycles
-	public string active;  // Semu's one file in it
+	public string active;  // BTREmu's one file in it
 	public string store;  // the profiles rendered at launch, one per player and live layout
 	public string retiredDirectory;
 	public Vector<string> retired;
@@ -39,7 +39,7 @@ class SemuPlayerSet {
 	public int defaultLayout;  // the system's default layout, what Reset returns every player to
 	public bool pageOpen;  // the menu shows the players page
 
-	public SemuPlayerSet() {
+	public BtrEmuPlayerSet() {
 		self.count = 1;
 		self.padCount = 0;
 		self.pads = [-1];  // one player on the default pad until a launch deals them
@@ -127,8 +127,8 @@ class SemuPlayerSet {
 	public Vector<string> environment() {  // the CONTROLLER row's value and the layout toasts
 		Vector<string> result = [];
 		if (!self.layoutsAvailable()) { return result; }
-		result.push("SEMU_MENU_LAYOUTS=" + self.layoutLabels.join("|"));
-		result.push("SEMU_MENU_LAYOUT=" + Strings.fromInt(self.layouts.isEmpty() ? -1 : self.layouts.get(0)));
+		result.push("BTREMU_MENU_LAYOUTS=" + self.layoutLabels.join("|"));
+		result.push("BTREMU_MENU_LAYOUT=" + Strings.fromInt(self.layouts.isEmpty() ? -1 : self.layouts.get(0)));
 		return result;
 	}
 
@@ -139,17 +139,17 @@ class SemuPlayerSet {
 	}
 }
 
-class SemuPlayerSets {
-	class Vector<string> nativeChords(SemuEmulator? emulator, string group) {  // per player: the native_chord of each row of profile.json GROUP
+class BtrEmuPlayerSets {
+	class Vector<string> nativeChords(BtrEmuEmulator? emulator, string group) {  // per player: the native_chord of each row of profile.json GROUP
 		Vector<string> result = [];
-		JSONValue? rows = emulator == null ? null : SemuJson.get(emulator.profile, group);
-		for (int index = 0; rows != null && rows.isArray() && index < rows.length; index++) { result.push(SemuJson.textAt(rows.at(index), "native_chord")); }
+		JSONValue? rows = emulator == null ? null : BtrEmuJson.get(emulator.profile, group);
+		for (int index = 0; rows != null && rows.isArray() && index < rows.length; index++) { result.push(BtrEmuJson.textAt(rows.at(index), "native_chord")); }
 		return result;
 	}
 
-	class SemuPlayerSet from(SemuPlan plan, SemuSystem? system, SemuEmulator? emulator) {  // the launch's players, from the same rows the profiles were rendered from
-		SemuPlayerSet set = SemuPlayerSet();
-		JSONValue rows = SemuPlayers.rows(plan, system, emulator);
+	class BtrEmuPlayerSet from(BtrEmuPlan plan, BtrEmuSystem? system, BtrEmuEmulator? emulator) {  // the launch's players, from the same rows the profiles were rendered from
+		BtrEmuPlayerSet set = BtrEmuPlayerSet();
+		JSONValue rows = BtrEmuPlayers.rows(plan, system, emulator);
 		set.pads = [];
 		set.launchPads = [];
 		set.layouts = [];
@@ -161,35 +161,35 @@ class SemuPlayerSets {
 		set.padCount = roster != null && roster.isArray() ? roster.length : 0;
 		for (int index = 0; index < rows.length; index++) {
 			JSONValue row = rows.at(index);
-			set.pads.push(Strings.toInt(SemuJson.textAt(row, "pad")));
-			set.layouts.push(Strings.toInt(SemuJson.textAt(row, "layout_index")));
+			set.pads.push(Strings.toInt(BtrEmuJson.textAt(row, "pad")));
+			set.layouts.push(Strings.toInt(BtrEmuJson.textAt(row, "layout_index")));
 		}
 		for pad in set.pads { set.launchPads.push(pad); }
 		for layout in set.layouts { set.launchLayouts.push(layout); }
 		for layout in set.layouts { set.runningLayouts.push(layout); }
 		for (int index = 0; index < set.count; index++) { set.linked.push(true); }  // the emulator links every controller at boot, whatever the layout
-		set.defaultLayout = SemuPlayers.layoutIndex(system, SemuPlayers.defaultLayout(system));
-		JSONValue declared = SemuPlayers.layouts(system);
+		set.defaultLayout = BtrEmuPlayers.layoutIndex(system, BtrEmuPlayers.defaultLayout(system));
+		JSONValue declared = BtrEmuPlayers.layouts(system);
 		for (int index = 0; index < declared.length; index++) {
-			string layout = SemuJson.textAt(declared.at(index), "id");
-			JSONValue? fields = SemuPlayers.layoutRow(emulator, layout);
+			string layout = BtrEmuJson.textAt(declared.at(index), "id");
+			JSONValue? fields = BtrEmuPlayers.layoutRow(emulator, layout);
 			set.layoutIds.push(layout);
-			set.layoutLabels.push(SemuJson.textAt(declared.at(index), "label"));
-			set.layoutApply.push(fields == null ? "" : SemuJson.textAt(fields, "apply"));
-			set.layoutProfiles.push(fields == null ? "" : SemuJson.textAt(fields, "profile"));
-			set.layoutLinks.push(fields == null || SemuJson.textAt(fields, "connection") != "disconnected");
+			set.layoutLabels.push(BtrEmuJson.textAt(declared.at(index), "label"));
+			set.layoutApply.push(fields == null ? "" : BtrEmuJson.textAt(fields, "apply"));
+			set.layoutProfiles.push(fields == null ? "" : BtrEmuJson.textAt(fields, "profile"));
+			set.layoutLinks.push(fields == null || BtrEmuJson.textAt(fields, "connection") != "disconnected");
 		}
-		set.chords = SemuPlayerSets.nativeChords(emulator, "layout_hotkeys");
-		set.linkChords = SemuPlayerSets.nativeChords(emulator, "connection_hotkeys");
-		JSONValue? controllers = emulator == null ? null : SemuJson.get(emulator.definition, "controllers");
-		if (controllers != null && controllers.isObject() && SemuJson.textAt(controllers, "switch") == "profile_cycle") {
-			set.directory = plan.tokens.resolve(SemuJson.textAt(controllers, "directory"));
-			set.active = SemuJson.textAt(controllers, "active");
-			set.store = plan.tokens.resolve(SemuJson.textAt(controllers, "store"));
-			set.retiredDirectory = plan.tokens.resolve(SemuJson.textAt(controllers, "retired_directory"));
-			set.retired = SemuJson.strings(controllers.get("retired"));
-			set.pressMs = SemuJson.intAt(controllers, "press_ms", 40);
-			set.gapMs = SemuJson.intAt(controllers, "gap_ms", 40);
+		set.chords = BtrEmuPlayerSets.nativeChords(emulator, "layout_hotkeys");
+		set.linkChords = BtrEmuPlayerSets.nativeChords(emulator, "connection_hotkeys");
+		JSONValue? controllers = emulator == null ? null : BtrEmuJson.get(emulator.definition, "controllers");
+		if (controllers != null && controllers.isObject() && BtrEmuJson.textAt(controllers, "switch") == "profile_cycle") {
+			set.directory = plan.tokens.resolve(BtrEmuJson.textAt(controllers, "directory"));
+			set.active = BtrEmuJson.textAt(controllers, "active");
+			set.store = plan.tokens.resolve(BtrEmuJson.textAt(controllers, "store"));
+			set.retiredDirectory = plan.tokens.resolve(BtrEmuJson.textAt(controllers, "retired_directory"));
+			set.retired = BtrEmuJson.strings(controllers.get("retired"));
+			set.pressMs = BtrEmuJson.intAt(controllers, "press_ms", 40);
+			set.gapMs = BtrEmuJson.intAt(controllers, "gap_ms", 40);
 		}
 		return set;
 	}

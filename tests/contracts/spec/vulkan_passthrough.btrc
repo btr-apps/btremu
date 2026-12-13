@@ -43,10 +43,10 @@ class VulkanPassthroughText {
 }
 
 class VulkanPassthroughSpec {
-	class void setupSingle(struct SemuRenderFrameGl* frame, struct RendererConfig* config, struct RendererPostUiState* postUi, struct RendererLiveChoice* live, int fbWidth, int fbHeight, int drawX, int drawY, int drawW, int drawH, int nativeW, int nativeH, float aspect, int placement) {
-		memset(frame, 0, sizeof(struct SemuRenderFrameGl));
-		frame->abi = SEMU_RENDER_ABI_GL;
-		frame->struct_size = sizeof(struct SemuRenderFrameGl);
+	class void setupSingle(struct BtrEmuRenderFrameGl* frame, struct RendererConfig* config, struct RendererPostUiState* postUi, struct RendererLiveChoice* live, int fbWidth, int fbHeight, int drawX, int drawY, int drawW, int drawH, int nativeW, int nativeH, float aspect, int placement) {
+		memset(frame, 0, sizeof(struct BtrEmuRenderFrameGl));
+		frame->abi = BTREMU_RENDER_ABI_GL;
+		frame->struct_size = sizeof(struct BtrEmuRenderFrameGl);
 		frame->frame_id = 10ULL;
 		frame->framebuffer_width = fbWidth;
 		frame->framebuffer_height = fbHeight;
@@ -59,7 +59,7 @@ class VulkanPassthroughSpec {
 		frame->surfaces[0].native_width = nativeW;
 		frame->surfaces[0].native_height = nativeH;
 		frame->surfaces[0].rotation = 0;
-		frame->surfaces[0].origin = SEMU_RENDER_ORIGIN_BOTTOM_LEFT;
+		frame->surfaces[0].origin = BTREMU_RENDER_ORIGIN_BOTTOM_LEFT;
 		memset(config, 0, sizeof(struct RendererConfig));
 		config->loaded = 1;
 		config->bezels_enabled = 0;
@@ -76,26 +76,26 @@ class VulkanPassthroughSpec {
 	}
 
 	class void decision(Contract contract) {
-		struct SemuRenderFrameGl frame;
+		struct BtrEmuRenderFrameGl frame;
 		struct RendererConfig config;
 		struct RendererPostUiState postUi;
 		struct RendererLiveChoice live;
 		long long now = 10000LL;
 
 		// Wii U / Switch on the Steam Deck (1280x800, 16:9 1280x720 letterboxed at y=40): bare matches pixel for pixel.
-		VulkanPassthroughSpec.setupSingle(&frame, &config, &postUi, &live, 1280, 800, 0, 40, 1280, 720, 1280, 720, 16.0f / 9.0f, SEMU_PLACEMENT_BEZEL);
+		VulkanPassthroughSpec.setupSingle(&frame, &config, &postUi, &live, 1280, 800, 0, 40, 1280, 720, 1280, 720, 16.0f / 9.0f, BTREMU_PLACEMENT_BEZEL);
 		contract.expect(RendererPassthrough.canBypass(&frame, &config, &postUi, &live, false, now), "Deck Wii U/Switch bare 1280x720 in 1280x800 bypasses under integer Fit");
-		config.placement = SEMU_PLACEMENT_GAME_FRACTIONAL;
+		config.placement = BTREMU_PLACEMENT_GAME_FRACTIONAL;
 		contract.expect(RendererPassthrough.canBypass(&frame, &config, &postUi, &live, false, now), "Deck Wii U/Switch bare 1280x720 in 1280x800 bypasses under non-integer Fit");
 
 		// Docked 1080p (1920x1080, 16:9 1280x720): integer Fit shrinks to 1x (1280x720 centered), so it must compose.
-		VulkanPassthroughSpec.setupSingle(&frame, &config, &postUi, &live, 1920, 1080, 0, 0, 1920, 1080, 1280, 720, 16.0f / 9.0f, SEMU_PLACEMENT_GAME);
+		VulkanPassthroughSpec.setupSingle(&frame, &config, &postUi, &live, 1920, 1080, 0, 0, 1920, 1080, 1280, 720, 16.0f / 9.0f, BTREMU_PLACEMENT_GAME);
 		contract.expect(!RendererPassthrough.canBypass(&frame, &config, &postUi, &live, false, now), "docked 1080p Wii U in integer Fit must compose (1x 1280x720 box, docked K4)");
-		config.placement = SEMU_PLACEMENT_GAME_FRACTIONAL;
+		config.placement = BTREMU_PLACEMENT_GAME_FRACTIONAL;
 		contract.expect(RendererPassthrough.canBypass(&frame, &config, &postUi, &live, false, now), "docked 1080p Wii U in non-integer Fit fills 1920x1080 and bypasses");
 
 		// 3DS two-screen layout with bezel and shader off never bypasses (keeps whole-step two-screen layout).
-		VulkanPassthroughSpec.setupSingle(&frame, &config, &postUi, &live, 1280, 800, 0, 40, 1280, 720, 1280, 720, 16.0f / 9.0f, SEMU_PLACEMENT_BEZEL);
+		VulkanPassthroughSpec.setupSingle(&frame, &config, &postUi, &live, 1280, 800, 0, 40, 1280, 720, 1280, 720, 16.0f / 9.0f, BTREMU_PLACEMENT_BEZEL);
 		frame.surface_count = 2;
 		frame.surfaces[1].x = 480;
 		frame.surfaces[1].y = 40;
@@ -106,9 +106,9 @@ class VulkanPassthroughSpec {
 		contract.expect(!RendererPassthrough.canBypass(&frame, &config, &postUi, &live, false, now), "3DS two-screen frame never bypasses even with bezel and shader off");
 
 		// Menu, toast, Next Bezel, Next Shader, Next Fit, cursor, capture, active bezel, active shader, crop.
-		VulkanPassthroughSpec.setupSingle(&frame, &config, &postUi, &live, 1280, 800, 0, 40, 1280, 720, 1280, 720, 16.0f / 9.0f, SEMU_PLACEMENT_BEZEL);
+		VulkanPassthroughSpec.setupSingle(&frame, &config, &postUi, &live, 1280, 800, 0, 40, 1280, 720, 1280, 720, 16.0f / 9.0f, BTREMU_PLACEMENT_BEZEL);
 		postUi.visible = 1;
-		contract.expect(!RendererPassthrough.canBypass(&frame, &config, &postUi, &live, false, now), "open Semu menu forces composition");
+		contract.expect(!RendererPassthrough.canBypass(&frame, &config, &postUi, &live, false, now), "open BTREmu menu forces composition");
 		postUi.visible = 0;
 
 		snprintf(postUi.toast, sizeof(postUi.toast), "%s", "BEZEL: OFF");
@@ -156,30 +156,30 @@ class VulkanPassthroughSpec {
 	}
 
 	class void wiring(Contract contract, Fixture fixture) {
-		string core = VulkanPassthroughText.read(fixture, "src/renderer/vulkan/semu_vulkan_core.btrc");
+		string core = VulkanPassthroughText.read(fixture, "src/renderer/vulkan/btremu_vulkan_core.btrc");
 		string present = VulkanPassthroughText.between(core, "class int present(", "\n\t}\n");
 		contract.expect(VulkanPassthroughText.ordered(present, [
-			"SemuCompose.passthrough(single->width, single->height)",
+			"BtrEmuCompose.passthrough(single->width, single->height)",
 			"return record->present(queue, info);",
-			"SemuVulkanCore.commands(record, queue)",
-			"SemuVulkanCore.prepare(record, swapchain)",
-			"SemuVulkanCore.submit(record, queue",
-			"SemuVulkanCore.compose(record, queue"]),
-			"SemuVulkanCore.present bypasses straight to record->present before commands, prepare, submit, or compose");
-		string library = VulkanPassthroughText.read(fixture, "src/renderer/libsemurenderer.btrc");
-		string entry = VulkanPassthroughText.between(library, "int semu_render_passthrough_gl(", "\n}\n");
+			"BtrEmuVulkanCore.commands(record, queue)",
+			"BtrEmuVulkanCore.prepare(record, swapchain)",
+			"BtrEmuVulkanCore.submit(record, queue",
+			"BtrEmuVulkanCore.compose(record, queue"]),
+			"BtrEmuVulkanCore.present bypasses straight to record->present before commands, prepare, submit, or compose");
+		string library = VulkanPassthroughText.read(fixture, "src/renderer/libbtremurenderer.btrc");
+		string entry = VulkanPassthroughText.between(library, "int btremu_render_passthrough_gl(", "\n}\n");
 		contract.expect(VulkanPassthroughText.ordered(entry, [
-			"RendererActionConsumer.consume(&SemuRenderer.post_ui);",
-			"RendererPassthrough.canBypass(frame, &SemuRenderer.config, &SemuRenderer.post_ui,",
+			"RendererActionConsumer.consume(&BtrEmuRenderer.post_ui);",
+			"RendererPassthrough.canBypass(frame, &BtrEmuRenderer.config, &BtrEmuRenderer.post_ui,",
 			"RendererFrameTiming.bypass(frame);",
 			"return 1;"]),
-			"semu_render_passthrough_gl polls the journal before deciding and records bypassed frame timing");
-		string compose = VulkanPassthroughText.read(fixture, "src/renderer/preload/semu_compose.btrc");
+			"btremu_render_passthrough_gl polls the journal before deciding and records bypassed frame timing");
+		string compose = VulkanPassthroughText.read(fixture, "src/renderer/preload/btremu_compose.btrc");
 		string bypass = VulkanPassthroughText.between(compose, "class bool passthrough(", "\n\t}\n");
 		contract.expect(VulkanPassthroughText.ordered(bypass, [
-			"if (SemuComposition.stacked) { return false; }",
-			"semu_render_passthrough_gl(&frame)"]),
-			"SemuCompose.passthrough rejects stacked two-screen layouts before consulting the renderer");
+			"if (BtrEmuComposition.stacked) { return false; }",
+			"btremu_render_passthrough_gl(&frame)"]),
+			"BtrEmuCompose.passthrough rejects stacked two-screen layouts before consulting the renderer");
 	}
 
 	class void run(Contract contract, Fixture fixture) {

@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "name": "Nintendo Wii",
+  "es_de": {
+    "platforms": [
+      "wii"
+    ],
+    "theme": "wii"
+  },
+  "rom": {
+    "dir": "wii",
+    "extensions": [
+      ".ciso",
+      ".dol",
+      ".elf",
+      ".gcm",
+      ".gcz",
+      ".iso",
+      ".nkit.iso",
+      ".rvz",
+      ".tgc",
+      ".wad",
+      ".wbfs",
+      ".wia"
+    ]
+  },
+  "emulators": [
+    {
+      "emulator": "dolphin",
+      "label_aliases": [
+        "Dolphin (Standalone)"
+      ]
+    }
+  ],
+  "players": {
+    "max": 4,
+    "doc": "Four Wii Remotes."
+  },
+  "controllers": {
+    "default": "nunchuk",
+    "layouts": [
+      {
+        "id": "wiimote",
+        "label": "WII REMOTE"
+      },
+      {
+        "id": "nunchuk",
+        "label": "NUNCHUK"
+      },
+      {
+        "id": "classic",
+        "label": "CLASSIC"
+      },
+      {
+        "id": "gamecube",
+        "label": "GAMECUBE"
+      }
+    ],
+    "doc": "What each player holds, chosen per player from the radial (Controller Layout cycles player 1, the held Wii layer picks one) or the BTREmu menu (CONTROLLER, and left or right on a PLAYERS row), saved as input.systems.wii.players.<n>.layout. Each bound emulator says how a layout applies (Dolphin profile.json controller_layouts): live (every Wii layout on Dolphin, GameCube included), or at Restart Game."
+  },
+  "display": {
+    "scaling": {
+      "mode": "integer_preferred",
+      "basis": "native_game_surface",
+      "fit": "contain",
+      "fallback": "fractional_downscale"
+    },
+    "screens": [
+      {
+        "id": "main",
+        "native": {
+          "w": 640,
+          "h": 480
+        }
+      }
+    ],
+    "aspect": {
+      "w": 4,
+      "h": 3
+    },
+    "doc": {
+      "native": "Real 1x emulator output (was a 256x240 placeholder that corrupted integer placement).",
+      "outputs": "The two pictures a Wii game can draw, chosen per game from the radial's Aspect or the menu's ASPECT row (visual.games.wii.<game>.output): Dolphin's platforms.<os>.outputs.wii arguments, the BTREMU_RENDER_ASPECT and the bezel variant drawn for that output. Dolphin pins the answer at boot, so a change restarts the game after a confirming press.",
+      "pointer": "Dolphin aims the Wii Remote IR pointer by the X pointer inside its window, scaled so its own letterboxed picture spans the IR range (XInput2.cpp:268-313). pointer_screen names the screen that pointer aims at: the launcher emits BTREMU_RENDER_POINTER_SURFACE_INDEX, and libbtremupreload hands Dolphin the point under the finger on the bezelled picture as the point Dolphin drew there, clamped to the picture, so the IR reaches the picture edges whatever the bezel."
+    },
+    "surface_mapping": {
+      "pointer_screen": "main"
+    },
+    "refresh_hz": 59.94,
+    "outputs": [
+      {
+        "id": "standard",
+        "label": "4:3",
+        "aspect": {
+          "w": 4,
+          "h": 3
+        }
+      },
+      {
+        "id": "widescreen",
+        "label": "16:9",
+        "aspect": {
+          "w": 16,
+          "h": 9
+        }
+      }
+    ],
+    "default_output": "standard",
+    "render_scale": {
+      "choices": [
+        1,
+        2
+      ],
+      "default": 1,
+      "doc": "Dolphin's 2x EFB (1280x1056) already passes the Deck's 800 lines and suits 1080p; 3x (nine times the fill) is past the Deck's GPU in most games."
+    }
+  },
+  "doc": {
+    "hardware": "consumer CRT/component TV",
+    "intent": "Dolphin is pinned to draw 4:3 (CustomStretch in GFX.ini, SYSCONF.IPL.AR=False) until it reports the aspect it draws; then Dolphin/game settings should drive 4:3 vs 16:9 presentation.",
+    "extensions": "Only formats Dolphin opens: a .7z or .zip ends in \"Could not recognize file\" and a modal \"Failed to init core\", so neither is offered (as for gc). None occurs in the library."
+  }
+}

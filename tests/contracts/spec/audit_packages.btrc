@@ -1,5 +1,5 @@
 // Audit packages spec (M15 review): the render-host audits draw the package each variant declares. A variant that
-// declares an "output" (the Wii's 16:9 TV, tv_wide) is not in the radial's bezel list, so `semu render-env` never
+// declares an "output" (the Wii's 16:9 TV, tv_wide) is not in the radial's bezel list, so `btremu render-env` never
 // selects it by name: asked for it, it compiles the default variant's 4:3 package. A launch reaches it through the
 // variant that lists it under "outputs", on that output's picture, which the renderer answers with the _B keys.
 // tests/visual/editor-sync.sh and tests/visual/reflection-audit.sh render it that way and fail a cell whose drawn
@@ -19,7 +19,7 @@ class AuditPackagesSpecContract {
 	class string declared(Fixture fixture, string systemId, string variantId) {  // the variant's own package, "" when the system declares no such variant
 		JSONValue variants = fixture.systemOf(systemId).bezels.get("variants");
 		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
-			if (SemuJson.textAt(variants.at(index), "id") == variantId) { return SemuJson.textAt(variants.at(index), "bezel"); }
+			if (BtrEmuJson.textAt(variants.at(index), "id") == variantId) { return BtrEmuJson.textAt(variants.at(index), "bezel"); }
 		}
 		return "";
 	}
@@ -32,12 +32,12 @@ class AuditPackagesSpecContract {
 	class void scripts(Contract contract, Fixture fixture) {  // both audits reach an output variant through its base and refuse another package
 		Vector<string> missing = [];
 		string compositor = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_compositor.btrc"));
-		AuditPackagesSpecContract.need(missing, "renderer_compositor.btrc", compositor, "\"semu-renderer: frame %llu bezel %s fb %dx%d lane0 out ");
+		AuditPackagesSpecContract.need(missing, "renderer_compositor.btrc", compositor, "\"btremu-renderer: frame %llu bezel %s fb %dx%d lane0 out ");
 		for name in ["tests/visual/editor-sync.sh", "tests/visual/reflection-audit.sh"] {
 			string script = FileSystem.readText(PathTools.join(fixture.project, name));
 			AuditPackagesSpecContract.need(missing, name, script, "jq -r --arg id \"$2\" '.variants[] | select((.outputs // {}) | to_entries | any(.value == $id)) | .id' \"$1\" | head -1");
 			AuditPackagesSpecContract.need(missing, name, script, "chosen=\"$(chosen_variant \"$bezels\" \"$variant\")\"");
-			AuditPackagesSpecContract.need(missing, name, script, "sed -n 's/^semu-renderer: frame [0-9]* bezel \\([^ ]*\\) fb .*/\\1/p'");
+			AuditPackagesSpecContract.need(missing, name, script, "sed -n 's/^btremu-renderer: frame [0-9]* bezel \\([^ ]*\\) fb .*/\\1/p'");
 		}
 		string editorSync = FileSystem.readText(PathTools.join(fixture.project, "tests/visual/editor-sync.sh"));
 		AuditPackagesSpecContract.need(missing, "editor-sync.sh", editorSync, "if ! production \"$system\" \"$chosen\" \"$productionImage\" \"$wide\" \"$productionLog\"; then");
@@ -72,7 +72,7 @@ class AuditPackagesSpecContract {
 			JSONValue variants = fixture.systemOf(systemId).bezels.get("variants");
 			for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
 				for state in ["game", "bezel", "game_fractional", "bezel_fractional"] {  // the four Fit states (M16 item 5), each at both sizes
-					string cell = systemId + ":" + SemuJson.textAt(variants.at(index), "id") + ":" + state;
+					string cell = systemId + ":" + BtrEmuJson.textAt(variants.at(index), "id") + ":" + state;
 					int rows = 0;
 					for name in seen { if (name == cell) { rows++; } }
 					if (rows < 2) { absent.push(f"{cell} ({rows} of 2 rows)"); }

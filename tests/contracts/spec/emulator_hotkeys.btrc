@@ -1,5 +1,5 @@
-// Emulator hotkey spec: Semu-owned actions never reach an emulator's own keymap, and no native
-// shortcut an emulator keeps shares a Semu chord unless it does the same thing.
+// Emulator hotkey spec: BTREmu-owned actions never reach an emulator's own keymap, and no native
+// shortcut an emulator keeps shares a BTREmu chord unless it does the same thing.
 
 import Library.System.FileSystem;
 
@@ -16,47 +16,47 @@ import ../../../src/steam/input_document.btrc;
 class EmulatorHotkeyTools {
 	class Vector<string> emulators() { return ["retroarch", "dolphin", "pcsx2", "ppsspp", "flycast", "melonds", "azahar", "cemu", "ryujinx"]; }
 
-	class JSONValue compiled(SemuEmulator emulator) {  // every row a line group writes into the emulator's own files
+	class JSONValue compiled(BtrEmuEmulator emulator) {  // every row a line group writes into the emulator's own files
 		JSONValue result = JSONValue.makeArray();
-		JSONValue groups = SemuJson.get(emulator.profile, "compiler.line_groups");
+		JSONValue groups = BtrEmuJson.get(emulator.profile, "compiler.line_groups");
 		if (!groups.isObject()) { return result; }
 		for name in groups.keys() {
 			JSONValue spec = groups.get(name);
-			if (SemuJson.textAt(spec, "kind") == "collisions") { continue; }
-			JSONValue rows = SemuJson.get(emulator.profile, SemuJson.textAt(spec, "rows"));
+			if (BtrEmuJson.textAt(spec, "kind") == "collisions") { continue; }
+			JSONValue rows = BtrEmuJson.get(emulator.profile, BtrEmuJson.textAt(spec, "rows"));
 			for (int index = 0; rows.isArray() && index < rows.length; index++) { result.push(rows.at(index)); }
 		}
 		return result;
 	}
 
-	class string actionFor(SemuInput input, string chord) {  // the Semu action bound to CHORD, "" when none is
+	class string actionFor(BtrEmuInput input, string chord) {  // the BTREmu action bound to CHORD, "" when none is
 		JSONValue actions = input.definition.get("actions");
 		for action in actions.keys() {
-			if (SemuJson.textAt(actions.get(action), "chord") == chord) { return action; }
+			if (BtrEmuJson.textAt(actions.get(action), "chord") == chord) { return action; }
 		}
 		return "";
 	}
 
 	class Vector<string> steamChords(Fixture fixture) {  // every chord a Steam Input binding of the Deck sends: hotkeys, every radial and centre, the layers
-		JSONValue root = SemuJson.readFile(PathTools.join(fixture.project, "config/input/steam/steam_input.json"));
+		JSONValue root = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/input/steam/steam_input.json"));
 		Vector<string> chords = [];
 		for action in SteamInputDocument(root).boundActions() { chords.push(fixture.input().chord(action)); }
 		return chords;
 	}
 }
 
-class EmulatorHotkeyOwnership {  // ui.menu*, visual.* and (where the supervisor quits) app.quit are Semu's
+class EmulatorHotkeyOwnership {  // ui.menu*, visual.* and (where the supervisor quits) app.quit are BTREmu's
 	class void run(Contract contract, Fixture fixture) {
 		for emulatorId in EmulatorHotkeyTools.emulators() {
-			SemuEmulator emulator = fixture.emulatorOf(emulatorId);
+			BtrEmuEmulator emulator = fixture.emulatorOf(emulatorId);
 			for action in emulator.actions {
-				contract.expect(!SemuActionRouter.semuOwned(action) || action == "app.quit", emulatorId + " declares no Semu-owned action but quit: " + action);
+				contract.expect(!BtrEmuActionRouter.btremuOwned(action) || action == "app.quit", emulatorId + " declares no BTREmu-owned action but quit: " + action);
 			}
 			JSONValue rows = EmulatorHotkeyTools.compiled(emulator);
 			for (int index = 0; index < rows.length; index++) {
-				string action = SemuJson.textAt(rows.at(index), "action");
-				if (!SemuActionRouter.semuOwned(action)) { continue; }
-				Vector<string> platforms = SemuJson.strings(rows.at(index).get("platforms"));
+				string action = BtrEmuJson.textAt(rows.at(index), "action");
+				if (!BtrEmuActionRouter.btremuOwned(action)) { continue; }
+				Vector<string> platforms = BtrEmuJson.strings(rows.at(index).get("platforms"));
 				contract.expect(action == "app.quit" && platforms.length == 1 && platforms.contains("macos"), emulatorId + " compiles " + action + " into its own keymap only on macOS, whose supervisor reads no keyboard");
 			}
 		}
@@ -66,12 +66,12 @@ class EmulatorHotkeyOwnership {  // ui.menu*, visual.* and (where the supervisor
 	}
 }
 
-class EmulatorHotkeyDefaults {  // a native default that shares a Semu chord is blanked, or never applies
-	class void azahar(Contract contract, Fixture fixture, string target) {  // no [UI] shortcut but Semu's binds a Semu chord, and every colliding default is written empty
-		SemuEmulator emulator = fixture.emulatorOf("azahar");
+class EmulatorHotkeyDefaults {  // a native default that shares a BTREmu chord is blanked, or never applies
+	class void azahar(Contract contract, Fixture fixture, string target) {  // no [UI] shortcut but BTREmu's binds a BTREmu chord, and every colliding default is written empty
+		BtrEmuEmulator emulator = fixture.emulatorOf("azahar");
 		string main = fixture.profile("azahar", "config/azahar-emu/qt-config.ini");
-		Vector<string> own = SemuKeyCollisions.settings(SemuJson.get(emulator.profile, "hotkeys.keymap"), fixture.plan.platform, emulator.actions);
-		Vector<string> chords = SemuChords.keys(fixture.input().definition, SemuJson.get(emulator.profile, "compiler.line_groups.keymap_hotkeys.chord_encoding"));
+		Vector<string> own = BtrEmuKeyCollisions.settings(BtrEmuJson.get(emulator.profile, "hotkeys.keymap"), fixture.plan.platform, emulator.actions);
+		Vector<string> chords = BtrEmuChords.keys(fixture.input().definition, BtrEmuJson.get(emulator.profile, "compiler.line_groups.keymap_hotkeys.chord_encoding"));
 		int bound = 0;
 		for line in Strings.split(main, "\n") {
 			int separator = line.indexOf("\\KeySeq=");
@@ -80,27 +80,27 @@ class EmulatorHotkeyDefaults {  // a native default that shares a Semu chord is 
 			string value = line.substring(separator + 8, line.length - separator - 8);
 			if (value.isEmpty() || value == "false") { continue; }
 			bound++;
-			contract.expect(!chords.contains(value) || own.contains(setting), target + " azahar binds the Semu chord " + value + " only to Semu's own row, not " + setting);
+			contract.expect(!chords.contains(value) || own.contains(setting), target + " azahar binds the BTREmu chord " + value + " only to BTREmu's own row, not " + setting);
 		}
-		contract.expect(bound == own.length, f"{target} azahar binds exactly Semu's {own.length} rows: {bound}");
+		contract.expect(bound == own.length, f"{target} azahar binds exactly BTREmu's {own.length} rows: {bound}");
 		contract.lacks(main, "[Shortcuts]", target + " azahar writes no [Shortcuts] group, which it never reads");
-		JSONValue defaults = SemuJson.get(emulator.profile, "native_shortcuts.defaults");
+		JSONValue defaults = BtrEmuJson.get(emulator.profile, "native_shortcuts.defaults");
 		contract.expect(defaults.isArray() && defaults.length == 43, target + " azahar vendors all 43 default_hotkeys rows");
 		int blanked = 0;
 		for (int index = 0; defaults.isArray() && index < defaults.length; index++) {
-			string setting = SemuJson.textAt(defaults.at(index), "setting");
-			if (!chords.contains(SemuJson.textAt(defaults.at(index), "key")) || own.contains(setting)) { continue; }
+			string setting = BtrEmuJson.textAt(defaults.at(index), "setting");
+			if (!chords.contains(BtrEmuJson.textAt(defaults.at(index), "key")) || own.contains(setting)) { continue; }
 			blanked++;
 			contract.contains(main, "Shortcuts\\" + setting + "\\KeySeq=\nShortcuts\\" + setting + "\\KeySeq\\default=false\n", target + " azahar writes its colliding default empty");
 		}
 		Vector<string> pinned = [];
-		for (int index = 0; defaults.isArray() && index < defaults.length; index++) { pinned.push(SemuJson.textAt(defaults.at(index), "setting") + "=" + SemuJson.textAt(defaults.at(index), "key")); }
+		for (int index = 0; defaults.isArray() && index < defaults.length; index++) { pinned.push(BtrEmuJson.textAt(defaults.at(index), "setting") + "=" + BtrEmuJson.textAt(defaults.at(index), "key")); }
 		for pair in ["Main%20Window\\Audio%20Mute\\Unmute=Ctrl+M", "Main%20Window\\Decrease%203D%20Factor=Ctrl+-", "Main%20Window\\Increase%203D%20Factor=Ctrl++", "Main%20Window\\Multiplayer%20Browse%20Public%20Rooms=Ctrl+B", "Main%20Window\\Toggle%20Frame%20Advancing=Ctrl+A", "Main%20Window\\Toggle%20Status%20Bar=Ctrl+S", "Main%20Window\\Exit%20Fullscreen=Esc", "Main%20Window\\Exit%20Azahar=Ctrl+Q"] {
 			contract.expect(pinned.contains(pair), target + " azahar vendors config.cpp:59-102's colliding default " + pair);
 		}
 		contract.expect(blanked == 8, f"{target} azahar blanks exactly Audio Mute, both 3D factors, Browse Rooms, Frame Advancing, Status Bar, Exit Fullscreen and, on Linux, Exit Azahar: {blanked}");
 		for layout in ["Swap%20Screens", "Toggle%20Screen%20Layout", "Rotate%20Screens%20Upright"] {
-			contract.contains(main, "Shortcuts\\Main%20Window\\" + layout + "\\KeySeq=\n", target + " azahar never changes the screen layout SemuCompose re-derives");
+			contract.contains(main, "Shortcuts\\Main%20Window\\" + layout + "\\KeySeq=\n", target + " azahar never changes the screen layout BtrEmuCompose re-derives");
 		}
 	}
 
@@ -110,46 +110,46 @@ class EmulatorHotkeyDefaults {  // a native default that shares a Semu chord is 
 			EmulatorHotkeyDefaults.azahar(contract, fixture, target);
 			for emulatorId in EmulatorHotkeyTools.emulators() {
 				if (emulatorId == "retroarch") { continue; }  // RetroArch's keyboard defaults: retroarch_keyboard.btrc
-				JSONValue shortcuts = SemuJson.get(fixture.emulatorOf(emulatorId).profile, "native_shortcuts");
+				JSONValue shortcuts = BtrEmuJson.get(fixture.emulatorOf(emulatorId).profile, "native_shortcuts");
 				string label = target + " " + emulatorId;
-				contract.expect(shortcuts.isObject() && !SemuJson.textAt(shortcuts, "source").isEmpty() && !SemuJson.textAt(shortcuts, "why").isEmpty() && SemuJson.get(shortcuts, "fallback").isBool(), label + " declares its native shortcuts with their pinned source");
-				if (SemuJson.boolAt(shortcuts, "fallback", true)) {
-					contract.expect(SemuJson.get(shortcuts, "defaults").isArray(), label + " vendors the defaults it falls back on");
+				contract.expect(shortcuts.isObject() && !BtrEmuJson.textAt(shortcuts, "source").isEmpty() && !BtrEmuJson.textAt(shortcuts, "why").isEmpty() && BtrEmuJson.get(shortcuts, "fallback").isBool(), label + " declares its native shortcuts with their pinned source");
+				if (BtrEmuJson.boolAt(shortcuts, "fallback", true)) {
+					contract.expect(BtrEmuJson.get(shortcuts, "defaults").isArray(), label + " vendors the defaults it falls back on");
 					continue;
 				}
-				string file = SemuJson.textAt(shortcuts, "replaced_by.file");
-				string section = SemuJson.textAt(shortcuts, "replaced_by.section");
+				string file = BtrEmuJson.textAt(shortcuts, "replaced_by.file");
+				string section = BtrEmuJson.textAt(shortcuts, "replaced_by.section");
 				contract.expect(!section.isEmpty() && fixture.profile(emulatorId, file).contains(section), label + " writes " + section + " in " + file + " whole, so no native default applies");
 			}
 		}
 	}
 }
 
-class EmulatorHotkeyFixed {  // compiled-in shortcuts: the same action as the Semu chord, or out of every Steam binding's reach
+class EmulatorHotkeyFixed {  // compiled-in shortcuts: the same action as the BTREmu chord, or out of every Steam binding's reach
 	class void run(Contract contract, Fixture fixture) {
 		Vector<string> steam = EmulatorHotkeyTools.steamChords(fixture);
 		contract.expect(!steam.contains("Esc") && steam.contains("Ctrl+Backspace"), "no Steam binding sends Esc; the hotkey set's R3 is Menu Back");
 		for emulatorId in EmulatorHotkeyTools.emulators() {
-			SemuEmulator emulator = fixture.emulatorOf(emulatorId);
-			JSONValue fixed = SemuJson.get(emulator.profile, "native_shortcuts.fixed");
+			BtrEmuEmulator emulator = fixture.emulatorOf(emulatorId);
+			JSONValue fixed = BtrEmuJson.get(emulator.profile, "native_shortcuts.fixed");
 			Vector<string> fixedKeys = [];
 			for (int index = 0; fixed.isArray() && index < fixed.length; index++) {
 				JSONValue row = fixed.at(index);
-				string key = SemuJson.textAt(row, "key");
-				fixedKeys.push(key + "=" + SemuJson.textAt(row, "action"));
+				string key = BtrEmuJson.textAt(row, "key");
+				fixedKeys.push(key + "=" + BtrEmuJson.textAt(row, "action"));
 				string chordAction = EmulatorHotkeyTools.actionFor(fixture.input(), key);
 				if (chordAction.isEmpty()) { continue; }
-				bool same = SemuJson.textAt(row, "action") == chordAction;
-				bool accepted = !SemuJson.textAt(row, "accepted").isEmpty() && !steam.contains(key);
-				contract.expect(same || accepted, emulatorId + "'s fixed " + key + " does what Semu's " + chordAction + " does, or no Steam binding sends it");
+				bool same = BtrEmuJson.textAt(row, "action") == chordAction;
+				bool accepted = !BtrEmuJson.textAt(row, "accepted").isEmpty() && !steam.contains(key);
+				contract.expect(same || accepted, emulatorId + "'s fixed " + key + " does what BTREmu's " + chordAction + " does, or no Steam binding sends it");
 			}
 			for group in ["hotkeys.keymap", "actions.native", "actions.external"] {
-				JSONValue rows = SemuJson.get(emulator.profile, group);
+				JSONValue rows = BtrEmuJson.get(emulator.profile, group);
 				for (int index = 0; rows.isArray() && index < rows.length; index++) {
-					string native = SemuJson.textAt(rows.at(index), "native_chord");
+					string native = BtrEmuJson.textAt(rows.at(index), "native_chord");
 					if (native.isEmpty()) { continue; }
-					string action = SemuJson.textAt(rows.at(index), "action");
-					contract.expect(fixedKeys.contains(native + "=" + action), emulatorId + " " + action + ": the key Semu types (" + native + ") is the emulator's own " + action + " shortcut");
+					string action = BtrEmuJson.textAt(rows.at(index), "action");
+					contract.expect(fixedKeys.contains(native + "=" + action), emulatorId + " " + action + ": the key BTREmu types (" + native + ") is the emulator's own " + action + " shortcut");
 				}
 			}
 		}
@@ -158,31 +158,31 @@ class EmulatorHotkeyFixed {  // compiled-in shortcuts: the same action as the Se
 
 class EmulatorHotkeyQuoting {  // QSettings reads an unquoted comma value as a list, which Azahar sees as empty
 	class void run(Contract contract, Fixture fixture) {
-		JSONValue encoding = SemuJson.get(fixture.emulatorOf("azahar").profile, "compiler.line_groups.keymap_hotkeys.chord_encoding");
-		contract.expect(SemuJson.boolAt(encoding, "quote_commas", false) && SemuChords.compile(encoding, "Ctrl+Enter") == "Ctrl+Return" && SemuChords.compile(encoding, "Ctrl++") == "Ctrl++", "azahar keymap values are Qt portable text (the main Enter key is Return), quoted when they hold a comma");
-		contract.expect(SemuChords.compile(encoding, "Ctrl+,") == "\"Ctrl+,\"" && SemuChords.bare(encoding, "Ctrl+,") == "Ctrl+,", "a comma chord is written quoted and compared bare");
-		contract.expect(SemuChords.compile(encoding, "Ctrl+S") == "Ctrl+S", "a chord without a comma stays unquoted");
+		JSONValue encoding = BtrEmuJson.get(fixture.emulatorOf("azahar").profile, "compiler.line_groups.keymap_hotkeys.chord_encoding");
+		contract.expect(BtrEmuJson.boolAt(encoding, "quote_commas", false) && BtrEmuChords.compile(encoding, "Ctrl+Enter") == "Ctrl+Return" && BtrEmuChords.compile(encoding, "Ctrl++") == "Ctrl++", "azahar keymap values are Qt portable text (the main Enter key is Return), quoted when they hold a comma");
+		contract.expect(BtrEmuChords.compile(encoding, "Ctrl+,") == "\"Ctrl+,\"" && BtrEmuChords.bare(encoding, "Ctrl+,") == "Ctrl+,", "a comma chord is written quoted and compared bare");
+		contract.expect(BtrEmuChords.compile(encoding, "Ctrl+S") == "Ctrl+S", "a chord without a comma stays unquoted");
 	}
 }
 
 class EmulatorHotkeySteam {  // Esc quits RetroArch on macOS and leaves Cemu's fullscreen: no Steam binding sends it
 	class void run(Contract contract, Fixture fixture) {
-		JSONValue root = SemuJson.readFile(PathTools.join(fixture.project, "config/input/steam/steam_input.json"));
+		JSONValue root = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/input/steam/steam_input.json"));
 		JSONValue bindings = root.get("hotkey_bindings");
 		string rightStick = "";
 		for (int index = 0; index < bindings.length; index++) {
-			contract.expect(SemuJson.textAt(bindings.at(index), "action") != "ui.escape", "no hotkey binding sends Escape");
-			if (SemuJson.textAt(bindings.at(index), "button") == "R3") { rightStick = SemuJson.textAt(bindings.at(index), "action"); }
+			contract.expect(BtrEmuJson.textAt(bindings.at(index), "action") != "ui.escape", "no hotkey binding sends Escape");
+			if (BtrEmuJson.textAt(bindings.at(index), "button") == "R3") { rightStick = BtrEmuJson.textAt(bindings.at(index), "action"); }
 		}
-		contract.expect(rightStick == "ui.menu.back", "R3 in the hotkey set closes the Semu menu instead of sending Esc");
-		Vector<string> quick = SemuJson.strings(SemuJson.get(root, "radial.quick_slots"));
+		contract.expect(rightStick == "ui.menu.back", "R3 in the hotkey set closes the BTREmu menu instead of sending Esc");
+		Vector<string> quick = BtrEmuJson.strings(BtrEmuJson.get(root, "radial.quick_slots"));
 		contract.expect(!quick.contains("ui.escape") && quick.contains("state.prev") && quick.contains("state.next"), "the quick radial steps the slot both ways and sends no Escape");
 		SteamInputDocument document = SteamInputDocument(root);
 		JSONValue templates = root.get("templates");
 		for (int index = 0; index < templates.length; index++) {
 			string vdf = SteamInputVdf.render(document, templates.at(index));
 			contract.lacks(vdf, "key_press ESCAPE", "the rendered template presses no Esc");
-			contract.contains(vdf, "key_press J, Previous State Slot, semu-previous.png", "the radial's previous slot presses Ctrl+J");
+			contract.contains(vdf, "key_press J, Previous State Slot, btremu-previous.png", "the radial's previous slot presses Ctrl+J");
 		}
 	}
 }

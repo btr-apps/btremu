@@ -71,7 +71,7 @@ class SteamVdfScanner {  // reads Steam's text KeyValues without rewriting a byt
 	}
 }
 
-class SteamConfigset {  // which profile Steam loads per app; Semu owns one
+class SteamConfigset {  // which profile Steam loads per app; BTREmu owns one
 	class string block(string key) { return "\t\"" + key + "\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n"; }  // Steam then loads config/<key>/<controller file>
 
 	class int lineStart(string text, int offset) {  // widen to the line when only blanks sit before offset
@@ -129,9 +129,9 @@ class SteamConfigset {  // which profile Steam loads per app; Semu owns one
 		string after = SteamConfigset.upserted(before, key, &error);
 		if (!error.isEmpty()) { *outcome = path + ": " + error + "; left as it was"; return -1; }
 		if (existed && after == before) { *outcome = path + " (already loads " + key + ")"; return 0; }
-		string backup = path + ".semu-" + SteamConfigset.stamp() + ".bak";  // Steam's own habit: a dated copy beside it
-		if (existed && !FileSystem.isFile(backup) && !SemuPaths.writeOwned(steamRoot, backup, before)) { *outcome = "could not write " + backup; return -1; }
-		if (!SemuPaths.writeOwned(steamRoot, path, after)) { *outcome = "could not write " + path; return -1; }
+		string backup = path + ".btremu-" + SteamConfigset.stamp() + ".bak";  // Steam's own habit: a dated copy beside it
+		if (existed && !FileSystem.isFile(backup) && !BtrEmuPaths.writeOwned(steamRoot, backup, before)) { *outcome = "could not write " + backup; return -1; }
+		if (!BtrEmuPaths.writeOwned(steamRoot, path, after)) { *outcome = "could not write " + path; return -1; }
 		*outcome = path + " (" + key + " loads its autosaved profile)";
 		return 1;
 	}

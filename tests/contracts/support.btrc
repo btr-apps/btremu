@@ -37,8 +37,8 @@ class Contract {
 		}
 	}
 
-	public void skip(string label, string reason) {  // a skip fails unless SEMU_ALLOW_SKIP=1 says the host lacks it
-		bool allowed = Environment.get("SEMU_ALLOW_SKIP", "") == "1";
+	public void skip(string label, string reason) {  // a skip fails unless BTREMU_ALLOW_SKIP=1 says the host lacks it
+		bool allowed = Environment.get("BTREMU_ALLOW_SKIP", "") == "1";
 		Console.error((allowed ? "SKIP: " : "FAIL: ") + label + ": " + reason);
 		self.checks++;
 		if (!allowed) { self.failures++; }
@@ -52,70 +52,70 @@ class Contract {
 class Fixture {
 	public string project;
 	public string scratch;
-	public SemuDiagnostics diagnostics;
-	public SemuModel model;
-	public SemuPlan plan;
+	public BtrEmuDiagnostics diagnostics;
+	public BtrEmuModel model;
+	public BtrEmuPlan plan;
 
 	public Fixture(string target) {
-		self.project = Environment.get("SEMU_PROJECT", Platform.currentDirectory());
-		self.scratch = FileSystem.tempDir("semu-contract");
-		self.diagnostics = SemuDiagnostics();
-		self.model = SemuModel.load(PathTools.join(self.project, "config"), self.diagnostics);
+		self.project = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
+		self.scratch = FileSystem.tempDir("btremu-contract");
+		self.diagnostics = BtrEmuDiagnostics();
+		self.model = BtrEmuModel.load(PathTools.join(self.project, "resources"), self.diagnostics);
 		string assets = PathTools.join(self.scratch, "assets");
 		FileSystem.mkdirp(PathTools.join(assets, "bin"));
-		string home = PathTools.join(self.scratch, "semu-home");
+		string home = PathTools.join(self.scratch, "btremu-home");
 		string overlay = "{\"paths\":{\"root\":\"" + PathTools.join(self.scratch, "library") + "\",\"state_root\":\"" + PathTools.join(self.scratch, "state") + "\",\"content_root\":\"" + PathTools.join(self.scratch, "content") + "\",\"mods\":\"" + PathTools.join(self.scratch, "mods") + "\",\"bios\":\"" + PathTools.join(self.scratch, "bios") + "\",\"emulation_root\":\"" + PathTools.join(self.scratch, "emulation") + "\"}}";  // a scratch library: contracts never read the owner's mods, firmware or ROMs
-		SemuPlan? resolved = SemuResolver.plan(self.model, target, home, assets, overlay, self.diagnostics);
+		BtrEmuPlan? resolved = BtrEmuResolver.plan(self.model, target, home, assets, overlay, self.diagnostics);
 		if (resolved == null) { throw "contracts: target " + target + " did not resolve:\n" + self.diagnostics.render(); }  // a broken fixture, not a failed contract
 		self.plan = resolved;
 	}
 
-	class SemuPlan resolved(SemuModel model, string target, string home, string assets, string overlay, SemuDiagnostics diagnostics) {  // a contract's own plan: a target that does not resolve is a broken fixture
-		SemuPlan? plan = SemuResolver.plan(model, target, home, assets, overlay, diagnostics);
+	class BtrEmuPlan resolved(BtrEmuModel model, string target, string home, string assets, string overlay, BtrEmuDiagnostics diagnostics) {  // a contract's own plan: a target that does not resolve is a broken fixture
+		BtrEmuPlan? plan = BtrEmuResolver.plan(model, target, home, assets, overlay, diagnostics);
 		if (plan == null) { throw "contracts: target " + target + " did not resolve:\n" + diagnostics.render(); }
 		return plan;
 	}
 
-	class JSONValue definitionOf(SemuPlan plan) {  // the plan's input definition; a contract reaching for it needs one
-		SemuInput? input = plan.input;
+	class JSONValue definitionOf(BtrEmuPlan plan) {  // the plan's input definition; a contract reaching for it needs one
+		BtrEmuInput? input = plan.input;
 		if (input == null) { throw "contracts: target " + plan.target.id + " declares no input definition"; }
 		return input.definition;
 	}
 
-	class JSONValue padsOf(SemuPlan plan) {  // the roster a contract's bed took
+	class JSONValue padsOf(BtrEmuPlan plan) {  // the roster a contract's bed took
 		JSONValue? pads = plan.pads;
 		if (pads == null) { throw "contracts: target " + plan.target.id + " took no pad roster"; }
 		return pads;
 	}
 
-	public SemuSystem systemOf(string id) {  // a contract names systems this config declares
-		SemuSystem? system = self.model.system(id);
+	public BtrEmuSystem systemOf(string id) {  // a contract names systems this config declares
+		BtrEmuSystem? system = self.model.system(id);
 		if (system == null) { throw "contracts: no system " + id; }
 		return system;
 	}
 
-	public SemuEmulator emulatorOf(string id) {
-		SemuEmulator? emulator = self.model.emulator(id);
+	public BtrEmuEmulator emulatorOf(string id) {
+		BtrEmuEmulator? emulator = self.model.emulator(id);
 		if (emulator == null) { throw "contracts: no emulator " + id; }
 		return emulator;
 	}
 
-	public SemuInput inputOf(string id) {
-		SemuInput? input = self.model.input(id);
+	public BtrEmuInput inputOf(string id) {
+		BtrEmuInput? input = self.model.input(id);
 		if (input == null) { throw "contracts: no input definition " + id; }
 		return input;
 	}
 
-	public SemuInput input() {  // the target's own input definition
-		SemuInput? input = self.plan.input;
+	public BtrEmuInput input() {  // the target's own input definition
+		BtrEmuInput? input = self.plan.input;
 		if (input == null) { throw "contracts: target " + self.plan.target.id + " declares no input definition"; }
 		return input;
 	}
 
 	public string profile(string emulatorId, string relative) {
-		SemuEmulator? emulator = self.model.emulator(emulatorId);
+		BtrEmuEmulator? emulator = self.model.emulator(emulatorId);
 		if (emulator == null) { return ""; }
-		for file in SemuProfiles.render(self.model, self.plan, emulator, self.diagnostics) {
+		for file in BtrEmuProfiles.render(self.model, self.plan, emulator, self.diagnostics) {
 			if (file.path == relative) { return file.content; }
 		}
 		return "";

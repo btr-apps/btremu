@@ -2,14 +2,14 @@
 # The right trackpad on RetroArch's DS and 3DS routes, checked on Linux on a private Xvfb: xdotool
 # moves and clicks the X pointer (XTest, the way Steam's trackpad mouse reaches Game Mode's
 # Xwayland, by relative motion from the top left as inject.sh does on the Deck) over a real
-# RetroArch with Semu's renderer, the synthetic core standing in for the Azahar core (n3ds) and the
+# RetroArch with BTREmu's renderer, the synthetic core standing in for the Azahar core (n3ds) and the
 # melonDS core (nds) under their library names. The launch is exactly
-# `semu launch retroarch` (its --print-plan argv, environment and written files) plus --verbose.
-# Asserts, per system, from the bottom screen's drawn rectangle in semu-render-evidence.log:
+# `btremu launch retroarch` (its --print-plan argv, environment and written files) plus --verbose.
+# Asserts, per system, from the bottom screen's drawn rectangle in btremu-render-evidence.log:
 #   taps at 5, 50 and 95 percent across it, half way down, reach the core within 1 percent of
 #   where that core reads them (3DS: 0.1 + 0.8 f across its 400-wide frame; DS: f), and 0.75 down;
-#   a tap on the bezel presses nothing; RetroArch loads Semu's remap file for that library name;
-#   Semu's whole crosshair is drawn centred where the pointer moved 1.5 s after the move (xwd sees
+#   a tap on the bezel presses nothing; RetroArch loads BTREmu's remap file for that library name;
+#   BTREmu's whole crosshair is drawn centred where the pointer moved 1.5 s after the move (xwd sees
 #   it, as it is drawn into the frame; tests/deck/cursor-crosshair.sh judges it) and is gone 5 s after.
 #   With SHADER=none the card's pixels reach the screen as they are, so the picture is also checked
 #   where the receipt says it is drawn: each screen's outermost drawn ring is the card's white border
@@ -31,10 +31,10 @@ if [ "${1:-}" != "--inside" ]; then
   repository="$(cd "$(dirname "$0")/../.." && pwd -P)"
   [ "$(podman machine inspect --format '{{.State}}')" = running ] || podman machine start
   podman machine ssh 'test -e /proc/sys/fs/binfmt_misc/rosetta || { sudo touch /etc/containers/enable-rosetta && sudo systemctl start rosetta-activation.service; }'
-  name="semu-touch-x11-$(date +%Y%m%d%H%M%S)-$$"  # left behind exited; the shell's pid keeps two runs started in one second apart
+  name="btremu-touch-x11-$(date +%Y%m%d%H%M%S)-$$"  # left behind exited; the shell's pid keeps two runs started in one second apart
   echo "container $name, results in $out"
   exec podman run --name "$name" --platform linux/amd64 --privileged \
-    -v semu-nix-x86:/nix -v semu-nix-cache:/root/.cache/nix -v "$repository":/src:ro -v "$out":/out \
+    -v btremu-nix-x86:/nix -v btremu-nix-cache:/root/.cache/nix -v "$repository":/src:ro -v "$out":/out \
     -e SIZE="${SIZE:-1280x800}" -e CASES="${CASES:-n3ds:: nds::}" -e SHADER="${SHADER:-}" \
     -e NIX_CONFIG="experimental-features = nix-command flakes
 filter-syscalls = false
@@ -47,15 +47,15 @@ git config --global --add safe.directory '*'
 flake() { nix build --no-link --print-out-paths "git+file:///src#$1" 2>>"$out/nix.log" | tail -1; }
 package() { nix build --no-link --inputs-from /src "nixpkgs#$1" >>"$out/nix.log" 2>&1 && nix eval --raw --inputs-from /src "nixpkgs#$1.outPath"; }
 echo "building (log: $out/nix.log)"
-cli="$(flake packages.x86_64-linux.semu-cli)"
+cli="$(flake packages.x86_64-linux.btremu-cli)"
 retroarch="$(flake packages.x86_64-linux.retroarch.unwrapped || true)"
 [ -x "$retroarch/bin/retroarch" ] || retroarch="$(flake packages.x86_64-linux.retroarch)"
 core="$(flake checks.x86_64-linux.synthetic-core)"
-renderer="$(flake packages.x86_64-linux.semu-renderer)"
+renderer="$(flake packages.x86_64-linux.btremu-renderer)"
 assets="$(flake packages.x86_64-linux.asset-root)"
 mesa="$(package mesa)"; xvfb="$(package xvfb)"; xdotool="$(package xdotool)"; xwd="$(package xwd)"
 magick="$(package imagemagick)/bin/magick"; jq="$(package jq)/bin/jq"; awk="$(package gawk)/bin/awk"
-for tool in "$cli/lib/semu/semu-btrc" "$retroarch/bin/retroarch" "$core/lib/retroarch/cores/synthetic_libretro.so" "$renderer/lib/libsemurenderer.so" "$assets/share" "$xvfb/bin/Xvfb"; do
+for tool in "$cli/lib/btremu/btremu-btrc" "$retroarch/bin/retroarch" "$core/lib/retroarch/cores/synthetic_libretro.so" "$renderer/lib/libbtremurenderer.so" "$assets/share" "$xvfb/bin/Xvfb"; do
   [ -e "$tool" ] || { echo "FAIL: missing $tool" | tee "$out/result"; exit 1; }
 done
 printf 'cli=%s\nretroarch=%s\ncore=%s\nrenderer=%s\nassets=%s\n' "$cli" "$retroarch" "$core" "$renderer" "$assets" | tee "$out/paths"
@@ -94,14 +94,14 @@ session() {  # $1 system, $2 core file, $3 library name, $4 the core's frame wid
   ln -s "$assets/share" "$root/assets/share"
   ln -s "$retroarch/bin/retroarch" "$root/assets/bin/retroarch"
   ln -s "$core/lib/retroarch/cores/synthetic_libretro.so" "$root/assets/lib/retroarch/cores/${corefile}_libretro.so"
-  ln -s "$renderer/lib/libsemurenderer.so" "$root/assets/lib/libsemurenderer.so"
-  printf 'semu synthetic content\n' > "$root/roms/$system/pattern.semu"
+  ln -s "$renderer/lib/libbtremurenderer.so" "$root/assets/lib/libbtremurenderer.so"
+  printf 'btremu synthetic content\n' > "$root/roms/$system/pattern.btremu"
   settings="$("$jq" -n -c --arg root "$root" --arg system "$system" --arg variant "$variant" --arg placement "$placement" --arg shader "${SHADER:-}" \
     '{paths: {roms: ($root + "/roms"), state_root: ($root + "/state"), content_root: ($root + "/content")},
       visual: {systems: {($system): ({} + (if $variant == "" then {} else {bezel_variant: $variant} end)
         + (if $placement == "" then {} else {placement: $placement} end) + (if $shader == "" then {} else {shader_variant: $shader} end))}}}')"
-  HOME="$root/home" "$cli/lib/semu/semu-btrc" launch retroarch --system "$system" --core "$corefile" --rom pattern.semu --project /src/config \
-    --asset-root "$root/assets" --settings-json "$settings" --semu-home "$root/home/semu" --target linux-desktop --print-plan > "$out/$label.plan.json"
+  HOME="$root/home" "$cli/lib/btremu/btremu-btrc" launch retroarch --system "$system" --core "$corefile" --rom pattern.btremu --project /src/config \
+    --asset-root "$root/assets" --settings-json "$settings" --btremu-home "$root/home/btremu" --target linux-desktop --print-plan > "$out/$label.plan.json"
   [ -z "$("$jq" -r .error "$out/$label.plan.json")" ] || { echo "$label: plan error $("$jq" -r .error "$out/$label.plan.json")"; return 1; }
   log="$out/$label.log"
   x mousemove 4 4
@@ -111,10 +111,10 @@ session() {  # $1 system, $2 core file, $3 library name, $4 the core's frame wid
     set --
     while IFS= read -r argument; do set -- "$@" "$argument"; done < "$root/argv"
     executable="$1"; shift
-    HOME="$root/home" DISPLAY="$display" SEMU_RENDER_DEBUG=1 SEMU_RENDER_CAPTURE_FRAME=30 SEMU_SYNTHETIC_LIBRARY_NAME="$library" exec "$executable" --verbose "$@"
+    HOME="$root/home" DISPLAY="$display" BTREMU_RENDER_DEBUG=1 BTREMU_RENDER_CAPTURE_FRAME=30 BTREMU_SYNTHETIC_LIBRARY_NAME="$library" exec "$executable" --verbose "$@"
   ) > "$log" 2>&1 &
   game=$!
-  evidence="$root/state/retroarch/semu-render-evidence.log"
+  evidence="$root/state/retroarch/btremu-render-evidence.log"
   for _ in $(seq 1 240); do grep -q 'surface1_content=' "$evidence" 2>/dev/null && break; kill -0 "$game" 2>/dev/null || break; sleep 0.5; done
   receipt="$(grep -m1 'surface1_content=' "$evidence" 2>/dev/null || true)"
   [ -n "$receipt" ] || { echo "$label: no receipt with the touch surface"; tail -30 "$log"; kill -TERM "$game" 2>/dev/null; return 1; }
@@ -178,14 +178,14 @@ EOF
     echo "ratio=$ratio"
     "$awk" '{ if ($3 == "none") { printf "tap_%s=none\n", $1; next } split($8, core, ","); printf "tap_%s=%s,%s\n", $1, core[1], core[2] }' "$out/$label.taps"  # 5 X,Y synthetic: pointer press RAW normalized NX,NY
     echo "bezel_tap=$bezel bezel_presses=$bezel_presses"
-    echo "bezel_logged=$(grep -c 'semu-retroarch: touch .* -> no surface' "$log" || true)"
-    echo "bridge_presses=$(grep -c 'semu-retroarch: touch .* -> surface 1' "$log" || true)"
+    echo "bezel_logged=$(grep -c 'btremu-retroarch: touch .* -> no surface' "$log" || true)"
+    echo "bridge_presses=$(grep -c 'btremu-retroarch: touch .* -> surface 1' "$log" || true)"
     echo "remap=$(grep -o "Core-specific remap found at \"[^\"]*\"" "$log" | head -1)"
     echo "crosshair_shown=$crosshair_shown crosshair_idle=$crosshair_idle"
     echo "crosshair_text=$shown_text / $idle_text" | tr " " "_"
-    echo "renderer_cursor=$(grep -o 'semu-renderer: cursor [a-z]* [0-9,-]*' "$log" | head -6 | cut -d" " -f3,4 | tr " \n" ":;")"
+    echo "renderer_cursor=$(grep -o 'btremu-renderer: cursor [a-z]* [0-9,-]*' "$log" | head -6 | cut -d" " -f3,4 | tr " \n" ":;")"
   } > "$out/$label.result"
-  grep 'semu-retroarch: touch\|synthetic: pointer' "$log" > "$out/$label.touch-lines" || true
+  grep 'btremu-retroarch: touch\|synthetic: pointer' "$log" > "$out/$label.touch-lines" || true
   cat "$out/$label.result"
 }
 
@@ -239,10 +239,10 @@ kill "$xvfb_pid" 2>/dev/null || true
     expect "$label: the bridge logged that bezel press as no surface" "$(value "$label" bezel_logged)" 1
     expect "$label: the bridge logged the three screen taps" "$(value "$label" bridge_presses)" 3
     case "$(grep '^remap=' "$out/$label.result")" in
-      *"/remaps/$library/$library.rmp\"") echo "ok   $label: RetroArch loads Semu's remaps/$library/$library.rmp" ;;
+      *"/remaps/$library/$library.rmp\"") echo "ok   $label: RetroArch loads BTREmu's remaps/$library/$library.rmp" ;;
       *) echo "FAIL $label: no remaps/$library/$library.rmp load in RetroArch's log" ;;
     esac
-    expect "$label: Semu's whole crosshair centred on the pointer 1.5 s after a relative move (cursor-crosshair.sh: $(value "$label" crosshair_text))" "$(value "$label" crosshair_shown)" 0
+    expect "$label: BTREmu's whole crosshair centred on the pointer 1.5 s after a relative move (cursor-crosshair.sh: $(value "$label" crosshair_text))" "$(value "$label" crosshair_shown)" 0
     expect "$label: and gone 5 s after it" "$(value "$label" crosshair_idle)" 1
     expect "$label: RetroArch ran to the end" "$(value "$label" alive)" yes
   done < "$out/labels"

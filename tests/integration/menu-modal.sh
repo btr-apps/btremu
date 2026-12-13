@@ -1,6 +1,6 @@
 #!/bin/bash
-# The Semu menu is modal for pad input: while it is open the emulator's SDL sees none of the pad.
-# On Linux in the podman VM, `semu launch azahar` runs a stand-in Azahar, an SDL program
+# The BTREmu menu is modal for pad input: while it is open the emulator's SDL sees none of the pad.
+# On Linux in the podman VM, `btremu launch azahar` runs a stand-in Azahar, an SDL program
 # (sdl2-jstest --event) that prints every joystick event it receives with a timestamp, while a
 # replica of Steam's virtual pad (tests/visual/virtual_pad.btrc --steam-virtual-pad) plays a fixed
 # script: A; A held while Select+Y opens the menu, then A released; the d-pad, R1, L1, X, L3 and R2
@@ -17,7 +17,7 @@
 #   menu-modal.sh --build OUT_DIR     # stage 1 in Linux with nix: tools, virtual pad, OUT/paths.env
 #   menu-modal.sh --inside OUT_DIR    # stage 2 in Linux as root: the sessions, OUT/result
 #
-# SEMU_BASELINE_REV=<rev> adds a first session with that revision's semu, to show what the emulator
+# BTREMU_BASELINE_REV=<rev> adds a first session with that revision's btremu, to show what the emulator
 # sees when the menu does not hold the pad. The exit status is the verdict.
 set -eu
 image=docker.io/nixos/nix:latest
@@ -26,17 +26,17 @@ if [ "${1:-}" != "--inside" ] && [ "${1:-}" != "--build" ]; then
   repository="$(cd "$(dirname "$0")/../.." && pwd -P)"
   [ "$(podman machine inspect --format '{{.State}}')" = running ] || podman machine start
   podman machine ssh 'test -e /proc/sys/fs/binfmt_misc/rosetta || { sudo touch /etc/containers/enable-rosetta && sudo systemctl start rosetta-activation.service; }'
-  name="semu-menu-modal-$(date +%Y%m%d%H%M%S)"  # both containers are left behind exited
-  [ -n "${SEMU_BASELINE_REV:-}" ] && SEMU_BASELINE_REV="$(git -C "$repository" rev-parse "$SEMU_BASELINE_REV")"  # nix wants the full hash
+  name="btremu-menu-modal-$(date +%Y%m%d%H%M%S)"  # both containers are left behind exited
+  [ -n "${BTREMU_BASELINE_REV:-}" ] && BTREMU_BASELINE_REV="$(git -C "$repository" rev-parse "$BTREMU_BASELINE_REV")"  # nix wants the full hash
   echo "containers $name-build and $name-run, results in $out"
   podman run --name "$name-build" --platform linux/amd64 --privileged \
-    -v semu-nix-x86:/nix -v semu-nix-cache:/root/.cache/nix -v "$repository":/src:ro -v "$out":/out \
-    -e SEMU_BASELINE_REV="${SEMU_BASELINE_REV:-}" -e NIX_CONFIG="experimental-features = nix-command flakes
+    -v btremu-nix-x86:/nix -v btremu-nix-cache:/root/.cache/nix -v "$repository":/src:ro -v "$out":/out \
+    -e BTREMU_BASELINE_REV="${BTREMU_BASELINE_REV:-}" -e NIX_CONFIG="experimental-features = nix-command flakes
 filter-syscalls = false
 sandbox = false
 max-jobs = 4
 cores = 0" "$image" bash /src/tests/integration/menu-modal.sh --build /out
-  store="$(podman volume inspect semu-nix-x86 --format '{{.Mountpoint}}')"
+  store="$(podman volume inspect btremu-nix-x86 --format '{{.Mountpoint}}')"
   podman machine ssh "sudo podman image exists $image" || podman image save "$image" | podman machine ssh 'sudo podman image load'
   exec podman machine ssh "sudo podman run --name $name-run --platform linux/amd64 --privileged --security-opt label=disable \
     -v /dev/input:/dev/input -v '$store':/nix:ro -v '$repository':/src:ro -v '$out':/out $image bash /src/tests/integration/menu-modal.sh --inside /out"
@@ -48,13 +48,13 @@ if [ "$1" = "--build" ]; then
   flake() { nix build --no-link --print-out-paths "git+file:///src${2:+?rev=$2}#$1" 2>>"$out/nix.log" | tail -1; }
   package() { nix build --no-link --inputs-from /src "nixpkgs#$1" >>"$out/nix.log" 2>&1 && nix eval --raw --inputs-from /src "nixpkgs#$1.outPath"; }
   echo "building (log: $out/nix.log)"
-  cli="$(flake packages.x86_64-linux.semu-cli)"
+  cli="$(flake packages.x86_64-linux.btremu-cli)"
   baseline=""
-  [ -n "${SEMU_BASELINE_REV:-}" ] && baseline="$(flake packages.x86_64-linux.semu-cli "$SEMU_BASELINE_REV")"
+  [ -n "${BTREMU_BASELINE_REV:-}" ] && baseline="$(flake packages.x86_64-linux.btremu-cli "$BTREMU_BASELINE_REV")"
   btrcpy="$(flake packages.x86_64-linux.btrcpy)"
   gcc="$(package gcc)"
   {
-    echo "cli=$cli"; echo "baseline=$baseline"; echo "baseline_rev=${SEMU_BASELINE_REV:-}"
+    echo "cli=$cli"; echo "baseline=$baseline"; echo "baseline_rev=${BTREMU_BASELINE_REV:-}"
     for tool in sdl-jstest coreutils gawk; do echo "${tool%%-*}=$(package "$tool")"; done
   } > "$out/paths.env"
   mkdir -p "$out/tools"
@@ -67,7 +67,7 @@ fi
 
 . "$out/paths.env"
 jstest="$sdl/bin/sdl2-jstest"
-for tool in "$cli/lib/semu/semu-btrc" "$jstest" "$coreutils/bin/stdbuf" "$gawk/bin/awk" "$out/tools/virtual_pad"; do
+for tool in "$cli/lib/btremu/btremu-btrc" "$jstest" "$coreutils/bin/stdbuf" "$gawk/bin/awk" "$out/tools/virtual_pad"; do
   [ -e "$tool" ] || { echo "FAIL: missing $tool" | tee "$out/result"; exit 1; }
 done
 awk="$gawk/bin/awk"
@@ -80,11 +80,11 @@ script=(press:south sleep:0.5
   press:south press:dpad_up sleep:1
   hold:select hold:start release:start release:select)
 
-session() {  # $1 label, $2 semu-cli: one launch of the stand-in Azahar driven by the replica of Steam's pad
-  label="$1"; semu="$2/lib/semu/semu-btrc"
+session() {  # $1 label, $2 btremu-cli: one launch of the stand-in Azahar driven by the replica of Steam's pad
+  label="$1"; btremu="$2/lib/btremu/btremu-btrc"
   root="$(mktemp -d)"
   mkdir -p "$root/home" "$root/assets/bin" "$root/roms/n3ds"
-  printf 'semu modal stand-in\n' > "$root/roms/n3ds/stand-in.3ds"
+  printf 'btremu modal stand-in\n' > "$root/roms/n3ds/stand-in.3ds"
   sdl_log="$out/$label-sdl.log"
   cat > "$root/assets/bin/azahar" <<STAND_IN
 #!$(command -v bash)
@@ -97,8 +97,8 @@ STAND_IN
   settings="{\"paths\":{\"roms\":\"$root/roms\",\"state_root\":\"$root/state\",\"content_root\":\"$root/content\",\"emulation_root\":\"$root/emulation\",\"bios\":\"$root/emulation\"}}"
   "$out/tools/virtual_pad" --steam-virtual-pad 9 "${script[@]}" > "$out/$label-pad.log" 2>&1 & pad=$!
   sleep 1.5
-  HOME="$root/home" SEMU_RENDER_DEBUG=1 "$semu" launch azahar --system n3ds --rom stand-in.3ds --project /src/config \
-    --asset-root "$root/assets" --settings-json "$settings" --semu-home "$root/home/semu" > >(stamp > "$out/$label-launch.log") 2>&1 &
+  HOME="$root/home" BTREMU_RENDER_DEBUG=1 "$btremu" launch azahar --system n3ds --rom stand-in.3ds --project /src/config \
+    --asset-root "$root/assets" --settings-json "$settings" --btremu-home "$root/home/btremu" > >(stamp > "$out/$label-launch.log") 2>&1 &
   launcher=$!
   wait "$pad" 2>/dev/null || true
   for _ in $(seq 1 20); do kill -0 "$launcher" 2>/dev/null || break; sleep 0.5; done
@@ -107,8 +107,8 @@ STAND_IN
   sleep 1
   sequence="$("$awk" '$2 == "SDL_JOYBUTTONDOWN:" || $2 == "SDL_JOYBUTTONUP:" { for (field = 3; field <= NF; field++) if ($field == "button:") button = $(field + 1); printf "%sb%s%s", separator, button, ($2 == "SDL_JOYBUTTONDOWN:" ? "+" : "-"); separator = " " }
     $2 == "SDL_JOYHATMOTION:" { for (field = 3; field <= NF; field++) if ($field == "value:") position = $(field + 1); printf "%sh%s", separator, position; separator = " " }' "$sdl_log")"
-  held="$("$awk" '/semu: the menu holds/ { print $1; exit }' "$out/$label-launch.log")"
-  freed="$("$awk" '/semu: the menu gave/ { print $1; exit }' "$out/$label-launch.log")"
+  held="$("$awk" '/btremu: the menu holds/ { print $1; exit }' "$out/$label-launch.log")"
+  freed="$("$awk" '/btremu: the menu gave/ { print $1; exit }' "$out/$label-launch.log")"
   inside="n/a"
   # The release that lets the menu grab reaches both readers at once, and two stampers order it within
   # milliseconds either way; the script leaves a second on each side, so 0.1 s of slack hides nothing.
@@ -116,11 +116,11 @@ STAND_IN
   {
     echo "label=$label"
     echo "sdl_opened=$(grep -c -E 'SDL_JOYDEVICEADDED|Joystick Name|Name:' "$sdl_log" || true)"
-    echo "menu_gamepad=$(grep -c -F 'semu: action ui.menu (gamepad)' "$out/$label-launch.log" || true)"
-    echo "back_gamepad=$(grep -c -F 'semu: action ui.menu.back (gamepad)' "$out/$label-launch.log" || true)"
-    echo "down_gamepad=$(grep -c -F 'semu: action ui.menu.down (gamepad)' "$out/$label-launch.log" || true)"
-    echo "holds=$(grep -c -F 'semu: the menu holds 1 pad(s)' "$out/$label-launch.log" || true)"
-    echo "gave_back=$(grep -c -F 'semu: the menu gave 1 pad(s) back' "$out/$label-launch.log" || true)"
+    echo "menu_gamepad=$(grep -c -F 'btremu: action ui.menu (gamepad)' "$out/$label-launch.log" || true)"
+    echo "back_gamepad=$(grep -c -F 'btremu: action ui.menu.back (gamepad)' "$out/$label-launch.log" || true)"
+    echo "down_gamepad=$(grep -c -F 'btremu: action ui.menu.down (gamepad)' "$out/$label-launch.log" || true)"
+    echo "holds=$(grep -c -F 'btremu: the menu holds 1 pad(s)' "$out/$label-launch.log" || true)"
+    echo "gave_back=$(grep -c -F 'btremu: the menu gave 1 pad(s) back' "$out/$label-launch.log" || true)"
     echo "sdl_events_while_held=$inside"
     echo "quit_by_pad=$quit"
     echo "sequence=$sequence"

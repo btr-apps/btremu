@@ -43,22 +43,22 @@ class RightTrackpadSpecText {
 
 class RightTrackpadSpecAxis {  // the core's own coordinates for a mapped touch
 	class void run(Contract contract) {
-		contract.expect(RightTrackpadSpecText.near(SemuRetroArchCoreAxis.x(400.0f, 320.0f, 0.0f), 0.1f, 0.0001f) && RightTrackpadSpecText.near(SemuRetroArchCoreAxis.x(400.0f, 320.0f, 0.5f), 0.5f, 0.0001f) && RightTrackpadSpecText.near(SemuRetroArchCoreAxis.x(400.0f, 320.0f, 1.0f), 0.9f, 0.0001f), "3DS: the 320-wide touch screen sits centred in the core's 400-wide frame (0, 0.5, 1 -> 0.1, 0.5, 0.9)");
-		contract.expect(RightTrackpadSpecText.near(SemuRetroArchCoreAxis.x(400.0f, 320.0f, 0.05f), 0.14f, 0.0001f) && RightTrackpadSpecText.near(SemuRetroArchCoreAxis.x(400.0f, 320.0f, 0.95f), 0.86f, 0.0001f), "3DS: taps at 5 and 95 percent of the touch screen reach the core at 0.14 and 0.86");
-		contract.expect(RightTrackpadSpecText.near(SemuRetroArchCoreAxis.x(256.0f, 256.0f, 0.0f), 0.0f, 0.0001f) && RightTrackpadSpecText.near(SemuRetroArchCoreAxis.x(256.0f, 256.0f, 0.37f), 0.37f, 0.0001f) && RightTrackpadSpecText.near(SemuRetroArchCoreAxis.x(256.0f, 256.0f, 1.0f), 1.0f, 0.0001f), "DS: equal widths map unchanged");
-		contract.expect(RightTrackpadSpecText.near(SemuRetroArchCoreAxis.y(240.0f, 240.0f, 480.0f, 0.5f), 0.75f, 0.0001f) && RightTrackpadSpecText.near(SemuRetroArchCoreAxis.y(192.0f, 192.0f, 384.0f, 0.5f), 0.75f, 0.0001f), "the bottom screen's middle row is three quarters down the stacked frame");
-		contract.expect(SemuRetroArchCoreAxis.x(0.0f, 320.0f, 0.5f) == 0.0f && SemuRetroArchCoreAxis.y(0.0f, 240.0f, 0.0f, 0.5f) == 0.0f, "an empty composite maps to 0, never a division by zero");
-		struct SemuRetroArchSurfaceContract threeDs;
-		memset(&threeDs, 0, sizeof(struct SemuRetroArchSurfaceContract));
+		contract.expect(RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.x(400.0f, 320.0f, 0.0f), 0.1f, 0.0001f) && RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.x(400.0f, 320.0f, 0.5f), 0.5f, 0.0001f) && RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.x(400.0f, 320.0f, 1.0f), 0.9f, 0.0001f), "3DS: the 320-wide touch screen sits centred in the core's 400-wide frame (0, 0.5, 1 -> 0.1, 0.5, 0.9)");
+		contract.expect(RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.x(400.0f, 320.0f, 0.05f), 0.14f, 0.0001f) && RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.x(400.0f, 320.0f, 0.95f), 0.86f, 0.0001f), "3DS: taps at 5 and 95 percent of the touch screen reach the core at 0.14 and 0.86");
+		contract.expect(RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.x(256.0f, 256.0f, 0.0f), 0.0f, 0.0001f) && RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.x(256.0f, 256.0f, 0.37f), 0.37f, 0.0001f) && RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.x(256.0f, 256.0f, 1.0f), 1.0f, 0.0001f), "DS: equal widths map unchanged");
+		contract.expect(RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.y(240.0f, 240.0f, 480.0f, 0.5f), 0.75f, 0.0001f) && RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.y(192.0f, 192.0f, 384.0f, 0.5f), 0.75f, 0.0001f), "the bottom screen's middle row is three quarters down the stacked frame");
+		contract.expect(BtrEmuRetroArchCoreAxis.x(0.0f, 320.0f, 0.5f) == 0.0f && BtrEmuRetroArchCoreAxis.y(0.0f, 240.0f, 0.0f, 0.5f) == 0.0f, "an empty composite maps to 0, never a division by zero");
+		struct BtrEmuRetroArchSurfaceContract threeDs;
+		memset(&threeDs, 0, sizeof(struct BtrEmuRetroArchSurfaceContract));
 		threeDs.count = 2;
 		threeDs.surfaces[0].native_width = 400u;
 		threeDs.surfaces[0].native_height = 240u;
 		threeDs.surfaces[1].native_width = 320u;
 		threeDs.surfaces[1].native_height = 240u;
-		contract.expect(SemuRetroArchComposite.width(&threeDs) == 400u && SemuRetroArchComposite.height(&threeDs) == 480u, "a 400x240 top over a 320x240 bottom is a 400x480 composite");
-		contract.expect(RightTrackpadSpecText.near(SemuRetroArchCoreAxis.column(&threeDs, 1, 0.05f), 0.14f, 0.0001f) && RightTrackpadSpecText.near(SemuRetroArchCoreAxis.column(&threeDs, 1, 0.95f), 0.86f, 0.0001f) && RightTrackpadSpecText.near(SemuRetroArchCoreAxis.column(&threeDs, 0, 0.25f), 0.25f, 0.0001f), "the bridge's walk: taps at 5 and 95 percent of the 3DS bottom screen reach the core at 0.14 and 0.86; the top screen maps unchanged");
-		contract.expect(RightTrackpadSpecText.near(SemuRetroArchCoreAxis.row(&threeDs, 1, 0.5f), 0.75f, 0.0001f) && RightTrackpadSpecText.near(SemuRetroArchCoreAxis.row(&threeDs, 0, 0.5f), 0.25f, 0.0001f), "the bottom screen's middle row is three quarters down, the top screen's a quarter");
-		contract.expect(SemuRetroArchCoreAxis.column(&threeDs, 2, 0.5f) == 0.0f && SemuRetroArchCoreAxis.column(&threeDs, -1, 0.5f) == 0.0f && SemuRetroArchCoreAxis.row(null, 0, 0.5f) == 0.0f, "an undeclared surface maps to 0");
+		contract.expect(BtrEmuRetroArchComposite.width(&threeDs) == 400u && BtrEmuRetroArchComposite.height(&threeDs) == 480u, "a 400x240 top over a 320x240 bottom is a 400x480 composite");
+		contract.expect(RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.column(&threeDs, 1, 0.05f), 0.14f, 0.0001f) && RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.column(&threeDs, 1, 0.95f), 0.86f, 0.0001f) && RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.column(&threeDs, 0, 0.25f), 0.25f, 0.0001f), "the bridge's walk: taps at 5 and 95 percent of the 3DS bottom screen reach the core at 0.14 and 0.86; the top screen maps unchanged");
+		contract.expect(RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.row(&threeDs, 1, 0.5f), 0.75f, 0.0001f) && RightTrackpadSpecText.near(BtrEmuRetroArchCoreAxis.row(&threeDs, 0, 0.5f), 0.25f, 0.0001f), "the bottom screen's middle row is three quarters down, the top screen's a quarter");
+		contract.expect(BtrEmuRetroArchCoreAxis.column(&threeDs, 2, 0.5f) == 0.0f && BtrEmuRetroArchCoreAxis.column(&threeDs, -1, 0.5f) == 0.0f && BtrEmuRetroArchCoreAxis.row(null, 0, 0.5f) == 0.0f, "an undeclared surface maps to 0");
 	}
 
 	class void bridge(Contract contract, Fixture fixture) {  // the compiled-in bridge uses that arithmetic and guards the index
@@ -67,19 +67,19 @@ class RightTrackpadSpecAxis {  // the core's own coordinates for a mapped touch
 		string coreY = RightTrackpadSpecText.between(surface, "class float coreY(", "\n\t}\n");
 		string guard = RightTrackpadSpecText.between(surface, "class bool mappedSurface(", "class float coreX(");
 		contract.contains(surface, "import ./surface_math.btrc;", "surface hook imports the header-free axis math");
-		contract.expect(coreX.contains("return SemuRetroArchCoreAxis.column(contract, result->surface_index, result->normalized_x);") && coreX.contains("SemuRetroArchSurfaceModel.mappedSurface(contract, result)"), "coreX hands the tested column() the touched surface and x, only for a declared surface");
-		contract.expect(coreY.contains("return SemuRetroArchCoreAxis.row(contract, result->surface_index, result->normalized_y);"), "coreY hands the tested row() the touched surface and y");
+		contract.expect(coreX.contains("return BtrEmuRetroArchCoreAxis.column(contract, result->surface_index, result->normalized_x);") && coreX.contains("BtrEmuRetroArchSurfaceModel.mappedSurface(contract, result)"), "coreX hands the tested column() the touched surface and x, only for a declared surface");
+		contract.expect(coreY.contains("return BtrEmuRetroArchCoreAxis.row(contract, result->surface_index, result->normalized_y);"), "coreY hands the tested row() the touched surface and y");
 		contract.lacks(surface, "class unsigned int compositeWidth(", "the composite is computed once, in the header-free surface_math");
 		contract.expect(guard.contains("result->surface_index >= 0") && guard.contains("result->surface_index < contract->count"), "a surface index outside the contract maps to 0");
 	}
 }
 
-class RightTrackpadSpecCursor {  // Semu draws the pointer on touch systems and hides it when idle
+class RightTrackpadSpecCursor {  // BTREmu draws the pointer on touch systems and hides it when idle
 	class void model(Contract contract) {
 		struct RendererCursorState state;
 		memset(&state, 0, sizeof(struct RendererCursorState));
-		struct SemuRenderCursorGl sample;
-		memset(&sample, 0, sizeof(struct SemuRenderCursorGl));
+		struct BtrEmuRenderCursorGl sample;
+		memset(&sample, 0, sizeof(struct BtrEmuRenderCursorGl));
 		sample.visible = 1;
 		sample.x = 640;
 		sample.y = 400;
@@ -108,8 +108,8 @@ class RightTrackpadSpecCursor {  // Semu draws the pointer on touch systems and 
 		contract.expect(!RendererCursor.update(&state, null, 9003LL), "a frame from an older emulator build carries no cursor");
 		struct RendererCursorState reportedState;
 		memset(&reportedState, 0, sizeof(struct RendererCursorState));
-		struct SemuRenderCursorGl event;
-		memset(&event, 0, sizeof(struct SemuRenderCursorGl));
+		struct BtrEmuRenderCursorGl event;
+		memset(&event, 0, sizeof(struct BtrEmuRenderCursorGl));
 		event.visible = 2;
 		event.x = 700;
 		event.y = 300;
@@ -121,9 +121,9 @@ class RightTrackpadSpecCursor {  // Semu draws the pointer on touch systems and 
 		event.visible = 2;
 		contract.expect(RendererCursor.update(&reportedState, &event, 53200LL), "the first move back after a leave shows it too");
 		int consumed = 0;
-		bool first = SemuCursorPolicy.fresh(1, &consumed);
-		bool again = SemuCursorPolicy.fresh(1, &consumed);
-		contract.expect(first && !again && consumed == 1 && SemuCursorPolicy.fresh(2, &consumed), "a sample serial is fresh on the first frame that carries it only");
+		bool first = BtrEmuCursorPolicy.fresh(1, &consumed);
+		bool again = BtrEmuCursorPolicy.fresh(1, &consumed);
+		contract.expect(first && !again && consumed == 1 && BtrEmuCursorPolicy.fresh(2, &consumed), "a sample serial is fresh on the first frame that carries it only");
 		struct RendererCursorState reported;
 		memset(&reported, 0, sizeof(struct RendererCursorState));
 		bool shownOnce = RendererCursor.changed(&reported, true) && !RendererCursor.changed(&reported, true);
@@ -136,29 +136,29 @@ class RightTrackpadSpecCursor {  // Semu draws the pointer on touch systems and 
 		RendererCursor.raster(state->pixels);
 		int opaque = 0;
 		int white = 0;
-		for (int index = 0; index < SEMU_RENDER_CURSOR_WIDTH * SEMU_RENDER_CURSOR_HEIGHT; index++) {
+		for (int index = 0; index < BTREMU_RENDER_CURSOR_WIDTH * BTREMU_RENDER_CURSOR_HEIGHT; index++) {
 			if (state->pixels[index * 4 + 3] == 255) { opaque++; }
 			if (state->pixels[index * 4 + 3] == 255 && state->pixels[index * 4] == 255) { white++; }
 		}
-		int centre = (SEMU_RENDER_CURSOR_HOTSPOT * SEMU_RENDER_CURSOR_WIDTH + SEMU_RENDER_CURSOR_HOTSPOT) * 4;
+		int centre = (BTREMU_RENDER_CURSOR_HOTSPOT * BTREMU_RENDER_CURSOR_WIDTH + BTREMU_RENDER_CURSOR_HOTSPOT) * 4;
 		bool gap = true;
 		for (int down = -1; down <= 1; down++) {
-			for (int across = -1; across <= 1; across++) { gap = gap && state->pixels[centre + (down * SEMU_RENDER_CURSOR_WIDTH + across) * 4 + 3] == 0; }
+			for (int across = -1; across <= 1; across++) { gap = gap && state->pixels[centre + (down * BTREMU_RENDER_CURSOR_WIDTH + across) * 4 + 3] == 0; }
 		}
-		contract.expect(SEMU_RENDER_CURSOR_WIDTH == SEMU_RENDER_CURSOR_HEIGHT && SEMU_RENDER_CURSOR_HOTSPOT * 2 + 1 == SEMU_RENDER_CURSOR_WIDTH && gap, "the crosshair is square with its hotspot in the middle of a clear 3x3 gap");
+		contract.expect(BTREMU_RENDER_CURSOR_WIDTH == BTREMU_RENDER_CURSOR_HEIGHT && BTREMU_RENDER_CURSOR_HOTSPOT * 2 + 1 == BTREMU_RENDER_CURSOR_WIDTH && gap, "the crosshair is square with its hotspot in the middle of a clear 3x3 gap");
 		bool symmetric = true;
-		for (int line = 0; line < SEMU_RENDER_CURSOR_HEIGHT; line++) {
+		for (int line = 0; line < BTREMU_RENDER_CURSOR_HEIGHT; line++) {
 			const char* across = RendererCursor.row(line);
-			const char* mirrored = RendererCursor.row(SEMU_RENDER_CURSOR_HEIGHT - 1 - line);
-			for (int column = 0; column < SEMU_RENDER_CURSOR_WIDTH; column++) {
+			const char* mirrored = RendererCursor.row(BTREMU_RENDER_CURSOR_HEIGHT - 1 - line);
+			for (int column = 0; column < BTREMU_RENDER_CURSOR_WIDTH; column++) {
 				const char* down = RendererCursor.row(column);
-				symmetric = symmetric && across[column] == down[line] && across[column] == mirrored[SEMU_RENDER_CURSOR_WIDTH - 1 - column];
+				symmetric = symmetric && across[column] == down[line] && across[column] == mirrored[BTREMU_RENDER_CURSOR_WIDTH - 1 - column];
 			}
 		}
-		int top = (1 * SEMU_RENDER_CURSOR_WIDTH + SEMU_RENDER_CURSOR_HOTSPOT) * 4;
-		int left = (SEMU_RENDER_CURSOR_HOTSPOT * SEMU_RENDER_CURSOR_WIDTH + 1) * 4;
+		int top = (1 * BTREMU_RENDER_CURSOR_WIDTH + BTREMU_RENDER_CURSOR_HOTSPOT) * 4;
+		int left = (BTREMU_RENDER_CURSOR_HOTSPOT * BTREMU_RENDER_CURSOR_WIDTH + 1) * 4;
 		contract.expect(symmetric && state->pixels[top] == 255 && state->pixels[left] == 255 && state->pixels[3] == 0 && white == 16 && opaque == 72, f"four thin white arms with a black outline on clear, the same each way ({white} white of {opaque} opaque)");
-		contract.expect(strchr(RendererCursor.row(0), 'W') == null && strchr(RendererCursor.row(SEMU_RENDER_CURSOR_HOTSPOT), 'W') != null, "no arm reaches the edge without its outline");
+		contract.expect(strchr(RendererCursor.row(0), 'W') == null && strchr(RendererCursor.row(BTREMU_RENDER_CURSOR_HOTSPOT), 'W') != null, "no arm reaches the edge without its outline");
 		struct RendererPixelRect rectangle;
 		state->x = 100;
 		state->y = 50;
@@ -170,63 +170,63 @@ class RightTrackpadSpecCursor {  // Semu draws the pointer on touch systems and 
 	}
 
 	class void frame(Contract contract) {  // ABI 3 grew a cursor at its end: older emulator frames still compose
-		struct SemuRenderFrameGl frame;
-		memset(&frame, 0, sizeof(struct SemuRenderFrameGl));
-		frame.abi = (unsigned int)SEMU_RENDER_ABI_GL;
+		struct BtrEmuRenderFrameGl frame;
+		memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
+		frame.abi = (unsigned int)BTREMU_RENDER_ABI_GL;
 		frame.struct_size = RendererFrameContract.baseSize();
 		contract.expect(RendererFrameContract.compatible(&frame) && RendererFrameContract.cursor(&frame) == null, "a frame sized before the cursor composes and has no cursor");
-		frame.struct_size = (unsigned int)sizeof(struct SemuRenderFrameGl);
+		frame.struct_size = (unsigned int)sizeof(struct BtrEmuRenderFrameGl);
 		contract.expect(RendererFrameContract.cursor(&frame) == &frame.cursor, "a full frame hands the renderer its cursor");
 		frame.struct_size = RendererFrameContract.baseSize() - 1u;
 		contract.expect(!RendererFrameContract.compatible(&frame), "a frame smaller than ABI 3 is refused");
-		contract.expect(RendererFrameContract.baseSize() + (unsigned int)sizeof(struct SemuRenderCursorGl) == (unsigned int)sizeof(struct SemuRenderFrameGl), "the cursor is the frame's last field");
+		contract.expect(RendererFrameContract.baseSize() + (unsigned int)sizeof(struct BtrEmuRenderCursorGl) == (unsigned int)sizeof(struct BtrEmuRenderFrameGl), "the cursor is the frame's last field");
 	}
 
 	class void policy(Contract contract) {
-		contract.expect(SemuCursorPolicy.shown(1, true, 10, 10, 1280, 800), "a touch system's pointer inside the window shows");
-		contract.expect(!SemuCursorPolicy.shown(-1, true, 10, 10, 1280, 800), "a system without a touch screen shows no cursor");
-		contract.expect(!SemuCursorPolicy.shown(1, false, 10, 10, 1280, 800), "no cursor while RetroArch keeps the pointer from the core (its menu)");
-		contract.expect(!SemuCursorPolicy.shown(1, true, 1280, 10, 1280, 800) && !SemuCursorPolicy.shown(1, true, -1, 10, 1280, 800), "no cursor outside the window");
+		contract.expect(BtrEmuCursorPolicy.shown(1, true, 10, 10, 1280, 800), "a touch system's pointer inside the window shows");
+		contract.expect(!BtrEmuCursorPolicy.shown(-1, true, 10, 10, 1280, 800), "a system without a touch screen shows no cursor");
+		contract.expect(!BtrEmuCursorPolicy.shown(1, false, 10, 10, 1280, 800), "no cursor while RetroArch keeps the pointer from the core (its menu)");
+		contract.expect(!BtrEmuCursorPolicy.shown(1, true, 1280, 10, 1280, 800) && !BtrEmuCursorPolicy.shown(1, true, -1, 10, 1280, 800), "no cursor outside the window");
 		int visible = -1;
 		int cursorX = -1;
 		int cursorY = -1;
 		int cursorPressed = -1;
-		SemuCursorPolicy.fill(1, true, 640, 400, true, false, 1280, 800, &visible, &cursorX, &cursorY, &cursorPressed);
+		BtrEmuCursorPolicy.fill(1, true, 640, 400, true, false, 1280, 800, &visible, &cursorX, &cursorY, &cursorPressed);
 		contract.expect(visible == 1 && cursorX == 640 && cursorY == 400 && cursorPressed == 1, "the frame's cursor is the pointer where it shows, press included");
-		SemuCursorPolicy.fill(1, true, 640, 400, false, true, 1280, 800, &visible, &cursorX, &cursorY, &cursorPressed);
+		BtrEmuCursorPolicy.fill(1, true, 640, 400, false, true, 1280, 800, &visible, &cursorX, &cursorY, &cursorPressed);
 		contract.expect(visible == 2 && cursorX == 640, "a sample the emulator reported since the last frame is marked visible 2");
-		SemuCursorPolicy.fill(1, true, 1280, 10, true, true, 1280, 800, &visible, &cursorX, &cursorY, &cursorPressed);
+		BtrEmuCursorPolicy.fill(1, true, 1280, 10, true, true, 1280, 800, &visible, &cursorX, &cursorY, &cursorPressed);
 		bool outside = visible == 0 && cursorX == 0 && cursorY == 0 && cursorPressed == 0;
-		SemuCursorPolicy.fill(-1, true, 640, 400, false, true, 1280, 800, &visible, &cursorX, &cursorY, &cursorPressed);
+		BtrEmuCursorPolicy.fill(-1, true, 640, 400, false, true, 1280, 800, &visible, &cursorX, &cursorY, &cursorPressed);
 		contract.expect(outside && visible == 0 && cursorX == 0 && cursorY == 0 && cursorPressed == 0, "outside the window or off a touch system the frame's cursor is all zeros");
 	}
 
 	class void wiring(Contract contract, Fixture fixture) {  // the sources that carry the sample from RetroArch to the post-UI pass
-		string header = RightTrackpadSpecText.read(fixture, "src/renderer/semu_render_header.nix");
+		string header = RightTrackpadSpecText.read(fixture, "src/renderer/btremu_render_header.nix");
 		string abi = RightTrackpadSpecText.read(fixture, "src/renderer/renderer_abi.btrc");
 		string runtime = RightTrackpadSpecText.read(fixture, "src/renderer/retroarch/runtime_bridge.btrc");
-		string library = RightTrackpadSpecText.read(fixture, "src/renderer/libsemurenderer.btrc");
+		string library = RightTrackpadSpecText.read(fixture, "src/renderer/libbtremurenderer.btrc");
 		string post = RightTrackpadSpecText.read(fixture, "src/renderer/renderer_post_ui.btrc");
-		contract.contains(header, "typedef struct SemuRenderCursorGl {\n      int visible;\n      int x;\n      int y;\n      int pressed;\n  } SemuRenderCursorGl;", "the emulator header declares the cursor as the renderer does");
-		contract.contains(header, "SemuRenderMapPointer map_pointer;\n      SemuRenderCursorGl cursor;", "the emulator header appends the cursor after the pointer callback");
-		contract.contains(abi, "map_pointer;\n\tstruct SemuRenderCursorGl cursor;\n};", "the renderer's frame ends with the cursor too");
-		string build = RightTrackpadSpecText.between(runtime, "class bool build(", "class SemuRetroArchPointerBridge");
-		contract.expect(RightTrackpadSpecText.before(build, "SemuRetroArchFrameBridge.cursor(frame);", "SemuRetroArchSurfaceModel.partition("), "every frame RetroArch builds carries the pointer sample");
+		contract.contains(header, "typedef struct BtrEmuRenderCursorGl {\n      int visible;\n      int x;\n      int y;\n      int pressed;\n  } BtrEmuRenderCursorGl;", "the emulator header declares the cursor as the renderer does");
+		contract.contains(header, "BtrEmuRenderMapPointer map_pointer;\n      BtrEmuRenderCursorGl cursor;", "the emulator header appends the cursor after the pointer callback");
+		contract.contains(abi, "map_pointer;\n\tstruct BtrEmuRenderCursorGl cursor;\n};", "the renderer's frame ends with the cursor too");
+		string build = RightTrackpadSpecText.between(runtime, "class bool build(", "class BtrEmuRetroArchPointerBridge");
+		contract.expect(RightTrackpadSpecText.before(build, "BtrEmuRetroArchFrameBridge.cursor(frame);", "BtrEmuRetroArchSurfaceModel.partition("), "every frame RetroArch builds carries the pointer sample");
 		string cursor = RightTrackpadSpecText.between(runtime, "class void cursor(", "class bool build(");
-		contract.expect(cursor.contains("SemuCursorPolicy.fill(SemuRetroArchSurfaces.touch_index,") && cursor.contains("(int)SemuRetroArchPointer.hover_x, (int)SemuRetroArchPointer.hover_y,") && cursor.contains("SemuRetroArchPointer.hover_pressed != 0, false,") && cursor.contains("&frame->cursor.visible, &frame->cursor.x, &frame->cursor.y, &frame->cursor.pressed);") && RightTrackpadSpecText.before(cursor, "semuRetroArchDisplayLock(", "SemuCursorPolicy.fill(") && RightTrackpadSpecText.before(cursor, "SemuCursorPolicy.fill(", "semuRetroArchDisplayUnlock(") && !cursor.contains("frame->cursor.x ="), "the bridge fills the cursor through the tested policy, from the pointer sample, under the display lock");
+		contract.expect(cursor.contains("BtrEmuCursorPolicy.fill(BtrEmuRetroArchSurfaces.touch_index,") && cursor.contains("(int)BtrEmuRetroArchPointer.hover_x, (int)BtrEmuRetroArchPointer.hover_y,") && cursor.contains("BtrEmuRetroArchPointer.hover_pressed != 0, false,") && cursor.contains("&frame->cursor.visible, &frame->cursor.x, &frame->cursor.y, &frame->cursor.pressed);") && RightTrackpadSpecText.before(cursor, "btremuRetroArchDisplayLock(", "BtrEmuCursorPolicy.fill(") && RightTrackpadSpecText.before(cursor, "BtrEmuCursorPolicy.fill(", "btremuRetroArchDisplayUnlock(") && !cursor.contains("frame->cursor.x ="), "the bridge fills the cursor through the tested policy, from the pointer sample, under the display lock");
 		string sample = RightTrackpadSpecText.between(runtime, "class void sample(", "class bool snapshot(");
-		string locked = RightTrackpadSpecText.between(sample, "semuRetroArchDisplayLock(video_state_get_ptr());\n\t\tbool stable = contextLocked", "semuRetroArchDisplayUnlock(");
-		contract.expect(locked.contains("SemuRetroArchPointer.hover_x = screenX;") && locked.contains("SemuRetroArchPointer.hover_allowed = allowed ? 1 : 0;") && !locked.contains("if (stable) {\n\t\t\tSemuRetroArchPointer.hover"), "every pointer poll keeps the raw window position for the cursor, under the display lock");
-		contract.expect(sample.contains("if (nextDown != 0 && wasDown == 0)") && runtime.contains("semu-retroarch: touch %d,%d -> surface %d native %.1f,%.1f core %d,%d") && runtime.contains("getenv(\"SEMU_RENDER_DEBUG\")"), "SEMU_RENDER_DEBUG logs each press edge with its surface, native and core coordinates");
-		string postUi = RightTrackpadSpecText.between(library, "int semu_render_post_ui_gl(", "\n}\n");
-		contract.expect(postUi.contains("RendererCursor.update(&SemuRenderer.cursor,") && postUi.contains("RendererFrameContract.cursor(frame)") && postUi.contains("needsGl = needsGl || cursor || warm;") && postUi.contains("cursor ? &SemuRenderer.cursor : null"), "the post-UI phase follows the frame's cursor and draws when it shows");
-		contract.expect(postUi.contains("if (RendererCursor.changed(&SemuRenderer.cursor, cursor) && getenv(\"SEMU_RENDER_DEBUG\") != null)") && postUi.contains("\"semu-renderer: cursor %s %d,%d ms=%lld\\n\", cursor ? \"shown\" : \"hidden\"") && postUi.contains("SemuRenderer.cursor.x, SemuRenderer.cursor.y, RendererClock.epochMilliseconds());"), "SEMU_RENDER_DEBUG logs each show and hide of the cursor with the pointer and the wall clock");
+		string locked = RightTrackpadSpecText.between(sample, "btremuRetroArchDisplayLock(video_state_get_ptr());\n\t\tbool stable = contextLocked", "btremuRetroArchDisplayUnlock(");
+		contract.expect(locked.contains("BtrEmuRetroArchPointer.hover_x = screenX;") && locked.contains("BtrEmuRetroArchPointer.hover_allowed = allowed ? 1 : 0;") && !locked.contains("if (stable) {\n\t\t\tBtrEmuRetroArchPointer.hover"), "every pointer poll keeps the raw window position for the cursor, under the display lock");
+		contract.expect(sample.contains("if (nextDown != 0 && wasDown == 0)") && runtime.contains("btremu-retroarch: touch %d,%d -> surface %d native %.1f,%.1f core %d,%d") && runtime.contains("getenv(\"BTREMU_RENDER_DEBUG\")"), "BTREMU_RENDER_DEBUG logs each press edge with its surface, native and core coordinates");
+		string postUi = RightTrackpadSpecText.between(library, "int btremu_render_post_ui_gl(", "\n}\n");
+		contract.expect(postUi.contains("RendererCursor.update(&BtrEmuRenderer.cursor,") && postUi.contains("RendererFrameContract.cursor(frame)") && postUi.contains("needsGl = needsGl || cursor || warm;") && postUi.contains("cursor ? &BtrEmuRenderer.cursor : null"), "the post-UI phase follows the frame's cursor and draws when it shows");
+		contract.expect(postUi.contains("if (RendererCursor.changed(&BtrEmuRenderer.cursor, cursor) && getenv(\"BTREMU_RENDER_DEBUG\") != null)") && postUi.contains("\"btremu-renderer: cursor %s %d,%d ms=%lld\\n\", cursor ? \"shown\" : \"hidden\"") && postUi.contains("BtrEmuRenderer.cursor.x, BtrEmuRenderer.cursor.y, RendererClock.epochMilliseconds());"), "BTREMU_RENDER_DEBUG logs each show and hide of the cursor with the pointer and the wall clock");
 		string apply = RightTrackpadSpecText.between(post, "class bool apply(", "\n\t}\n");
 		contract.expect(RightTrackpadSpecText.before(apply, "RendererFinalEvidence.capture(", "RendererPostUiCompositor.drawCursor("), "the cursor draws after the final-frame capture, so screenshots never hold it");
 	}
 }
 
-class RightTrackpadSpecCores {  // every DS and 3DS core reads Semu's pointer and keeps its screens where Semu put them
+class RightTrackpadSpecCores {  // every DS and 3DS core reads BTREmu's pointer and keeps its screens where BTREmu put them
 	class string option(string options, string key) {
 		for line in Strings.split(options, "\n") { if (line.startsWith(key + " = ")) { return line; } }
 		return "";
@@ -234,12 +234,12 @@ class RightTrackpadSpecCores {  // every DS and 3DS core reads Semu's pointer an
 
 	class void options(Contract contract, Fixture fixture, string platformId) {
 		JSONValue platform = fixture.emulatorOf("retroarch").platform(platformId);
-		SemuSystem threeDs = fixture.systemOf("n3ds");
-		SemuSystem nintendoDs = fixture.systemOf("nds");
-		string citra = SemuLauncher.coreOptions(fixture.plan, platform, "citra", threeDs);
-		string azahar = SemuLauncher.coreOptions(fixture.plan, platform, "azahar", threeDs);
-		string desmume = SemuLauncher.coreOptions(fixture.plan, platform, "desmume", nintendoDs);
-		string melonDs = SemuLauncher.coreOptions(fixture.plan, platform, "melonds", nintendoDs);
+		BtrEmuSystem threeDs = fixture.systemOf("n3ds");
+		BtrEmuSystem nintendoDs = fixture.systemOf("nds");
+		string citra = BtrEmuLauncher.coreOptions(fixture.plan, platform, "citra", threeDs);
+		string azahar = BtrEmuLauncher.coreOptions(fixture.plan, platform, "azahar", threeDs);
+		string desmume = BtrEmuLauncher.coreOptions(fixture.plan, platform, "desmume", nintendoDs);
+		string melonDs = BtrEmuLauncher.coreOptions(fixture.plan, platform, "melonds", nintendoDs);
 		contract.expect(RightTrackpadSpecCores.option(citra, "citra_touch_touchscreen") == "citra_touch_touchscreen = \"enabled\"" && RightTrackpadSpecCores.option(citra, "citra_mouse_touchscreen") == "citra_mouse_touchscreen = \"disabled\"", platformId + ": the Citra core reads the pointer as a touch screen, not as its own mouse");
 		contract.expect(RightTrackpadSpecCores.option(azahar, "citra_enable_touch_touchscreen") == "citra_enable_touch_touchscreen = \"enabled\"" && RightTrackpadSpecCores.option(azahar, "citra_enable_mouse_touchscreen") == "citra_enable_mouse_touchscreen = \"disabled\"", platformId + ": the Azahar core's touch input is pinned on, its mouse off");
 		contract.expect(RightTrackpadSpecCores.option(desmume, "desmume_pointer_type") == "desmume_pointer_type = \"touch\"" && RightTrackpadSpecCores.option(desmume, "desmume_pointer_mouse") == "desmume_pointer_mouse = \"enabled\"", platformId + ": DeSmuME reads RETRO_DEVICE_POINTER, not its own relative mouse");
@@ -257,13 +257,13 @@ class RightTrackpadSpecCores {  // every DS and 3DS core reads Semu's pointer an
 		}
 		string retroarchConfig = fixture.profile("retroarch", "retroarch.cfg");
 		string remapDirectory = "input_remapping_directory = \"" + PathTools.join(fixture.plan.stateRoot(), "retroarch/remaps") + "\"";
-		contract.contains(retroarchConfig, remapDirectory, target + ": RetroArch looks for remaps where Semu writes them");
+		contract.contains(retroarchConfig, remapDirectory, target + ": RetroArch looks for remaps where BTREmu writes them");
 		for line in ["input_remap_binds_enable = \"true\"", "auto_remaps_enable = \"true\"", "input_remap_sort_by_controller_enable = \"false\"", "video_windowed_fullscreen = \"true\"", "input_auto_mouse_grab = \"false\""] {
 			contract.contains(retroarchConfig, line + "\n", target + ": retroarch.cfg pins the remap load and an ungrabbed pointer");
 		}
 	}
 
-	class void azahar(Contract contract, Fixture fixture, string target) {  // standalone Azahar without Semu's layer keeps its own cursor and hides it when idle
+	class void azahar(Contract contract, Fixture fixture, string target) {  // standalone Azahar without BTREmu's layer keeps its own cursor and hides it when idle
 		string config = fixture.profile("azahar", "config/azahar-emu/qt-config.ini");
 		string userInterface = RightTrackpadSpecText.between(config, "[UI]\n", "\n[");
 		if (userInterface.isEmpty()) { userInterface = config.contains("[UI]\n") ? config.substring(config.indexOf("[UI]\n"), config.length - config.indexOf("[UI]\n")) : ""; }
@@ -273,15 +273,15 @@ class RightTrackpadSpecCores {  // every DS and 3DS core reads Semu's pointer an
 
 class RightTrackpadSpecCompose {  // standalone touch: the map is written at present and read on Qt's GUI thread
 	class void run(Contract contract, Fixture fixture) {
-		string compose = RightTrackpadSpecText.read(fixture, "src/renderer/preload/semu_compose.btrc");
+		string compose = RightTrackpadSpecText.read(fixture, "src/renderer/preload/btremu_compose.btrc");
 		contract.lacks(compose, "pthread_mutex", "G13: no lock between the render thread and touch input");
-		string publish = RightTrackpadSpecText.between(compose, "int post = status == SEMU_RENDER_INVALID_FRAME", "if (!SemuComposition.reported");
-		int published = publish.indexOf("semu_snapshot_publish(&SemuComposePointerPublished, &published, sizeof(struct SemuComposePointerFrame));");
-		contract.expect(published >= 0 && publish.indexOf("memcpy(&published.pointer_map, &SemuComposition.pointer_map") < published && publish.indexOf("memcpy(published.drawn, drawn") < published && publish.indexOf("published.framebuffer_width = width;") < published && publish.indexOf("published.map_pointer = SemuComposition.map_pointer;") < published, "compose publishes the map, its callback, the drawn rects and the size in one snapshot");
+		string publish = RightTrackpadSpecText.between(compose, "int post = status == BTREMU_RENDER_INVALID_FRAME", "if (!BtrEmuComposition.reported");
+		int published = publish.indexOf("btremu_snapshot_publish(&BtrEmuComposePointerPublished, &published, sizeof(struct BtrEmuComposePointerFrame));");
+		contract.expect(published >= 0 && publish.indexOf("memcpy(&published.pointer_map, &BtrEmuComposition.pointer_map") < published && publish.indexOf("memcpy(published.drawn, drawn") < published && publish.indexOf("published.framebuffer_width = width;") < published && publish.indexOf("published.map_pointer = BtrEmuComposition.map_pointer;") < published, "compose publishes the map, its callback, the drawn rects and the size in one snapshot");
 		string unmap = RightTrackpadSpecText.between(compose, "class int unmapOn(", "\n\t}\n");
-		int read = unmap.indexOf("semu_snapshot_read(&SemuComposePointerPublished, &published, sizeof(struct SemuComposePointerFrame));");
-		contract.expect(read >= 0 && unmap.indexOf("memcpy(&map, &published.pointer_map") > read && !unmap.contains("SemuComposition."), "unmapOn reads one frame's map and rects from one snapshot and touches no shared state");
-		contract.lacks(compose, "SemuComposition.drawn[index] = rect;", "compose never writes a drawn rect outside the lock");
+		int read = unmap.indexOf("btremu_snapshot_read(&BtrEmuComposePointerPublished, &published, sizeof(struct BtrEmuComposePointerFrame));");
+		contract.expect(read >= 0 && unmap.indexOf("memcpy(&map, &published.pointer_map") > read && !unmap.contains("BtrEmuComposition."), "unmapOn reads one frame's map and rects from one snapshot and touches no shared state");
+		contract.lacks(compose, "BtrEmuComposition.drawn[index] = rect;", "compose never writes a drawn rect outside the lock");
 	}
 }
 

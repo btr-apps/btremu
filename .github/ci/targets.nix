@@ -1,15 +1,15 @@
-# What CI and `make cache` build, and where the cache lives. Adding a system or an
-# attribute here is the whole change: the Makefile and the cache workflow read this file.
+# What CI and `btrc-build task cache` build, and where the cache lives. Adding a system or an
+# attribute here is the whole change: src/tools/publish-cache.sh and the cache workflow read this file.
 #
-# Licensing rule (packaging/LICENSES.md, config/assets/NOTICE.md):
+# Licensing rule (resources/LICENSES.md, resources/assets/NOTICE.md):
 # - `systems` lists only cleared code attributes that CI may cache or publish as artifacts.
 #   Third-party artwork packages (`bezel-layers`, `visual-assets`) and composed bundles
-#   (`semu`, `release`, `release-tree`) are personal-installation outputs and never appear here.
-# - `local` lists personal-installation outputs built only on a machine of your own (`make cache-all`).
+#   (`btremu`, `release`, `release-tree`) are personal-installation outputs and never appear here.
+# - `local` lists personal-installation outputs built only on a machine of your own (`btrc-build task cache-all`).
 {
   cache = {
-    name = "semu-cache-1";  # the signing key's name; its secret never leaves the machine that signs
-    publicKey = "semu-cache-1:GAvdDO5fCGcTJsr1yyVLgnVn7TTyFYnfEkb7fd2zUew=";
+    name = "btremu-cache-1";  # the signing key's name; its secret never leaves the machine that signs
+    publicKey = "btremu-cache-1:GAvdDO5fCGcTJsr1yyVLgnVn7TTyFYnfEkb7fd2zUew=";
     cachix = "";  # a Cachix cache name; CI pushes there only when this and CACHIX_AUTH_TOKEN are set
   };
 
@@ -19,7 +19,7 @@
     {
       system = "x86_64-linux";
       runner = "ubuntu-24.04";
-      attrs = [ "semu-cli" "semu-renderer" "es-de" "retroarch" ];
+      attrs = [ "btremu-cli" "btremu-renderer" "es-de" "retroarch" ];
     }
     {
       system = "aarch64-darwin";
@@ -30,7 +30,7 @@
     }
   ];
 
-  # Personal-installation outputs built and cached only on a machine of your own (`make cache-all`).
+  # Personal-installation outputs built and cached only on a machine of your own (`btrc-build task cache-all`).
   # Never published to GitHub Releases or a public Nix cache.
-  local = [ "bezel-layers" "visual-assets" "semu" "release" ];
+  local = [ "bezel-layers" "visual-assets" "btremu" "release" ];
 }

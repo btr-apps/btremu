@@ -1,8 +1,8 @@
 // A content-free libretro core that draws a test card, so RetroArch can run headless without a ROM.
-// It honors the Semu surface contract (SEMU_RENDER_SURFACE_COUNT and SURFACE_<n>_NATIVE): one
+// It honors the BTREmu surface contract (BTREMU_RENDER_SURFACE_COUNT and SURFACE_<n>_NATIVE): one
 // card per declared screen, stacked top over bottom at native size, the way dual-screen cores do.
 // It prints each press and release of the RetroPad pointer, so a touch test can read where a tap
-// landed in the core's frame. SEMU_SYNTHETIC_LIBRARY_NAME stands it in for a real core's name.
+// landed in the core's frame. BTREMU_SYNTHETIC_LIBRARY_NAME stands it in for a real core's name.
 
 #include <libretro.h>
 #include <stdbool.h>
@@ -56,12 +56,12 @@ class SyntheticGeometry {
 		SyntheticHeights[0] = 240;
 		SyntheticWidths[1] = 0;
 		SyntheticHeights[1] = 0;
-		char* count = getenv("SEMU_RENDER_SURFACE_COUNT");
+		char* count = getenv("BTREMU_RENDER_SURFACE_COUNT");
 		int screens = count == null ? 1 : atoi(count);
 		if (screens < 1 || screens > 2) { screens = 1; }
 		for (int index = 0; index < screens; index++) {
 			char name[64];
-			snprintf(name, sizeof(name), "SEMU_RENDER_SURFACE_%d_NATIVE", index);
+			snprintf(name, sizeof(name), "BTREMU_RENDER_SURFACE_%d_NATIVE", index);
 			char* native = getenv(name);
 			int width = 0;
 			int height = 0;
@@ -76,7 +76,7 @@ class SyntheticGeometry {
 		SyntheticAspect = (float)SyntheticFrameWidth / (float)SyntheticFrameHeight;
 		int aspectWidth = 0;
 		int aspectHeight = 0;
-		char* aspect = getenv("SEMU_RENDER_ASPECT");  // single screens present at the system's display aspect, as the launcher declares it
+		char* aspect = getenv("BTREMU_RENDER_ASPECT");  // single screens present at the system's display aspect, as the launcher declares it
 		if (SyntheticScreens == 1 && aspect != null && sscanf(aspect, "%d:%d", &aspectWidth, &aspectHeight) == 2 && aspectWidth > 0 && aspectHeight > 0) {
 			SyntheticAspect = (float)aspectWidth / (float)aspectHeight;
 		}
@@ -161,10 +161,10 @@ void retro_set_input_state(__fn_ptr<int16_t, unsigned int, unsigned int, unsigne
 
 void retro_get_system_info(struct retro_system_info* info) {
 	memset(info, 0, sizeof(*info));
-	char* name = getenv("SEMU_SYNTHETIC_LIBRARY_NAME");  // a real core's name, so RetroArch loads that core's remap file
-	info->library_name = name != null && name[0] != 0 ? name : "Semu Synthetic";
+	char* name = getenv("BTREMU_SYNTHETIC_LIBRARY_NAME");  // a real core's name, so RetroArch loads that core's remap file
+	info->library_name = name != null && name[0] != 0 ? name : "BTREmu Synthetic";
 	info->library_version = "1";
-	info->valid_extensions = "semu";
+	info->valid_extensions = "btremu";
 	info->need_fullpath = false;
 	info->block_extract = false;
 }

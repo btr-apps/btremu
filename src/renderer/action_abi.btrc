@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct SemuActionRecord {
+struct BtrEmuActionRecord {
 	unsigned int abi;
 	unsigned int size;
 	unsigned long long sequence;
@@ -18,17 +18,17 @@ struct SemuActionRecord {
 	char source[16];
 };
 
-#define SEMU_ACTION_EXTENSION_CAPACITY 64
-#define SEMU_ACTION_EXTENSION_ID_CAPACITY 128
+#define BTREMU_ACTION_EXTENSION_CAPACITY 64
+#define BTREMU_ACTION_EXTENSION_ID_CAPACITY 128
 
-struct SemuActionExtensionIdentity {
-	char value[SEMU_ACTION_EXTENSION_ID_CAPACITY];
+struct BtrEmuActionExtensionIdentity {
+	char value[BTREMU_ACTION_EXTENSION_ID_CAPACITY];
 };
 
-struct SemuActionExtensionIdentity SemuActionExtensionIds[SEMU_ACTION_EXTENSION_CAPACITY];
-int SemuActionExtensionCount = 0;
+struct BtrEmuActionExtensionIdentity BtrEmuActionExtensionIds[BTREMU_ACTION_EXTENSION_CAPACITY];
+int BtrEmuActionExtensionCount = 0;
 
-class SemuActions {
+class BtrEmuActions {
 	class int none() { return 0; }
 
 	class int menuToggle() { return 1; }
@@ -61,15 +61,15 @@ class SemuActions {
 
 	class int extensionBase() { return 13; }
 
-	class int extensionCapacity() { return SEMU_ACTION_EXTENSION_CAPACITY; }
+	class int extensionCapacity() { return BTREMU_ACTION_EXTENSION_CAPACITY; }
 
-	class int stateNext() { return SemuActions.extensionBase() + SemuActions.extensionCapacity(); }  // past the extension range: every older code stays
+	class int stateNext() { return BtrEmuActions.extensionBase() + BtrEmuActions.extensionCapacity(); }  // past the extension range: every older code stays
 
-	class int statePrev() { return SemuActions.stateNext() + 1; }
+	class int statePrev() { return BtrEmuActions.stateNext() + 1; }
 
-	class int bezelSelect() { return SemuActions.statePrev() + 1; }  // slot carries the absolute index into the variants file's bezels
+	class int bezelSelect() { return BtrEmuActions.statePrev() + 1; }  // slot carries the absolute index into the variants file's bezels
 
-	class int shaderSelect() { return SemuActions.bezelSelect() + 1; }
+	class int shaderSelect() { return BtrEmuActions.bezelSelect() + 1; }
 	// Past 80 the slot is still an absolute index into the variants file's lists, and -1 means this
 	// system has nothing to choose (the action's unavailable toast). No record restarts the game but
 	// 87: an output select carries 1 in reserved when the chosen output waits for Restart Game (0: it
@@ -79,141 +79,141 @@ class SemuActions {
 	// 86 slot 1 the players page (reserved 3 rows rewritten), 0 back to the menu; 87 slot 1
 	// restarting, 0 nothing to apply. 88 is the render scale's absolute index, reserved 1 while the
 	// chosen scale waits for Restart Game (0: the emulator renders at it).
-	class int placementSelect() { return SemuActions.shaderSelect() + 1; }  // 81: the Fit state, an index into the variants file's four placements (integer game, integer bezel, non-integer game, non-integer bezel; the two game states where there is no bezel to place)
+	class int placementSelect() { return BtrEmuActions.shaderSelect() + 1; }  // 81: the Fit state, an index into the variants file's four placements (integer game, integer bezel, non-integer game, non-integer bezel; the two game states where there is no bezel to place)
 
-	class int outputSelect() { return SemuActions.shaderSelect() + 2; }  // 82: the system's outputs, 4:3 or 16:9
+	class int outputSelect() { return BtrEmuActions.shaderSelect() + 2; }  // 82: the system's outputs, 4:3 or 16:9
 
-	class int layoutSelect() { return SemuActions.shaderSelect() + 3; }  // 83: a player's controller layout
+	class int layoutSelect() { return BtrEmuActions.shaderSelect() + 3; }  // 83: a player's controller layout
 
-	class int playerAssign() { return SemuActions.shaderSelect() + 4; }  // 84: the pad a player holds on the players page
+	class int playerAssign() { return BtrEmuActions.shaderSelect() + 4; }  // 84: the pad a player holds on the players page
 
-	class int resetNotice() { return SemuActions.shaderSelect() + 5; }  // 85: slot 0 armed, 1 done
+	class int resetNotice() { return BtrEmuActions.shaderSelect() + 5; }  // 85: slot 0 armed, 1 done
 
-	class int menuPage() { return SemuActions.shaderSelect() + 6; }  // 86: the players page
+	class int menuPage() { return BtrEmuActions.shaderSelect() + 6; }  // 86: the players page
 
-	class int restartNotice() { return SemuActions.shaderSelect() + 7; }  // 87: Restart Game
+	class int restartNotice() { return BtrEmuActions.shaderSelect() + 7; }  // 87: Restart Game
 
-	class int scaleSelect() { return SemuActions.shaderSelect() + 8; }  // 88: the render scale, 1x native, 2x, 3x
+	class int scaleSelect() { return BtrEmuActions.shaderSelect() + 8; }  // 88: the render scale, 1x native, 2x, 3x
 
-	class int speedRewind() { return SemuActions.shaderSelect() + 9; }  // 89: active rewind signal for librashader frame_direction
+	class int speedRewind() { return BtrEmuActions.shaderSelect() + 9; }  // 89: active rewind signal for librashader frame_direction
 
 	class void resetExtensions() {
-		memset(SemuActionExtensionIds, 0, sizeof(SemuActionExtensionIds));
-		SemuActionExtensionCount = 0;
+		memset(BtrEmuActionExtensionIds, 0, sizeof(BtrEmuActionExtensionIds));
+		BtrEmuActionExtensionCount = 0;
 	}
 
 	class bool extensionId(string actionId) { return actionId.contains(".controller."); }
 
 	class int extensionCode(string actionId) {
-		if (!SemuActions.extensionId(actionId)) { return SemuActions.none(); }
-		for (int index = 0; index < SemuActionExtensionCount; index++) {
-			if (actionId == SemuActionExtensionIds[index].value) {
-				return SemuActions.extensionBase() + index;
+		if (!BtrEmuActions.extensionId(actionId)) { return BtrEmuActions.none(); }
+		for (int index = 0; index < BtrEmuActionExtensionCount; index++) {
+			if (actionId == BtrEmuActionExtensionIds[index].value) {
+				return BtrEmuActions.extensionBase() + index;
 			}
 		}
-		if (SemuActionExtensionCount >= SemuActions.extensionCapacity() || actionId.length >= SEMU_ACTION_EXTENSION_ID_CAPACITY) {
-			return SemuActions.none();
+		if (BtrEmuActionExtensionCount >= BtrEmuActions.extensionCapacity() || actionId.length >= BTREMU_ACTION_EXTENSION_ID_CAPACITY) {
+			return BtrEmuActions.none();
 		}
-		snprintf(SemuActionExtensionIds[SemuActionExtensionCount].value, SEMU_ACTION_EXTENSION_ID_CAPACITY, "%s", actionId);
-		SemuActionExtensionCount++;
-		return SemuActions.extensionBase() + SemuActionExtensionCount - 1;
+		snprintf(BtrEmuActionExtensionIds[BtrEmuActionExtensionCount].value, BTREMU_ACTION_EXTENSION_ID_CAPACITY, "%s", actionId);
+		BtrEmuActionExtensionCount++;
+		return BtrEmuActions.extensionBase() + BtrEmuActionExtensionCount - 1;
 	}
 
 	class string extensionIdentity(int action) {
-		int slot = action - SemuActions.extensionBase();
-		return slot >= 0 && slot < SemuActionExtensionCount ? SemuActionExtensionIds[slot].value : "";
+		int slot = action - BtrEmuActions.extensionBase();
+		return slot >= 0 && slot < BtrEmuActionExtensionCount ? BtrEmuActionExtensionIds[slot].value : "";
 	}
 
 	class int code(string actionId) {
-		if (actionId == "ui.menu") { return SemuActions.menuToggle(); }
-		if (actionId == "visual.bezels.toggle") { return SemuActions.bezelsToggle(); }
-		if (actionId == "visual.shaders.toggle") { return SemuActions.shadersToggle(); }
-		if (actionId == "ui.menu.up") { return SemuActions.menuUp(); }
-		if (actionId == "ui.menu.down") { return SemuActions.menuDown(); }
-		if (actionId == "ui.menu.confirm") { return SemuActions.menuConfirm(); }
-		if (actionId == "ui.menu.back") { return SemuActions.menuBack(); }
-		if (actionId == "state.save") { return SemuActions.stateSave(); }
-		if (actionId == "state.load") { return SemuActions.stateLoad(); }
-		if (actionId == "state.next") { return SemuActions.stateNext(); }
-		if (actionId == "state.prev") { return SemuActions.statePrev(); }
-		if (actionId == "visual.bezel.select") { return SemuActions.bezelSelect(); }
-		if (actionId == "visual.shader.select") { return SemuActions.shaderSelect(); }
-		if (actionId == "visual.placement.select") { return SemuActions.placementSelect(); }
-		if (actionId == "visual.output.select") { return SemuActions.outputSelect(); }
-		if (actionId == "system.reset.notice") { return SemuActions.resetNotice(); }
-		if (actionId == "controller.layout.select") { return SemuActions.layoutSelect(); }
-		if (actionId == "player.assign") { return SemuActions.playerAssign(); }
-		if (actionId == "ui.players.page") { return SemuActions.menuPage(); }
-		if (actionId == "system.restart.notice") { return SemuActions.restartNotice(); }
-		if (actionId == "visual.scale.select") { return SemuActions.scaleSelect(); }
-		if (actionId == "speed.rewind") { return SemuActions.speedRewind(); }
-		if (actionId == "app.quit") { return SemuActions.appQuit(); }
-		if (actionId == "ui.screenshot") { return SemuActions.screenshot(); }
-		if (actionId == "ui.escape") { return SemuActions.escape(); }
-		return SemuActions.extensionCode(actionId);
+		if (actionId == "ui.menu") { return BtrEmuActions.menuToggle(); }
+		if (actionId == "visual.bezels.toggle") { return BtrEmuActions.bezelsToggle(); }
+		if (actionId == "visual.shaders.toggle") { return BtrEmuActions.shadersToggle(); }
+		if (actionId == "ui.menu.up") { return BtrEmuActions.menuUp(); }
+		if (actionId == "ui.menu.down") { return BtrEmuActions.menuDown(); }
+		if (actionId == "ui.menu.confirm") { return BtrEmuActions.menuConfirm(); }
+		if (actionId == "ui.menu.back") { return BtrEmuActions.menuBack(); }
+		if (actionId == "state.save") { return BtrEmuActions.stateSave(); }
+		if (actionId == "state.load") { return BtrEmuActions.stateLoad(); }
+		if (actionId == "state.next") { return BtrEmuActions.stateNext(); }
+		if (actionId == "state.prev") { return BtrEmuActions.statePrev(); }
+		if (actionId == "visual.bezel.select") { return BtrEmuActions.bezelSelect(); }
+		if (actionId == "visual.shader.select") { return BtrEmuActions.shaderSelect(); }
+		if (actionId == "visual.placement.select") { return BtrEmuActions.placementSelect(); }
+		if (actionId == "visual.output.select") { return BtrEmuActions.outputSelect(); }
+		if (actionId == "system.reset.notice") { return BtrEmuActions.resetNotice(); }
+		if (actionId == "controller.layout.select") { return BtrEmuActions.layoutSelect(); }
+		if (actionId == "player.assign") { return BtrEmuActions.playerAssign(); }
+		if (actionId == "ui.players.page") { return BtrEmuActions.menuPage(); }
+		if (actionId == "system.restart.notice") { return BtrEmuActions.restartNotice(); }
+		if (actionId == "visual.scale.select") { return BtrEmuActions.scaleSelect(); }
+		if (actionId == "speed.rewind") { return BtrEmuActions.speedRewind(); }
+		if (actionId == "app.quit") { return BtrEmuActions.appQuit(); }
+		if (actionId == "ui.screenshot") { return BtrEmuActions.screenshot(); }
+		if (actionId == "ui.escape") { return BtrEmuActions.escape(); }
+		return BtrEmuActions.extensionCode(actionId);
 	}
 
 	class string id(int action) {
-		if (action == SemuActions.menuToggle()) { return "ui.menu"; }
-		if (action == SemuActions.bezelsToggle()) { return "visual.bezels.toggle"; }
-		if (action == SemuActions.shadersToggle()) { return "visual.shaders.toggle"; }
-		if (action == SemuActions.menuUp()) { return "ui.menu.up"; }
-		if (action == SemuActions.menuDown()) { return "ui.menu.down"; }
-		if (action == SemuActions.menuConfirm()) { return "ui.menu.confirm"; }
-		if (action == SemuActions.menuBack()) { return "ui.menu.back"; }
-		if (action == SemuActions.stateSave()) { return "state.save"; }
-		if (action == SemuActions.stateLoad()) { return "state.load"; }
-		if (action == SemuActions.stateNext()) { return "state.next"; }
-		if (action == SemuActions.statePrev()) { return "state.prev"; }
-		if (action == SemuActions.bezelSelect()) { return "visual.bezel.select"; }
-		if (action == SemuActions.shaderSelect()) { return "visual.shader.select"; }
-		if (action == SemuActions.placementSelect()) { return "visual.placement.select"; }
-		if (action == SemuActions.outputSelect()) { return "visual.output.select"; }
-		if (action == SemuActions.resetNotice()) { return "system.reset.notice"; }
-		if (action == SemuActions.layoutSelect()) { return "controller.layout.select"; }
-		if (action == SemuActions.playerAssign()) { return "player.assign"; }
-		if (action == SemuActions.menuPage()) { return "ui.players.page"; }
-		if (action == SemuActions.restartNotice()) { return "system.restart.notice"; }
-		if (action == SemuActions.scaleSelect()) { return "visual.scale.select"; }
-		if (action == SemuActions.speedRewind()) { return "speed.rewind"; }
-		if (action == SemuActions.appQuit()) { return "app.quit"; }
-		if (action == SemuActions.screenshot()) { return "ui.screenshot"; }
-		if (action == SemuActions.escape()) { return "ui.escape"; }
-		return SemuActions.extensionIdentity(action);
+		if (action == BtrEmuActions.menuToggle()) { return "ui.menu"; }
+		if (action == BtrEmuActions.bezelsToggle()) { return "visual.bezels.toggle"; }
+		if (action == BtrEmuActions.shadersToggle()) { return "visual.shaders.toggle"; }
+		if (action == BtrEmuActions.menuUp()) { return "ui.menu.up"; }
+		if (action == BtrEmuActions.menuDown()) { return "ui.menu.down"; }
+		if (action == BtrEmuActions.menuConfirm()) { return "ui.menu.confirm"; }
+		if (action == BtrEmuActions.menuBack()) { return "ui.menu.back"; }
+		if (action == BtrEmuActions.stateSave()) { return "state.save"; }
+		if (action == BtrEmuActions.stateLoad()) { return "state.load"; }
+		if (action == BtrEmuActions.stateNext()) { return "state.next"; }
+		if (action == BtrEmuActions.statePrev()) { return "state.prev"; }
+		if (action == BtrEmuActions.bezelSelect()) { return "visual.bezel.select"; }
+		if (action == BtrEmuActions.shaderSelect()) { return "visual.shader.select"; }
+		if (action == BtrEmuActions.placementSelect()) { return "visual.placement.select"; }
+		if (action == BtrEmuActions.outputSelect()) { return "visual.output.select"; }
+		if (action == BtrEmuActions.resetNotice()) { return "system.reset.notice"; }
+		if (action == BtrEmuActions.layoutSelect()) { return "controller.layout.select"; }
+		if (action == BtrEmuActions.playerAssign()) { return "player.assign"; }
+		if (action == BtrEmuActions.menuPage()) { return "ui.players.page"; }
+		if (action == BtrEmuActions.restartNotice()) { return "system.restart.notice"; }
+		if (action == BtrEmuActions.scaleSelect()) { return "visual.scale.select"; }
+		if (action == BtrEmuActions.speedRewind()) { return "speed.rewind"; }
+		if (action == BtrEmuActions.appQuit()) { return "app.quit"; }
+		if (action == BtrEmuActions.screenshot()) { return "ui.screenshot"; }
+		if (action == BtrEmuActions.escape()) { return "ui.escape"; }
+		return BtrEmuActions.extensionIdentity(action);
 	}
 
 	class string toastAction(int action) {  // whose input.json toast a record shows: a select is the cycle's outcome
-		if (action == SemuActions.bezelSelect()) { return "visual.bezel.next"; }
-		if (action == SemuActions.shaderSelect()) { return "visual.shader.next"; }
-		if (action == SemuActions.placementSelect()) { return "visual.placement.next"; }
-		if (action == SemuActions.outputSelect()) { return "visual.output.next"; }
-		if (action == SemuActions.resetNotice()) { return "system.reset"; }
-		if (action == SemuActions.layoutSelect()) { return "controller.layout.next"; }
-		if (action == SemuActions.playerAssign() || action == SemuActions.menuPage()) { return "ui.players"; }
-		if (action == SemuActions.restartNotice()) { return "system.restart"; }
-		if (action == SemuActions.scaleSelect()) { return "visual.scale.next"; }
-		return SemuActions.id(action);
+		if (action == BtrEmuActions.bezelSelect()) { return "visual.bezel.next"; }
+		if (action == BtrEmuActions.shaderSelect()) { return "visual.shader.next"; }
+		if (action == BtrEmuActions.placementSelect()) { return "visual.placement.next"; }
+		if (action == BtrEmuActions.outputSelect()) { return "visual.output.next"; }
+		if (action == BtrEmuActions.resetNotice()) { return "system.reset"; }
+		if (action == BtrEmuActions.layoutSelect()) { return "controller.layout.next"; }
+		if (action == BtrEmuActions.playerAssign() || action == BtrEmuActions.menuPage()) { return "ui.players"; }
+		if (action == BtrEmuActions.restartNotice()) { return "system.restart"; }
+		if (action == BtrEmuActions.scaleSelect()) { return "visual.scale.next"; }
+		return BtrEmuActions.id(action);
 	}
 
-	class bool controllerMode(int action) { return action >= SemuActions.extensionBase() && action < SemuActions.extensionBase() + SemuActionExtensionCount; }
+	class bool controllerMode(int action) { return action >= BtrEmuActions.extensionBase() && action < BtrEmuActions.extensionBase() + BtrEmuActionExtensionCount; }
 
-	class int controllerModeSlot(int action) { return SemuActions.controllerMode(action) ? action - SemuActions.extensionBase() : -1; }
+	class int controllerModeSlot(int action) { return BtrEmuActions.controllerMode(action) ? action - BtrEmuActions.extensionBase() : -1; }
 
-	class bool rendererOwned(int action) { return action == SemuActions.menuToggle() || action == SemuActions.menuUp() || action == SemuActions.menuDown() || action == SemuActions.menuConfirm() || action == SemuActions.menuBack() || action == SemuActions.stateSave() || action == SemuActions.stateLoad() || action == SemuActions.stateNext() || action == SemuActions.statePrev() || action == SemuActions.screenshot() || action == SemuActions.bezelsToggle() || action == SemuActions.shadersToggle() || action == SemuActions.bezelSelect() || action == SemuActions.shaderSelect() || action == SemuActions.placementSelect() || action == SemuActions.outputSelect() || action == SemuActions.resetNotice() || action == SemuActions.layoutSelect() || action == SemuActions.playerAssign() || action == SemuActions.menuPage() || action == SemuActions.restartNotice() || action == SemuActions.scaleSelect() || action == SemuActions.speedRewind(); }
+	class bool rendererOwned(int action) { return action == BtrEmuActions.menuToggle() || action == BtrEmuActions.menuUp() || action == BtrEmuActions.menuDown() || action == BtrEmuActions.menuConfirm() || action == BtrEmuActions.menuBack() || action == BtrEmuActions.stateSave() || action == BtrEmuActions.stateLoad() || action == BtrEmuActions.stateNext() || action == BtrEmuActions.statePrev() || action == BtrEmuActions.screenshot() || action == BtrEmuActions.bezelsToggle() || action == BtrEmuActions.shadersToggle() || action == BtrEmuActions.bezelSelect() || action == BtrEmuActions.shaderSelect() || action == BtrEmuActions.placementSelect() || action == BtrEmuActions.outputSelect() || action == BtrEmuActions.resetNotice() || action == BtrEmuActions.layoutSelect() || action == BtrEmuActions.playerAssign() || action == BtrEmuActions.menuPage() || action == BtrEmuActions.restartNotice() || action == BtrEmuActions.scaleSelect() || action == BtrEmuActions.speedRewind(); }
 }
 
 class RendererActionJournal {
 	class int abi() { return 1; }
 
-	class string fileName() { return "semu-render-actions.bin"; }
+	class string fileName() { return "btremu-render-actions.bin"; }
 
-	class string ringFileName() { return "semu-render-actions.ring"; }  // the shared-memory ring of the same records (shm_record_ring.h)
+	class string ringFileName() { return "btremu-render-actions.ring"; }  // the shared-memory ring of the same records (shm_record_ring.h)
 
 	class int ringCapacity() { return 256; }
 
-	class string evidenceFileName() { return "semu-input-evidence.log"; }
+	class string evidenceFileName() { return "btremu-input-evidence.log"; }
 
-	class string variantsFileName() { return "semu-render-variants.env"; }  // every bezel x shader combination, written at launch
+	class string variantsFileName() { return "btremu-render-variants.env"; }  // every bezel x shader combination, written at launch
 
 	class int direct() { return 0; }
 
@@ -224,8 +224,8 @@ class RendererActionJournal {
 	class int systemRadial() { return 3; }
 }
 
-class SemuSlotLabel {  // records carry Semu's index; emulators show first_slot + index
-	class int configured(char* name, int fallback, int largest) {  // SEMU_MENU_SLOTS or SEMU_MENU_FIRST_SLOT, the launcher's numbers
+class BtrEmuSlotLabel {  // records carry BTREmu's index; emulators show first_slot + index
+	class int configured(char* name, int fallback, int largest) {  // BTREMU_MENU_SLOTS or BTREMU_MENU_FIRST_SLOT, the launcher's numbers
 		char* value = getenv(name);
 		if (value == null || value[0] == 0) { return fallback; }
 		char* end = null;
@@ -242,7 +242,7 @@ class SemuSlotLabel {  // records carry Semu's index; emulators show first_slot 
 	}
 }
 
-class SemuToastText {  // SEMU_MENU_TOASTS "action=template|...", the input.json toasts; {slot} and {label} filled in
+class BtrEmuToastText {  // BTREMU_MENU_TOASTS "action=template|...", the input.json toasts; {slot} and {label} filled in
 	class bool find(char* toasts, char* actionId, char* buffer, int capacity) {  // ACTION_ID's template; false when it declares none
 		if (buffer == null || capacity < 1) { return false; }
 		buffer[0] = 0;
@@ -278,10 +278,10 @@ class SemuToastText {  // SEMU_MENU_TOASTS "action=template|...", the input.json
 		int index = 0;
 		while (pattern != null && pattern[index] != 0 && written < capacity - 1) {
 			if (strncmp(pattern + index, "{slot}", 6) == 0) {
-				written = SemuToastText.append(buffer, written, capacity, slot);
+				written = BtrEmuToastText.append(buffer, written, capacity, slot);
 				index += 6;
 			} else if (strncmp(pattern + index, "{label}", 7) == 0) {
-				written = SemuToastText.append(buffer, written, capacity, label);
+				written = BtrEmuToastText.append(buffer, written, capacity, label);
 				index += 7;
 			} else {
 				buffer[written] = pattern[index];

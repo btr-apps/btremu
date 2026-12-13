@@ -65,7 +65,7 @@ class StandaloneSpecBed {  // a linux-desktop fixture whose external roots live 
 	public string stateRoot(string emulatorId) { return PathTools.join(self.fixture.plan.stateRoot(), emulatorId); }
 
 	public string romPath(string systemId, string romName) {
-		SemuSystem system = self.fixture.systemOf(systemId);
+		BtrEmuSystem system = self.fixture.systemOf(systemId);
 		return PathTools.join(PathTools.join(self.roms, system.romDir), romName);
 	}
 
@@ -76,13 +76,13 @@ class StandaloneSpecBed {  // a linux-desktop fixture whose external roots live 
 
 	public string executable(string emulatorId) {
 		JSONValue platform = self.fixture.emulatorOf(emulatorId).platform(self.fixture.plan.platform);
-		return self.fixture.plan.tokens.resolve(SemuJson.textAt(platform, "executable"));
+		return self.fixture.plan.tokens.resolve(BtrEmuJson.textAt(platform, "executable"));
 	}
 
-	public SemuLaunchPlan launch(string emulatorId, string systemId, string romName) {
+	public BtrEmuLaunchPlan launch(string emulatorId, string systemId, string romName) {
 		self.write(self.executable(emulatorId), "#!/bin/sh\n");
 		self.write(self.romPath(systemId, romName), "");
-		return SemuLauncher.plan(self.fixture.model, self.fixture.plan, emulatorId, systemId, "", romName, SemuDiagnostics());
+		return BtrEmuLauncher.plan(self.fixture.model, self.fixture.plan, emulatorId, systemId, "", romName, BtrEmuDiagnostics());
 	}
 }
 
@@ -91,7 +91,7 @@ class StandaloneSpecContract {
 
 	class Vector<string> actionGroups() { return ["hotkeys.keymap", "actions.native", "actions.external"]; }
 
-	class bool filled(JSONValue entry, string key) { return !SemuJson.textAt(entry, key).isEmpty(); }
+	class bool filled(JSONValue entry, string key) { return !BtrEmuJson.textAt(entry, key).isEmpty(); }
 
 	class bool consumerValid(string group, JSONValue entry) {  // every consumer row names who consumes it
 		if (!StandaloneSpecContract.filled(entry, "action")) { return false; }
@@ -101,15 +101,15 @@ class StandaloneSpecContract {
 		return consumer;
 	}
 
-	class Vector<string> consumed(Contract contract, SemuEmulator emulator) {
+	class Vector<string> consumed(Contract contract, BtrEmuEmulator emulator) {
 		Vector<string> result = [];
 		for group in StandaloneSpecContract.actionGroups() {
-			JSONValue rows = SemuJson.get(emulator.profile, group);
+			JSONValue rows = BtrEmuJson.get(emulator.profile, group);
 			if (!rows.isArray()) { continue; }
 			for (int index = 0; index < rows.length; index++) {
 				JSONValue row = rows.at(index);
 				contract.expect(StandaloneSpecContract.consumerValid(group, row), f"{emulator.id} {group}.{index} names its action and consumer");
-				result.push(SemuJson.textAt(row, "action"));
+				result.push(BtrEmuJson.textAt(row, "action"));
 			}
 		}
 		return result;
@@ -121,7 +121,7 @@ class StandaloneSpecContract {
 		return total;
 	}
 
-	class void actionContract(Contract contract, SemuEmulator emulator) {  // declared actions have exactly one profile consumer
+	class void actionContract(Contract contract, BtrEmuEmulator emulator) {  // declared actions have exactly one profile consumer
 		Vector<string> consumed = StandaloneSpecContract.consumed(contract, emulator);
 		contract.expect(!emulator.actions.isEmpty(), emulator.id + " declares input.actions");
 		contract.expect(emulator.actions.contains("app.quit"), emulator.id + " declares app.quit");
@@ -132,68 +132,68 @@ class StandaloneSpecContract {
 		for action in consumed { contract.expect(emulator.actions.contains(action), f"{emulator.id} profile consumes undeclared {action}"); }
 		bool save = emulator.actions.contains("state.save");
 		contract.expect(save == emulator.actions.contains("state.load"), emulator.id + " declares save and load together or neither");
-		JSONValue unsupported = SemuJson.get(emulator.profile, "actions.unsupported");
+		JSONValue unsupported = BtrEmuJson.get(emulator.profile, "actions.unsupported");
 		if (!unsupported.isArray()) { return; }
 		for (int index = 0; index < unsupported.length; index++) {
 			JSONValue row = unsupported.at(index);
-			string action = SemuJson.textAt(row, "action");
+			string action = BtrEmuJson.textAt(row, "action");
 			contract.expect(StandaloneSpecContract.filled(row, "reason"), f"{emulator.id} unsupported {action} states a reason");
 			contract.expect(!emulator.actions.contains(action) && !consumed.contains(action), f"{emulator.id} unsupported {action} is neither declared nor consumed");
 		}
 	}
 
-	class void chordContract(Contract contract, SemuPlan plan, SemuEmulator emulator) {  // profile chord rows repeat the target's chords
-		SemuInput? input = plan.input;
+	class void chordContract(Contract contract, BtrEmuPlan plan, BtrEmuEmulator emulator) {  // profile chord rows repeat the target's chords
+		BtrEmuInput? input = plan.input;
 		if (input == null) { return; }
 		for group in StandaloneSpecContract.actionGroups() {
-			JSONValue rows = SemuJson.get(emulator.profile, group);
+			JSONValue rows = BtrEmuJson.get(emulator.profile, group);
 			if (!rows.isArray()) { continue; }
 			for (int index = 0; index < rows.length; index++) {
 				JSONValue row = rows.at(index);
 				if (!row.has("chord")) { continue; }
-				string action = SemuJson.textAt(row, "action");
-				contract.expect(SemuJson.textAt(row, "chord") == input.chord(action), f"{emulator.id} {action} chord matches target {plan.target.id}");
+				string action = BtrEmuJson.textAt(row, "action");
+				contract.expect(BtrEmuJson.textAt(row, "chord") == input.chord(action), f"{emulator.id} {action} chord matches target {plan.target.id}");
 			}
 		}
 	}
 
-	class void seedContract(Contract contract, Fixture fixture, SemuEmulator emulator) {  // seeds only ever land inside the emulator state root
+	class void seedContract(Contract contract, Fixture fixture, BtrEmuEmulator emulator) {  // seeds only ever land inside the emulator state root
 		string stateRoot = PathTools.join(fixture.plan.stateRoot(), emulator.id);
 		fixture.plan.tokens.put("state_root", stateRoot);
 		JSONValue platforms = emulator.definition.get("platforms");
 		for platformName in platforms.keys() {
-			JSONValue seeds = SemuJson.get(platforms.get(platformName), "state.seeds");
+			JSONValue seeds = BtrEmuJson.get(platforms.get(platformName), "state.seeds");
 			if (!seeds.isArray()) { continue; }
 			for (int index = 0; index < seeds.length; index++) {
 				JSONValue seed = seeds.at(index);
-				string label = f"{emulator.id} {platformName} seed {SemuJson.textAt(seed, "purpose")}";
-				string target = SemuJson.textAt(seed, "target");
+				string label = f"{emulator.id} {platformName} seed {BtrEmuJson.textAt(seed, "purpose")}";
+				string target = BtrEmuJson.textAt(seed, "target");
 				string resolved = fixture.plan.tokens.resolve(target);
-				Vector<string> sources = SemuJson.strings(seed.get("sources"));
+				Vector<string> sources = BtrEmuJson.strings(seed.get("sources"));
 				contract.expect(StandaloneSpecContract.filled(seed, "purpose"), label + " has a purpose");
 				contract.expect(target.startsWith("${state_root}/") && resolved.startsWith(stateRoot + "/"), label + " targets the state root");
-				contract.expect((SemuJson.textAt(seed, "copy") == "once_if_target_absent" || SemuJson.textAt(seed, "copy") == "missing_files") && !SemuJson.boolAt(seed, "overwrite", true), label + " copies without overwriting");
-				contract.expect(SemuJson.textAt(seed, "source_access") == "read_only", label + " reads its sources only");
+				contract.expect((BtrEmuJson.textAt(seed, "copy") == "once_if_target_absent" || BtrEmuJson.textAt(seed, "copy") == "missing_files") && !BtrEmuJson.boolAt(seed, "overwrite", true), label + " copies without overwriting");
+				contract.expect(BtrEmuJson.textAt(seed, "source_access") == "read_only", label + " reads its sources only");
 				contract.expect(!sources.isEmpty(), label + " lists sources");
 				for source in sources { contract.expect(fixture.plan.tokens.resolved(fixture.plan.tokens.resolve(source)), label + " source resolves: " + source); }
 			}
 		}
 	}
 
-	class void sourceContract(Contract contract, string project, SemuEmulator emulator) {  // pinned upstream source, compiled locally, per platform
-		string directory = PathTools.join(project, "config/emulators/" + emulator.id);
-		JSONValue lock = SemuJson.readFile(PathTools.join(directory, "flake.lock"));
+	class void sourceContract(Contract contract, string project, BtrEmuEmulator emulator) {  // pinned upstream source, compiled locally, per platform
+		string directory = PathTools.join(project, "resources/emulators/" + emulator.id);
+		JSONValue lock = BtrEmuJson.readFile(PathTools.join(directory, "flake.lock"));
 		string flake = FileSystem.readText(PathTools.join(directory, "flake.nix"));
-		string revision = SemuJson.textAt(lock, "nodes.source.locked.rev");
+		string revision = BtrEmuJson.textAt(lock, "nodes.source.locked.rev");
 		contract.expect(StandaloneSpecText.lowerHex(revision, 40), emulator.id + " pins a 40-digit source revision");
-		contract.expect(SemuJson.textAt(lock, "nodes.source.locked.narHash").startsWith("sha256-"), emulator.id + " pins the source hash");
+		contract.expect(BtrEmuJson.textAt(lock, "nodes.source.locked.narHash").startsWith("sha256-"), emulator.id + " pins the source hash");
 		contract.contains(flake, "allowSubstitutes = false", emulator.id + " is compiled, never substituted");
 		for platformName in emulator.definition.get("platforms").keys() {
 			contract.contains(flake, platformName + " = true", emulator.id + " flake builds its " + platformName + " slice");
 			JSONValue platform = emulator.platform(platformName);
-			contract.expect(SemuJson.textAt(platform, "executable").startsWith("${asset_root}/"), f"{emulator.id} {platformName} runs the bundled executable");
+			contract.expect(BtrEmuJson.textAt(platform, "executable").startsWith("${asset_root}/"), f"{emulator.id} {platformName} runs the bundled executable");
 			bool fullscreen = false;
-			for argument in SemuJson.strings(platform.get("args")) {
+			for argument in BtrEmuJson.strings(platform.get("args")) {
 				string lowered = argument.toLower();
 				if (lowered.contains("fullscreen") || lowered == "-f") { fullscreen = true; }
 			}
@@ -210,13 +210,13 @@ class StandaloneSpecContract {
 		}
 	}
 
-	class string identity(Fixture fixture, string name) { return SemuJson.textAt(fixture.input().definition, "device_identities." + name); }
+	class string identity(Fixture fixture, string name) { return BtrEmuJson.textAt(fixture.input().definition, "device_identities." + name); }
 
 	class void dolphinProfile(Contract contract, Fixture fixture, string target) {
 		fixture.plan.tokens.put("system", "wii");  // the players and layouts of a Wii launch
 		string main = fixture.profile("dolphin", "dolphin-user/Config/Dolphin.ini");
 		string pad = fixture.profile("dolphin", "dolphin-user/Config/GCPadNew.ini");
-		string wiimote = fixture.profile("dolphin", "dolphin-user/Config/Semu Layouts/P1 Wiimote.ini");
+		string wiimote = fixture.profile("dolphin", "dolphin-user/Config/BTREmu Layouts/P1 Wiimote.ini");
 		string hotkeys = fixture.profile("dolphin", "dolphin-user/Config/Hotkeys.ini");
 		string graphics = fixture.profile("dolphin", "dolphin-user/Config/GFX.ini");
 		string backend = fixture.plan.platform == "macos" ? "Vulkan" : "OGL";
@@ -227,7 +227,7 @@ class StandaloneSpecContract {
 		// CustomStretch 4:3: Dolphin draws exactly the rectangle the compositor cuts (frame_layout.btrc)
 		contract.contains(graphics, "[Settings]\nAspectRatio = 5\nCustomAspectRatioWidth = 4\nCustomAspectRatioHeight = 3", target + " dolphin draws 4:3 with no VI aspect");
 		contract.contains(main, "[Core]\nSIDevice0 = 6\nWiimoteSource0 = 1\nSIDevice1 = 0\nWiimoteSource1 = 0\n", target + " dolphin connects player 1's Wii Remote and GameCube pad, and no other without a pad");
-		contract.lacks(main, "Semu Controller Modes", target + " dolphin keeps no section it never reads");
+		contract.lacks(main, "BTREmu Controller Modes", target + " dolphin keeps no section it never reads");
 		contract.contains(pad, "[GCPad1]\nDevice = " + StandaloneSpecContract.identity(fixture, "dolphin_pad"), target + " dolphin GameCube pad is the target pad");
 		contract.contains(wiimote, "Device = " + StandaloneSpecContract.identity(fixture, "dolphin_pointer") + "\nButtons/A = (`Return` & !`Ctrl`)|`Click 1`|`" + StandaloneSpecContract.identity(fixture, "dolphin_pad") + ":Button S`", target + " dolphin Wiimote buttons read the target pad, beside the pointer");
 		contract.contains(wiimote, "IMUGyroscope/Pitch Up = `" + StandaloneSpecContract.identity(fixture, "dolphin_wiimote") + ":Gyro Pitch Up`", target + " dolphin Wiimote motion reads the motion device");
@@ -236,7 +236,7 @@ class StandaloneSpecContract {
 		contract.contains(hotkeys, "General/Toggle Pause = @(Ctrl+P)", target + " dolphin pause chord");
 		contract.contains(hotkeys, "Other State Hotkeys/Increase Selected State Slot = @(Ctrl+K)", target + " dolphin next slot chord");
 		contract.contains(hotkeys, "Controller Profile 1/Next Profile = @(Alt+Insert)\nController Profile 2/Next Profile = @(Alt+Home)\nController Profile 3/Next Profile = @(Alt+Delete)\nController Profile 4/Next Profile = @(Alt+End)\n", target + " dolphin cycles each player's profile on its own key");
-		contract.lacks(hotkeys, "Semu Controller Mode", target + " dolphin binds no hotkey it does not know");
+		contract.lacks(hotkeys, "BTREmu Controller Mode", target + " dolphin binds no hotkey it does not know");
 		fixture.plan.tokens.remove("system");
 	}
 
@@ -244,7 +244,7 @@ class StandaloneSpecContract {
 		string main = fixture.profile("pcsx2", "config/PCSX2/inis/PCSX2.ini");
 		string input = fixture.profile("pcsx2", "config/PCSX2/inputprofiles/Steam Deck.ini");
 		JSONValue platform = fixture.emulatorOf("pcsx2").platform("linux");
-		contract.expect(SemuJson.textAt(platform, "input.primary_device") == "SDL-0" && SemuJson.textAt(platform, "input.selection") == "first_sdl_gamepad", "pcsx2 Pad1 is the first SDL gamepad");
+		contract.expect(BtrEmuJson.textAt(platform, "input.primary_device") == "SDL-0" && BtrEmuJson.textAt(platform, "input.selection") == "first_sdl_gamepad", "pcsx2 Pad1 is the first SDL gamepad");
 		contract.contains(main, "Renderer = 12", target + " pcsx2 forces OpenGL");
 		contract.contains(main, "InputProfileName = Steam Deck", target + " pcsx2 selects the generated input profile");
 		contract.contains(main, "ConfirmShutdown = false", target + " pcsx2 quits without a prompt");
@@ -272,7 +272,7 @@ class StandaloneSpecContract {
 		}
 		contract.contains(input, "SaveStateToSlot = Keyboard/Control & Keyboard/S", target + " pcsx2 save chord");
 		contract.contains(input, "LoadStateFromSlot = Keyboard/Control & Keyboard/A", target + " pcsx2 load chord");
-		contract.lacks(input, "OpenPauseMenu", target + " pcsx2 binds no pause menu: ui.menu is Semu's");
+		contract.lacks(input, "OpenPauseMenu", target + " pcsx2 binds no pause menu: ui.menu is BTREmu's");
 		contract.contains(input, "ToggleTurbo = Keyboard/Control & Keyboard/NumpadPlus", target + " pcsx2 fast-forward chord");
 		// Seen in the VM: PCSX2 loads an input profile only through a per-game ini, so the profile's
 		// [Hotkeys] alone left Ctrl+P and Ctrl+S dead. PCSX2.ini carries them, Return being the main Enter.
@@ -290,7 +290,7 @@ class StandaloneSpecContract {
 		contract.contains(controls, "Save State = 1-113:1-47", target + " ppsspp save chord");
 		contract.contains(controls, "Load State = 1-113:1-29", target + " ppsspp load chord");
 		contract.lacks(controls, "Exit App", target + " ppsspp leaves quit to the supervisor");
-		contract.lacks(controls, "\nPause = ", target + " ppsspp binds no Pause menu: ui.menu is Semu's");
+		contract.lacks(controls, "\nPause = ", target + " ppsspp binds no Pause menu: ui.menu is BTREmu's");
 	}
 
 	class void flycastProfile(Contract contract, Fixture fixture, string target) {
@@ -305,7 +305,7 @@ class StandaloneSpecContract {
 		contract.contains(keyboard, "224,22:btn_quick_save:0", target + " flycast save chord");
 		contract.contains(keyboard, "224,4:btn_jump_state:0", target + " flycast load chord");
 		contract.lacks(keyboard, "btn_escape", target + " flycast leaves quit to the supervisor");
-		contract.lacks(keyboard, "btn_menu", target + " flycast binds no menu: ui.menu is Semu's");
+		contract.lacks(keyboard, "btn_menu", target + " flycast binds no menu: ui.menu is BTREmu's");
 		contract.contains(keyboard, "224,14:btn_next_slot:0", target + " flycast next slot chord");
 		contract.contains(keyboard, "224,13:btn_prev_slot:0", target + " flycast previous slot chord");
 	}
@@ -361,7 +361,7 @@ class StandaloneSpecContract {
 			if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) { quotedValues++; }
 		}
 		contract.expect(commaValues >= 18 && quotedValues == commaValues, f"{target} azahar quotes every value with a comma, or QSettings reads it as an empty list: {quotedValues} of {commaValues}");
-		contract.contains(main, "graphics_api=2", target + " azahar runs Vulkan for VK_LAYER_SEMU_compositor");
+		contract.contains(main, "graphics_api=2", target + " azahar runs Vulkan for VK_LAYER_BTREMU_compositor");
 		contract.contains(main, "fullscreen=true", target + " azahar fullscreen");
 		// Azahar's UI keys are camelCase (GenerateSettingKeys.cmake); a snake_case key is ignored. A
 		// close confirmation would open a dialog the compositor never shows, and the game would hang.
@@ -371,14 +371,14 @@ class StandaloneSpecContract {
 		contract.contains(main, "Shortcuts\\Main%20Window\\Quick%20Save\\KeySeq=Ctrl+S\n", target + " azahar save chord");
 		contract.contains(main, "Shortcuts\\Main%20Window\\Quick%20Load\\KeySeq=Ctrl+A\n", target + " azahar load chord");
 		contract.contains(main, "Shortcuts\\Main%20Window\\Exit%20Azahar\\KeySeq=\n", target + " azahar leaves quit to the supervisor on Linux");
-		contract.contains(main, "Shortcuts\\Main%20Window\\Swap%20Screens\\KeySeq=\n", target + " azahar never swaps the screens Semu composes");
+		contract.contains(main, "Shortcuts\\Main%20Window\\Swap%20Screens\\KeySeq=\n", target + " azahar never swaps the screens BTREmu composes");
 	}
 
 	class void ryujinxProfile(Contract contract, Fixture fixture, string target) {
 		JSONValue config = JSONValue.parse(fixture.profile("ryujinx", "config/Ryujinx/Config.json"));
-		JSONValue players = SemuJson.get(config, "input_config");
+		JSONValue players = BtrEmuJson.get(config, "input_config");
 		JSONValue player = players.isArray() && players.length > 0 ? players.at(0) : JSONValue.makeObject();
-		contract.expect(SemuJson.textAt(player, "id") == StandaloneSpecContract.identity(fixture, "ryujinx_controller_id"), target + " ryujinx player one is the target pad");
+		contract.expect(BtrEmuJson.textAt(player, "id") == StandaloneSpecContract.identity(fixture, "ryujinx_controller_id"), target + " ryujinx player one is the target pad");
 		// Seen on the Deck: Ryujinx opened its "configuration is invalid" controller applet. Ryujinx 1.3.3
 		// (SDL2GamepadDriver.GenerateGamepadId) names a pad "<index>-" + the .NET Guid string of the SDL GUID
 		// with its first four characters (the name CRC) replaced by "0000". Derive it from the SDL GUID.
@@ -387,10 +387,10 @@ class StandaloneSpecContract {
 			string derived = "0-0000" + guid.substring(2, 2) + guid.substring(0, 2) + "-" + guid.substring(10, 2) + guid.substring(8, 2) + "-" + guid.substring(14, 2) + guid.substring(12, 2) + "-" + guid.substring(16, 4) + "-" + guid.substring(20, 12);
 			contract.expect(StandaloneSpecContract.identity(fixture, "ryujinx_controller_id") == derived, f"{target} ryujinx pad id is Ryujinx's CRC-stripped form of the SDL GUID: {derived}");
 		}
-		contract.expect(SemuJson.textAt(player, "backend") == "GamepadSDL2" && players.length == 1, target + " ryujinx player one reads SDL2");  // its slot follows the play mode (performance.btrc)
-		contract.expect(SemuJson.textAt(config, "graphics_backend") == "Vulkan", target + " ryujinx runs Vulkan for VK_LAYER_SEMU_compositor");
-		contract.expect(SemuJson.boolAt(config, "start_fullscreen", false) && !SemuJson.boolAt(config, "show_confirm_exit", true), target + " ryujinx fullscreen without an exit prompt");
-		contract.expect(!SemuJson.boolAt(config, "check_updates_on_start", true), target + " ryujinx never checks for updates");
+		contract.expect(BtrEmuJson.textAt(player, "backend") == "GamepadSDL2" && players.length == 1, target + " ryujinx player one reads SDL2");  // its slot follows the play mode (performance.btrc)
+		contract.expect(BtrEmuJson.textAt(config, "graphics_backend") == "Vulkan", target + " ryujinx runs Vulkan for VK_LAYER_BTREMU_compositor");
+		contract.expect(BtrEmuJson.boolAt(config, "start_fullscreen", false) && !BtrEmuJson.boolAt(config, "show_confirm_exit", true), target + " ryujinx fullscreen without an exit prompt");
+		contract.expect(!BtrEmuJson.boolAt(config, "check_updates_on_start", true), target + " ryujinx never checks for updates");
 	}
 
 	class void renderedProfiles(Contract contract, string target) {
@@ -406,7 +406,7 @@ class StandaloneSpecContract {
 		contract.expect(fixture.diagnostics.ok(), target + " standalone profiles render cleanly: " + fixture.diagnostics.render());
 	}
 
-	class void expectArgv(Contract contract, StandaloneSpecBed bed, SemuLaunchPlan launch, Vector<string> middle, string romPath) {
+	class void expectArgv(Contract contract, StandaloneSpecBed bed, BtrEmuLaunchPlan launch, Vector<string> middle, string romPath) {
 		Vector<string> expected = [bed.executable(launch.emulator)];
 		for argument in middle { expected.push(argument); }
 		expected.push(romPath);
@@ -416,41 +416,41 @@ class StandaloneSpecContract {
 
 	class void launches(Contract contract) {
 		StandaloneSpecBed bed = StandaloneSpecBed();
-		SemuLaunchPlan dolphin = bed.launch("dolphin", "wii", "Sports.rvz");
+		BtrEmuLaunchPlan dolphin = bed.launch("dolphin", "wii", "Sports.rvz");
 		StandaloneSpecContract.expectArgv(contract, bed, dolphin, ["--config", "SYSCONF.IPL.AR=False", "-u", PathTools.join(bed.stateRoot("dolphin"), "dolphin-user"), "--config", "Dolphin.Display.Fullscreen=True",
 			"-b", "-e"], bed.romPath("wii", "Sports.rvz"));  // the standard output's arguments come first: args end on -e and the game
 		// Wii titles render 4:3, not anamorphic 16:9 squashed by the 4:3 pin, on macOS too
-		string macosArguments = SemuJson.strings(SemuJson.get(bed.fixture.emulatorOf("dolphin").platform("macos"), "outputs.wii.standard.args")).join(" | ");
+		string macosArguments = BtrEmuJson.strings(BtrEmuJson.get(bed.fixture.emulatorOf("dolphin").platform("macos"), "outputs.wii.standard.args")).join(" | ");
 		contract.contains(macosArguments, "--config | SYSCONF.IPL.AR=False", "dolphin macos turns the Wii widescreen answer off in the standard output");
-		SemuLaunchPlan pcsx2 = bed.launch("pcsx2", "ps2", "Shadow.chd");
+		BtrEmuLaunchPlan pcsx2 = bed.launch("pcsx2", "ps2", "Shadow.chd");
 		StandaloneSpecContract.expectArgv(contract, bed, pcsx2, ["-nogui", "-fullscreen", "--"], bed.romPath("ps2", "Shadow.chd"));
 		contract.expect(pcsx2.environment.contains("XDG_CONFIG_HOME=" + PathTools.join(bed.stateRoot("pcsx2"), "config")), "pcsx2 reads its config from the state root");
-		SemuLaunchPlan ppsspp = bed.launch("ppsspp", "psp", "Lumines.iso");
+		BtrEmuLaunchPlan ppsspp = bed.launch("ppsspp", "psp", "Lumines.iso");
 		StandaloneSpecContract.expectArgv(contract, bed, ppsspp, ["--fullscreen"], bed.romPath("psp", "Lumines.iso"));
 		bed.write(PathTools.join(bed.bios, "dc/dc_boot.bin"), "boot");
-		SemuLaunchPlan flycast = bed.launch("flycast", "dreamcast", "Taxi.chd");
+		BtrEmuLaunchPlan flycast = bed.launch("flycast", "dreamcast", "Taxi.chd");
 		StandaloneSpecContract.expectArgv(contract, bed, flycast, ["-config", "window:fullscreen=yes"], bed.romPath("dreamcast", "Taxi.chd"));
 		string boot = PathTools.join(bed.stateRoot("flycast"), "data/flycast/dc_boot.bin");
 		contract.expect(FileSystem.isFile(boot) && FileSystem.readText(boot) == "boot", "flycast seeds the Dreamcast boot ROM from ${bios}/dc");
-		SemuLaunchPlan melonds = bed.launch("melonds", "nds", "Kirby.nds");
+		BtrEmuLaunchPlan melonds = bed.launch("melonds", "nds", "Kirby.nds");
 		StandaloneSpecContract.expectArgv(contract, bed, melonds, ["--fullscreen"], bed.romPath("nds", "Kirby.nds"));
 		contract.expect(melonds.environment.contains("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1"), "melonDS keeps reading the pad unfocused");
 		contract.expect(FileSystem.isDir(PathTools.join(bed.stateRoot("melonds"), "data/melonDS/saves")), "melonDS save directory exists before launch");
 		string layers = PathTools.join(bed.fixture.plan.assetRoot, "share/vulkan/explicit_layer.d");
-		bed.write(PathTools.join(layers, "semu_compositor.json"), "{}");
-		SemuLaunchPlan azahar = bed.launch("azahar", "n3ds", "Zelda.3ds");
+		bed.write(PathTools.join(layers, "btremu_compositor.json"), "{}");
+		BtrEmuLaunchPlan azahar = bed.launch("azahar", "n3ds", "Zelda.3ds");
 		StandaloneSpecContract.expectArgv(contract, bed, azahar, ["-f"], bed.romPath("n3ds", "Zelda.3ds"));
 		contract.expect(azahar.environment.contains("QT_QPA_PLATFORM=xcb"), "azahar runs on XWayland");
-		contract.expect(azahar.environment.contains("VK_ADD_LAYER_PATH=" + layers) && azahar.environment.contains("VK_INSTANCE_LAYERS=VK_LAYER_SEMU_compositor") && azahar.environment.contains("SEMU_RENDER_SYSTEM_ID=n3ds"), "render_vulkan loads VK_LAYER_SEMU_compositor with the SEMU_RENDER_* environment");
-		contract.expect(azahar.environment.contains("SEMU_RENDER_FRAME_INTEGER=1"), "the compositor is told Azahar scales its frame by whole multiples");
-		bed.write(PathTools.join(bed.stateRoot("ryujinx"), "config/Ryujinx/system/prod.keys.semu-partial"), "interrupted");  // a copy cut short last time
+		contract.expect(azahar.environment.contains("VK_ADD_LAYER_PATH=" + layers) && azahar.environment.contains("VK_INSTANCE_LAYERS=VK_LAYER_BTREMU_compositor") && azahar.environment.contains("BTREMU_RENDER_SYSTEM_ID=n3ds"), "render_vulkan loads VK_LAYER_BTREMU_compositor with the BTREMU_RENDER_* environment");
+		contract.expect(azahar.environment.contains("BTREMU_RENDER_FRAME_INTEGER=1"), "the compositor is told Azahar scales its frame by whole multiples");
+		bed.write(PathTools.join(bed.stateRoot("ryujinx"), "config/Ryujinx/system/prod.keys.btremu-partial"), "interrupted");  // a copy cut short last time
 		bed.write(PathTools.join(bed.bios, "switch/prod.keys"), "owned");
-		SemuLaunchPlan ryujinx = bed.launch("ryujinx", "switch", "Odyssey.nsp");
+		BtrEmuLaunchPlan ryujinx = bed.launch("ryujinx", "switch", "Odyssey.nsp");
 		string configRoot = PathTools.join(bed.stateRoot("ryujinx"), "config/Ryujinx");
 		StandaloneSpecContract.expectArgv(contract, bed, ryujinx, ["--root-data-dir", configRoot, "--fullscreen", "--graphics-backend", "vulkan"], bed.romPath("switch", "Odyssey.nsp"));
 		string keys = PathTools.join(configRoot, "system/prod.keys");
 		contract.expect(FileSystem.isFile(keys) && FileSystem.readText(keys) == "owned", "ryujinx keys come from the library's bios/switch folder");
-		contract.expect(!FileSystem.exists(keys + ".semu-partial"), "a seed interrupted mid-copy is replaced by a whole copy, never left half-written");
+		contract.expect(!FileSystem.exists(keys + ".btremu-partial"), "a seed interrupted mid-copy is replaced by a whole copy, never left half-written");
 		bed.write(PathTools.join(bed.bios, "switch/prod.keys"), "newer");
 		bed.launch("ryujinx", "switch", "Odyssey.nsp");
 		contract.expect(FileSystem.readText(keys) == "owned", "an existing seeded key file is never overwritten");
@@ -460,21 +460,21 @@ class StandaloneSpecContract {
 		Fixture fixture = Fixture("linux-desktop");
 		JSONValue flycast = fixture.emulatorOf("flycast").platform("linux");
 		Vector<string> flycastSources = [];
-		JSONValue flycastSeeds = SemuJson.get(flycast, "state.seeds");
+		JSONValue flycastSeeds = BtrEmuJson.get(flycast, "state.seeds");
 		for (int index = 0; index < flycastSeeds.length; index++) {
-			for source in SemuJson.strings(flycastSeeds.at(index).get("sources")) { flycastSources.push(source); }
+			for source in BtrEmuJson.strings(flycastSeeds.at(index).get("sources")) { flycastSources.push(source); }
 		}
 		contract.expect(flycastSources.contains("${bios}/dc/dc_boot.bin") && flycastSources.contains("${bios}/dc/dc_flash.bin"), "flycast BIOS fallbacks use ${bios}/dc");
-		SemuEmulator ryujinx = fixture.emulatorOf("ryujinx");
+		BtrEmuEmulator ryujinx = fixture.emulatorOf("ryujinx");
 		for platformName in ryujinx.definition.get("platforms").keys() {
-			JSONValue seeds = SemuJson.get(ryujinx.platform(platformName), "state.seeds");
+			JSONValue seeds = BtrEmuJson.get(ryujinx.platform(platformName), "state.seeds");
 			string prodKeys = "";
 			string titleKeys = "";
 			for (int index = 0; index < seeds.length; index++) {
-				Vector<string> sources = SemuJson.strings(seeds.at(index).get("sources"));
+				Vector<string> sources = BtrEmuJson.strings(seeds.at(index).get("sources"));
 				string first = sources.isEmpty() ? "" : sources.get(0);
-				if (SemuJson.textAt(seeds.at(index), "purpose") == "prod_keys") { prodKeys = first; }
-				if (SemuJson.textAt(seeds.at(index), "purpose") == "title_keys") { titleKeys = first; }
+				if (BtrEmuJson.textAt(seeds.at(index), "purpose") == "prod_keys") { prodKeys = first; }
+				if (BtrEmuJson.textAt(seeds.at(index), "purpose") == "title_keys") { titleKeys = first; }
 			}
 			contract.expect(prodKeys == "${bios}/switch/prod.keys" && titleKeys == "${bios}/switch/title.keys", "ryujinx " + platformName + " reads its keys from the library's bios/switch folder");
 		}
@@ -485,7 +485,7 @@ class StandaloneSpecContract {
 		Vector<string> all = ["retroarch"];
 		for emulatorId in StandaloneSpecContract.standaloneIds() { all.push(emulatorId); }
 		for emulatorId in all {
-			SemuEmulator emulator = fixture.emulatorOf(emulatorId);
+			BtrEmuEmulator emulator = fixture.emulatorOf(emulatorId);
 			contract.expect(emulator != null, emulatorId + " is declared");
 			if (emulator == null) { continue; }
 			StandaloneSpecContract.actionContract(contract, emulator);

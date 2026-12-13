@@ -12,9 +12,9 @@ import ./renderer_variants.btrc;
 import ./renderer_menu.btrc;
 import ./action_abi.btrc;
 
-int SEMU_RENDER_SWITCH_NONE = 0;  // nothing due this frame
-int SEMU_RENDER_SWITCH_APPLIED = 1;
-int SEMU_RENDER_SWITCH_MISSING = -1;  // the variants file lacks the requested section: the picture stays
+int BTREMU_RENDER_SWITCH_NONE = 0;  // nothing due this frame
+int BTREMU_RENDER_SWITCH_APPLIED = 1;
+int BTREMU_RENDER_SWITCH_MISSING = -1;  // the variants file lacks the requested section: the picture stays
 
 struct RendererLiveChoice {  // the variants-file section a select applied, and the placement
 	int bezel;  // -1 before any select
@@ -34,17 +34,17 @@ class RendererLiveSwitch {
 		live->placement = -1;
 	}
 
-	class int apply(struct RendererPostUiState* state, struct RendererConfig* config, struct RendererLiveChoice* live, int* imagesStale) {  // SEMU_RENDER_SWITCH_*, once the request's countdown ends
+	class int apply(struct RendererPostUiState* state, struct RendererConfig* config, struct RendererLiveChoice* live, int* imagesStale) {  // BTREMU_RENDER_SWITCH_*, once the request's countdown ends
 		int bezel = -1;
 		int shader = -1;
-		if (!RendererVariantRequests.due(state, live->bezel, live->shader, &bezel, &shader)) { return SEMU_RENDER_SWITCH_NONE; }
+		if (!RendererVariantRequests.due(state, live->bezel, live->shader, &bezel, &shader)) { return BTREMU_RENDER_SWITCH_NONE; }
 		return RendererLiveSwitch.section(config, live, bezel, shader, imagesStale);
 	}
 
 	class int stage(struct RendererPostUiState* state, struct RendererConfig* current, struct RendererConfig* next, struct RendererLiveChoice* live, int* imagesStale) {  // the same select written into NEXT, a copy of CURRENT, which keeps drawing until NEXT has loaded
 		int bezel = -1;
 		int shader = -1;
-		if (!RendererVariantRequests.due(state, live->bezel, live->shader, &bezel, &shader)) { return SEMU_RENDER_SWITCH_NONE; }
+		if (!RendererVariantRequests.due(state, live->bezel, live->shader, &bezel, &shader)) { return BTREMU_RENDER_SWITCH_NONE; }
 		memcpy(next, current, sizeof(struct RendererConfig));
 		return RendererLiveSwitch.section(next, live, bezel, shader, imagesStale);
 	}
@@ -53,8 +53,8 @@ class RendererLiveSwitch {
 		char path[8192];
 		struct RendererVariantOverlay next;
 		if (!RendererStatePaths.path(path, sizeof(path), RendererActionJournal.variantsFileName()) || !RendererVariantFile.section(path, bezel, shader, &next)) {
-			fprintf(stderr, "semu-renderer: the variants file has no section [%d,%d]; the picture stays\n", bezel, shader);
-			return SEMU_RENDER_SWITCH_MISSING;
+			fprintf(stderr, "btremu-renderer: the variants file has no section [%d,%d]; the picture stays\n", bezel, shader);
+			return BTREMU_RENDER_SWITCH_MISSING;
 		}
 		RendererVariantFile.discard(&live->overlay);
 		memcpy(&live->overlay, &next, sizeof(struct RendererVariantOverlay));  // the live choice owns the text now
@@ -63,18 +63,18 @@ class RendererLiveSwitch {
 		if (RendererConfiguration.imageSignature(config) != images) { *imagesStale = 1; }  // a shader-only change decodes nothing
 		live->bezel = bezel;
 		live->shader = shader;
-		return SEMU_RENDER_SWITCH_APPLIED;
+		return BTREMU_RENDER_SWITCH_APPLIED;
 	}
 
 	class int applyPlacement(struct RendererPostUiState* state, struct RendererConfig* config, struct RendererLiveChoice* live) {  // a placement select, once the countdown ends: the geometry follows next frame, nothing reloads
-		if (state == null || state->placement_request < 0 || state->apply_countdown > 0) { return SEMU_RENDER_SWITCH_NONE; }
+		if (state == null || state->placement_request < 0 || state->apply_countdown > 0) { return BTREMU_RENDER_SWITCH_NONE; }
 		char* placement = RendererVariantFile.placementId(&state->catalog, state->placement_request);
 		state->placement_request = -1;
-		if (placement[0] == 0) { return SEMU_RENDER_SWITCH_MISSING; }
+		if (placement[0] == 0) { return BTREMU_RENDER_SWITCH_MISSING; }
 		live->placement_before = config->placement;
 		config->placement = RendererConfiguration.placementCode(placement);
 		live->placement = config->placement;
-		return SEMU_RENDER_SWITCH_APPLIED;
+		return BTREMU_RENDER_SWITCH_APPLIED;
 	}
 
 	class void reapply(struct RendererConfig* config, struct RendererLiveChoice* live) {  // a freshly loaded config (a new context) starts on the live choice
@@ -109,7 +109,7 @@ class RendererPlacementNotice {  // a Fit press that draws exactly what the stat
 		bool noticed = state != null && state->placement_noticed != 0;
 		if (state != null) { state->placement_noticed = 0; }
 		if (!noticed || after == null || before == null || !RendererPlacementNotice.same(before, after)) { return; }
-		char* label = RendererVariantFile.choiceLabel(&state->catalog, SemuActions.placementSelect(), state->placement_shown);
-		RendererMenuModel.notice(state, SemuActions.placementSelect(), "same", label, now);
+		char* label = RendererVariantFile.choiceLabel(&state->catalog, BtrEmuActions.placementSelect(), state->placement_shown);
+		RendererMenuModel.notice(state, BtrEmuActions.placementSelect(), "same", label, now);
 	}
 }

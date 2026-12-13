@@ -10,26 +10,26 @@ import ../lib/paths.btrc;
 import ../model.btrc;
 import ../resolve.btrc;
 
-class SemuModLevel {  // the names one folder level accepts, and how its link is spelled
+class BtrEmuModLevel {  // the names one folder level accepts, and how its link is spelled
 	public int length;  // 0: any length
 	public string characters;  // "": any character
 	public string linkCase;  // upper, lower, or "" to keep the name
 	public Vector<string> files;  // plain files linked one by one at this level, e.g. a container mod
 
-	public SemuModLevel(JSONValue definition) {
-		self.length = SemuJson.intAt(definition, "length", 0);
-		self.characters = SemuJson.textAt(definition, "characters");
-		self.linkCase = SemuJson.textAt(definition, "link_case");
-		self.files = SemuJson.strings(SemuJson.get(definition, "files"));
+	public BtrEmuModLevel(JSONValue definition) {
+		self.length = BtrEmuJson.intAt(definition, "length", 0);
+		self.characters = BtrEmuJson.textAt(definition, "characters");
+		self.linkCase = BtrEmuJson.textAt(definition, "link_case");
+		self.files = BtrEmuJson.strings(BtrEmuJson.get(definition, "files"));
 	}
 
-	class bool reserved(string name) {  // hidden names, Semu's scratch names, and names the manifest cannot hold
+	class bool reserved(string name) {  // hidden names, BTREmu's scratch names, and names the manifest cannot hold
 		if (name.isEmpty() || name.startsWith(".") || name.contains("/") || name.contains("\t") || name.contains("\n")) { return true; }
-		return name.endsWith(".semu-link") || name.endsWith(".semu-partial") || name.endsWith(".semu-tmp");
+		return name.endsWith(".btremu-link") || name.endsWith(".btremu-partial") || name.endsWith(".btremu-tmp");
 	}
 
 	public bool matches(string name) {
-		if (SemuModLevel.reserved(name) || (self.length > 0 && name.length != self.length)) { return false; }
+		if (BtrEmuModLevel.reserved(name) || (self.length > 0 && name.length != self.length)) { return false; }
 		for (int position = 0; position < name.length && !self.characters.isEmpty(); position++) {
 			if (!self.characters.contains(name.substring(position, 1))) { return false; }
 		}
@@ -48,17 +48,17 @@ class SemuModLevel {  // the names one folder level accepts, and how its link is
 	}
 }
 
-class SemuModCheck {  // one named file in an entry: its first bytes, its exact size, or a BPS header the emulator accepts
+class BtrEmuModCheck {  // one named file in an entry: its first bytes, its exact size, or a BPS header the emulator accepts
 	public string file;
 	public string startsWith;
 	public int size;  // -1: no size rule
 	public string format;  // bps: magic BPS1 and no metadata
 
-	public SemuModCheck(JSONValue definition) {
-		self.file = SemuJson.textAt(definition, "file");
-		self.startsWith = SemuJson.textAt(definition, "starts_with");
-		self.size = SemuJson.intAt(definition, "size", -1);
-		self.format = SemuJson.textAt(definition, "format");
+	public BtrEmuModCheck(JSONValue definition) {
+		self.file = BtrEmuJson.textAt(definition, "file");
+		self.startsWith = BtrEmuJson.textAt(definition, "starts_with");
+		self.size = BtrEmuJson.intAt(definition, "size", -1);
+		self.format = BtrEmuJson.textAt(definition, "format");
 	}
 
 	class long bpsMetadata(Bytes header) {  // the third beat number after BPS1 (source, target, metadata sizes); -1 when cut short
@@ -87,90 +87,90 @@ class SemuModCheck {  // one named file in an entry: its first bytes, its exact 
 	public string problem(string entryPath) {  // "" when the file is absent or passes
 		string path = PathTools.join(entryPath, self.file);
 		if (!FileSystem.isFile(path)) { return ""; }
-		if (!self.startsWith.isEmpty() && SemuPaths.readPrefix(path, self.startsWith.length) != Bytes.fromString(self.startsWith)) {
+		if (!self.startsWith.isEmpty() && BtrEmuPaths.readPrefix(path, self.startsWith.length) != Bytes.fromString(self.startsWith)) {
 			return f"{self.file} does not start with {self.startsWith}";
 		}
 		if (self.size >= 0) {
-			int found = SemuPaths.readPrefix(path, self.size + 1).length;
+			int found = BtrEmuPaths.readPrefix(path, self.size + 1).length;
 			if (found > self.size) { return f"{self.file} is over {self.size} bytes"; }
 			if (found < self.size) { return f"{self.file} is {found} bytes, not {self.size}"; }
 		}
 		if (self.format == "bps") {
-			Bytes header = SemuPaths.readPrefix(path, 64);
+			Bytes header = BtrEmuPaths.readPrefix(path, 64);
 			if (header.slice(0, 4) != Bytes.fromString("BPS1")) { return f"{self.file} does not start with BPS1"; }
-			if (SemuModCheck.bpsMetadata(header) != 0) { return f"{self.file} carries metadata or a cut header, which the emulator refuses"; }
+			if (BtrEmuModCheck.bpsMetadata(header) != 0) { return f"{self.file} carries metadata or a cut header, which the emulator refuses"; }
 		}
 		return "";
 	}
 }
 
-class SemuModKind {
+class BtrEmuModKind {
 	public string emulator;
 	public string id;
 	public string library;  // the folder under <mods>/<emulator>/
 	public string target;  // resolved: the folder in the emulator's state the entries are linked into
-	public Vector<SemuModLevel> levels;
+	public Vector<BtrEmuModLevel> levels;
 	public Vector<string> reads;
-	public Vector<SemuModCheck> checks;
+	public Vector<BtrEmuModCheck> checks;
 	public string setting;  // the settings group this kind switches on, "" for none
 	public string titlePath;  // title_settings.path, unresolved: one settings file per installed title
 	public Vector<string> titleLines;
 	public string entryFormat;  // entry_lines.format: one settings line per installed entry, ${entry} its linked name and ${target} the resolved target
 	public string entryEscape;  // entry_lines.escape: xml, or "" to write the name as it is
-	public Vector<string> migrateFrom;  // resolved: the old trees `semu mods migrate` renames entries out of, in order, the first a duplicate loses to
+	public Vector<string> migrateFrom;  // resolved: the old trees `btremu mods migrate` renames entries out of, in order, the first a duplicate loses to
 	public JSONValue definition;
 
-	public SemuModKind(string emulatorId, JSONValue definition, SemuTokens tokens) {
+	public BtrEmuModKind(string emulatorId, JSONValue definition, BtrEmuTokens tokens) {
 		self.emulator = emulatorId;
 		self.definition = definition;
-		self.id = SemuJson.textAt(definition, "id");
-		self.library = SemuJson.textAt(definition, "library");
-		self.target = tokens.resolve(SemuJson.textAt(definition, "target"));
+		self.id = BtrEmuJson.textAt(definition, "id");
+		self.library = BtrEmuJson.textAt(definition, "library");
+		self.target = tokens.resolve(BtrEmuJson.textAt(definition, "target"));
 		self.levels = [];
-		JSONValue levels = SemuJson.get(definition, "levels");
-		for (int index = 0; levels.isArray() && index < levels.length; index++) { self.levels.push(SemuModLevel(levels.at(index))); }
-		self.reads = SemuJson.strings(SemuJson.get(definition, "reads"));
+		JSONValue levels = BtrEmuJson.get(definition, "levels");
+		for (int index = 0; levels.isArray() && index < levels.length; index++) { self.levels.push(BtrEmuModLevel(levels.at(index))); }
+		self.reads = BtrEmuJson.strings(BtrEmuJson.get(definition, "reads"));
 		self.checks = [];
-		JSONValue checks = SemuJson.get(definition, "checks");
-		for (int index = 0; checks.isArray() && index < checks.length; index++) { self.checks.push(SemuModCheck(checks.at(index))); }
-		self.setting = SemuJson.textAt(definition, "setting");
-		self.titlePath = SemuJson.textAt(definition, "title_settings.path");
+		JSONValue checks = BtrEmuJson.get(definition, "checks");
+		for (int index = 0; checks.isArray() && index < checks.length; index++) { self.checks.push(BtrEmuModCheck(checks.at(index))); }
+		self.setting = BtrEmuJson.textAt(definition, "setting");
+		self.titlePath = BtrEmuJson.textAt(definition, "title_settings.path");
 		self.titleLines = [];
-		JSONValue lines = SemuJson.get(definition, "title_settings.lines");
-		for (int index = 0; lines.isArray() && index < lines.length; index++) { self.titleLines.push(SemuJson.text(lines.at(index))); }
-		self.entryFormat = SemuJson.textAt(definition, "entry_lines.format");
-		self.entryEscape = SemuJson.textAt(definition, "entry_lines.escape");
+		JSONValue lines = BtrEmuJson.get(definition, "title_settings.lines");
+		for (int index = 0; lines.isArray() && index < lines.length; index++) { self.titleLines.push(BtrEmuJson.text(lines.at(index))); }
+		self.entryFormat = BtrEmuJson.textAt(definition, "entry_lines.format");
+		self.entryEscape = BtrEmuJson.textAt(definition, "entry_lines.escape");
 		self.migrateFrom = [];
-		for place in SemuJson.strings(SemuJson.get(definition, "migrate_from")) { self.migrateFrom.push(tokens.resolve(place)); }
+		for place in BtrEmuJson.strings(BtrEmuJson.get(definition, "migrate_from")) { self.migrateFrom.push(tokens.resolve(place)); }
 	}
 
-	class JSONValue declaration(SemuPlan plan, SemuEmulator emulator) { return SemuJson.get(emulator.platform(plan.platform), "state.mods"); }
+	class JSONValue declaration(BtrEmuPlan plan, BtrEmuEmulator emulator) { return BtrEmuJson.get(emulator.platform(plan.platform), "state.mods"); }
 
-	class Vector<SemuModKind> declared(SemuPlan plan, SemuEmulator emulator) {  // the caller has bound state_root to this emulator
-		Vector<SemuModKind> result = [];
-		JSONValue kinds = SemuJson.get(SemuModKind.declaration(plan, emulator), "kinds");
+	class Vector<BtrEmuModKind> declared(BtrEmuPlan plan, BtrEmuEmulator emulator) {  // the caller has bound state_root to this emulator
+		Vector<BtrEmuModKind> result = [];
+		JSONValue kinds = BtrEmuJson.get(BtrEmuModKind.declaration(plan, emulator), "kinds");
 		for (int index = 0; kinds.isArray() && index < kinds.length; index++) {
-			if (kinds.at(index).isObject()) { result.push(SemuModKind(emulator.id, kinds.at(index), plan.tokens)); }
+			if (kinds.at(index).isObject()) { result.push(BtrEmuModKind(emulator.id, kinds.at(index), plan.tokens)); }
 		}
 		return result;
 	}
 
-	class Vector<string> settingGroups(SemuPlan plan, SemuEmulator emulator) {
-		JSONValue settings = SemuJson.get(SemuModKind.declaration(plan, emulator), "settings");
+	class Vector<string> settingGroups(BtrEmuPlan plan, BtrEmuEmulator emulator) {
+		JSONValue settings = BtrEmuJson.get(BtrEmuModKind.declaration(plan, emulator), "settings");
 		Vector<string> result = [];
 		if (settings.isObject()) { result = settings.keys().sorted(); }
 		return result;
 	}
 
-	class string settingValue(SemuPlan plan, SemuEmulator emulator, string group) {  // on while any kind of the group is installed
+	class string settingValue(BtrEmuPlan plan, BtrEmuEmulator emulator, string group) {  // on while any kind of the group is installed
 		bool active = false;
-		for kind in SemuModKind.declared(plan, emulator) { if (kind.setting == group && kind.active()) { active = true; } }
-		return SemuJson.textAt(SemuModKind.declaration(plan, emulator), "settings." + group + (active ? ".on" : ".off"));
+		for kind in BtrEmuModKind.declared(plan, emulator) { if (kind.setting == group && kind.active()) { active = true; } }
+		return BtrEmuJson.textAt(BtrEmuModKind.declaration(plan, emulator), "settings." + group + (active ? ".on" : ".off"));
 	}
 
 	public int deepest() { return self.levels.length - 1; }
 
-	public string libraryPath(SemuPlan plan) {  // "" when mods are off
+	public string libraryPath(BtrEmuPlan plan) {  // "" when mods are off
 		string root = plan.path("mods");
 		return root.isEmpty() ? "" : PathTools.join(PathTools.join(root, self.emulator), self.library);
 	}
@@ -223,11 +223,11 @@ class SemuModKind {
 		while (!found && stream.next()) {
 			string name = stream.name();
 			string path = PathTools.join(directory, name);
-			if (SemuModLevel.reserved(name)) { continue; }
+			if (BtrEmuModLevel.reserved(name)) { continue; }
 			if (!FileSystem.isDir(path)) {
 				found = self.levels.get(level).files.contains(name) && FileSystem.isFile(path);  // a dangling container link does not count
 			} else if (level >= self.deepest()) {
-				found = SemuModKind.holdsAnything(path);
+				found = BtrEmuModKind.holdsAnything(path);
 			} else {
 				found = self.populated(path, level + 1);
 			}
@@ -243,7 +243,7 @@ class SemuModKind {
 		names.sort();
 		for name in names {
 			string path = PathTools.join(directory, name);
-			if (SemuModLevel.reserved(name) || !FileSystem.isDir(path)) { continue; }
+			if (BtrEmuModLevel.reserved(name) || !FileSystem.isDir(path)) { continue; }
 			string entry = relative.isEmpty() ? name : relative + "/" + name;
 			if (level < self.deepest()) { self.collect(path, level + 1, entry, result); }
 			else if (self.problem(path).isEmpty()) { result.push(entry); }
@@ -263,7 +263,7 @@ class SemuModKind {
 		for entry in self.installed() {
 			if (entry.contains("$")) { continue; }  // a name the token pass would expand
 			bool xml = self.entryEscape == "xml";
-			lines.push(self.entryFormat.replace("${target}", xml ? SemuModKind.xml(self.target) : self.target).replace("${entry}", xml ? SemuModKind.xml(entry) : entry));
+			lines.push(self.entryFormat.replace("${target}", xml ? BtrEmuModKind.xml(self.target) : self.target).replace("${entry}", xml ? BtrEmuModKind.xml(entry) : entry));
 		}
 		return lines.join("\n");
 	}

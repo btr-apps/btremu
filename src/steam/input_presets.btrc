@@ -47,7 +47,7 @@ class SteamInputPreset {  // one Steam preset: the group each source drives
 		return names;
 	}
 
-	public string kind(string source) { return SemuJson.textAt(self.sources, source); }
+	public string kind(string source) { return BtrEmuJson.textAt(self.sources, source); }
 }
 
 class SteamInputPresets {  // the layout's presets, then each layer its grips reach
@@ -58,23 +58,23 @@ class SteamInputPresets {  // the layout's presets, then each layer its grips re
 
 	class Vector<SteamInputPreset> ordered(SteamInputDocument document, SteamInputController controller) {
 		Vector<SteamInputPreset> presets = [];
-		JSONValue declared = SemuJson.get(controller.layout, "presets");
+		JSONValue declared = BtrEmuJson.get(controller.layout, "presets");
 		for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) {
 			JSONValue row = declared.at(index);
-			SteamInputPreset preset = SteamInputPreset(presets.length, SemuJson.textAt(row, "id"), SemuJson.textAt(row, "title"), row.get("sources"), SemuJson.boolAt(row, "hotkeys", false), -1);
+			SteamInputPreset preset = SteamInputPreset(presets.length, BtrEmuJson.textAt(row, "id"), BtrEmuJson.textAt(row, "title"), row.get("sources"), BtrEmuJson.boolAt(row, "hotkeys", false), -1);
 			JSONValue holds = row.get("held_by");
 			for (int hold = 0; holds != null && holds.isArray() && hold < holds.length; hold++) {
-				preset.holds.push(SteamInputHold(SemuJson.textAt(holds.at(hold), "input"), SemuJson.textAt(holds.at(hold), "activator")));
+				preset.holds.push(SteamInputHold(BtrEmuJson.textAt(holds.at(hold), "input"), BtrEmuJson.textAt(holds.at(hold), "activator")));
 			}
 			presets.push(preset);
 		}
 		JSONValue layers = document.layers();
 		for (int index = 0; layers.isArray() && index < layers.length; index++) {
-			Vector<string> activators = SemuJson.strings(layers.at(index).get("activators"));
+			Vector<string> activators = BtrEmuJson.strings(layers.at(index).get("activators"));
 			bool reachable = !activators.isEmpty();
 			for activator in activators { if (controller.grip(activator).isEmpty()) { reachable = false; } }
 			if (!reachable) { continue; }  // a controller without those grips gets no such layer
-			SteamInputPreset preset = SteamInputPreset(presets.length, SemuJson.textAt(layers.at(index), "id"), SemuJson.textAt(layers.at(index), "name"), SemuJson.get(controller.layout, "layer_sources"), false, index);
+			SteamInputPreset preset = SteamInputPreset(presets.length, BtrEmuJson.textAt(layers.at(index), "id"), BtrEmuJson.textAt(layers.at(index), "name"), BtrEmuJson.get(controller.layout, "layer_sources"), false, index);
 			for activator in activators { preset.holds.push(SteamInputHold(controller.grip(activator), "")); }
 			presets.push(preset);
 		}

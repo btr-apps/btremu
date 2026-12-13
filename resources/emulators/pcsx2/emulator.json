@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "name": "PCSX2",
+  "input": {
+    "actions": [
+      "ui.pause",
+      "ui.screenshot",
+      "ui.fullscreen",
+      "app.quit",
+      "state.prev",
+      "state.next",
+      "state.load",
+      "state.save",
+      "speed.rewind",
+      "speed.fast"
+    ]
+  },
+  "content": {
+    "extensions": [
+      ".bin",
+      ".chd",
+      ".cso",
+      ".dump",
+      ".elf",
+      ".gz",
+      ".img",
+      ".iso",
+      ".mdf",
+      ".nrg",
+      ".zso"
+    ]
+  },
+  "platforms": {
+    "linux": {
+      "executable": "${asset_root}/bin/pcsx2-qt",
+      "stop_signal": "SIGINT",
+      "args": [
+        "-nogui",
+        "-fullscreen",
+        "--"
+      ],
+      "playlist": {
+        "open": "first_entry"
+      },
+      "input": {
+        "primary_device": "SDL-0",
+        "selection": "first_sdl_gamepad"
+      },
+      "graphics": {
+        "method": "config_file",
+        "file": "${state_root}/config/PCSX2/inis/PCSX2.ini",
+        "format": "ini",
+        "key": "Renderer",
+        "values": {
+          "opengl": "12"
+        },
+        "section": "EmuCore/GS"
+      },
+      "state": {
+        "config_home": "xdg",
+        "data_home": "xdg",
+        "config_subdir": "PCSX2",
+        "links": [
+          {
+            "purpose": "memory_cards",
+            "target": "${state_root}/config/PCSX2/memcards",
+            "library": "${saves}/pcsx2/memcards"
+          },
+          {
+            "purpose": "save_states",
+            "target": "${state_root}/config/PCSX2/sstates",
+            "library": "${states}/pcsx2"
+          }
+        ],
+        "mods": {
+          "kinds": [
+            {
+              "id": "textures",
+              "library": "textures",
+              "target": "${state_root}/config/PCSX2/textures",
+              "install": "link",
+              "levels": [
+                {
+                  "characters": "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
+                }
+              ],
+              "reads": [
+                "replacements/"
+              ],
+              "setting": "textures",
+              "about": "Texture replacements: one folder per game serial (e.g. SLUS-20312) holding replacements/ with the pack's files in any subfolders, as PCSX2's textures/<serial>/replacements.",
+              "doc": "PCSX2 v2.6.3 reads <Textures>/<serial>/replacements recursively (GSTextureReplacements.cpp:262-265, 395-431), Textures being the profile's relative textures folder in its data root, and follows links (FileSystem.cpp:2114-2120); it creates <serial>/dumps and replacements only while dumping (:270-286), which BTREmu never turns on. LoadTextureReplacements is on only while a pack is installed, asynchronous, and never precached (Pcsx2Config.cpp:774-776)."
+            }
+          ],
+          "settings": {
+            "textures": {
+              "on": "true",
+              "off": "false"
+            }
+          },
+          "doc": "Dormant until a pack is placed: the library is <paths.mods>/pcsx2/textures/<serial>, one link per game folder into ${state_root}/config/PCSX2/textures."
+        }
+      },
+      "firmware": {
+        "dir": "${bios}/ps2",
+        "fallback_dirs": [
+          "${bios}/pcsx2/bios"
+        ]
+      },
+      "render_hook": true,
+      "render_scale": {
+        "frame": "scaled",
+        "apply": "restart",
+        "doc": "[EmuCore/GS] upscale_multiplier is PCSX2's render scale, read at boot. The render hook publishes the GS output's own texel size as native (btremu_render_hook.patch), which is the native picture times the scale, so the renderer divides it back (BTREMU_RENDER_SURFACE_SCALED); a picture larger than the window is published where PCSX2 drew it (CalculateDrawDstRect at bc8151d2: a scale above 1 is no whole step, so the aspect-fit rectangle)."
+      }
+    }
+  },
+  "doc": {
+    "runtime": "Linux executes the pinned, source-built PCSX2 package, carrying btremu_render_hook.patch, from the bundle asset root.",
+    "boot": "-nogui, not -batch: PCSX2 2.6.3 shows its main window (the game list) at start unless no-GUI mode is on (pcsx2-qt/QtHost.cpp:2428-2433) and hides it only once the VM runs (HideMainWindowWhenRunning, MainWindow.cpp:1110-1116), so under -batch the Deck showed the game list for 0.5 to 2.7 s of every boot (M16 item 4). -nogui implies batch mode (QtHost.cpp:2146-2150): PCSX2 still quits when the game stops, renders into its own window (QtHost.cpp:610) and opens no log window (LogWindow.cpp:46).",
+    "state": "PCSX2 2.6.3 reads $XDG_CONFIG_HOME/PCSX2; BTREmu maps that to the per-emulator state root. Settings, memory cards, save states, snapshots, cache, logs, and textures remain BTREmu-owned generated/runtime state.",
+    "graphics": "[EmuCore/GS] Renderer = 12 forces OpenGL in the generated profile. The source-built package carries btremu_render_hook.patch: GSDeviceOGL publishes the presented frame to libbtremurenderer (ABI 3) after the final upright present draw, then runs the post-UI pass after PCSX2's ImGui immediately before the emulator-owned swap.",
+    "firmware": "The configured PS2 BIOS directory is read in place; BTREmu never writes ROM, BIOS or external emulation roots.",
+    "input": "The packaged Game Mode process binds Pad1 to its first SDL gamepad, SDL-0. The profile compiler reads this Linux platform declaration directly; it does not inherit a stale host enumeration index.",
+    "platforms": "PCSX2 is intentionally Linux-only until a reproducible source-built Darwin slice exists. An upstream application archive is not a production fallback.",
+    "playlist": "PCSX2 2.6.3 has no .m3u reader: IsDiscFileName lists no m3u, so it takes a playlist for an ISO image, fails to identify it and quits in -nogui (batch) mode. BTREmu passes the playlist's first disc after -- (playlist.open first_entry). The pause menu (OpenPauseMenu, Ctrl+M) has Change Disc, whose file selector opens in that disc's folder, where the other discs sit.",
+    "content": "What PCSX2 bc8151d2 boots: its disc names (pcsx2/VMManager.cpp:2382), .elf (2361) and block dumps (2366); any other file is read as a flat ISO (1236), which is how a Nero .nrg boots (pcsx2/CDVD/InputIsoFile.cpp:296-301 detects Nero offsets). No .m3u and no archive: BTREmu opens playlists for it (playlist.open first_entry)."
+  },
+  "save_states": {
+    "slots": 10,
+    "first_slot": 1,
+    "pine_slot": 28011,
+    "doc": "Saves and loads go over PCSX2's PINE socket (profile.json EnablePINE) and count only when PCSX2 answers that it did them; typed keys stand in when nothing answers. PCSX2 cycles ten slots shown as 1-10 and wraps both ways (pcsx2/ImGui/ImGuiOverlays.cpp:1162-1186 at bc8151d, VMManager.h:69); every VM start selects slot 1 (ImGuiOverlays.cpp:1125, 1377)."
+  },
+  "menu": {
+    "pause": "emulator",
+    "doc": "Opening or closing the BTREmu menu dispatches ui.pause (TogglePause) so PCSX2 pauses emulation while the menu is open, and on Linux it holds the pad while it is open (EVIOCGRAB once every pad is at rest, released after the closing press), so the game sees none of the menu's input."
+  },
+  "players": {
+    "max": 2,
+    "doc": "Pad1 and Pad2 (no multitap)."
+  }
+}

@@ -7,92 +7,92 @@
 #include <stdlib.h>
 #include <string.h>
 #include "shm_record_ring.h"
-#include "semu_snapshot.h"
+#include "btremu_snapshot.h"
 import ../support.btrc;
 import ../../../src/renderer/action_abi.btrc;
 import ../../../src/renderer/renderer_config.btrc;
 import ../../../src/renderer/renderer_menu.btrc;
 
 class ActionRingCalls {  // the ring's C calls, from methods with no owned locals
-	class bool create(struct SemuShmRecordRing* ring, char* path) { return semu_shm_record_ring_create(ring, path, (unsigned int)RendererActionJournal.ringCapacity(), (unsigned int)sizeof(struct SemuActionRecord)) != 0; }
+	class bool create(struct BtrEmuShmRecordRing* ring, char* path) { return btremu_shm_record_ring_create(ring, path, (unsigned int)RendererActionJournal.ringCapacity(), (unsigned int)sizeof(struct BtrEmuActionRecord)) != 0; }
 
-	class int snapshot(struct SemuSnapshot* snapshot, struct SemuActionRecord* out) { return semu_snapshot_read(snapshot, out, sizeof(struct SemuActionRecord)); }
+	class int snapshot(struct BtrEmuSnapshot* snapshot, struct BtrEmuActionRecord* out) { return btremu_snapshot_read(snapshot, out, sizeof(struct BtrEmuActionRecord)); }
 }
 
 class ActionRingSpec {
-	class void write(struct SemuShmRecordRing* ring, int action, unsigned long long sequence) {  // as SemuActionJournal.appendWith writes it
-		struct SemuActionRecord record;
-		memset(&record, 0, sizeof(struct SemuActionRecord));
+	class void write(struct BtrEmuShmRecordRing* ring, int action, unsigned long long sequence) {  // as BtrEmuActionJournal.appendWith writes it
+		struct BtrEmuActionRecord record;
+		memset(&record, 0, sizeof(struct BtrEmuActionRecord));
 		record.abi = (unsigned int)RendererActionJournal.abi();
-		record.size = (unsigned int)sizeof(struct SemuActionRecord);
+		record.size = (unsigned int)sizeof(struct BtrEmuActionRecord);
 		record.sequence = sequence;
 		record.monotonic_ms = RendererClock.milliseconds();
 		record.action = action;
-		semu_shm_record_ring_write(ring, &record);
+		btremu_shm_record_ring_write(ring, &record);
 	}
 
 	class void run(Contract contract, Fixture fixture) {
 		string state = PathTools.join(fixture.scratch, "action-ring/renderer");
 		FileSystem.mkdirp(state);
-		setenv("SEMU_RENDER_STATE_DIR", state, 1);
+		setenv("BTREMU_RENDER_STATE_DIR", state, 1);
 		string ringPath = PathTools.join(state, RendererActionJournal.ringFileName());
 		char ringFile[4096];  // raw: the ring's C calls take no managed string
 		snprintf(ringFile, sizeof(ringFile), "%s", ringPath);
-		struct SemuShmRecordRing writer;
+		struct BtrEmuShmRecordRing writer;
 		contract.expect(ActionRingCalls.create(&writer, ringFile), "the supervisor makes the ring in the state directory");
 		struct RendererPostUiState ui;
 		memset(&ui, 0, sizeof(struct RendererPostUiState));
 		RendererMenuModel.initialize(&ui);
 		RendererActionRingProbeMs = -1000000LL;
 		contract.expect(RendererActionConsumer.consume(&ui) == 0 && RendererActionConsumer.live(), "the renderer maps the ring on its first look, with nothing in it");
-		ActionRingSpec.write(&writer, SemuActions.menuToggle(), 1ULL);
+		ActionRingSpec.write(&writer, BtrEmuActions.menuToggle(), 1ULL);
 		contract.expect(RendererActionConsumer.consume(&ui) == 1 && ui.visible == 1, "a menu press written to the ring opens the menu on the renderer's next frame");
 		contract.expect(RendererActionConsumer.consume(&ui) == 0 && ui.visible == 1, "an empty ring consumes nothing");
-		struct SemuShmRecordRing restarted;
+		struct BtrEmuShmRecordRing restarted;
 		contract.expect(ActionRingCalls.create(&restarted, ringFile), "a new session resets the ring in place");
-		ActionRingSpec.write(&restarted, SemuActions.menuToggle(), 1ULL);
+		ActionRingSpec.write(&restarted, BtrEmuActions.menuToggle(), 1ULL);
 		contract.expect(RendererActionConsumer.consume(&ui) == 1 && ui.visible == 0 && ui.last_sequence == 1ULL, "the reset session's first record applies though its sequence starts over");
-		for (int index = 0; index < 300; index++) { ActionRingSpec.write(&restarted, SemuActions.menuToggle(), (unsigned long long)(index + 2)); }
+		for (int index = 0; index < 300; index++) { ActionRingSpec.write(&restarted, BtrEmuActions.menuToggle(), (unsigned long long)(index + 2)); }
 		unsigned long long lostBefore = RendererActionRing.lost;
 		int consumed = RendererActionConsumer.consume(&ui);
 		contract.expect(consumed == RendererActionJournal.ringCapacity() && RendererActionRing.lost - lostBefore == 44ULL && ui.last_sequence == 301ULL, "a writer that laps the reader: the newest 256 apply in order and the 44 overwritten are counted lost");
 		string journal = PathTools.join(state, RendererActionJournal.fileName());
 		FILE* file = fopen(journal, "wb");
-		struct SemuActionRecord injected;
-		memset(&injected, 0, sizeof(struct SemuActionRecord));
+		struct BtrEmuActionRecord injected;
+		memset(&injected, 0, sizeof(struct BtrEmuActionRecord));
 		injected.abi = (unsigned int)RendererActionJournal.abi();
-		injected.size = (unsigned int)sizeof(struct SemuActionRecord);
+		injected.size = (unsigned int)sizeof(struct BtrEmuActionRecord);
 		injected.sequence = 1000ULL;
-		injected.action = SemuActions.menuToggle();
+		injected.action = BtrEmuActions.menuToggle();
 		if (file != null) {
-			fwrite(&injected, sizeof(struct SemuActionRecord), 1, file);
+			fwrite(&injected, sizeof(struct BtrEmuActionRecord), 1, file);
 			fclose(file);
 		}
 		int visible = ui.visible;
 		RendererActionFileScanMs = 0LL;
 		contract.expect(RendererActionConsumer.consume(&ui) == 1 && ui.visible != visible && ui.last_sequence == 1000ULL, "a record an outside injector appends to the journal file still applies, read once a second beside the ring");
-		semu_shm_record_ring_close(&restarted);
-		semu_shm_record_ring_close(&writer);
-		semu_shm_record_ring_close(&RendererActionRing);  // later specs read their own state directories' files
+		btremu_shm_record_ring_close(&restarted);
+		btremu_shm_record_ring_close(&writer);
+		btremu_shm_record_ring_close(&RendererActionRing);  // later specs read their own state directories' files
 		RendererActionRingProbeMs = -1000000LL;
-		unsetenv("SEMU_RENDER_STATE_DIR");
+		unsetenv("BTREMU_RENDER_STATE_DIR");
 	}
 }
 
 class SnapshotSpec {  // the lock-free publish between the render thread and input threads (G13, B2 stand-in)
 	class void run(Contract contract) {
-		struct SemuSnapshot snapshot;
-		memset(&snapshot, 0, sizeof(struct SemuSnapshot));
-		struct SemuActionRecord out;
-		memset(&out, 0, sizeof(struct SemuActionRecord));
+		struct BtrEmuSnapshot snapshot;
+		memset(&snapshot, 0, sizeof(struct BtrEmuSnapshot));
+		struct BtrEmuActionRecord out;
+		memset(&out, 0, sizeof(struct BtrEmuActionRecord));
 		contract.expect(ActionRingCalls.snapshot(&snapshot, &out) == 0, "a snapshot never published reads as none");
 		bool whole = true;
 		for (int round = 1; round <= 5; round++) {
-			struct SemuActionRecord record;
-			memset(&record, 0, sizeof(struct SemuActionRecord));
+			struct BtrEmuActionRecord record;
+			memset(&record, 0, sizeof(struct BtrEmuActionRecord));
 			record.sequence = (unsigned long long)round;
 			record.slot = round * 7;
-			semu_snapshot_publish(&snapshot, &record, sizeof(struct SemuActionRecord));
+			btremu_snapshot_publish(&snapshot, &record, sizeof(struct BtrEmuActionRecord));
 			whole = whole && ActionRingCalls.snapshot(&snapshot, &out) == 1 && out.sequence == (unsigned long long)round && out.slot == round * 7;
 		}
 		contract.expect(whole, "each publish is read back whole, alternating banks");

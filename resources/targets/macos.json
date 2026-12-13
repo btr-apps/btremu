@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "id": "macos",
+  "platform": "macos",
+  "nix_systems": [
+    "aarch64-darwin"
+  ],
+  "backend": "native",
+  "input": "macos",
+  "settings": {
+    "paths": {
+      "root": "${home}/Games/Emulation",
+      "state_root": "${home}/Library/Caches/BTREmu"
+    },
+    "ui": {
+      "display_index": 0
+    }
+  }
+}

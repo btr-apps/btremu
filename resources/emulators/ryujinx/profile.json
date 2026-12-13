@@ -1,0 +1,367 @@
+{
+  "schema_version": 1,
+  "actions": {
+    "native": [
+      {
+        "action": "ui.pause",
+        "native_chord": "F5",
+        "consumer": "Ryujinx Config.json hotkeys.pause"
+      }
+    ],
+    "external": [
+      {
+        "action": "app.quit",
+        "chord": "Ctrl+Q",
+        "consumer": "btremu-input-supervisor",
+        "semantics": "immediate process-group termination"
+      }
+    ]
+  },
+  "compiler": {
+    "bindings": {
+      "emulator_name": {
+        "source": "emulator.name"
+      },
+      "controller_identity": {
+        "source": "input.device_identities.ryujinx_controller_id"
+      },
+      "use_hypervisor": {
+        "source": "platform.ryujinx.use_hypervisor"
+      },
+      "docked_mode": {
+        "source": "settings.input.systems.switch.play_mode",
+        "map": {
+          "docked": "true",
+          "handheld": "false"
+        }
+      },
+      "player_index": {
+        "source": "settings.input.systems.switch.play_mode",
+        "map": {
+          "docked": "Player1",
+          "handheld": "Handheld"
+        }
+      },
+      "controller_type": {
+        "source": "settings.input.systems.switch.play_mode",
+        "map": {
+          "docked": "ProController",
+          "handheld": "Handheld"
+        }
+      }
+    },
+    "line_groups": {}
+  },
+  "controller": {
+    "ownership": "btremu_generated",
+    "source": "input.device_identities.ryujinx_controller_id",
+    "consumer": "Ryujinx GamepadSDL2 player one"
+  },
+  "doc": {
+    "purpose": "Ryujinx 1.3.3 active configuration, emitted into the isolated --root-data-dir. ${controller_identity} is steam_input.json device_identities.ryujinx_controller_id; ${emulator_name} selects the profile output root.",
+    "input": "Player one is the target Steam virtual controller through GamepadSDL2. Switch face-button letters cross the SDL/Xbox layout intentionally. Motion is disabled by target policy; rumble remains enabled.",
+    "play_mode": "settings input.systems.switch.play_mode is how the console is held: docked (defaults.json) is a TV Switch with a Pro Controller as Player1; handheld (the steam-deck target) undocks it and makes the pad the Handheld controller, the Joy-Cons on the console. Games read the mode (GetOperationMode, ICommonStateGetter.cs:92-94) and render at their handheld resolution, 720p class for the Deck's 800-line panel instead of 1080p, and Ryujinx drops to the handheld performance mode (Horizon.cs:319). The controller follows Ryujinx 1.3.3's applet rules (e2143d43): a Handheld controller always sits at the Handheld index (NpadDevices.cs:142-145) and is removed while docked (:103 in Validate, :186 in Remap), so docked mode keeps the Pro Controller at Player1. Undocked, Validate counts the Handheld pad for every title that accepts the Handheld style and id, which is every title playable handheld, so the controller applet (ControllerApplet.cs:88) returns without a dialog; a TV-only title would show it, as a real Switch asks for detached Joy-Cons.",
+    "ownership": "BTREmu converges only Config.json. Ryujinx-owned firmware, NAND content, and native game saves under bis/ are not profile files and are never overwritten.",
+    "players": "input_config holds one entry per player with a pad (for_each players): player 1 as the play mode says (Player1 Pro Controller docked, Handheld undocked), players 2 to 4 as Pro Controllers at Player2 to Player4. Each id is Ryujinx's <same-GUID index>-<GUID with the name CRC zeroed> (SDL2GamepadDriver), from the launch's roster; player 1 on the first pad keeps the target's device_identities id. Undocked, a second player beside the Handheld controller is unobserved: a title may still show the controller applet."
+  },
+  "files": [
+    {
+      "path": "${emulator_name}/config/Config.json",
+      "json": {
+        "version": 70,
+        "enable_file_log": false,
+        "backend_threading": "Auto",
+        "res_scale": 1,
+        "res_scale_custom": 1.0,
+        "max_anisotropy": -1.0,
+        "aspect_ratio": "Fixed16x9",
+        "anti_aliasing": "None",
+        "scaling_filter": "Bilinear",
+        "scaling_filter_level": 80,
+        "graphics_shaders_dump_path": "",
+        "logging_enable_debug": false,
+        "logging_enable_stub": true,
+        "logging_enable_info": true,
+        "logging_enable_warn": true,
+        "logging_enable_error": true,
+        "logging_enable_trace": false,
+        "logging_enable_guest": true,
+        "logging_enable_fs_access_log": false,
+        "logging_enable_avalonia": false,
+        "logging_filtered_classes": [],
+        "logging_graphics_debug_level": "None",
+        "system_language": "AmericanEnglish",
+        "system_region": "USA",
+        "system_time_zone": "UTC",
+        "system_time_offset": 0,
+        "match_system_time": true,
+        "use_input_global_config": false,
+        "docked_mode": "${docked_mode}",
+        "enable_discord_integration": false,
+        "check_updates_on_start": false,
+        "update_checker_type": "Off",
+        "focus_lost_action_type": "DoNothing",
+        "show_confirm_exit": false,
+        "ignore_applet": false,
+        "skip_user_profiles": true,
+        "remember_window_state": false,
+        "show_title_bar": false,
+        "enable_hardware_acceleration": true,
+        "hide_cursor": 1,
+        "enable_vsync": true,
+        "vsync_mode": 0,
+        "enable_custom_vsync_interval": false,
+        "custom_vsync_interval": 120,
+        "enable_shader_cache": true,
+        "enable_texture_recompression": false,
+        "enable_macro_hle": true,
+        "enable_color_space_passthrough": false,
+        "enable_ptc": true,
+        "enable_low_power_ptc": false,
+        "tick_scalar": 200,
+        "enable_internet_access": false,
+        "enable_fs_integrity_checks": true,
+        "fs_global_access_log_mode": 0,
+        "audio_backend": "SDL2",
+        "audio_volume": 1.0,
+        "memory_manager_mode": "HostMappedUnsafe",
+        "dram_size": 0,
+        "ignore_missing_services": false,
+        "gui_columns": {
+          "fav_column": true,
+          "icon_column": true,
+          "app_column": true,
+          "dev_column": true,
+          "version_column": true,
+          "ldn_info_column": false,
+          "time_played_column": true,
+          "last_played_column": true,
+          "file_ext_column": true,
+          "file_size_column": true,
+          "path_column": true
+        },
+        "column_sort": {
+          "sort_column_id": 0,
+          "sort_ascending": false
+        },
+        "game_dirs": [],
+        "autoload_dirs": [],
+        "shown_file_types": {
+          "nsp": true,
+          "pfs0": true,
+          "xci": true,
+          "nca": true,
+          "nro": true,
+          "nso": true
+        },
+        "window_startup": {
+          "window_size_width": 1280,
+          "window_size_height": 760,
+          "window_position_x": 0,
+          "window_position_y": 0,
+          "window_maximized": false
+        },
+        "language_code": "en_US",
+        "base_style": "Dark",
+        "game_list_view_mode": 0,
+        "show_names": true,
+        "grid_size": 2,
+        "application_sort": 0,
+        "is_ascending_order": true,
+        "start_fullscreen": true,
+        "start_no_ui": true,
+        "show_console": false,
+        "enable_keyboard": false,
+        "enable_mouse": false,
+        "disable_input_when_out_of_focus": false,
+        "hotkeys": {
+          "toggle_vsync_mode": "F1",
+          "screenshot": "F8",
+          "show_ui": "F4",
+          "pause": "F5",
+          "toggle_mute": "F2",
+          "res_scale_up": "Unbound",
+          "res_scale_down": "Unbound",
+          "volume_up": "Unbound",
+          "volume_down": "Unbound",
+          "custom_vsync_interval_increment": "Unbound",
+          "custom_vsync_interval_decrement": "Unbound",
+          "turbo_mode": "Unbound",
+          "turbo_mode_while_held": false
+        },
+        "input_config": [
+          {
+            "for_each": "players",
+            "when": "first",
+            "item": {
+              "left_joycon_stick": {
+                "joystick": "Left",
+                "invert_stick_x": false,
+                "invert_stick_y": false,
+                "rotate90_cw": false,
+                "stick_button": "LeftStick"
+              },
+              "right_joycon_stick": {
+                "joystick": "Right",
+                "invert_stick_x": false,
+                "invert_stick_y": false,
+                "rotate90_cw": false,
+                "stick_button": "RightStick"
+              },
+              "deadzone_left": 0.1,
+              "deadzone_right": 0.1,
+              "range_left": 1.0,
+              "range_right": 1.0,
+              "trigger_threshold": 0.5,
+              "motion": {
+                "motion_backend": "GamepadDriver",
+                "sensitivity": 100,
+                "gyro_deadzone": 1.0,
+                "enable_motion": false
+              },
+              "rumble": {
+                "strong_rumble": 1.0,
+                "weak_rumble": 1.0,
+                "enable_rumble": true
+              },
+              "led": {
+                "enable_led": false,
+                "turn_off_led": false,
+                "use_rainbow": false,
+                "led_color": 0
+              },
+              "left_joycon": {
+                "button_minus": "Back",
+                "button_l": "LeftShoulder",
+                "button_zl": "LeftTrigger",
+                "button_sl": "Unbound",
+                "button_sr": "Unbound",
+                "dpad_up": "DpadUp",
+                "dpad_down": "DpadDown",
+                "dpad_left": "DpadLeft",
+                "dpad_right": "DpadRight"
+              },
+              "right_joycon": {
+                "button_plus": "Start",
+                "button_r": "RightShoulder",
+                "button_zr": "RightTrigger",
+                "button_sl": "Unbound",
+                "button_sr": "Unbound",
+                "button_x": "Y",
+                "button_b": "A",
+                "button_y": "X",
+                "button_a": "B"
+              },
+              "version": 1,
+              "backend": "GamepadSDL2",
+              "id": "${ryujinx_controller_id}",
+              "name": "Steam Virtual Gamepad",
+              "controller_type": "${controller_type}",
+              "player_index": "${player_index}"
+            }
+          },
+          {
+            "for_each": "players",
+            "when": "others,connected",
+            "item": {
+              "left_joycon_stick": {
+                "joystick": "Left",
+                "invert_stick_x": false,
+                "invert_stick_y": false,
+                "rotate90_cw": false,
+                "stick_button": "LeftStick"
+              },
+              "right_joycon_stick": {
+                "joystick": "Right",
+                "invert_stick_x": false,
+                "invert_stick_y": false,
+                "rotate90_cw": false,
+                "stick_button": "RightStick"
+              },
+              "deadzone_left": 0.1,
+              "deadzone_right": 0.1,
+              "range_left": 1.0,
+              "range_right": 1.0,
+              "trigger_threshold": 0.5,
+              "motion": {
+                "motion_backend": "GamepadDriver",
+                "sensitivity": 100,
+                "gyro_deadzone": 1.0,
+                "enable_motion": false
+              },
+              "rumble": {
+                "strong_rumble": 1.0,
+                "weak_rumble": 1.0,
+                "enable_rumble": true
+              },
+              "led": {
+                "enable_led": false,
+                "turn_off_led": false,
+                "use_rainbow": false,
+                "led_color": 0
+              },
+              "left_joycon": {
+                "button_minus": "Back",
+                "button_l": "LeftShoulder",
+                "button_zl": "LeftTrigger",
+                "button_sl": "Unbound",
+                "button_sr": "Unbound",
+                "dpad_up": "DpadUp",
+                "dpad_down": "DpadDown",
+                "dpad_left": "DpadLeft",
+                "dpad_right": "DpadRight"
+              },
+              "right_joycon": {
+                "button_plus": "Start",
+                "button_r": "RightShoulder",
+                "button_zr": "RightTrigger",
+                "button_sl": "Unbound",
+                "button_sr": "Unbound",
+                "button_x": "Y",
+                "button_b": "A",
+                "button_y": "X",
+                "button_a": "B"
+              },
+              "version": 1,
+              "backend": "GamepadSDL2",
+              "id": "${ryujinx_controller_id}",
+              "name": "${pad_name}",
+              "controller_type": "ProController",
+              "player_index": "Player${player}"
+            }
+          }
+        ],
+        "rainbow_speed": 1.0,
+        "graphics_backend": "Vulkan",
+        "preferred_gpu": "",
+        "multiplayer_mode": 0,
+        "multiplayer_lan_interface_id": "0",
+        "multiplayer_disable_p2p": false,
+        "multiplayer_ldn_passphrase": "",
+        "ldn_server": "",
+        "use_hypervisor": "${use_hypervisor}",
+        "enable_gdb_stub": false,
+        "gdb_stub_port": 55555,
+        "debugger_suspend_on_start": false,
+        "show_dirty_hacks": false,
+        "dirty_hacks": []
+      }
+    }
+  ],
+  "native_shortcuts": {
+    "source": "BTREmu writes Ryujinx 1.3.3's whole Config.json, hotkeys included",
+    "fallback": false,
+    "replaced_by": {
+      "file": "config/Ryujinx/Config.json",
+      "section": "\"hotkeys\""
+    },
+    "why": "The hotkeys object is BTREmu's own data (F-keys and Unbound), so no Ryujinx default applies; Ryujinx matches a hotkey key without modifiers, and no BTREmu chord's key is one of F1, F2, F4, F5 or F8.",
+    "fixed": [
+      {
+        "key": "F5",
+        "action": "ui.pause",
+        "consumer": "Ryujinx Config.json hotkeys.pause"
+      }
+    ]
+  }
+}

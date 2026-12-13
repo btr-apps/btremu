@@ -26,7 +26,7 @@ class GameBoyFitScreen {  // one package placed on one screen, as RendererGeomet
 	public struct RendererCanvasRect canvas;
 	public struct RendererPixelRect tube;
 	public struct RendererPixelRect picture;
-	public struct RendererNormalizedHole shell;  // the variant's SEMU_RENDER_CANVAS_SHELL as the renderer parsed it
+	public struct RendererNormalizedHole shell;  // the variant's BTREMU_RENDER_CANVAS_SHELL as the renderer parsed it
 	public struct RendererNormalizedHole opening;
 	public int shape;
 	public float radius;
@@ -38,12 +38,12 @@ class GameBoyFitScreen {  // one package placed on one screen, as RendererGeomet
 		Vector<string> environment = PlacementSpecEnvironment.compile(fixture, systemId, variantId);
 		struct RendererVariantConfig variant;
 		PlacementSpecGeometry.load(environment, &variant);
-		JSONValue native = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens.0.native");
-		int nativeWidth = SemuJson.intAt(native, "w", 1);
-		int nativeHeight = SemuJson.intAt(native, "h", 1);
+		JSONValue native = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens.0.native");
+		int nativeWidth = BtrEmuJson.intAt(native, "w", 1);
+		int nativeHeight = BtrEmuJson.intAt(native, "h", 1);
 		float shown = PlacementSpecGeometry.aspect(environment, nativeWidth, nativeHeight);
-		struct SemuRenderFrameGl frame;
-		memset(&frame, 0, sizeof(struct SemuRenderFrameGl));
+		struct BtrEmuRenderFrameGl frame;
+		memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		frame.surface_count = 1;
 		frame.surfaces[0].native_width = nativeWidth;
 		frame.surfaces[0].native_height = nativeHeight;
@@ -122,18 +122,18 @@ class GameBoyFitSpecContract {
 		string variants[7] = {"dmg", "shell", "berry", "e1000", "red", "shell", "arctic"};
 		for (int index = 0; index < 7; index++) {
 			Vector<string> environment = PlacementSpecEnvironment.compile(fixture, systems[index], variants[index]);
-			string shell = PlacementSpecEnvironment.entry(environment, "SEMU_RENDER_CANVAS_SHELL");
+			string shell = PlacementSpecEnvironment.entry(environment, "BTREMU_RENDER_CANVAS_SHELL");
 			GameBoyFitScreen placed = GameBoyFitScreen(fixture, systems[index], variants[index], 2, 1280, 800);
 			struct RendererNormalizedHole silhouette = placed.shell;
 			struct RendererNormalizedHole opening = placed.opening;
 			bool around = silhouette.set != 0 && silhouette.x <= opening.x && silhouette.y <= opening.y && opening.x + opening.width <= silhouette.x + silhouette.width && opening.y + opening.height <= silhouette.y + silhouette.height;
-			contract.expect(around && silhouette.width < 1.0f && silhouette.height < 1.0f, systems[index] + ":" + variants[index] + " declares its silhouette inside the canvas and around the opening: SEMU_RENDER_CANVAS_SHELL=" + shell);
+			contract.expect(around && silhouette.width < 1.0f && silhouette.height < 1.0f, systems[index] + ":" + variants[index] + " declares its silhouette inside the canvas and around the opening: BTREMU_RENDER_CANVAS_SHELL=" + shell);
 		}
-		string base = PlacementSpecEnvironment.entry(PlacementSpecEnvironment.compile(fixture, "gbc", "shell"), "SEMU_RENDER_CANVAS_SHELL");
-		string berry = PlacementSpecEnvironment.entry(PlacementSpecEnvironment.compile(fixture, "gbc", "berry"), "SEMU_RENDER_CANVAS_SHELL");
+		string base = PlacementSpecEnvironment.entry(PlacementSpecEnvironment.compile(fixture, "gbc", "shell"), "BTREMU_RENDER_CANVAS_SHELL");
+		string berry = PlacementSpecEnvironment.entry(PlacementSpecEnvironment.compile(fixture, "gbc", "berry"), "BTREMU_RENDER_CANVAS_SHELL");
 		contract.expect(!base.isEmpty() && base == berry, "the berry recolour keeps the colour shell's silhouette: " + berry + " and " + base);
-		string advance = PlacementSpecEnvironment.entry(PlacementSpecEnvironment.compile(fixture, "gba", "shell"), "SEMU_RENDER_CANVAS_SHELL");
-		string arctic = PlacementSpecEnvironment.entry(PlacementSpecEnvironment.compile(fixture, "gba", "arctic"), "SEMU_RENDER_CANVAS_SHELL");
+		string advance = PlacementSpecEnvironment.entry(PlacementSpecEnvironment.compile(fixture, "gba", "shell"), "BTREMU_RENDER_CANVAS_SHELL");
+		string arctic = PlacementSpecEnvironment.entry(PlacementSpecEnvironment.compile(fixture, "gba", "arctic"), "BTREMU_RENDER_CANVAS_SHELL");
 		contract.expect(!advance.isEmpty() && advance == arctic, "the arctic recolour keeps the GBA shell's silhouette: " + arctic + " and " + advance);
 	}
 
@@ -191,8 +191,8 @@ class GameBoyFitSpecContract {
 			for (int size = 0; size < 2; size++) {
 				string display = size == 0 ? "" : "\"display\":{\"width\":1920,\"height\":1080},";
 				string overlay = "{\"visual\":{" + display + "\"systems\":{\"" + systems[index] + "\":{\"placement\":\"bezel\",\"bezel_variant\":\"" + variants[index] + "\"}}}}";
-				SemuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.semuHome, fixture.plan.assetRoot, overlay, SemuDiagnostics());
-				int composed = SemuComposedScale.of(plan, fixture.systemOf(systems[index]), emulators[index]);
+				BtrEmuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.btremuHome, fixture.plan.assetRoot, overlay, BtrEmuDiagnostics());
+				int composed = BtrEmuComposedScale.of(plan, fixture.systemOf(systems[index]), emulators[index]);
 				int wanted = size == 0 ? deck[index] : docked[index];
 				contract.expect(composed == wanted, systems[index] + ":" + variants[index] + (size == 0 ? " at 1280x800" : " at 1920x1080") + f", bezel placement: a texture pack is composed at the renderer's {wanted}x, not {composed}x");
 			}

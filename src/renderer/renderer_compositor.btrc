@@ -1,5 +1,5 @@
 // Semantic surface extraction, librashader lanes, and bezel composition.
-// A bezel package (config/bezels/<id>/bezel.json) arrives as SEMU_RENDER_* env:
+// A bezel package (resources/bezels/<id>/bezel.json) arrives as BTREMU_RENDER_* env:
 // per-screen tubes, shapes, looks, glass plates and shader presets, plus an
 // optional art plate, background plate, drawn frame and computed dual layout.
 
@@ -21,22 +21,22 @@ import ./renderer_scaled_lane.btrc;
 import ./renderer_scanline_pitch.btrc;
 import ./renderer_room_light.btrc;
 import ./renderer_cross_fade.btrc;
-int SEMU_SHAPE_NONE = 0;
-int SEMU_SHAPE_ROUNDED = 1;
-int SEMU_SHAPE_SQUIRCLE = 2;
-int SEMU_FIT_ASPECT = 0;
-int SEMU_FIT_FILL = 1;
-int SEMU_FIT_INTEGER = 2;
+int BTREMU_SHAPE_NONE = 0;
+int BTREMU_SHAPE_ROUNDED = 1;
+int BTREMU_SHAPE_SQUIRCLE = 2;
+int BTREMU_FIT_ASPECT = 0;
+int BTREMU_FIT_FILL = 1;
+int BTREMU_FIT_INTEGER = 2;
 
 struct RendererCompositorSource {
-	char* vertex;  // the two GLSL files under $SEMU_RENDER_COMPOSITOR_DIR, as last read
+	char* vertex;  // the two GLSL files under $BTREMU_RENDER_COMPOSITOR_DIR, as last read
 	char* fragment;
 };
 
 int RendererCompositorMissingReported = 0;  // survives resets, so a retried launch logs once
 unsigned int RendererEarlyProgramId = 0u;  // the compositor program the worker linked for this context (RendererEarlyProgram), taken by initialize
 
-class RendererFallbackCompositor {  // the plain picture and the menu, when config/render cannot be read or compiled at launch
+class RendererFallbackCompositor {  // the plain picture and the menu, when resources/render cannot be read or compiled at launch
 	class char* vertex() { return "#version 330 core\nvoid main(){vec2 p=vec2((gl_VertexID==1)?3.0:-1.0,(gl_VertexID==2)?3.0:-1.0);gl_Position=vec4(p,0.0,1.0);}\n"; }
 
 	class char* fragment() { return "#version 330 core\nout vec4 frag;\nuniform sampler2D uGame;uniform sampler2D uGame2;uniform sampler2D uMenu;\nuniform vec4 uRect;uniform vec4 uRect2;uniform vec4 uFlags;uniform vec4 uRotation;uniform vec4 uMenuRect;uniform float uPass;uniform float uMenuOn;\nbool inside(vec2 p,vec4 r){return p.x>=r.x&&p.x<=r.x+r.z&&p.y>=r.y&&p.y<=r.y+r.w;}\nvec2 uv(vec2 p,vec4 r){return(p-r.xy)/r.zw;}\nvec2 rotatedUv(vec2 q,float r){if(r<0.5)return q;if(r<1.5)return vec2(1.0-q.y,q.x);if(r<2.5)return vec2(1.0-q.x,1.0-q.y);return vec2(q.y,1.0-q.x);}\nvoid main(){vec2 p=gl_FragCoord.xy;\n if(uPass>3.5)discard;\n if(uPass<0.5){frag=vec4(0.0,0.0,0.0,1.0);return;}\n if(uPass<1.5){if(inside(p,uRect)){frag=vec4(texture(uGame,rotatedUv(uv(p,uRect),uRotation.x)).rgb,1.0);return;}\n  if(uFlags.x>0.5&&inside(p,uRect2)){frag=vec4(texture(uGame2,rotatedUv(uv(p,uRect2),uRotation.y)).rgb,1.0);return;}discard;}\n if(uPass<2.5)discard;\n if(uMenuOn<0.5||!inside(p,uMenuRect))discard;vec2 q=uv(p,uMenuRect);q.y=1.0-q.y;frag=texture(uMenu,q);\n}\n"; }
@@ -45,13 +45,13 @@ class RendererFallbackCompositor {  // the plain picture and the menu, when conf
 		RendererCompositorFiles.discard(source);
 		source->vertex = strdup(RendererFallbackCompositor.vertex());
 		source->fragment = strdup(RendererFallbackCompositor.fragment());
-		fprintf(stderr, "semu-renderer: config/render is missing or does not compile; drawing the plain fallback until it is fixed\n");
+		fprintf(stderr, "btremu-renderer: resources/render is missing or does not compile; drawing the plain fallback until it is fixed\n");
 	}
 }
 
 class RendererCompositorFiles {
-	class char* path(char* name) {  // $SEMU_RENDER_COMPOSITOR_DIR/<name>, malloc'd, or null without the directory
-		char* dir = getenv("SEMU_RENDER_COMPOSITOR_DIR");
+	class char* path(char* name) {  // $BTREMU_RENDER_COMPOSITOR_DIR/<name>, malloc'd, or null without the directory
+		char* dir = getenv("BTREMU_RENDER_COMPOSITOR_DIR");
 		if (dir == null || dir[0] == 0) { return null; }
 		int length = (int)strlen(dir) + (int)strlen(name) + 2;
 		char* full = (char*)malloc((size_t)length);
@@ -85,8 +85,8 @@ class RendererCompositorFiles {
 			if (vertex != null) { free((void*)vertex); }
 			if (fragment != null) { free((void*)fragment); }
 			if (RendererCompositorMissingReported == 0) {
-				char* dir = getenv("SEMU_RENDER_COMPOSITOR_DIR");
-				fprintf(stderr, "semu-renderer: no compositor.vert/compositor.frag under %s\n", dir == null ? "(SEMU_RENDER_COMPOSITOR_DIR unset)" : dir);
+				char* dir = getenv("BTREMU_RENDER_COMPOSITOR_DIR");
+				fprintf(stderr, "btremu-renderer: no compositor.vert/compositor.frag under %s\n", dir == null ? "(BTREMU_RENDER_COMPOSITOR_DIR unset)" : dir);
 				RendererCompositorMissingReported = 1;
 			}
 			return false;
@@ -113,7 +113,7 @@ unsigned int RendererLayerReported = 0u;  // one bit per variant layer slot that
 
 struct RendererGlResources {
 	long long compositor_checked_ms;  // last look at the compositor files for an edit
-	int hot_reload_shaders;  // gated behind SEMU_HOT_RELOAD_SHADERS=1 so gameplay never polls disk
+	int hot_reload_shaders;  // gated behind BTREMU_HOT_RELOAD_SHADERS=1 so gameplay never polls disk
 	int ready;
 	unsigned long long owner_context_generation;
 	unsigned int program;
@@ -213,11 +213,11 @@ struct RendererGlResources {
 	struct RendererFadeFrame fade;  // the old look over the new one for a moment after a live switch
 	struct RendererGlAtomicTarget underlay;  // the background and the layers under the screens, drawn once per look
 	unsigned long long underlay_key;  // what the underlay was drawn from (RendererUnderlay.key), 0 when never
-	int underlay_draws;  // times it was drawn, for SEMU_RENDER_DEBUG
+	int underlay_draws;  // times it was drawn, for BTREMU_RENDER_DEBUG
 };
 
-SemuLibrashaderOpenGLChain? RendererShaderLane0;
-SemuLibrashaderOpenGLChain? RendererShaderLane1;
+BtrEmuLibrashaderOpenGLChain? RendererShaderLane0;
+BtrEmuLibrashaderOpenGLChain? RendererShaderLane1;
 
 
 
@@ -269,14 +269,14 @@ class RendererGeometry {
 			areaWidth = tube->width;
 			areaHeight = tube->height;
 		}
-		if (screen->fit == SEMU_FIT_FILL) {
+		if (screen->fit == BTREMU_FIT_FILL) {
 			lane->output_x = areaX;
 			lane->output_y = areaY;
 			lane->output_width = areaWidth;
 			lane->output_height = areaHeight;
 			return;
 		}
-		int integer = screen->fit == SEMU_FIT_INTEGER ? 1 : 0;
+		int integer = screen->fit == BTREMU_FIT_INTEGER ? 1 : 0;
 		RendererGeometry.fit(areaX, areaY, areaWidth, areaHeight, lane->native_width, lane->native_height, declaredAspect, integer != 0 ? 1 : integerScaling, lane);
 	}
 
@@ -291,12 +291,12 @@ class RendererGeometry {
 		geometry->background_y = ((float)areaHeight - geometry->background_height) * 0.5f;
 	}
 
-	class bool resolve(struct SemuRenderFrameGl* frame, struct RendererConfig* config, struct RendererGlResources* resources, struct RendererCompositionGeometry* geometry) {
+	class bool resolve(struct BtrEmuRenderFrameGl* frame, struct RendererConfig* config, struct RendererGlResources* resources, struct RendererCompositionGeometry* geometry) {
 		if (frame == null || config == null || resources == null || geometry == null) { return false; }
 		memset(geometry, 0, sizeof(struct RendererCompositionGeometry));
 		geometry->lane_count = frame->surface_count;
 		for (int index = 0; index < frame->surface_count; index++) {
-			struct SemuRenderSurfaceGl* surface = &frame->surfaces[index];
+			struct BtrEmuRenderSurfaceGl* surface = &frame->surfaces[index];
 			struct RendererLaneGeometry* lane = &geometry->lanes[index];
 			lane->source_x = surface->x;
 			lane->source_y = RendererFrameContract.sourceY(frame, surface);
@@ -316,7 +316,7 @@ class RendererGeometry {
 		float singleAspect = frame->presentation_aspect > 0.01f ? frame->presentation_aspect : config->display_aspect;
 		bool bezel = config->bezels_enabled != 0;
 		bool whole = RendererConfiguration.wholeSteps(config->placement);  // with no bezel the Fit state still says whole steps or not, so turning the bezel off never shrinks the picture
-		bool fixed = variant->layout == SEMU_LAYOUT_FIXED;
+		bool fixed = variant->layout == BTREMU_LAYOUT_FIXED;
 		bool layered = variant->layer_count > 0 && variant->canvas_width > 0;
 		if (bezel && fixed) {
 			bool tubes = variant->screens[0].tube.set != 0 && (frame->surface_count < 2 || variant->screens[1].tube.set != 0);
@@ -351,7 +351,7 @@ class RendererGeometry {
 					RendererCompositionContract.aperture(&canvas, screen->image.x, screen->image.y, screen->image.width, screen->image.height, &image);
 				}
 				RendererGeometry.placeInTube(&geometry->lanes[index], screen, &tube, &image, frame->surface_count == 1 ? singleAspect : 0.0f, 0);  // a framed screen fills its picture rectangle; integer steps only without a bezel
-				if (screen->image.set != 0 && screen->fit == SEMU_FIT_ASPECT) {  // the game at its aspect in the picture rectangle, on the canvas, its edges rounded once; one screen's in the nominal frame its set was sized for
+				if (screen->image.set != 0 && screen->fit == BTREMU_FIT_ASPECT) {  // the game at its aspect in the picture rectangle, on the canvas, its edges rounded once; one screen's in the nominal frame its set was sized for
 					struct RendererPixelRect picture;
 					RendererNominalFrame.framed(&canvas, &screen->image, geometry->lanes[index].native_width, geometry->lanes[index].native_height, geometry->lanes[index].rotation, frame->surface_count == 1 ? singleAspect : 0.0f, frame->surface_count == 1 ? variant->nominal_lines : 0, whole, &picture);
 					if (picture.width > 0 && picture.height > 0) {
@@ -372,8 +372,8 @@ class RendererGeometry {
 			RendererLayout.tubeFromOutput(&geometry->lanes[0]);
 			return true;
 		}
-		int layout = bezel ? variant->layout : (variant->layout == SEMU_LAYOUT_FIXED ? SEMU_LAYOUT_STACKED : variant->layout);
-		if (layout == SEMU_LAYOUT_FIXED) { layout = SEMU_LAYOUT_STACKED; }
+		int layout = bezel ? variant->layout : (variant->layout == BTREMU_LAYOUT_FIXED ? BTREMU_LAYOUT_STACKED : variant->layout);
+		if (layout == BTREMU_LAYOUT_FIXED) { layout = BTREMU_LAYOUT_STACKED; }
 		int drawn = RendererLayout.computedAt(geometry, layout, areaWidth, areaHeight, bezel ? frameWidth : 0, config->dual_screen_gap, !whole);  // whole steps, or in the non-integer Fit states the same layout as large as the display holds
 		if (bezel && frameWidth > 0) { geometry->frame_width = (float)drawn; }  // the frame shrinks to the room the screens leave
 		return true;
@@ -398,7 +398,7 @@ class RendererResources {
 	class bool releaseCurrentContext(struct RendererGlApi* gl, struct RendererGlResources* resources, unsigned long long contextGeneration) {
 		if (gl == null || resources == null || contextGeneration == 0ULL || (resources->owner_context_generation != 0ULL && resources->owner_context_generation != contextGeneration)) { return false; }
 		for (int index = 0; index < 2; index++) {
-			SemuLibrashaderOpenGLChain? chain = index == 0 ? RendererShaderLane0 : RendererShaderLane1;
+			BtrEmuLibrashaderOpenGLChain? chain = index == 0 ? RendererShaderLane0 : RendererShaderLane1;
 			if (chain != null) {
 				if (!chain.close(contextGeneration)) {
 					chain.abandonDestroyedContext();
@@ -441,7 +441,7 @@ class RendererResources {
 	class void abandonDestroyedContext(struct RendererGlResources* resources) {
 		if (resources == null) { return; }
 		for (int index = 0; index < 2; index++) {
-			SemuLibrashaderOpenGLChain? chain = index == 0 ? RendererShaderLane0 : RendererShaderLane1;
+			BtrEmuLibrashaderOpenGLChain? chain = index == 0 ? RendererShaderLane0 : RendererShaderLane1;
 			if (chain != null) {
 				chain.abandonDestroyedContext();
 				chain = null;  // ARC releases the last reference
@@ -591,7 +591,7 @@ class RendererResources {
 		unsigned int fragment = vertex == 0u ? 0u : RendererGlShader.compile(gl, (unsigned int)RGL_FRAGMENT_SHADER, resources->compositor.fragment);
 		if (vertex == 0u || fragment == 0u) {
 			if (vertex != 0u) { gl->delete_shader(vertex); }
-			fprintf(stderr, "semu-renderer: compositor shader edit does not compile, keeping the previous one\n");
+			fprintf(stderr, "btremu-renderer: compositor shader edit does not compile, keeping the previous one\n");
 			return;
 		}
 		unsigned int program = gl->create_program();
@@ -606,14 +606,14 @@ class RendererResources {
 		if (linked == 0 || !RendererGlErrors.none(gl)) {
 			RendererGlErrors.clear(gl);
 			if (gl->delete_program != null) { gl->delete_program(program); }
-			fprintf(stderr, "semu-renderer: compositor shader edit does not link, keeping the previous one\n");
+			fprintf(stderr, "btremu-renderer: compositor shader edit does not link, keeping the previous one\n");
 			return;
 		}
 		if (gl->delete_program != null && resources->program != 0u) { gl->delete_program(resources->program); }
 		resources->program = program;
 		RendererResources.lookupUniforms(gl, resources);
 		RendererResources.bindSamplers(gl, resources);
-		fprintf(stderr, "semu-renderer: compositor shader reloaded\n");
+		fprintf(stderr, "btremu-renderer: compositor shader reloaded\n");
 	}
 
 	class int uniform(struct RendererGlApi* gl, struct RendererGlResources* resources, char* name) { return gl->uniform_location(resources->program, name); }
@@ -700,7 +700,7 @@ class RendererResources {
 			RendererResources.releaseCurrentContext(gl, resources, contextGeneration);
 			return false;
 		}
-		char* hotReloadEnv = getenv("SEMU_HOT_RELOAD_SHADERS");
+		char* hotReloadEnv = getenv("BTREMU_HOT_RELOAD_SHADERS");
 		resources->hot_reload_shaders = (hotReloadEnv != null && strcmp(hotReloadEnv, "1") == 0) ? 1 : 0;
 		RendererCrossFade.create(gl, &resources->fade);  // compiled with the rest, so the first switch fades without a compile
 		resources->ready = 1;
@@ -709,15 +709,15 @@ class RendererResources {
 }
 
 class RendererShaderPasses {
-	class SemuLibrashaderOpenGLChain? lane(int index) { return index == 0 ? RendererShaderLane0 : RendererShaderLane1; }
+	class BtrEmuLibrashaderOpenGLChain? lane(int index) { return index == 0 ? RendererShaderLane0 : RendererShaderLane1; }
 
-	class void setLane(int index, SemuLibrashaderOpenGLChain? lane) {
+	class void setLane(int index, BtrEmuLibrashaderOpenGLChain? lane) {
 		if (index == 0) { RendererShaderLane0 = lane; }
 		else { RendererShaderLane1 = lane; }
 	}
 
 	class void resetLane(int index, struct RendererGlResources* resources, unsigned long long contextGeneration) {
-		SemuLibrashaderOpenGLChain? chain = RendererShaderPasses.lane(index);
+		BtrEmuLibrashaderOpenGLChain? chain = RendererShaderPasses.lane(index);
 		if (chain != null) {
 			if (!chain.close(contextGeneration)) {
 				chain.abandonDestroyedContext();
@@ -752,7 +752,7 @@ class RendererShaderPasses {
 		return variant->screens[safeLane].ring_reflect > 0.0f || variant->screens[safeLane].reflect > 0.0f || framed == 1;
 	}
 
-	class bool extract(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererLaneGeometry* lane, int index, bool reflectionMips) {
+	class bool extract(struct RendererGlApi* gl, struct RendererGlResources* resources, struct BtrEmuRenderFrameGl* frame, struct RendererLaneGeometry* lane, int index, bool reflectionMips) {
 		bool nativeChanged = resources->lane_native_width[index] != lane->native_width || resources->lane_native_height[index] != lane->native_height;
 		bool outputChanged = resources->lane_output_width[index] != lane->output_width || resources->lane_output_height[index] != lane->output_height;
 		gl->active_texture((unsigned int)RGL_TEXTURE0);
@@ -806,20 +806,20 @@ class RendererShaderPasses {
 		return RendererGlErrors.step(gl);
 	}
 
-	class void scanlines(SemuLibrashaderOpenGLChain chain, struct RendererLaneGeometry* lane) {  // whole-pixel CRT scanlines at this lane's size
+	class void scanlines(BtrEmuLibrashaderOpenGLChain chain, struct RendererLaneGeometry* lane) {  // whole-pixel CRT scanlines at this lane's size
 		if (lane->rotation == 90 || lane->rotation == 270) { return; }  // a turned picture's scanlines run across its own rows
 		float divider = RendererScanlinePitch.divider(lane->native_height, lane->output_height);
-		if (chain.setParameter("intres", divider) && getenv("SEMU_RENDER_DEBUG") != null) {
-			fprintf(stderr, "semu-renderer: scanlines %d rows each, intres %.3f (%d lines drawn %d tall)\n", RendererScanlinePitch.rows(lane->native_height, lane->output_height), (double)divider, lane->native_height, lane->output_height);
+		if (chain.setParameter("intres", divider) && getenv("BTREMU_RENDER_DEBUG") != null) {
+			fprintf(stderr, "btremu-renderer: scanlines %d rows each, intres %.3f (%d lines drawn %d tall)\n", RendererScanlinePitch.rows(lane->native_height, lane->output_height), (double)divider, lane->native_height, lane->output_height);
 		}
 	}
 
-	class bool render(struct RendererGlApi* gl, struct RendererConfig* config, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererLaneGeometry* lane, int index, bool reflectionMips, bool staging) {
+	class bool render(struct RendererGlApi* gl, struct RendererConfig* config, struct RendererGlResources* resources, struct BtrEmuRenderFrameGl* frame, struct RendererLaneGeometry* lane, int index, bool reflectionMips, bool staging) {
 		if (config->shaders_enabled == 0 || !RendererShaderPasses.presetAvailable(config)) { return false; }
 		char* preset = RendererConfiguration.lanePreset(config, index);
 		if (preset == null || preset[0] == 0) { return false; }
 		if (strcmp(resources->lane_shader_failed[index].value, preset) == 0) { return false; }
-		SemuLibrashaderOpenGLChain? active = RendererShaderPasses.lane(index);
+		BtrEmuLibrashaderOpenGLChain? active = RendererShaderPasses.lane(index);
 		bool presetChanged = resources->lane_shader_presets[index].value[0] != 0 && strcmp(resources->lane_shader_presets[index].value, preset) != 0;
 		if (staging && (active == null || presetChanged)) { return false; }  // only swap publishes the worker's chain
 		bool dimensionsChanged = active != null && (resources->lane_shader_native_width[index] != lane->native_width || resources->lane_shader_native_height[index] != lane->native_height || resources->lane_shader_output_width[index] != lane->output_width || resources->lane_shader_output_height[index] != lane->output_height);
@@ -830,13 +830,13 @@ class RendererShaderPasses {
 		if (active == null) {
 			void* loader = null;
 			memcpy(&loader, &frame->get_proc, sizeof(loader));  // C11 forbids casting a function pointer to void*
-			SemuLibrashaderOpenGLChain? chain = new SemuLibrashaderOpenGLChain(loader, frame->context_generation);
+			BtrEmuLibrashaderOpenGLChain? chain = new BtrEmuLibrashaderOpenGLChain(loader, frame->context_generation);
 			if (chain == null) { return false; }
 			long long compileStarted = RendererClock.milliseconds();
 			bool created = chain.create(preset, 330, false, false, false, true, true);  // librashader's disk cache on: a preset compiled once builds fast at the next switch or launch
-			if (created && getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: shader chain for %s built in %lld ms on frame %llu lane %d\n", preset, RendererClock.milliseconds() - compileStarted, frame->frame_id, index); }
+			if (created && getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: shader chain for %s built in %lld ms on frame %llu lane %d\n", preset, RendererClock.milliseconds() - compileStarted, frame->frame_id, index); }
 			if (!created) {
-				fprintf(stderr, "semu-renderer: shader chain failed for %s (failure %d, library %d); the game runs unfiltered\n", preset, chain.lastFailure(), chain.lastLibraryErrorCode());
+				fprintf(stderr, "btremu-renderer: shader chain failed for %s (failure %d, library %d); the game runs unfiltered\n", preset, chain.lastFailure(), chain.lastLibraryErrorCode());
 				chain.printLibraryError();
 				snprintf(resources->lane_shader_failed[index].value, 4096, "%s", preset);
 				chain = null;  // ARC releases the last reference
@@ -854,15 +854,15 @@ class RendererShaderPasses {
 		float aspect = (float)lane->native_width / (float)lane->native_height;
 		int frameDirection = config->frame_direction < 0 ? -1 : 1;
 		int result = active.render(resources->raw_textures[index], RGL_RGBA8, (unsigned int)lane->native_width, (unsigned int)lane->native_height, resources->shader_textures[index], RGL_RGBA8, (unsigned int)lane->output_width, (unsigned int)lane->output_height, (size_t)resources->lane_history[index], false, frameDirection, rotation, aspect, config->frames_per_second, config->frame_delta_ms, frame->context_generation);
-		if (result == SEMU_LIBRASHADER_RENDERED && reflectionMips) {  // only generate 4K mip chain when bezel reflections actually sample it
+		if (result == BTREMU_LIBRASHADER_RENDERED && reflectionMips) {  // only generate 4K mip chain when bezel reflections actually sample it
 			gl->active_texture((unsigned int)RGL_TEXTURE0);
 			gl->bind_texture((unsigned int)RGL_TEXTURE_2D, resources->shader_textures[index]);
 			RendererResources.mipmap(gl);
 		}
 		bool checked = resources->lane_shader_frames[index] < 4;  // a chain fails in its first frames: those are checked here, the rest once per frame
 		resources->lane_shader_frames[index] = checked ? resources->lane_shader_frames[index] + 1 : 4;
-		if (result != SEMU_LIBRASHADER_RENDERED || !(checked ? RendererGlErrors.none(gl) : RendererGlErrors.step(gl))) {
-			fprintf(stderr, "semu-renderer: shader chain for %s stopped rendering; the game runs unfiltered\n", preset);
+		if (result != BTREMU_LIBRASHADER_RENDERED || !(checked ? RendererGlErrors.none(gl) : RendererGlErrors.step(gl))) {
+			fprintf(stderr, "btremu-renderer: shader chain for %s stopped rendering; the game runs unfiltered\n", preset);
 			snprintf(resources->lane_shader_failed[index].value, 4096, "%s", preset);
 			RendererShaderPasses.resetLane(index, resources, frame->context_generation);
 			return false;
@@ -878,10 +878,10 @@ class RendererShaderPasses {
 
 class RendererAssetContract {  // a missing asset degrades the frame and is logged once; it never fails the phase
 	class void missing(struct RendererGlResources* resources, int bit, char* reason) {
-		RendererResourceFailure.set(resources, SEMU_RENDER_ASSET_MISSING, reason);
+		RendererResourceFailure.set(resources, BTREMU_RENDER_ASSET_MISSING, reason);
 		if ((RendererAssetReported & (1u << bit)) != 0u) { return; }
 		RendererAssetReported = RendererAssetReported | (1u << bit);
-		fprintf(stderr, "semu-renderer: %s; drawing without it\n", reason);
+		fprintf(stderr, "btremu-renderer: %s; drawing without it\n", reason);
 	}
 
 	class void report(struct RendererConfig* config, struct RendererGlResources* resources, int surfaceCount) {
@@ -892,7 +892,7 @@ class RendererAssetContract {  // a missing asset degrades the frame and is logg
 			RendererAssetContract.missing(resources, 0, "shader_preset_missing");
 		}
 		if (resources->variant_images == 0) { return; }  // the initial images have yet to arrive
-		if (config->bezels_enabled != 0 && variant->layout == SEMU_LAYOUT_FIXED) {
+		if (config->bezels_enabled != 0 && variant->layout == BTREMU_LAYOUT_FIXED) {
 			bool layered = variant->layer_count > 0 && variant->canvas_width > 0;
 			if (!layered && (variant->art.value[0] == 0 || resources->art_loaded[selected] == 0)) {
 				RendererAssetContract.missing(resources, 1, "bezel_art_missing");
@@ -915,7 +915,7 @@ class RendererAssetContract {  // a missing asset degrades the frame and is logg
 	class void layerFailed(struct RendererLayerConfig* layer, int slot) {  // an unreadable layer is skipped; the rest of the stack draws
 		if ((RendererLayerReported & (1u << slot)) != 0u) { return; }
 		RendererLayerReported = RendererLayerReported | (1u << slot);
-		fprintf(stderr, "semu-renderer: layer %s did not load; it is skipped\n", layer->file.value);
+		fprintf(stderr, "btremu-renderer: layer %s did not load; it is skipped\n", layer->file.value);
 	}
 }
 
@@ -930,7 +930,7 @@ class RendererCompositor {
 		if (location >= 0) { gl->uniform_4f(location, a, b, c, d); }
 	}
 
-	class void drawLayers(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct SemuRenderFrameGl* frame, bool above) {  // each layer as one textured quad through the layer pass
+	class void drawLayers(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct BtrEmuRenderFrameGl* frame, bool above) {  // each layer as one textured quad through the layer pass
 		struct RendererCanvasRect canvas;
 		canvas.x = geometry->bezel_x;
 		canvas.y = geometry->bezel_y;
@@ -958,7 +958,7 @@ class RendererCompositor {
 				gl->blend_function_separate((unsigned int)RGL_SRC_ALPHA, (unsigned int)RGL_ONE_MINUS_SRC_ALPHA, (unsigned int)RGL_SRC_ALPHA, (unsigned int)RGL_ONE_MINUS_SRC_ALPHA);
 			}
 			gl->blend_equation_separate((unsigned int)RGL_FUNC_ADD, (unsigned int)RGL_FUNC_ADD);
-			if (resources->uniform_pass >= 0) { gl->uniform_1f(resources->uniform_pass, (float)SEMU_RENDER_PASS_LAYER); }
+			if (resources->uniform_pass >= 0) { gl->uniform_1f(resources->uniform_pass, (float)BTREMU_RENDER_PASS_LAYER); }
 			gl->draw_arrays((unsigned int)RGL_TRIANGLES, 0, 3);
 		}
 		if (resources->uniform_bezel_rect >= 0) {
@@ -966,7 +966,7 @@ class RendererCompositor {
 		}
 	}
 
-	class void roomLight(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct SemuRenderFrameGl* frame, bool layered) {  // the scene's multiplied light on unit 9, so the screen pass lights the lip as the layer pass lit the plastic round it
+	class void roomLight(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct BtrEmuRenderFrameGl* frame, bool layered) {  // the scene's multiplied light on unit 9, so the screen pass lights the lip as the layer pass lit the plastic round it
 		int index = layered ? RendererRoomLight.layer(variant->layers, variant->layer_count, &resources->layer_loaded[variantIndex * 8]) : -1;
 		float placed[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 		struct RendererCanvasRect canvas;
@@ -996,7 +996,7 @@ class RendererCompositor {
 		gl->enable((unsigned int)RGL_BLEND);
 		gl->blend_function_separate((unsigned int)RGL_ONE, (unsigned int)RGL_ONE_MINUS_SRC_COLOR, (unsigned int)RGL_ZERO, (unsigned int)RGL_ONE);
 		gl->blend_equation_separate((unsigned int)RGL_FUNC_ADD, (unsigned int)RGL_FUNC_ADD);
-		if (resources->uniform_pass >= 0) { gl->uniform_1f(resources->uniform_pass, (float)SEMU_RENDER_PASS_LENS); }
+		if (resources->uniform_pass >= 0) { gl->uniform_1f(resources->uniform_pass, (float)BTREMU_RENDER_PASS_LENS); }
 		gl->draw_arrays((unsigned int)RGL_TRIANGLES, 0, 3);
 	}
 
@@ -1041,7 +1041,7 @@ class RendererCompositor {
 		RendererCompositor.set4(gl, index == 0 ? resources->uniform_surround : resources->uniform_surround2, look ? screen->surround_r : 0.0f, look ? screen->surround_g : 0.0f, look ? screen->surround_b : 0.0f, 1.0f);
 	}
 
-	class int game(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererConfig* config, struct SemuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, bool staging) {
+	class int game(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererConfig* config, struct BtrEmuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, bool staging) {
 		int filtered[2] = {0, 0};
 		RendererGlErrors.clear(gl);  // the frame's errors start here: one more check at the end covers every step
 		resources->shader_actual = 0;
@@ -1053,7 +1053,7 @@ class RendererCompositor {
 		for (int index = 0; index < geometry->lane_count; index++) {
 			bool reflectionMips = RendererShaderPasses.needsReflectionMipmaps(config, variant, index, geometry->framed);
 			if (!RendererShaderPasses.extract(gl, resources, frame, &geometry->lanes[index], index, reflectionMips)) {
-				return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "surface_extract_failed");
+				return RendererResourceFailure.set(resources, BTREMU_RENDER_PIPELINE_FAILED, "surface_extract_failed");
 			}
 			RendererPhases.mark(2);
 			if (shaderRequested && RendererShaderPasses.render(gl, config, resources, frame, &geometry->lanes[index], index, reflectionMips, staging)) { filtered[index] = 1; }  // a failed chain leaves this lane unfiltered, never the frame bare
@@ -1063,10 +1063,10 @@ class RendererCompositor {
 
 		if (!RendererGlAtomicComposition.prepare(gl, &resources->composition, frame->framebuffer_width, frame->framebuffer_height)) {
 			resources->shader_actual = 0;
-			return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "composition_target_failed");
+			return RendererResourceFailure.set(resources, BTREMU_RENDER_PIPELINE_FAILED, "composition_target_failed");
 		}
 
-		bool underlay = config->bezels_enabled != 0 && variant->layout == SEMU_LAYOUT_FIXED && RendererUnderlay.worth(resources, variant, variantIndex) && RendererUnderlay.prepare(gl, resources, frame);  // allocated only for a deep stack, before the texture units are set: sizing it binds unit 0
+		bool underlay = config->bezels_enabled != 0 && variant->layout == BTREMU_LAYOUT_FIXED && RendererUnderlay.worth(resources, variant, variantIndex) && RendererUnderlay.prepare(gl, resources, frame);  // allocated only for a deep stack, before the texture units are set: sizing it binds unit 0
 		int second = geometry->lane_count > 1 ? 1 : 0;
 		unsigned int pictures[2];  // what an unshaded lane draws and mirrors: the picture above native when one is kept, else the native one
 		for (int index = 0; index < 2; index++) {
@@ -1109,15 +1109,15 @@ class RendererCompositor {
 		gl->stencil_mask_separate((unsigned int)RGL_FRONT, 0xffffffffu);
 		gl->stencil_mask_separate((unsigned int)RGL_BACK, 0xffffffffu);
 		gl->viewport(0, 0, frame->framebuffer_width, frame->framebuffer_height);  // set, never read back: a query syncs the driver thread
-		if (resources->hot_reload_shaders != 0) {  // dev-only hot reload (SEMU_HOT_RELOAD_SHADERS=1); production never polls disk
+		if (resources->hot_reload_shaders != 0) {  // dev-only hot reload (BTREMU_HOT_RELOAD_SHADERS=1); production never polls disk
 			long long nowMs = RendererClock.milliseconds();
 			if (nowMs - resources->compositor_checked_ms >= 1000LL) { resources->compositor_checked_ms = nowMs; RendererResources.relinkIfChanged(gl, resources); }
 		}
 		gl->use_program(resources->program);
 		gl->bind_vertex_array(resources->vertex_array);
 		bool bezel = config->bezels_enabled != 0;
-		bool layered = bezel && variant->layout == SEMU_LAYOUT_FIXED && variant->layer_count > 0 && variant->canvas_width > 0 && geometry->bezel_width > 0.0f && geometry->bezel_height > 0.0f;
-		bool art = bezel && variant->layout == SEMU_LAYOUT_FIXED && !layered && resources->art_loaded[variantIndex] != 0 && geometry->bezel_width > 0.0f && geometry->bezel_height > 0.0f;
+		bool layered = bezel && variant->layout == BTREMU_LAYOUT_FIXED && variant->layer_count > 0 && variant->canvas_width > 0 && geometry->bezel_width > 0.0f && geometry->bezel_height > 0.0f;
+		bool art = bezel && variant->layout == BTREMU_LAYOUT_FIXED && !layered && resources->art_loaded[variantIndex] != 0 && geometry->bezel_width > 0.0f && geometry->bezel_height > 0.0f;
 		bool background = bezel && resources->background_loaded[variantIndex] != 0 && geometry->background_width > 0.0f;
 		bool framed = bezel && geometry->framed != 0;
 		resources->bezel_actual = (art || framed) ? 1 : 0;
@@ -1145,15 +1145,15 @@ class RendererCompositor {
 			gl->uniform_1f(resources->uniform_menu_on, 0.0f);
 		}
 		if (!(layered && underlay && RendererUnderlay.draw(gl, resources, variant, geometry, variantIndex, frame, background))) {
-			RendererCompositor.drawPass(gl, resources, SEMU_RENDER_PASS_BACKGROUND, false);
+			RendererCompositor.drawPass(gl, resources, BTREMU_RENDER_PASS_BACKGROUND, false);
 			if (layered) { RendererCompositor.drawLayers(gl, resources, variant, geometry, variantIndex, frame, false); }  // the stack under the screens, in its own order
 		}
 		if (layered && RendererCompositor.paintedLens(variant, geometry)) { RendererCompositor.drawLensMirror(gl, resources); }  // an unfilled ring marks a lens painted on the plate
 		if (art || framed) {
-			RendererCompositor.drawPass(gl, resources, SEMU_RENDER_PASS_CHROME, true);  // plate and frames first, so the screen edge blends over them
+			RendererCompositor.drawPass(gl, resources, BTREMU_RENDER_PASS_CHROME, true);  // plate and frames first, so the screen edge blends over them
 		}
 		RendererCompositor.roomLight(gl, resources, variant, geometry, variantIndex, frame, layered);
-		RendererCompositor.drawPass(gl, resources, SEMU_RENDER_PASS_GAME, true);  // alpha carries the screen shape mask
+		RendererCompositor.drawPass(gl, resources, BTREMU_RENDER_PASS_GAME, true);  // alpha carries the screen shape mask
 		if (layered) {
 			RendererCompositor.drawLayers(gl, resources, variant, geometry, variantIndex, frame, true);  // glass, top plates and lights over the screens
 			gl->active_texture((unsigned int)(RGL_TEXTURE0 + 1));
@@ -1161,18 +1161,18 @@ class RendererCompositor {
 			gl->active_texture((unsigned int)RGL_TEXTURE0);
 		}
 		bool drew = RendererGlErrors.none(gl);
-		if (getenv("SEMU_RENDER_DEBUG") != null && (frame->frame_id % 120ULL) == 1ULL) {
+		if (getenv("BTREMU_RENDER_DEBUG") != null && (frame->frame_id % 120ULL) == 1ULL) {
 			struct RendererLaneGeometry* lane0 = &geometry->lanes[0];
-			fprintf(stderr, "semu-renderer: frame %llu bezel %s fb %dx%d lane0 out %d,%d %dx%d tube %d,%d %dx%d native %dx%d scaled %dx%d source %dx%d art=%d bg=%d framed=%d bezelrect %.0f,%.0f %.0fx%.0f shaders=%d drew=%d underlays=%d\n", frame->frame_id, variant->bezel_id.value[0] != 0 ? variant->bezel_id.value : "none", frame->framebuffer_width, frame->framebuffer_height, lane0->output_x, lane0->output_y, lane0->output_width, lane0->output_height, lane0->tube_x, lane0->tube_y, lane0->tube_width, lane0->tube_height, lane0->native_width, lane0->native_height, lane0->scaled_width, lane0->scaled_height, lane0->source_width, lane0->source_height, art ? 1 : 0, background ? 1 : 0, framed ? 1 : 0, geometry->bezel_x, geometry->bezel_y, geometry->bezel_width, geometry->bezel_height, resources->shader_actual, drew ? 1 : 0, resources->underlay_draws);
+			fprintf(stderr, "btremu-renderer: frame %llu bezel %s fb %dx%d lane0 out %d,%d %dx%d tube %d,%d %dx%d native %dx%d scaled %dx%d source %dx%d art=%d bg=%d framed=%d bezelrect %.0f,%.0f %.0fx%.0f shaders=%d drew=%d underlays=%d\n", frame->frame_id, variant->bezel_id.value[0] != 0 ? variant->bezel_id.value : "none", frame->framebuffer_width, frame->framebuffer_height, lane0->output_x, lane0->output_y, lane0->output_width, lane0->output_height, lane0->tube_x, lane0->tube_y, lane0->tube_width, lane0->tube_height, lane0->native_width, lane0->native_height, lane0->scaled_width, lane0->scaled_height, lane0->source_width, lane0->source_height, art ? 1 : 0, background ? 1 : 0, framed ? 1 : 0, geometry->bezel_x, geometry->bezel_y, geometry->bezel_width, geometry->bezel_height, resources->shader_actual, drew ? 1 : 0, resources->underlay_draws);
 			if (geometry->lane_count == 2) {  // the second screen: tests/visual/reflection-audit.sh measures each screen's mirror against its own picture
 				struct RendererLaneGeometry* lane1 = &geometry->lanes[1];
-				fprintf(stderr, "semu-renderer: frame %llu lane1 out %d,%d %dx%d tube %d,%d %dx%d native %dx%d\n", frame->frame_id, lane1->output_x, lane1->output_y, lane1->output_width, lane1->output_height, lane1->tube_x, lane1->tube_y, lane1->tube_width, lane1->tube_height, lane1->native_width, lane1->native_height);
+				fprintf(stderr, "btremu-renderer: frame %llu lane1 out %d,%d %dx%d tube %d,%d %dx%d native %dx%d\n", frame->frame_id, lane1->output_x, lane1->output_y, lane1->output_width, lane1->output_height, lane1->tube_x, lane1->tube_y, lane1->tube_width, lane1->tube_height, lane1->native_width, lane1->native_height);
 			}
 		}
 		if (!drew) {
 			resources->shader_actual = 0;
 			resources->bezel_actual = 0;
-			return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "composition_draw_failed");
+			return RendererResourceFailure.set(resources, BTREMU_RENDER_PIPELINE_FAILED, "composition_draw_failed");
 		}
 		RendererPhases.mark(4);
 		RendererCrossFade.draw(gl, &resources->fade, frame->framebuffer_width, frame->framebuffer_height);  // a switch's old look, fading out over the new one
@@ -1180,15 +1180,15 @@ class RendererCompositor {
 		if (!RendererGlAtomicComposition.commit(gl, &resources->composition, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height)) {
 			resources->shader_actual = 0;
 			resources->bezel_actual = 0;
-			return RendererResourceFailure.set(resources, SEMU_RENDER_PIPELINE_FAILED, "composition_commit_failed");
+			return RendererResourceFailure.set(resources, BTREMU_RENDER_PIPELINE_FAILED, "composition_commit_failed");
 		}
 		RendererPhases.mark(6);
-		return SEMU_RENDER_APPLIED;
+		return BTREMU_RENDER_APPLIED;
 	}
 }
 
 class RendererUnderlay {  // the background and the layers under the screens never read the game: drawn once per look, then one copy a frame
-	class bool prepare(struct RendererGlApi* gl, struct RendererGlResources* resources, struct SemuRenderFrameGl* frame) {  // sized with the composition; leaves the composition bound for drawing
+	class bool prepare(struct RendererGlApi* gl, struct RendererGlResources* resources, struct BtrEmuRenderFrameGl* frame) {  // sized with the composition; leaves the composition bound for drawing
 		if (resources->underlay.texture == 0u) { gl->gen_textures(1, &resources->underlay.texture); }
 		if (resources->underlay.framebuffer == 0u) { gl->gen_framebuffers(1, &resources->underlay.framebuffer); }
 		bool resized = resources->underlay.width != frame->framebuffer_width || resources->underlay.height != frame->framebuffer_height;
@@ -1215,7 +1215,7 @@ class RendererUnderlay {  // the background and the layers under the screens nev
 		return hash;
 	}
 
-	class unsigned long long key(struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct SemuRenderFrameGl* frame, bool background) {
+	class unsigned long long key(struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct BtrEmuRenderFrameGl* frame, bool background) {
 		unsigned long long hash = 14695981039346656037ULL;
 		int header[6] = {variantIndex, frame->framebuffer_width, frame->framebuffer_height, background ? 1 : 0, (int)resources->program, (int)resources->background_textures[variantIndex]};
 		hash = RendererUnderlay.mix(hash, header, (int)sizeof(header));
@@ -1233,11 +1233,11 @@ class RendererUnderlay {  // the background and the layers under the screens nev
 		return hash == 0ULL ? 1ULL : hash;
 	}
 
-	class bool draw(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct SemuRenderFrameGl* frame, bool background) {  // into the composition; redrawn only when what it shows changed
+	class bool draw(struct RendererGlApi* gl, struct RendererGlResources* resources, struct RendererVariantConfig* variant, struct RendererCompositionGeometry* geometry, int variantIndex, struct BtrEmuRenderFrameGl* frame, bool background) {  // into the composition; redrawn only when what it shows changed
 		unsigned long long current = RendererUnderlay.key(resources, variant, geometry, variantIndex, frame, background);
 		if (current != resources->underlay_key) {
 			gl->bind_framebuffer((unsigned int)RGL_DRAW_FRAMEBUFFER, resources->underlay.framebuffer);
-			RendererCompositor.drawPass(gl, resources, SEMU_RENDER_PASS_BACKGROUND, false);
+			RendererCompositor.drawPass(gl, resources, BTREMU_RENDER_PASS_BACKGROUND, false);
 			RendererCompositor.drawLayers(gl, resources, variant, geometry, variantIndex, frame, false);
 			resources->underlay_key = current;
 			resources->underlay_draws = resources->underlay_draws + 1;

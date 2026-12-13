@@ -56,7 +56,7 @@ class PictureEdgesSpecContract {
 		PlacementSpecGeometry.load(environment, &variant);
 		struct RendererCanvasRect canvas;
 		struct RendererCanvasRect picture;
-		PlacementSpecGeometry.placeVariant(fixture, "psp", "e1000", 480, 272, SEMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800, &canvas, &picture);
+		PlacementSpecGeometry.placeVariant(fixture, "psp", "e1000", 480, 272, BTREMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800, &canvas, &picture);
 		struct RendererNormalizedHole* image = &variant.screens[0].image;
 		struct RendererPixelRect drawn;
 		RendererCompositionContract.fitInside(&canvas, image->x, image->y, image->width, image->height, 480, 272, 0, 480.0f / 272.0f, &drawn);
@@ -64,12 +64,12 @@ class PictureEdgesSpecContract {
 		struct RendererPixelRect handheld;
 		PictureEdgesSpecContract.bare(&handheld, 480, 272, 480.0f / 272.0f, 0);
 		contract.expect(handheld.x == drawn.x && handheld.y == drawn.y && handheld.width == drawn.width && handheld.height == drawn.height, f"and with the bezel off the PSP's non-integer picture is the same rectangle: {handheld.width}x{handheld.height} at {handheld.x},{handheld.y}");
-		string deck = PictureEdgesSpecContract.framed(fixture, "psx", "tv", 320, 240, SEMU_PLACEMENT_BEZEL_FRACTIONAL, 1280, 800);
-		string docked = PictureEdgesSpecContract.framed(fixture, "psx", "tv", 320, 240, SEMU_PLACEMENT_BEZEL_FRACTIONAL, 1920, 1080);
-		string speakers = PictureEdgesSpecContract.framed(fixture, "dreamcast", "speakers", 640, 480, SEMU_PLACEMENT_BEZEL_FRACTIONAL, 1280, 800);
+		string deck = PictureEdgesSpecContract.framed(fixture, "psx", "tv", 320, 240, BTREMU_PLACEMENT_BEZEL_FRACTIONAL, 1280, 800);
+		string docked = PictureEdgesSpecContract.framed(fixture, "psx", "tv", 320, 240, BTREMU_PLACEMENT_BEZEL_FRACTIONAL, 1920, 1080);
+		string speakers = PictureEdgesSpecContract.framed(fixture, "dreamcast", "speakers", 640, 480, BTREMU_PLACEMENT_BEZEL_FRACTIONAL, 1280, 800);
 		contract.expect(deck == "713x535 at 283,133" && docked == "962x722 at 479,179" && speakers == "682x511 at 299,144", f"a TV's non-integer bezel picture has its unrounded edges rounded once, as the render host draws it (m16-check.cases F1 and F2 name the first): the PS1 TV {deck} on the Deck and {docked} docked, the Dreamcast's speakers set {speakers}");
 		string compositor = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_compositor.btrc"));
 		string editor = FileSystem.readText(PathTools.join(fixture.plan.configRoot, "editor/bezel-renderer.js"));
-		contract.expect(compositor.contains("if (screen->image.set != 0 && screen->fit == SEMU_FIT_ASPECT) {") && compositor.contains("RendererNominalFrame.framed(&canvas, &screen->image,") && editor.contains("if (screen.image.set && screen.fit === 0) {") && editor.contains("const picture = NominalFrame.framed(canvas, screen.image, native.w, native.h, 0, aspect, nominal, whole);") && editor.contains("output.x = area.x + CompositionContract.edge(float(float(area.width - width) * 0.5));"), "the compositor and the editor fit a framed picture on the canvas and centre a bare one the same way, so the editor still shows what the renderer draws");
+		contract.expect(compositor.contains("if (screen->image.set != 0 && screen->fit == BTREMU_FIT_ASPECT) {") && compositor.contains("RendererNominalFrame.framed(&canvas, &screen->image,") && editor.contains("if (screen.image.set && screen.fit === 0) {") && editor.contains("const picture = NominalFrame.framed(canvas, screen.image, native.w, native.h, 0, aspect, nominal, whole);") && editor.contains("output.x = area.x + CompositionContract.edge(float(float(area.width - width) * 0.5));"), "the compositor and the editor fit a framed picture on the canvas and centre a bare one the same way, so the editor still shows what the renderer draws");
 	}
 }

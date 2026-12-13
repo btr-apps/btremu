@@ -59,7 +59,7 @@ struct RendererScreenConfig {
 	int shader_available;
 };
 
-struct RendererLayerConfig {  // one layer of the package stack: SEMU_RENDER_LAYER_<n>, see parseLayer
+struct RendererLayerConfig {  // one layer of the package stack: BTREMU_RENDER_LAYER_<n>, see parseLayer
 	int set;
 	struct RendererPath file;
 	struct RendererNormalizedHole rect;
@@ -88,7 +88,7 @@ class RendererConfigKeys {
 		return getenv(name);
 	}
 
-	class bool enabled(char* name) {  // SEMU_RENDER_SHADERS or _BEZELS: on unless it says 0
+	class bool enabled(char* name) {  // BTREMU_RENDER_SHADERS or _BEZELS: on unless it says 0
 		char* value = RendererConfigKeys.lookup(name);
 		return value == null || value[0] != '0';
 	}
@@ -117,11 +117,11 @@ class RendererConfigKeys {
 	class void loadScreen(struct RendererScreenConfig* screen, int index, char* suffix) {
 		char name[128];
 		memset(screen, 0, sizeof(struct RendererScreenConfig));
-		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d%s", index, suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SCREEN_%d%s", index, suffix);
 		RendererConfigKeys.parseHole(&screen->tube, name);
-		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d_IMAGE%s", index, suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SCREEN_%d_IMAGE%s", index, suffix);
 		RendererConfigKeys.parseHole(&screen->image, name);
-		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d_RING%s", index, suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SCREEN_%d_RING%s", index, suffix);
 		char* ring = RendererConfigKeys.lookup(name);
 		float ringValues[15];
 		ringValues[13] = 1.0f;
@@ -147,7 +147,7 @@ class RendererConfigKeys {
 			screen->ring_opacity = RendererConfigKeys.clamp01(ringValues[13]);
 			screen->ring_bevel = RendererConfigKeys.clamp01(ringValues[14]);
 		}
-		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d_BULGE%s", index, suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SCREEN_%d_BULGE%s", index, suffix);
 		char* bulge = RendererConfigKeys.lookup(name);
 		if (bulge == null || sscanf(bulge, "%f,%f", &screen->bulge_x, &screen->bulge_y) != 2) {
 			screen->bulge_x = 0.0f;
@@ -155,7 +155,7 @@ class RendererConfigKeys {
 		}
 		screen->bulge_x = RendererConfigKeys.clamp01(screen->bulge_x);
 		screen->bulge_y = RendererConfigKeys.clamp01(screen->bulge_y);
-		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d_REFLECT%s", index, suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SCREEN_%d_REFLECT%s", index, suffix);
 		char* reflect = RendererConfigKeys.lookup(name);
 		int reflectCount = reflect == null ? 0 : sscanf(reflect, "%f,%f,%f", &screen->ring_reflect, &screen->ring_reflect_blur, &screen->ring_reflect_fade);
 		if (reflectCount < 3) {
@@ -166,7 +166,7 @@ class RendererConfigKeys {
 		screen->ring_reflect = RendererConfigKeys.clamp01(screen->ring_reflect);
 		screen->ring_reflect_blur = RendererConfigKeys.clamp01(screen->ring_reflect_blur);
 		screen->ring_reflect_fade = RendererConfigKeys.clamp01(screen->ring_reflect_fade);
-		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d_LOOK%s", index, suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SCREEN_%d_LOOK%s", index, suffix);
 		char* look = RendererConfigKeys.lookup(name);
 		float values[10];
 		if (look != null && sscanf(look, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &values[0], &values[1], &values[2], &values[3], &values[4], &values[5], &values[6], &values[7], &values[8], &values[9]) == 10) {
@@ -181,16 +181,16 @@ class RendererConfigKeys {
 			screen->bloom = values[7];
 			screen->reflect = values[9];  // values[8], the retired glow slot, is ignored
 		}
-		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d_SURROUND%s", index, suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SCREEN_%d_SURROUND%s", index, suffix);
 		char* surround = RendererConfigKeys.lookup(name);
 		if (surround == null || sscanf(surround, "%f,%f,%f", &screen->surround_r, &screen->surround_g, &screen->surround_b) != 3) {
 			screen->surround_r = 0.0f;
 			screen->surround_g = 0.0f;
 			screen->surround_b = 0.0f;
 		}
-		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d_GLASS%s", index, suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SCREEN_%d_GLASS%s", index, suffix);
 		RendererConfigKeys.copyEnvironment(&screen->glass, name);
-		snprintf(name, sizeof(name), "SEMU_RENDER_SCREEN_%d_SHADER%s", index, suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SCREEN_%d_SHADER%s", index, suffix);
 		RendererConfigKeys.copyEnvironment(&screen->shader, name);
 		screen->shader_available = RendererFileProbe.readable(screen->shader.value) ? 1 : 0;
 	}
@@ -231,11 +231,11 @@ class RendererConfigKeys {
 	}
 
 	class int parseLayout(char* value) {
-		if (value == null) { return SEMU_LAYOUT_FIXED; }
-		if (strcmp(value, "main_right") == 0) { return SEMU_LAYOUT_MAIN_RIGHT; }
-		if (strcmp(value, "main_left") == 0) { return SEMU_LAYOUT_MAIN_LEFT; }
-		if (strcmp(value, "side_by_side") == 0) { return SEMU_LAYOUT_SIDE_BY_SIDE; }
-		if (strcmp(value, "stacked") == 0) { return SEMU_LAYOUT_STACKED; }
-		return SEMU_LAYOUT_FIXED;
+		if (value == null) { return BTREMU_LAYOUT_FIXED; }
+		if (strcmp(value, "main_right") == 0) { return BTREMU_LAYOUT_MAIN_RIGHT; }
+		if (strcmp(value, "main_left") == 0) { return BTREMU_LAYOUT_MAIN_LEFT; }
+		if (strcmp(value, "side_by_side") == 0) { return BTREMU_LAYOUT_SIDE_BY_SIDE; }
+		if (strcmp(value, "stacked") == 0) { return BTREMU_LAYOUT_STACKED; }
+		return BTREMU_LAYOUT_FIXED;
 	}
 }

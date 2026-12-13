@@ -7,7 +7,7 @@ import Library.Net.HTTP;
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
-#include "semu_evdev.h"
+#include "btremu_evdev.h"
 import ../support.btrc;
 import ../../../src/lib/json.btrc;
 import ../../../src/lib/paths.btrc;
@@ -22,28 +22,28 @@ import ./standalone.btrc;
 
 class AuditFixesSpecContract {
 	class void shutdownAndSignals(Contract contract, Fixture fixture) {
-		contract.expect(SEMU_TERMINATE_GRACE_MS >= 5000, f"graceful terminate wait is at least 5000 ms ({SEMU_TERMINATE_GRACE_MS})");
-		contract.expect(SemuProcessGroup.signalNumber("SIGINT") == SIGINT && SemuProcessGroup.signalNumber("SIGTERM") == SIGTERM, "signalNumber maps SIGINT and SIGTERM");
+		contract.expect(BTREMU_TERMINATE_GRACE_MS >= 5000, f"graceful terminate wait is at least 5000 ms ({BTREMU_TERMINATE_GRACE_MS})");
+		contract.expect(BtrEmuProcessGroup.signalNumber("SIGINT") == SIGINT && BtrEmuProcessGroup.signalNumber("SIGTERM") == SIGTERM, "signalNumber maps SIGINT and SIGTERM");
 		string processSource = FileSystem.readText(PathTools.join(fixture.project, "src/launch/process.btrc"));
-		contract.contains(processSource, "SemuProcessGroup.freeCStrings(arguments);", "parent frees cStrings(argv) after fork");
+		contract.contains(processSource, "BtrEmuProcessGroup.freeCStrings(arguments);", "parent frees cStrings(argv) after fork");
 		contract.contains(processSource, "kill(group, SIGCONT);", "terminateWith wakes suspended process groups before graceful shutdown");
 		StandaloneSpecBed bed = StandaloneSpecBed();
-		SemuLaunchPlan pcsx2 = bed.launch("pcsx2", "ps2", "Shadow.chd");
+		BtrEmuLaunchPlan pcsx2 = bed.launch("pcsx2", "ps2", "Shadow.chd");
 		contract.expect(pcsx2.ok() && pcsx2.stopSignal == "SIGINT", "PCSX2 launch plan requests SIGINT for clean fullscreen shutdown: " + pcsx2.stopSignal);
 		contract.contains(pcsx2.json(), "\"stop_signal\": \"SIGINT\"", "PCSX2 JSON plan publishes stop_signal SIGINT");
 
 		// Real subprocess proof: SIGINT handler flushes and exits cleanly far below the 5000 ms cap
 		string marker = PathTools.join(fixture.scratch, "sigint-flushed.txt");
 		Vector<string> emptyEnv = [];
-		int child = SemuProcessGroup.start(["/bin/sh", "-c", "trap 'echo flushed > \"" + marker + "\"; exit 0' INT; while true; do sleep 0.05; done"], emptyEnv);
+		int child = BtrEmuProcessGroup.start(["/bin/sh", "-c", "trap 'echo flushed > \"" + marker + "\"; exit 0' INT; while true; do sleep 0.05; done"], emptyEnv);
 		contract.expect(child > 0, "spawned SIGINT-trapping test subprocess");
 		if (child > 0) {
 			usleep(120000);
-			long long began = SemuClock.milliseconds();
-			SemuProcessGroup.stopWith(child, 0, SIGINT);
-			long long spent = SemuClock.milliseconds() - began;
+			long long began = BtrEmuClock.milliseconds();
+			BtrEmuProcessGroup.stopWith(child, 0, SIGINT);
+			long long spent = BtrEmuClock.milliseconds() - began;
 			contract.expect(FileSystem.isFile(marker) && FileSystem.readText(marker).contains("flushed"), "stopWith(SIGINT) delivered SIGINT so the child flushed its marker");
-			contract.expect(spent < 2000LL && !SemuProcessGroup.groupAlive(child), f"clean SIGINT exit returned promptly ({spent} ms) with no surviving group");
+			contract.expect(spent < 2000LL && !BtrEmuProcessGroup.groupAlive(child), f"clean SIGINT exit returned promptly ({spent} ms) with no surviving group");
 		}
 	}
 
@@ -85,7 +85,7 @@ class AuditFixesSpecContract {
 		macFixture.plan.tokens.put("system", "wii");
 		string hotkeys = macFixture.profile("dolphin", "dolphin-user/Config/Hotkeys.ini");
 		string wiimote = macFixture.profile("dolphin", "dolphin-user/Config/WiimoteNew.ini");
-		string layout = macFixture.profile("dolphin", "dolphin-user/Config/Semu Layouts/P1 Wiimote.ini");
+		string layout = macFixture.profile("dolphin", "dolphin-user/Config/BTREmu Layouts/P1 Wiimote.ini");
 		macFixture.plan.tokens.remove("system");
 		contract.lacks(hotkeys, "XInput2", "macOS Dolphin Hotkeys.ini never emits XInput2");
 		contract.lacks(wiimote, "XInput2", "macOS Dolphin WiimoteNew.ini never emits XInput2");
@@ -98,7 +98,7 @@ class AuditFixesSpecContract {
 	}
 
 	class void envHygieneAndDefaultRoot(Contract contract, Fixture linuxFixture, Fixture macFixture) {
-		for relative in ["config/settings/defaults.json", "config/targets/linux-desktop.json", "config/targets/macos.json", "config/targets/steam-deck.json"] {
+		for relative in ["resources/settings/defaults.json", "resources/targets/linux-desktop.json", "resources/targets/macos.json", "resources/targets/steam-deck.json"] {
 			string text = FileSystem.readText(PathTools.join(linuxFixture.project, relative));
 			contract.lacks(text, "Drive/media/Games/Emulation", relative + " removes hardcoded owner Drive ROM path");
 			contract.contains(text, "${home}/Games/Emulation", relative + " uses portable ${home}/Games/Emulation default");
@@ -107,11 +107,11 @@ class AuditFixesSpecContract {
 		string savedLd = Environment.get("LD_PRELOAD", "");
 		setenv("LD_PRELOAD", "/tmp/steam-overlay.so:/tmp/mangohud.so", 1);
 		StandaloneSpecBed linuxBed = StandaloneSpecBed();
-		string shim = PathTools.join(linuxBed.fixture.plan.assetRoot, "lib/libsemupreload.so");
+		string shim = PathTools.join(linuxBed.fixture.plan.assetRoot, "lib/libbtremupreload.so");
 		linuxBed.write(shim, "");
-		SemuLaunchPlan linuxDolphin = linuxBed.launch("dolphin", "gc", "Melee.rvz");
+		BtrEmuLaunchPlan linuxDolphin = linuxBed.launch("dolphin", "gc", "Melee.rvz");
 		if (savedLd.isEmpty()) { unsetenv("LD_PRELOAD"); } else { setenv("LD_PRELOAD", savedLd, 1); }
-		contract.expect(linuxDolphin.ok() && linuxDolphin.environment.contains("LD_PRELOAD=" + shim + ":/tmp/steam-overlay.so:/tmp/mangohud.so"), "LD_PRELOAD prepends Semu shim ahead of existing Steam Overlay / MangoHud libraries");
+		contract.expect(linuxDolphin.ok() && linuxDolphin.environment.contains("LD_PRELOAD=" + shim + ":/tmp/steam-overlay.so:/tmp/mangohud.so"), "LD_PRELOAD prepends BTREmu shim ahead of existing Steam Overlay / MangoHud libraries");
 
 		// Prepend DYLD_LIBRARY_PATH and DYLD_INSERT_LIBRARIES without clobbering existing values
 		string savedDyldPath = Environment.get("DYLD_LIBRARY_PATH", "");
@@ -121,51 +121,51 @@ class AuditFixesSpecContract {
 		string macAssets = macFixture.plan.assetRoot;
 		string macRoms = PathTools.join(macFixture.scratch, "audit-mac-roms");
 		FileSystem.mkdirp(PathTools.join(macAssets, "Applications/Dolphin.app/Contents/MacOS"));
-		FileSystem.mkdirp(PathTools.join(macAssets, "lib/semu-vulkan"));
+		FileSystem.mkdirp(PathTools.join(macAssets, "lib/btremu-vulkan"));
 		FileSystem.mkdirp(PathTools.join(macRoms, "gc"));
 		FileSystem.writeText(PathTools.join(macAssets, "Applications/Dolphin.app/Contents/MacOS/Dolphin"), "");
-		FileSystem.writeText(PathTools.join(macAssets, "lib/libsemuwindow.dylib"), "");
-		FileSystem.writeText(PathTools.join(macAssets, "lib/semu-vulkan/libvulkan.dylib"), "");
+		FileSystem.writeText(PathTools.join(macAssets, "lib/libbtremuwindow.dylib"), "");
+		FileSystem.writeText(PathTools.join(macAssets, "lib/btremu-vulkan/libvulkan.dylib"), "");
 		FileSystem.writeText(PathTools.join(macRoms, "gc/WindWaker.rvz"), "");
 		macFixture.plan.tokens.put("roms", macRoms);
-		SemuLaunchPlan macDolphin = SemuLauncher.plan(macFixture.model, macFixture.plan, "dolphin", "gc", "", "WindWaker.rvz", SemuDiagnostics());
+		BtrEmuLaunchPlan macDolphin = BtrEmuLauncher.plan(macFixture.model, macFixture.plan, "dolphin", "gc", "", "WindWaker.rvz", BtrEmuDiagnostics());
 		if (savedDyldPath.isEmpty()) { unsetenv("DYLD_LIBRARY_PATH"); } else { setenv("DYLD_LIBRARY_PATH", savedDyldPath, 1); }
 		if (savedDyldInsert.isEmpty()) { unsetenv("DYLD_INSERT_LIBRARIES"); } else { setenv("DYLD_INSERT_LIBRARIES", savedDyldInsert, 1); }
-		string standIn = PathTools.join(macAssets, "lib/semu-vulkan");
-		string windowShim = PathTools.join(macAssets, "lib/libsemuwindow.dylib");
-		contract.expect(macDolphin.ok() && macDolphin.environment.contains("DYLD_LIBRARY_PATH=" + standIn + ":/opt/existing/lib") && macDolphin.environment.contains("DYLD_INSERT_LIBRARIES=" + windowShim + ":/opt/existing/hook.dylib"), "DYLD_LIBRARY_PATH and DYLD_INSERT_LIBRARIES prepend Semu paths without clobbering existing values");
+		string standIn = PathTools.join(macAssets, "lib/btremu-vulkan");
+		string windowShim = PathTools.join(macAssets, "lib/libbtremuwindow.dylib");
+		contract.expect(macDolphin.ok() && macDolphin.environment.contains("DYLD_LIBRARY_PATH=" + standIn + ":/opt/existing/lib") && macDolphin.environment.contains("DYLD_INSERT_LIBRARIES=" + windowShim + ":/opt/existing/hook.dylib"), "DYLD_LIBRARY_PATH and DYLD_INSERT_LIBRARIES prepend BTREmu paths without clobbering existing values");
 	}
 
 	class void supervisorScheduler(Contract contract) {
-		contract.expect(SEMU_SUPERVISOR_RESCAN_MS == 1500, "evdev/X11 rescan uses monotonic 1500 ms cadence instead of tick modulo");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
-		SemuTypedSteps.recording = 1;
-		SemuTypedSteps.count = 0;
-		Vector<int> chord = SemuKeyNames.chord("Ctrl+P");
+		contract.expect(BTREMU_SUPERVISOR_RESCAN_MS == 1500, "evdev/X11 rescan uses monotonic 1500 ms cadence instead of tick modulo");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
+		BtrEmuTypedSteps.recording = 1;
+		BtrEmuTypedSteps.count = 0;
+		Vector<int> chord = BtrEmuKeyNames.chord("Ctrl+P");
 		int ctrlCode = chord.get(0);
 		int pauseKeyCode = chord.get(1);
-		Vector<SemuKeyStep> steps = SemuVirtualKeyboard.steps(chord);
-		bool queued = SemuKeyScheduler.enqueue(steps, true, 10000LL);
-		contract.expect(queued && SemuTypedSteps.count == 1 && SemuKeyScheduler.pending() == 3, "non-blocking key scheduler fires offset-0 press immediately and queues remaining 3 edges");
-		contract.expect(SemuKeyScheduler.pollTimeoutMs(10000LL, 10) == 10 && SemuKeyScheduler.pollTimeoutMs(10010LL, 10) == 5, "scheduler tightens poll timeout to hit the next scheduled key edge cleanly");
-		contract.expect(SemuKeyScheduler.tick(10014LL) == 0 && SemuKeyScheduler.pending() == 3, "no edge fires before its scheduled timestamp");
-		contract.expect(SemuKeyScheduler.tick(10015LL) == 1 && SemuTypedSteps.count == 2 && SemuTypedSteps.code[1] == pauseKeyCode && SemuTypedSteps.down[1] == 1, "second press fires at +15 ms");
-		contract.expect(SemuKeyScheduler.tick(10030LL) == 1 && SemuTypedSteps.count == 3 && SemuTypedSteps.code[2] == pauseKeyCode && SemuTypedSteps.down[2] == 0, "key release fires at +30 ms");
-		contract.expect(SemuKeyScheduler.tick(10045LL) == 1 && SemuTypedSteps.count == 4 && SemuTypedSteps.code[3] == ctrlCode && SemuTypedSteps.down[3] == 0 && SemuKeyScheduler.pending() == 0, "modifier release fires at +45 ms and drains the queue");
-		SemuTypedSteps.recording = 0;
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		Vector<BtrEmuKeyStep> steps = BtrEmuVirtualKeyboard.steps(chord);
+		bool queued = BtrEmuKeyScheduler.enqueue(steps, true, 10000LL);
+		contract.expect(queued && BtrEmuTypedSteps.count == 1 && BtrEmuKeyScheduler.pending() == 3, "non-blocking key scheduler fires offset-0 press immediately and queues remaining 3 edges");
+		contract.expect(BtrEmuKeyScheduler.pollTimeoutMs(10000LL, 10) == 10 && BtrEmuKeyScheduler.pollTimeoutMs(10010LL, 10) == 5, "scheduler tightens poll timeout to hit the next scheduled key edge cleanly");
+		contract.expect(BtrEmuKeyScheduler.tick(10014LL) == 0 && BtrEmuKeyScheduler.pending() == 3, "no edge fires before its scheduled timestamp");
+		contract.expect(BtrEmuKeyScheduler.tick(10015LL) == 1 && BtrEmuTypedSteps.count == 2 && BtrEmuTypedSteps.code[1] == pauseKeyCode && BtrEmuTypedSteps.down[1] == 1, "second press fires at +15 ms");
+		contract.expect(BtrEmuKeyScheduler.tick(10030LL) == 1 && BtrEmuTypedSteps.count == 3 && BtrEmuTypedSteps.code[2] == pauseKeyCode && BtrEmuTypedSteps.down[2] == 0, "key release fires at +30 ms");
+		contract.expect(BtrEmuKeyScheduler.tick(10045LL) == 1 && BtrEmuTypedSteps.count == 4 && BtrEmuTypedSteps.code[3] == ctrlCode && BtrEmuTypedSteps.down[3] == 0 && BtrEmuKeyScheduler.pending() == 0, "modifier release fires at +45 ms and drains the queue");
+		BtrEmuTypedSteps.recording = 0;
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 
 	class void rendererAndVulkan(Contract contract, Fixture fixture) {
 		string compositor = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_compositor.btrc"));
 		string glApi = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_gl_api.btrc"));
 		string postUi = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_post_ui.btrc"));
-		string libRenderer = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/libsemurenderer.btrc"));
+		string libRenderer = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/libbtremurenderer.btrc"));
 		string variants = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_variant_images.btrc"));
-		string windowShim = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/preload/semu_window.btrc"));
-		string vkCore = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/vulkan/semu_vulkan_core.btrc"));
-		string vkLayer = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/vulkan/semu_vulkan_layer.btrc"));
-		contract.contains(compositor, "SEMU_HOT_RELOAD_SHADERS", "compositor disk polling is gated behind SEMU_HOT_RELOAD_SHADERS");
+		string windowShim = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/preload/btremu_window.btrc"));
+		string vkCore = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/vulkan/btremu_vulkan_core.btrc"));
+		string vkLayer = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/vulkan/btremu_vulkan_layer.btrc"));
+		contract.contains(compositor, "BTREMU_HOT_RELOAD_SHADERS", "compositor disk polling is gated behind BTREMU_HOT_RELOAD_SHADERS");
 		contract.contains(compositor, "needsReflectionMipmaps(", "mipmaps are gated on bezel reflections/minification");
 		contract.contains(compositor, "if (presetChanged) {", "librashader chain is preserved across harmless viewport/aspect dimension ticks");
 		contract.contains(compositor, "int frameDirection = config->frame_direction < 0 ? -1 : 1;", "librashader receives live rewind-aware frameDirection");
@@ -174,21 +174,21 @@ class AuditFixesSpecContract {
 		contract.contains(glApi, "target->complete", "atomic composition caches FBO completeness");
 		contract.contains(postUi, "menu_tex_hash", "menu texture skips upload when pixels are unchanged");
 		contract.contains(postUi, "texture_sub_image_2d", "menu texture updates in place via glTexSubImage2D");
-		contract.contains(postUi, "semu_evidence_issue(", "the final-frame capture queues a fenced pixel-buffer copy and never waits on it");
-		contract.contains(libRenderer, "if (SemuRenderer.post_ui.menu_pixels != null) { free(SemuRenderer.post_ui.menu_pixels); }", "GL context reset frees menu_pixels before memset");
+		contract.contains(postUi, "btremu_evidence_issue(", "the final-frame capture queues a fenced pixel-buffer copy and never waits on it");
+		contract.contains(libRenderer, "if (BtrEmuRenderer.post_ui.menu_pixels != null) { free(BtrEmuRenderer.post_ui.menu_pixels); }", "GL context reset frees menu_pixels before memset");
 		contract.contains(variants, "loadVariant(", "bezel variant textures lazy-load on demand per active variant");
-		contract.contains(windowShim, "!SemuWindowShim.isLive(", "macOS window shim reclaims closed window slots");
-		contract.contains(vkCore, "if (SemuVulkan.devices[index].key == null)", "Vulkan core reclaims destroyed device slots");
+		contract.contains(windowShim, "!BtrEmuWindowShim.isLive(", "macOS window shim reclaims closed window slots");
+		contract.contains(vkCore, "if (BtrEmuVulkan.devices[index].key == null)", "Vulkan core reclaims destroyed device slots");
 		contract.contains(vkCore, "calloc((size_t)(requested + 3u), sizeof(char*))", "Vulkan core dynamically allocates extensions (the app's, its sharing and semaphore extensions) without 63-extension truncation");
 		contract.contains(vkCore, "capabilities.supportedUsageFlags", "Vulkan core verifies swapchain surface supportedUsageFlags before adding transfer bits");
 		contract.contains(vkLayer, "eglGetCurrentContext()", "Vulkan Linux layer saves and restores caller EGL context");
-		int framesAt = vkCore.indexOf("class SemuVulkanFrames {");
+		int framesAt = vkCore.indexOf("class BtrEmuVulkanFrames {");
 		string chained = framesAt < 0 ? "" : vkCore.substring(framesAt, vkCore.length - framesAt);
 		contract.contains(chained, "blitIn.pWaitSemaphores = info->pWaitSemaphores;", "G2: the blit in waits on the app's present semaphores on the GPU");
-		contract.contains(chained, "SemuVulkan.interop.waitGl(frame->glToGl, swapchain->glTexture);", "G2: OpenGL waits on Vulkan's blit through a shared semaphore");
-		contract.contains(chained, "SemuVulkan.interop.signalGl(frame->glFromGl, swapchain->glTexture);", "G2: OpenGL signals the blit out through a shared semaphore, with no glFinish");
+		contract.contains(chained, "BtrEmuVulkan.interop.waitGl(frame->glToGl, swapchain->glTexture);", "G2: OpenGL waits on Vulkan's blit through a shared semaphore");
+		contract.contains(chained, "BtrEmuVulkan.interop.signalGl(frame->glFromGl, swapchain->glTexture);", "G2: OpenGL signals the blit out through a shared semaphore, with no glFinish");
 		contract.contains(chained, "copy.pWaitSemaphores = &frame->ready;", "G2: the present waits on the blit out's semaphore");
-		contract.contains(chained, "device->frameIndex = (device->frameIndex + 1) % SEMU_VULKAN_FRAMES;", "G2: a ring of frames, each fence waited on only when it comes round again");
+		contract.contains(chained, "device->frameIndex = (device->frameIndex + 1) % BTREMU_VULKAN_FRAMES;", "G2: a ring of frames, each fence waited on only when it comes round again");
 		contract.contains(vkLayer, "glImportSemaphoreFdEXT", "G2: the Linux layer imports Vulkan's semaphores into OpenGL (GL_EXT_semaphore_fd)");
 		int underlayAt = compositor.indexOf("class RendererUnderlay {");
 		string underlay = underlayAt < 0 ? "" : compositor.substring(underlayAt, compositor.length - underlayAt);
@@ -204,9 +204,9 @@ class AuditFixesSpecContract {
 		struct RendererPostUiState postState;
 		memset(&postState, 0, sizeof(struct RendererPostUiState));
 		contract.expect(RendererToast.frameDirection(&postState, 5000LL) == 1, "default librashader frameDirection is +1 (forward)");
-		struct SemuActionRecord rewindRecord;
-		memset(&rewindRecord, 0, sizeof(struct SemuActionRecord));
-		rewindRecord.action = SemuActions.speedRewind();
+		struct BtrEmuActionRecord rewindRecord;
+		memset(&rewindRecord, 0, sizeof(struct BtrEmuActionRecord));
+		rewindRecord.action = BtrEmuActions.speedRewind();
 		rewindRecord.monotonic_ms = 5000LL;
 		RendererMenuModel.apply(&postState, &rewindRecord, 5000LL);
 		contract.expect(RendererToast.frameDirection(&postState, 5100LL) == -1 && RendererToast.frameDirection(&postState, 5300LL) == 1, "speed.rewind action drives librashader frameDirection to -1 during rewind window and returns to +1 after");
@@ -215,13 +215,13 @@ class AuditFixesSpecContract {
 	class void cacheServer(Contract contract, Fixture fixture) {
 		string makefile = FileSystem.readText(PathTools.join(fixture.project, "Makefile"));
 		contract.lacks(makefile, "python3", "Makefile has zero Python calls");
-		contract.contains(makefile, "cache serve --port", "Makefile cache-serve invokes pure-BTRC semu cache serve");
+		contract.contains(makefile, "cache serve --port", "Makefile cache-serve invokes pure-BTRC btremu cache serve");
 		string cacheDir = PathTools.join(fixture.scratch, "audit-cache-dir");
 		FileSystem.mkdirp(PathTools.join(cacheDir, "nar"));
 		FileSystem.writeText(PathTools.join(cacheDir, "nix-cache-info"), "StoreDir: /nix/store\nPriority: 30\n");
-		FileSystem.writeText(PathTools.join(cacheDir, "abc123.narinfo"), "StorePath: /nix/store/abc123-semu\n");
+		FileSystem.writeText(PathTools.join(cacheDir, "abc123.narinfo"), "StorePath: /nix/store/abc123-btremu\n");
 		FileSystem.writeText(PathTools.join(cacheDir, "nar/test.nar.xz"), "XZDATA");
-		SemuCacheServer server = SemuCacheServer(cacheDir, 18080);
+		BtrEmuCacheServer server = BtrEmuCacheServer(cacheDir, 18080);
 		HTTPRequest getInfo = HTTPRequest();
 		getInfo.valid = true;
 		getInfo.method = "GET";
@@ -259,26 +259,26 @@ class AuditFixesSpecContract {
 	}
 
 	class void adaptiveUiAndBuildGovernance(Contract contract, Fixture fixture) {
-		string gameplayUi = FileSystem.readText(PathTools.join(fixture.project, "ui/semu.ui.toml"));
-		string libraryUi = FileSystem.readText(PathTools.join(fixture.project, "ui/library.ui.toml"));
+		string gameplayUi = FileSystem.readText(PathTools.join(fixture.project, "src/ui/btremu.ui.toml"));
+		string libraryUi = FileSystem.readText(PathTools.join(fixture.project, "src/ui/library.ui.toml"));
 		string manifest = FileSystem.readText(PathTools.join(fixture.project, "btrc.toml"));
-		string adaptiveSource = FileSystem.readText(PathTools.join(fixture.project, "src/ui/SemuAdaptiveUi.btrc"));
-		string interactionsSource = FileSystem.readText(PathTools.join(fixture.project, "src/ui/SemuUiInteractions.btrc"));
-		contract.contains(gameplayUi, "preset = \"stage_hud\"", "ui/semu.ui.toml declares full-bleed stage_hud gameplay preset");
-		contract.contains(gameplayUi, "[slots.overlay_drawer]", "ui/semu.ui.toml declares collapsible Quick-Menu overlay drawer");
-		contract.contains(gameplayUi, "[modals.settings]", "ui/semu.ui.toml declares Settings inspector_form modal");
-		contract.contains(libraryUi, "preset = \"gallery\"", "ui/library.ui.toml declares responsive gallery preset for Game Library");
-		contract.contains(libraryUi, "gestures = \"continuous_n_finger\"", "ui/library.ui.toml enables continuous N-finger pan/pinch density");
-		contract.contains(libraryUi, "[modals.game_context]", "ui/library.ui.toml declares unified game context-action modal");
-		contract.contains(adaptiveSource, "UITemplateCache", "SemuAdaptiveUi loads .ui.toml templates via UITemplateCache");
-		contract.contains(adaptiveSource, "ViewportMetrics", "SemuAdaptiveUi solves adaptive layouts via portable ViewportMetrics");
-		contract.contains(interactionsSource, "ContinuousTransformSolver", "SemuUiInteractions wires ContinuousTransformSolver for pan/pinch");
-		contract.contains(interactionsSource, "onContextAction", "SemuUiInteractions wires IView.onContextAction for unified touch/pointer/controller menus");
-		contract.lacks(adaptiveSource, "Platform.isMacOS", "SemuAdaptiveUi has zero OS-specific UI branching");
-		contract.lacks(interactionsSource, "Platform.isMacOS", "SemuUiInteractions has zero OS-specific UI branching");
+		string adaptiveSource = FileSystem.readText(PathTools.join(fixture.project, "src/ui/BtrEmuAdaptiveUi.btrc"));
+		string interactionsSource = FileSystem.readText(PathTools.join(fixture.project, "src/ui/BtrEmuUiInteractions.btrc"));
+		contract.contains(gameplayUi, "preset = \"stage_hud\"", "src/ui/btremu.ui.toml declares full-bleed stage_hud gameplay preset");
+		contract.contains(gameplayUi, "[slots.overlay_drawer]", "src/ui/btremu.ui.toml declares collapsible Quick-Menu overlay drawer");
+		contract.contains(gameplayUi, "[modals.settings]", "src/ui/btremu.ui.toml declares Settings inspector_form modal");
+		contract.contains(libraryUi, "preset = \"gallery\"", "src/ui/library.ui.toml declares responsive gallery preset for Game Library");
+		contract.contains(libraryUi, "gestures = \"continuous_n_finger\"", "src/ui/library.ui.toml enables continuous N-finger pan/pinch density");
+		contract.contains(libraryUi, "[modals.game_context]", "src/ui/library.ui.toml declares unified game context-action modal");
+		contract.contains(adaptiveSource, "UITemplateCache", "BtrEmuAdaptiveUi loads .ui.toml templates via UITemplateCache");
+		contract.contains(adaptiveSource, "ViewportMetrics", "BtrEmuAdaptiveUi solves adaptive layouts via portable ViewportMetrics");
+		contract.contains(interactionsSource, "ContinuousTransformSolver", "BtrEmuUiInteractions wires ContinuousTransformSolver for pan/pinch");
+		contract.contains(interactionsSource, "onContextAction", "BtrEmuUiInteractions wires IView.onContextAction for unified touch/pointer/controller menus");
+		contract.lacks(adaptiveSource, "Platform.isMacOS", "BtrEmuAdaptiveUi has zero OS-specific UI branching");
+		contract.lacks(interactionsSource, "Platform.isMacOS", "BtrEmuUiInteractions has zero OS-specific UI branching");
 		contract.contains(manifest, "[workspace]", "btrc.toml declares [workspace]");
 		contract.contains(manifest, "[defaults]", "btrc.toml declares [defaults]");
-		contract.contains(manifest, "[bin.semu-ui]", "btrc.toml declares [bin.semu-ui]");
+		contract.contains(manifest, "[bin.btremu-ui]", "btrc.toml declares [bin.btremu-ui]");
 		contract.contains(manifest, "[tests.ui]", "btrc.toml declares [tests.ui]");
 		contract.contains(manifest, "max_class_loc = 2000", "btrc.toml enforces max_class_loc = 2000");
 		contract.contains(manifest, "warn_class_loc = 500", "btrc.toml enforces warn_class_loc = 500");

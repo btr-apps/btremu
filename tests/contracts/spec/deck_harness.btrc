@@ -54,7 +54,7 @@ class DeckHarnessSockets {  // display sockets as gamescope's wlroots leaves the
 
 class DeckHarnessScripts {  // read as text: the parts of a run that only the Deck can execute
 	class void pointer(Contract contract, string check, string injector) {  // a move lands on time and the crosshair is judged where it landed
-		contract.contains(injector, "carriers=\"$(grep -l -z -x \"SEMU_INJECT_START_MS=$start_ms\" /proc/[0-9]*/environ 2>/dev/null)\"", "one grep over every process's environment finds the case's processes");
+		contract.contains(injector, "carriers=\"$(grep -l -z -x \"BTREMU_INJECT_START_MS=$start_ms\" /proc/[0-9]*/environ 2>/dev/null)\"", "one grep over every process's environment finds the case's processes");
 		contract.lacks(injector, "for path in /proc/[0-9]*; do", "no fork per process to find the emulator (a second on the Deck)");
 		int ahead = injector.indexOf("wait_for \"$((due - 1000))\"\n        rect=\"$(touch_rect)\" && resolved=yes ;;");
 		int due = injector.indexOf("    wait_for \"$due\"\n    began=");
@@ -62,7 +62,7 @@ class DeckHarnessScripts {  // read as text: the parts of a run that only the De
 		contract.expect(ahead > 0 && due > ahead && moved > due, f"the touch screen is read a second before a move is due, then the move waits for its time ({ahead} < {due} < {moved})");
 		contract.expect(injector.contains("moved=$?; times=\"moved at $(elapsed)\"") && injector.contains("times=\"$times, down at $(elapsed)\"") && injector.contains("times=\"$times, up at $(elapsed)\"") && injector.contains("echo \"inject: $when step $((step + 1)) $token -> $column,$row"), "each move or tap note names its step and when it moved, pressed and released");
 		contract.contains(check, "grep -o 'step [0-9]* [a-z]*:[0-9.,]* -> [0-9]*,[0-9]*' \"$dir/inject.log\"", "input-check.sh reads where each step put the pointer from those notes");
-		contract.contains(check, "shown=\"$(bash \"$here/cursor-crosshair.sh\" \"$dir/cursor-$step.png\" \"${point%,*}\" \"${point#*,}\")\"; shown_status=$?", "and looks for Semu's crosshair centred there in cursor-N");
+		contract.contains(check, "shown=\"$(bash \"$here/cursor-crosshair.sh\" \"$dir/cursor-$step.png\" \"${point%,*}\" \"${point#*,}\")\"; shown_status=$?", "and looks for BTREmu's crosshair centred there in cursor-N");
 		contract.contains(check, "elif [ \"$shown_status\" -eq 0 ] && [ \"$hidden_status\" -eq 1 ]; then verdict=ok", "crosshair-N is ok only with the whole crosshair in cursor-N and not in idle-N");
 		contract.contains(check, "if [ \"$shown_status\" -gt 1 ] || [ \"$hidden_status\" -gt 1 ]; then verdict=unchecked", "any status but found (0) or not found (1), a missing script's 127 included, is unchecked, never FAIL");
 		contract.contains(check, "for helper in inject.sh cursor-crosshair.sh; do", "a run refuses to start without the injector and the crosshair check beside it");
@@ -83,11 +83,11 @@ class DeckHarnessScripts {  // read as text: the parts of a run that only the De
 		string injector = FileSystem.readText(PathTools.join(fixture.project, "tests/deck/inject.sh"));
 		string cases = FileSystem.readText(PathTools.join(fixture.project, "tests/deck/radial-check.cases"));
 		contract.contains(check, "gamescope --backend headless -W \"$width\" -H \"$height\" -w \"$width\" -h \"$height\" -r \"$refresh\" --xwayland-count 2 --hide-cursor-delay 3000 --", "the private gamescope has a second Xwayland to type from, Game Mode's cursor delay and its display's refresh");
-		contract.contains(check, "size=\"${SEMU_CHECK_SIZE:-1280x800}\"", "the private gamescope is the Deck's 1280x800 unless SEMU_CHECK_SIZE names a docked screen");
-		contract.contains(check, "SEMU_RENDER_DEBUG=1 SEMU_RENDER_CAPTURE_FRAME=60 SEMU_INJECT_START_MS=\"$start_ms\"", "the launch logs input and writes a receipt of the drawn screens, on the shared clock");
-		contract.contains(check, "jq -n --arg content \"$content\" '{paths: {content_root: $content}}'", "the run's own semu.json moves only the content root");
-		contract.contains(check, "--semu-home \"%s\"", "every case launches with the run's own Semu home");
-		contract.contains(check, "( bash \"%s\" %s %s %s > \"%s/inject.log\" 2>&1 & echo $! > \"%s/inject.pid\" )", "inner.sh starts the injector as a grandchild, never a child of semu-btrc");
+		contract.contains(check, "size=\"${BTREMU_CHECK_SIZE:-1280x800}\"", "the private gamescope is the Deck's 1280x800 unless BTREMU_CHECK_SIZE names a docked screen");
+		contract.contains(check, "BTREMU_RENDER_DEBUG=1 BTREMU_RENDER_CAPTURE_FRAME=60 BTREMU_INJECT_START_MS=\"$start_ms\"", "the launch logs input and writes a receipt of the drawn screens, on the shared clock");
+		contract.contains(check, "jq -n --arg content \"$content\" '{paths: {content_root: $content}}'", "the run's own btremu.json moves only the content root");
+		contract.contains(check, "--btremu-home \"%s\"", "every case launches with the run's own BTREmu home");
+		contract.contains(check, "( bash \"%s\" %s %s %s > \"%s/inject.log\" 2>&1 & echo $! > \"%s/inject.pid\" )", "inner.sh starts the injector as a grandchild, never a child of btremu-btrc");
 		contract.contains(check, "gamescopectl screenshot \"$shot\" ${3:+\"$3\"}", "a capture passes its screenshot type");
 		contract.contains(check, "timeout 20 \"$shot_tool\" \"$shot\" \"$3\"", "typed captures use gamescope_screenshot when built beside virtual_pad so gamescope_control.take_screenshot receives type 3");
 		string shotHelper = FileSystem.readText(PathTools.join(fixture.project, "tests/visual/gamescope_screenshot.btrc"));
@@ -96,25 +96,25 @@ class DeckHarnessScripts {  // read as text: the parts of a run that only the De
 		contract.contains(check, "echo \"$((at + 1500)) shot cursor-$((step + 1)) 3\"", "the shot 1.5 s after a move or tap, once the pointer has landed, includes gamescope's cursor plane");
 		contract.contains(check, "The state root stays the owner's", "the isolation note says what it does not isolate");
 		string matrix = FileSystem.readText(PathTools.join(fixture.project, "tests/deck/system-matrix.sh"));
-		contract.contains(matrix, "%s ${SEMU_MATRIX_SETTINGS:+--settings-json \"$SEMU_MATRIX_SETTINGS\"} --rom \"$SEMU_MATRIX_ROM\"", "a matrix launch takes SEMU_MATRIX_SETTINGS as its highest overlay, so the owner's semu.json is never written");
+		contract.contains(matrix, "%s ${BTREMU_MATRIX_SETTINGS:+--settings-json \"$BTREMU_MATRIX_SETTINGS\"} --rom \"$BTREMU_MATRIX_ROM\"", "a matrix launch takes BTREMU_MATRIX_SETTINGS as its highest overlay, so the owner's btremu.json is never written");
 		contract.contains(matrix, "file=\"$state/dolphin/dolphin-user/Logs/$log.txt\"", "a Dolphin case reads the frame logs from Dolphin's user directory in the Deck's state root");
-		contract.contains(matrix, "grep -q 'semu-compose: first frame' \"$dir/run.log\"", "a case notes when its first frame was composed, the boot time");
+		contract.contains(matrix, "grep -q 'btremu-compose: first frame' \"$dir/run.log\"", "a case notes when its first frame was composed, the boot time");
 		int refusal = injector.indexOf("|| { echo \"inject: $injector; nothing sent\"; exit 3; }");
 		int firstKey = injector.indexOf("send key --delay 80");
 		contract.expect(refusal > 0 && firstKey > refusal, f"the injector exits on a refused display before it can type ({refusal} < {firstKey})");
 		contract.contains(injector, "injector=\"$(choose /proc/self/mountinfo /tmp/.X11-unix \"${DISPLAY:-}\" $found)\"", "a run applies the display rule to its own mount table and socket directory");
 		contract.contains(injector, "[ \"/proc/$1/ns/mnt\" -ef /proc/self/ns/mnt ] || return 1", "only processes in the case's own mount namespace count");
-		contract.contains(injector, "grep -q -x \"SEMU_INJECT_START_MS=$start_ms\"", "and only those carrying the case's clock");
+		contract.contains(injector, "grep -q -x \"BTREMU_INJECT_START_MS=$start_ms\"", "and only those carrying the case's clock");
 		contract.contains(injector, "for pid in $(pgrep -x Xwayland); do", "the displays are found among Xwaylands, whoever their parent is");
 		DeckHarnessScripts.pointer(contract, check, injector);
-		Vector<string> legends = [f"{SemuActions.menuToggle()} menu", f"{SemuActions.menuBack()} back", f"{SemuActions.screenshot()} screenshot", f"{SemuActions.stateNext()} next slot", f"{SemuActions.statePrev()} previous slot", f"{SemuActions.bezelSelect()} bezel", f"{SemuActions.shaderSelect()} shader",
-			f"{SemuActions.placementSelect()} fit", f"{SemuActions.outputSelect()} aspect", f"{SemuActions.layoutSelect()} layout", f"{SemuActions.playerAssign()} pad", f"{SemuActions.resetNotice()} reset", f"{SemuActions.menuPage()} players page", f"{SemuActions.restartNotice()} restart"];
+		Vector<string> legends = [f"{BtrEmuActions.menuToggle()} menu", f"{BtrEmuActions.menuBack()} back", f"{BtrEmuActions.screenshot()} screenshot", f"{BtrEmuActions.stateNext()} next slot", f"{BtrEmuActions.statePrev()} previous slot", f"{BtrEmuActions.bezelSelect()} bezel", f"{BtrEmuActions.shaderSelect()} shader",
+			f"{BtrEmuActions.placementSelect()} fit", f"{BtrEmuActions.outputSelect()} aspect", f"{BtrEmuActions.layoutSelect()} layout", f"{BtrEmuActions.playerAssign()} pad", f"{BtrEmuActions.resetNotice()} reset", f"{BtrEmuActions.menuPage()} players page", f"{BtrEmuActions.restartNotice()} restart"];
 		for legend in legends {
 			contract.contains(check, legend, "input-check.sh names journal codes as action_abi does");
 			contract.contains(cases, legend, "radial-check.cases names journal codes as action_abi does");
 		}
-		JSONValue input = SemuJson.readFile(PathTools.join(fixture.project, "config/input/linux-desktop/input.json"));
-		SteamInputDocument steam = SteamInputDocument(SemuJson.readFile(PathTools.join(fixture.project, "config/input/steam/steam_input.json")));
+		JSONValue input = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/input/linux-desktop/input.json"));
+		SteamInputDocument steam = SteamInputDocument(BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/input/steam/steam_input.json")));
 		Vector<string> slots = [];  // every ring slot and centre that types a chord (a page switches Steam's preset, which only Game Mode shows)
 		for name in steam.radials() {
 			for slot in steam.slots(name + "_slots") { if (steam.page(slot) == null && !slots.contains(slot)) { slots.push(slot); } }
@@ -125,8 +125,8 @@ class DeckHarnessScripts {  // read as text: the parts of a run that only the De
 		contract.expect(slots.contains("visual.placement.next") && slots.contains("system.reset") && slots.contains("ui.players") && slots.contains("visual.bezels.toggle"), "the radials' slots include the radial-v2 settings");
 		for action in slots {
 			if (untyped.contains(action)) { continue; }
-			JSONValue entry = SemuJson.get(input, "actions").get(action);  // ids hold dots, so not one path
-			string chord = entry == null ? "" : SemuJson.textAt(entry, "chord").toLower();
+			JSONValue entry = BtrEmuJson.get(input, "actions").get(action);  // ids hold dots, so not one path
+			string chord = entry == null ? "" : BtrEmuJson.textAt(entry, "chord").toLower();
 			contract.expect(!chord.isEmpty() && (cases.contains("key:" + chord + " ") || cases.contains("key:" + chord + ",")), f"radial-check.cases types the radial slot {action} with its input.json chord {chord}");
 		}
 		contract.contains(cases, "key:ctrl+shift+r,ctrl+shift+r ", "Reset's second press is typed inside its confirm window");
@@ -166,7 +166,7 @@ class DeckHarnessPlan {  // input-check.sh --plan: the same functions a run sche
 		contract.contains(refused.stdout(), "inject inject.sh 30 6 south tap:0.5,0.5\n", "the well-formed case among them is still planned");
 		string injector = PathTools.join(fixture.project, "tests/deck/inject.sh");
 		string keys = DeckHarnessShell.run(injector, ["--plan", "0", "6", "key:ctrl+down", "key:ctrl+backspace", "key:ctrl+up,ctrl+f5", "key:ctrl+space"]).stdout();
-		contract.contains(keys, "0 inject key:ctrl+down: xdotool key --delay 80 ctrl+Down\n", "Semu's key names become the X keysyms xdotool needs: down is Down");
+		contract.contains(keys, "0 inject key:ctrl+down: xdotool key --delay 80 ctrl+Down\n", "BTREmu's key names become the X keysyms xdotool needs: down is Down");
 		contract.contains(keys, "6000 inject key:ctrl+backspace: xdotool key --delay 80 ctrl+BackSpace\n", "backspace is BackSpace");
 		contract.contains(keys, "xdotool key --delay 80 ctrl+Up, then ctrl+F5, a second apart\n", "each press of a double press is mapped, function keys included");
 		contract.contains(keys, "xdotool key --delay 80 ctrl+space\n", "names xdotool already reads stay as they are");
@@ -187,7 +187,7 @@ class DeckHarnessDisplays {  // inject.sh --choose: two displays of the case's o
 	class void run(Contract contract, Fixture fixture) {
 		string script = PathTools.join(fixture.project, "tests/deck/inject.sh");
 		// Nix can give TMPDIR a prefix longer than sockaddr_un.sun_path.
-		string root = TemporaryDirectory.reserveDirIn("/tmp", "semu-x11");
+		string root = TemporaryDirectory.reserveDirIn("/tmp", "btremu-x11");
 		try {
 			DeckHarnessDisplays.checkSockets(contract, fixture, script, root);
 		} finally {
@@ -210,7 +210,7 @@ class DeckHarnessDisplays {  // inject.sh --choose: two displays of the case's o
 		FileSystem.writeText(disk, "36 25 259:2 / " + sockets + " rw,relatime - ext4 /dev/nvme0n1p8 rw\n");
 		DeckHarnessDisplays.expect(contract, DeckHarnessShell.run(script, ["--choose", mountinfo, sockets, ":2", ":2", ":3"]), ":3", "the game on :2 is typed into from :3");
 		DeckHarnessDisplays.expect(contract, DeckHarnessShell.run(script, ["--choose", mountinfo, sockets, ":3.0", ":2", ":3"]), ":2", "a screen suffix on the game's display is ignored");
-		DeckHarnessDisplays.expect(contract, DeckHarnessShell.runWith("SEMU_INJECT_ON=game", script, ["--choose", mountinfo, sockets, ":2", ":2", ":3"]), ":2", "SEMU_INJECT_ON=game types into the game's own display");
+		DeckHarnessDisplays.expect(contract, DeckHarnessShell.runWith("BTREMU_INJECT_ON=game", script, ["--choose", mountinfo, sockets, ":2", ":2", ":3"]), ":2", "BTREMU_INJECT_ON=game types into the game's own display");
 		DeckHarnessDisplays.expect(contract, DeckHarnessShell.run(script, ["--choose", mountinfo, sockets, ":2", ":2"]), "shows 1 X displays", "one display is refused");
 		DeckHarnessDisplays.expect(contract, DeckHarnessShell.run(script, ["--choose", mountinfo, sockets, ":2", ":2", ":3", ":5"]), "shows 3 X displays", "three displays are refused");
 		DeckHarnessDisplays.expect(contract, DeckHarnessShell.run(script, ["--choose", mountinfo, sockets, ":0", ":0", ":3"]), "below :2", "Game Mode's :0 is refused");

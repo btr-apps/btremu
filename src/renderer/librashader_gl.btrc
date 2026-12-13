@@ -5,20 +5,20 @@
 #include <librashader/librashader.h>
 #include <string.h>
 
-int SEMU_LIBRASHADER_PASSTHROUGH = 0;
-int SEMU_LIBRASHADER_RENDERED = 1;
+int BTREMU_LIBRASHADER_PASSTHROUGH = 0;
+int BTREMU_LIBRASHADER_RENDERED = 1;
 
-int SEMU_LIBRASHADER_FAILURE_NONE = 0;
-int SEMU_LIBRASHADER_FAILURE_INVALID_ARGUMENT = 1;
-int SEMU_LIBRASHADER_FAILURE_WRONG_CONTEXT = 3;
-int SEMU_LIBRASHADER_FAILURE_ALREADY_ACTIVE = 4;
-int SEMU_LIBRASHADER_FAILURE_NOT_ACTIVE = 5;
-int SEMU_LIBRASHADER_FAILURE_LIBRARY = 6;
+int BTREMU_LIBRASHADER_FAILURE_NONE = 0;
+int BTREMU_LIBRASHADER_FAILURE_INVALID_ARGUMENT = 1;
+int BTREMU_LIBRASHADER_FAILURE_WRONG_CONTEXT = 3;
+int BTREMU_LIBRASHADER_FAILURE_ALREADY_ACTIVE = 4;
+int BTREMU_LIBRASHADER_FAILURE_NOT_ACTIVE = 5;
+int BTREMU_LIBRASHADER_FAILURE_LIBRARY = 6;
 
-class SemuLibrashaderError {
+class BtrEmuLibrashaderError {
 	private libra_error_t handle;
 
-	public SemuLibrashaderError() { self.handle = (libra_error_t)0; }
+	public BtrEmuLibrashaderError() { self.handle = (libra_error_t)0; }
 
 	public bool capture(libra_error_t error) {
 		self.clear();
@@ -45,12 +45,12 @@ class SemuLibrashaderError {
 	public void __del__() { self.clear(); }
 }
 
-class SemuLibrashaderPreset {
+class BtrEmuLibrashaderPreset {
 	private libra_shader_preset_t handle;
 
-	public SemuLibrashaderPreset() { self.handle = (libra_shader_preset_t)0; }
+	public BtrEmuLibrashaderPreset() { self.handle = (libra_shader_preset_t)0; }
 
-	public bool load(const char* path, bool originalAspectUniforms, bool frametimeUniforms, SemuLibrashaderError error) {
+	public bool load(const char* path, bool originalAspectUniforms, bool frametimeUniforms, BtrEmuLibrashaderError error) {
 		if ((void*)self.handle != (void*)0) {
 			/* btrc will not hand out a pointer into a managed field, so the
                handle round-trips through a local for calls that write it. */
@@ -73,7 +73,7 @@ class SemuLibrashaderPreset {
 		return createdOk;
 	}
 
-	public bool consumeIntoOpenGL(void* loader, struct filter_chain_gl_opt_t* options, libra_gl_filter_chain_t* chain, SemuLibrashaderError error) {
+	public bool consumeIntoOpenGL(void* loader, struct filter_chain_gl_opt_t* options, libra_gl_filter_chain_t* chain, BtrEmuLibrashaderError error) {
 		/* Strict C11 does not allow casting an object pointer to a function
            pointer, so copy the representation instead — the same idiom POSIX
            prescribes for dlsym results. */
@@ -100,24 +100,24 @@ class SemuLibrashaderPreset {
 
 // One object owns one filter chain and therefore one temporal-history lane.
 // A failed render returns PASSTHROUGH and leaves presentation to the caller.
-class SemuLibrashaderOpenGLChain {
+class BtrEmuLibrashaderOpenGLChain {
 	private libra_gl_filter_chain_t handle;
 	private void* loader;
 	private unsigned long long contextGeneration;
-	private SemuLibrashaderError error;
+	private BtrEmuLibrashaderError error;
 	private int failure;
 
-	public SemuLibrashaderOpenGLChain(void* loader, unsigned long long contextGeneration) {
+	public BtrEmuLibrashaderOpenGLChain(void* loader, unsigned long long contextGeneration) {
 		self.handle = (libra_gl_filter_chain_t)0;
 		self.loader = loader;
 		self.contextGeneration = contextGeneration;
-		self.error = new SemuLibrashaderError();
-		self.failure = SEMU_LIBRASHADER_FAILURE_NONE;
+		self.error = new BtrEmuLibrashaderError();
+		self.failure = BTREMU_LIBRASHADER_FAILURE_NONE;
 	}
 
 	private void beginCall() {
 		self.error.clear();
-		self.failure = SEMU_LIBRASHADER_FAILURE_NONE;
+		self.failure = BTREMU_LIBRASHADER_FAILURE_NONE;
 	}
 
 	private bool onGeneration(unsigned long long contextGeneration) { return self.contextGeneration != 0ULL && self.contextGeneration == contextGeneration; }
@@ -125,17 +125,17 @@ class SemuLibrashaderOpenGLChain {
 	public bool create(const char* presetPath, unsigned int glslVersion, bool useDsa, bool forceNoMipmaps, bool disableCache, bool originalAspectUniforms, bool frametimeUniforms) {
 		self.beginCall();
 		if ((void*)self.handle != (void*)0) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_ALREADY_ACTIVE;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_ALREADY_ACTIVE;
 			return false;
 		}
 		if (presetPath == (const char*)0 || self.loader == (void*)0 || self.contextGeneration == 0ULL) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_INVALID_ARGUMENT;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_INVALID_ARGUMENT;
 			return false;
 		}
 
-		SemuLibrashaderPreset? preset = new SemuLibrashaderPreset();
+		BtrEmuLibrashaderPreset? preset = new BtrEmuLibrashaderPreset();
 		if (preset == null || !preset.load(presetPath, originalAspectUniforms, frametimeUniforms, self.error)) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_LIBRARY;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_LIBRARY;
 			preset = null;  // ARC releases the last reference
 			return false;
 		}
@@ -158,7 +158,7 @@ class SemuLibrashaderOpenGLChain {
 					libra_error_free(&closeError);
 				}
 			}
-			self.failure = SEMU_LIBRASHADER_FAILURE_LIBRARY;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_LIBRARY;
 			return false;
 		}
 		self.handle = createdHandle;
@@ -168,16 +168,16 @@ class SemuLibrashaderOpenGLChain {
 	public int render(unsigned int inputTexture, unsigned int inputFormat, unsigned int inputWidth, unsigned int inputHeight, unsigned int outputTexture, unsigned int outputFormat, unsigned int outputWidth, unsigned int outputHeight, size_t frameCount, bool clearHistory, int frameDirection, unsigned int rotation, float aspectRatio, float framesPerSecond, unsigned int frametimeDeltaMs, unsigned long long contextGeneration) {
 		self.beginCall();
 		if ((void*)self.handle == (void*)0) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_NOT_ACTIVE;
-			return SEMU_LIBRASHADER_PASSTHROUGH;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_NOT_ACTIVE;
+			return BTREMU_LIBRASHADER_PASSTHROUGH;
 		}
 		if (!self.onGeneration(contextGeneration)) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_WRONG_CONTEXT;
-			return SEMU_LIBRASHADER_PASSTHROUGH;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_WRONG_CONTEXT;
+			return BTREMU_LIBRASHADER_PASSTHROUGH;
 		}
 		if (inputTexture == 0 || outputTexture == 0 || inputWidth == 0 || inputHeight == 0 || outputWidth == 0 || outputHeight == 0) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_INVALID_ARGUMENT;
-			return SEMU_LIBRASHADER_PASSTHROUGH;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_INVALID_ARGUMENT;
+			return BTREMU_LIBRASHADER_PASSTHROUGH;
 		}
 
 		struct libra_image_gl_t input;
@@ -211,10 +211,10 @@ class SemuLibrashaderOpenGLChain {
 		var frameOk = self.error.capture(libra_gl_filter_chain_frame(&framed, frameCount, input, output, (const struct libra_viewport_t*)0, (const float*)0, &options));
 		self.handle = framed;
 		if (!frameOk) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_LIBRARY;
-			return SEMU_LIBRASHADER_PASSTHROUGH;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_LIBRARY;
+			return BTREMU_LIBRASHADER_PASSTHROUGH;
 		}
-		return SEMU_LIBRASHADER_RENDERED;
+		return BTREMU_LIBRASHADER_RENDERED;
 	}
 
 	// A chain another context built (a worker's, sharing this one's objects) and released: it makes its
@@ -222,14 +222,14 @@ class SemuLibrashaderOpenGLChain {
 	public bool adopt(libra_gl_filter_chain_t built) {
 		self.beginCall();
 		if ((void*)self.handle != (void*)0) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_ALREADY_ACTIVE;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_ALREADY_ACTIVE;
 			return false;
 		}
 		libra_gl_filter_chain_t chain = built;
 		if (!self.error.capture(libra_gl_filter_chain_adopt_context(&chain))) {
 			libra_error_t freeError = libra_gl_filter_chain_free(&chain);
 			if ((void*)freeError != (void*)0) { libra_error_free(&freeError); }
-			self.failure = SEMU_LIBRASHADER_FAILURE_LIBRARY;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_LIBRARY;
 			return false;
 		}
 		self.handle = chain;
@@ -257,14 +257,14 @@ class SemuLibrashaderOpenGLChain {
 			return true;
 		}
 		if (!self.onGeneration(contextGeneration)) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_WRONG_CONTEXT;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_WRONG_CONTEXT;
 			return false;
 		}
 		libra_gl_filter_chain_t freed = self.handle;
 		var freeOk = self.error.capture(libra_gl_filter_chain_free(&freed));
 		self.handle = freed;
 		if (!freeOk) {
-			self.failure = SEMU_LIBRASHADER_FAILURE_LIBRARY;
+			self.failure = BTREMU_LIBRASHADER_FAILURE_LIBRARY;
 			return false;
 		}
 		self.contextGeneration = 0ULL;
@@ -279,7 +279,7 @@ class SemuLibrashaderOpenGLChain {
 		self.handle = (libra_gl_filter_chain_t)0;
 		self.loader = (void*)0;
 		self.contextGeneration = 0ULL;
-		self.failure = SEMU_LIBRASHADER_FAILURE_NONE;
+		self.failure = BTREMU_LIBRASHADER_FAILURE_NONE;
 	}
 
 	public int lastFailure() { return self.failure; }

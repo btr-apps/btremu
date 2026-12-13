@@ -14,28 +14,28 @@ import Library.System.Terminal.Console;
 #include <time.h>
 #include <unistd.h>
 
-#define SEMU_POLL_MS 10
-#define SEMU_GRACEFUL_QUIT_MS 1500
-#define SEMU_TERMINATE_GRACE_MS 5000
+#define BTREMU_POLL_MS 10
+#define BTREMU_GRACEFUL_QUIT_MS 1500
+#define BTREMU_TERMINATE_GRACE_MS 5000
 
-volatile sig_atomic_t semuStopSignal = 0;
+volatile sig_atomic_t btremuStopSignal = 0;
 
-void semuOnStopSignal(int signalNumber) { semuStopSignal = signalNumber; }
+void btremuOnStopSignal(int signalNumber) { btremuStopSignal = signalNumber; }
 
-class SemuStopSignals {  // a killed launcher must take its emulator with it
+class BtrEmuStopSignals {  // a killed launcher must take its emulator with it
 	class void install() {
 		int term = SIGTERM;
 		int interrupt = SIGINT;
 		int hangup = SIGHUP;
-		signal(term, semuOnStopSignal);
-		signal(interrupt, semuOnStopSignal);
-		signal(hangup, semuOnStopSignal);
+		signal(term, btremuOnStopSignal);
+		signal(interrupt, btremuOnStopSignal);
+		signal(hangup, btremuOnStopSignal);
 	}
 
-	class int pending() { return (int)semuStopSignal; }
+	class int pending() { return (int)btremuStopSignal; }
 }
 
-class SemuClock {
+class BtrEmuClock {
 	class long long microseconds() {
 		struct timespec now;
 		clock_gettime(CLOCK_MONOTONIC, &now);
@@ -49,20 +49,20 @@ class SemuClock {
 	}
 }
 
-int SemuCommandPortHandle = -1;  // one UDP socket for the launch, opened at the first command
+int BtrEmuCommandPortHandle = -1;  // one UDP socket for the launch, opened at the first command
 
-class SemuCommandPort {  // one loopback UDP datagram, e.g. RetroArch's network commands
+class BtrEmuCommandPort {  // one loopback UDP datagram, e.g. RetroArch's network commands
 	class int handle() {
-		if (SemuCommandPortHandle < 0) {
-			SemuCommandPortHandle = socket(AF_INET, SOCK_DGRAM, 0);
-			if (SemuCommandPortHandle >= 0) { fcntl(SemuCommandPortHandle, F_SETFD, FD_CLOEXEC); }  // emulators spawned later never inherit it
+		if (BtrEmuCommandPortHandle < 0) {
+			BtrEmuCommandPortHandle = socket(AF_INET, SOCK_DGRAM, 0);
+			if (BtrEmuCommandPortHandle >= 0) { fcntl(BtrEmuCommandPortHandle, F_SETFD, FD_CLOEXEC); }  // emulators spawned later never inherit it
 		}
-		return SemuCommandPortHandle;
+		return BtrEmuCommandPortHandle;
 	}
 
 	class bool send(int port, string command) {
 		if (port <= 0 || port > 65535 || command.isEmpty()) { return false; }
-		int handle = SemuCommandPort.handle();
+		int handle = BtrEmuCommandPort.handle();
 		if (handle < 0) { return false; }
 		struct sockaddr_in target;
 		memset(&target, 0, sizeof(target));
@@ -77,8 +77,8 @@ class SemuCommandPort {  // one loopback UDP datagram, e.g. RetroArch's network 
 		ssize_t sent = sendto(handle, buffer, (size_t)length, 0, (struct sockaddr*)&target, targetSize);
 		if (sent != (ssize_t)length) {  // a broken socket is replaced once, never retried forever
 			close(handle);
-			SemuCommandPortHandle = -1;
-			handle = SemuCommandPort.handle();
+			BtrEmuCommandPortHandle = -1;
+			handle = BtrEmuCommandPort.handle();
 			if (handle < 0) { return false; }
 			sent = sendto(handle, buffer, (size_t)length, 0, (struct sockaddr*)&target, targetSize);
 		}
@@ -86,7 +86,7 @@ class SemuCommandPort {  // one loopback UDP datagram, e.g. RetroArch's network 
 	}
 }
 
-class SemuProcessGroup {  // process-group spawning, supervision and the bounded group kill
+class BtrEmuProcessGroup {  // process-group spawning, supervision and the bounded group kill
 	class char** cStrings(Vector<string> values) {
 		int slots = values.length + 1;
 		char** result = (char**)calloc((size_t)slots, sizeof(char*));
@@ -104,10 +104,10 @@ class SemuProcessGroup {  // process-group spawning, supervision and the bounded
 	}
 
 	class int start(Vector<string> argv, Vector<string> environment) {  // child leads its own process group
-		char** arguments = SemuProcessGroup.cStrings(argv);
+		char** arguments = BtrEmuProcessGroup.cStrings(argv);
 		int child = (int)fork();
 		if (child < 0) {
-			SemuProcessGroup.freeCStrings(arguments);
+			BtrEmuProcessGroup.freeCStrings(arguments);
 			return -1;
 		}
 		if (child == 0) {
@@ -123,7 +123,7 @@ class SemuProcessGroup {  // process-group spawning, supervision and the bounded
 		}
 		pid_t pid = (pid_t)child;
 		setpgid(pid, pid);
-		SemuProcessGroup.freeCStrings(arguments);
+		BtrEmuProcessGroup.freeCStrings(arguments);
 		return child;
 	}
 
@@ -175,23 +175,23 @@ class SemuProcessGroup {  // process-group spawning, supervision and the bounded
 		kill(group, SIGCONT);
 		int signalCode = stopSignal > 0 ? stopSignal : SIGTERM;
 		kill(group, signalCode);
-		long long deadline = SemuClock.milliseconds() + (long long)SEMU_TERMINATE_GRACE_MS;
-		while (SemuClock.milliseconds() < deadline) {
-			SemuProcessGroup.reapGroup(child);
-			if (!SemuProcessGroup.groupAlive(child)) { break; }
+		long long deadline = BtrEmuClock.milliseconds() + (long long)BTREMU_TERMINATE_GRACE_MS;
+		while (BtrEmuClock.milliseconds() < deadline) {
+			BtrEmuProcessGroup.reapGroup(child);
+			if (!BtrEmuProcessGroup.groupAlive(child)) { break; }
 			usleep(10000);
 		}
-		if (SemuProcessGroup.groupAlive(child)) { kill(group, SIGKILL); }
-		SemuProcessGroup.reapGroup(child);
+		if (BtrEmuProcessGroup.groupAlive(child)) { kill(group, SIGKILL); }
+		BtrEmuProcessGroup.reapGroup(child);
 	}
 
-	class void terminate(int child) { SemuProcessGroup.terminateWith(child, SIGTERM); }
+	class void terminate(int child) { BtrEmuProcessGroup.terminateWith(child, SIGTERM); }
 
 	class bool awaitExit(int child, int timeoutMs) {  // true once the direct child exits in time
 		bool exited = false;
-		long long deadline = SemuClock.milliseconds() + (long long)timeoutMs;
-		while (!exited && SemuClock.milliseconds() < deadline) {
-			SemuProcessGroup.reap(child, &exited);
+		long long deadline = BtrEmuClock.milliseconds() + (long long)timeoutMs;
+		while (!exited && BtrEmuClock.milliseconds() < deadline) {
+			BtrEmuProcessGroup.reap(child, &exited);
 			if (!exited) { usleep(10000); }
 		}
 		return exited;
@@ -199,35 +199,35 @@ class SemuProcessGroup {  // process-group spawning, supervision and the bounded
 
 	class bool stopWith(int child, int commandPort, int stopSignal) {  // polite QUIT first so saves flush; true when honoured
 		bool graceful = false;
-		if (commandPort > 0 && SemuCommandPort.send(commandPort, "QUIT")) {
-			graceful = SemuProcessGroup.awaitExit(child, SEMU_GRACEFUL_QUIT_MS);
+		if (commandPort > 0 && BtrEmuCommandPort.send(commandPort, "QUIT")) {
+			graceful = BtrEmuProcessGroup.awaitExit(child, BTREMU_GRACEFUL_QUIT_MS);
 		}
-		SemuProcessGroup.terminateWith(child, stopSignal);
+		BtrEmuProcessGroup.terminateWith(child, stopSignal);
 		return graceful;
 	}
 
-	class bool stop(int child, int commandPort) { return SemuProcessGroup.stopWith(child, commandPort, SIGTERM); }
+	class bool stop(int child, int commandPort) { return BtrEmuProcessGroup.stopWith(child, commandPort, SIGTERM); }
 
 	class void finish(int child) {  // the child exited: no orphan survives it
-		if (SemuProcessGroup.groupAlive(child)) { SemuProcessGroup.terminate(child); }
-		SemuProcessGroup.reapGroup(child);
+		if (BtrEmuProcessGroup.groupAlive(child)) { BtrEmuProcessGroup.terminate(child); }
+		BtrEmuProcessGroup.reapGroup(child);
 	}
 
 	class int supervise(int child) {  // waits for the child to exit or a stop signal
 		int exitCode = 0;
 		bool exited = false;
-		SemuStopSignals.install();
+		BtrEmuStopSignals.install();
 		while (true) {
-			exitCode = SemuProcessGroup.reap(child, &exited);
+			exitCode = BtrEmuProcessGroup.reap(child, &exited);
 			if (exited) { break; }
-			if (SemuStopSignals.pending() != 0) {
-				SemuProcessGroup.terminate(child);
-				exitCode = 128 + SemuStopSignals.pending();
+			if (BtrEmuStopSignals.pending() != 0) {
+				BtrEmuProcessGroup.terminate(child);
+				exitCode = 128 + BtrEmuStopSignals.pending();
 				break;
 			}
-			usleep(SEMU_POLL_MS * 1000);
+			usleep(BTREMU_POLL_MS * 1000);
 		}
-		SemuProcessGroup.finish(child);
+		BtrEmuProcessGroup.finish(child);
 		return exitCode;
 	}
 }

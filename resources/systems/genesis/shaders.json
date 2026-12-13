@@ -1,0 +1,26 @@
+{
+  "schema_version": 3,
+  "enabled": true,
+  "doc": {
+    "intent": "Genesis dithering blended by analog CRT video",
+    "variants": "The owner asked for Retro Crisis's GDV-NTSC for BTREmu's CRTs (2026-10-04); the previous default stays one step away."
+  },
+  "variants": [
+    {
+      "id": "default",
+      "label": "GDV-NTSC (RGB)",
+      "screen": "assets/shaders/genesis/gdv-ntsc.slangp"
+    },
+    {
+      "id": "rainbow",
+      "label": "Composite (rainbow)",
+      "screen": "assets/shaders/genesis/screen.slangp"
+    },
+    {
+      "id": "sharp",
+      "label": "Sharp CRT (easymode)",
+      "screen": "assets/shaders/genesis/sharp.slangp"
+    }
+  ],
+  "default_variant": "default"
+}

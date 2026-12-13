@@ -3,14 +3,14 @@
 #   input-check.sh PAD m15-check.cases OUT     (input-check.sh --plan m15-check.cases shows every timeline)
 # SYSTEM EMULATOR CORE|- FIRST TOKEN... -- ROM-GLOB; see input-check.sh. key:ctrl+shift+f is the radial's Fit
 # (visual.placement.next) and key:ctrl+shift+b its Next Bezel; tap:0.5,0.5 taps the middle of the touch screen
-# as drawn. The run's choices land in OUT/home/semu.json and later cases start from them, so keep the order.
+# as drawn. The run's choices land in OUT/home/btremu.json and later cases start from them, so keep the order.
 # Fit steps through the system's placements from the one it starts on: a TV starts on fit, so its first Fit
 # is FIT: BEZEL (81/0) and its second FIT: SCREEN (81/1); a handheld starts on screen (game), so its first Fit
 # is FIT: BEZEL (81/0); the DS and 3DS start on bezel, so their first Fit is FIT: SCREEN (81/1). Next Bezel
 # journals 79/<index into the system's variants>. A case judges by its shots (before.png, after-N-*.png), its
 # result (journal, touch lines, receipts, choices) and its evidence.log (this launch's receipts: each names
 # surfaceN_native, surfaceN_source and surfaceN_content, the content as x,y,width,height from the bottom
-# left). The frame-60 capture of each launch is the emulator's state root's semu-render-final.ppm. Sound is
+# left). The frame-60 capture of each launch is the emulator's state root's btremu-render-final.ppm. Sound is
 # cut in every case (input-check.sh), so the Wii U case shows only that Cemu plays on; hear it in Game Mode.
 #
 # 1. Item 5, GB pixels. Fit: Screen, the gb default: the picture 800x720 (5x) at 240,40; on the licence
@@ -45,7 +45,7 @@ n64 retroarch mupen64plus_next 40 key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shi
 #    after-1 (79/1, BEZEL: CRT WITH SPEAKERS): the same centring, speakers and table carried, no black bars.
 psx retroarch mednafen_psx 45 key:ctrl+shift+b -- Crash Bandicoot (USA).m3u
 # 7. Items 7 and 8, PS2, and PCSX2's own picture. The frame-60 capture (the state root's
-#    pcsx2/semu-render-final.ppm, taken a second into the game) shows no PCSX2 notice in its top left: no
+#    pcsx2/btremu-render-final.ppm, taken a second into the game) shows no PCSX2 notice in its top left: no
 #    "Integer scaling is enabled" and no "Texture filtering is not set to Bilinear (PS2)". before: Fit, the
 #    picture at 1x, 597x448, centred down the screen, rows 176-624 (surface0_content 341,176,597,448); the
 #    TV body about 81 px below the top and the table's wood carried about 23 px under it with its grain,
@@ -78,7 +78,7 @@ nds retroarch melonds 40 tap:0.5,0.5 key:ctrl+shift+b tap:0.5,0.5 key:ctrl+shift
 # 12. Items 1, 2 and 8, the 3DS, every variant (standalone Azahar through the Vulkan layer). before: the Duimon
 #    shell on pure black, the top screen 800x480 (2x), the touch screen 320x240 (1x) filling its window to
 #    the edge, no row or column cut; the lip mirror round both screens, the touch screen's about 7 px wide
-#    (e379c10), never a 1-px line. Each tap: "semu-vulkan: touch X,Y -> 1" at the middle of Azahar's touch
+#    (e379c10), never a 1-px line. Each tap: "btremu-vulkan: touch X,Y -> 1" at the middle of Azahar's touch
 #    screen, 160,120 on the Deck (radial-check case 4). after-2 (81/1): FIT: SCREEN SAME AS BEZEL,
 #    nothing moves. after-4 (79/1): Large main, second right: top 2x, touch 1x beside it, square, about 70 px
 #    either side. after-6 (81/-1, FIT: NO BEZEL). after-7 (79/2): second left. after-8 (79/3): Side by side,
@@ -89,7 +89,7 @@ nds retroarch melonds 40 tap:0.5,0.5 key:ctrl+shift+b tap:0.5,0.5 key:ctrl+shift
 n3ds azahar - 50 tap:0.5,0.5 key:ctrl+shift+f tap:0.5,0.5 key:ctrl+shift+b tap:0.5,0.5 key:ctrl+shift+f key:ctrl+shift+b key:ctrl+shift+b key:ctrl+shift+b tap:0.5,0.5 key:ctrl+shift+b tap:0.5,0.5 -- Legend of Zelda, The - Ocarina of Time 3D*.3ds
 # 13. Item 6, Wii U sound. Sound is cut here, so this shows only that Cemu keeps running past the game's audio
 #    init (it exits there when it has no audio device) and that the launch compiled the audio block: after
-#    the run, ~/.cache/semu/cemu/config/Cemu/settings.xml holds <api>3</api>, <TVDevice>default</TVDevice>
+#    the run, ~/.cache/btremu/cemu/config/Cemu/settings.xml holds <api>3</api>, <TVDevice>default</TVDevice>
 #    and <TVVolume>100</TVVolume>. The pad only moves (no dialog is confirmed, so no save is written). In Game
 #    Mode (by ear): the confirm sound, then music on the opening and menus, the Deck's volume buttons
 #    changing it, and ~/.local/state/wireplumber/stream-properties gaining "Cemu Cubeb".

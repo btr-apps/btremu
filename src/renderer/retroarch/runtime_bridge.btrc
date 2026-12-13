@@ -8,35 +8,35 @@
 #include "video_driver.h"
 import ./surface_contract.btrc;
 import ./cursor_policy.btrc;
-#define semuRetroArchGeometry() (&video_state_get_ptr()->av_info.geometry)
+#define btremuRetroArchGeometry() (&video_state_get_ptr()->av_info.geometry)
 
-void semuRetroArchDisplayLock(video_driver_state_t* video) {
+void btremuRetroArchDisplayLock(video_driver_state_t* video) {
 	if (video != null && video->display_lock != null) {
 		slock_lock(video->display_lock);
 	}
 }
 
-void semuRetroArchDisplayUnlock(video_driver_state_t* video) {
+void btremuRetroArchDisplayUnlock(video_driver_state_t* video) {
 	if (video != null && video->display_lock != null) {
 		slock_unlock(video->display_lock);
 	}
 }
 
-void semuRetroArchContextLock(video_driver_state_t* video) {
+void btremuRetroArchContextLock(video_driver_state_t* video) {
 	if (video != null && video->context_lock != null) {
 		slock_lock(video->context_lock);
 	}
 }
 
-void semuRetroArchContextUnlock(video_driver_state_t* video) {
+void btremuRetroArchContextUnlock(video_driver_state_t* video) {
 	if (video != null && video->context_lock != null) {
 		slock_unlock(video->context_lock);
 	}
 }
 
-struct SemuRetroArchPointerRuntime {
-	struct SemuRenderPointerMap map;
-	__fn_ptr<int, struct SemuRenderPointerMap*, struct SemuRenderPointerQuery*, struct SemuRenderPointerResult*> map_pointer;
+struct BtrEmuRetroArchPointerRuntime {
+	struct BtrEmuRenderPointerMap map;
+	__fn_ptr<int, struct BtrEmuRenderPointerMap*, struct BtrEmuRenderPointerQuery*, struct BtrEmuRenderPointerResult*> map_pointer;
 	unsigned long long map_generation;
 	unsigned long long context_generation;
 	int touch_index;
@@ -56,153 +56,153 @@ struct SemuRetroArchPointerRuntime {
 	int hover_pressed;
 };
 
-struct SemuRetroArchSurfaceContract SemuRetroArchSurfaces;
-struct SemuRetroArchPointerRuntime SemuRetroArchPointer;
-int SemuRetroArchDebug = -1;  // SEMU_RENDER_DEBUG, read on the first press
-unsigned long long SemuRetroArchNextContextGeneration;
-unsigned long long SemuRetroArchActiveContextGeneration;
+struct BtrEmuRetroArchSurfaceContract BtrEmuRetroArchSurfaces;
+struct BtrEmuRetroArchPointerRuntime BtrEmuRetroArchPointer;
+int BtrEmuRetroArchDebug = -1;  // BTREMU_RENDER_DEBUG, read on the first press
+unsigned long long BtrEmuRetroArchNextContextGeneration;
+unsigned long long BtrEmuRetroArchActiveContextGeneration;
 
-class SemuRetroArchGeneration {
+class BtrEmuRetroArchGeneration {
 	class unsigned long long next(unsigned long long generation) {
 		generation = generation + 1ULL;
 		return generation == 0ULL ? 1ULL : generation;
 	}
 
 	class uint64_t create() {
-		SemuRetroArchSurfaceModel.load(&SemuRetroArchSurfaces);
-		semuRetroArchContextLock(video_state_get_ptr());
-		SemuRetroArchNextContextGeneration = SemuRetroArchGeneration.next(SemuRetroArchNextContextGeneration);
-		SemuRetroArchActiveContextGeneration = SemuRetroArchNextContextGeneration;
-		uint64_t generation = (uint64_t)SemuRetroArchActiveContextGeneration;
-		semuRetroArchContextUnlock(video_state_get_ptr());
+		BtrEmuRetroArchSurfaceModel.load(&BtrEmuRetroArchSurfaces);
+		btremuRetroArchContextLock(video_state_get_ptr());
+		BtrEmuRetroArchNextContextGeneration = BtrEmuRetroArchGeneration.next(BtrEmuRetroArchNextContextGeneration);
+		BtrEmuRetroArchActiveContextGeneration = BtrEmuRetroArchNextContextGeneration;
+		uint64_t generation = (uint64_t)BtrEmuRetroArchActiveContextGeneration;
+		btremuRetroArchContextUnlock(video_state_get_ptr());
 		return generation;
 	}
 
 	class bool active(uint64_t generation) {
-		if (!SemuRetroArchGeneration.lockActive(generation)) { return false; }
-		SemuRetroArchGeneration.unlockActive();
+		if (!BtrEmuRetroArchGeneration.lockActive(generation)) { return false; }
+		BtrEmuRetroArchGeneration.unlockActive();
 		return true;
 	}
 
 	class bool lockActive(uint64_t generation) {
-		semuRetroArchContextLock(video_state_get_ptr());
-		bool active = generation != 0u && SemuRetroArchActiveContextGeneration == (unsigned long long)generation;
-		if (!active) { semuRetroArchContextUnlock(video_state_get_ptr()); }
+		btremuRetroArchContextLock(video_state_get_ptr());
+		bool active = generation != 0u && BtrEmuRetroArchActiveContextGeneration == (unsigned long long)generation;
+		if (!active) { btremuRetroArchContextUnlock(video_state_get_ptr()); }
 		return active;
 	}
 
-	class void unlockActive() { semuRetroArchContextUnlock(video_state_get_ptr()); }
+	class void unlockActive() { btremuRetroArchContextUnlock(video_state_get_ptr()); }
 
 	class void retire(uint64_t generation) {
-		semuRetroArchContextLock(video_state_get_ptr());
-		if (SemuRetroArchActiveContextGeneration == (unsigned long long)generation) {
-			SemuRetroArchActiveContextGeneration = 0ULL;
+		btremuRetroArchContextLock(video_state_get_ptr());
+		if (BtrEmuRetroArchActiveContextGeneration == (unsigned long long)generation) {
+			BtrEmuRetroArchActiveContextGeneration = 0ULL;
 		}
-		semuRetroArchContextUnlock(video_state_get_ptr());
+		btremuRetroArchContextUnlock(video_state_get_ptr());
 	}
 }
 
-class SemuRetroArchFrameBridge {
-	class void cursor(struct SemuRenderFrameGl* frame) {  // the window pointer for Semu's cursor, on touch systems only
-		semuRetroArchDisplayLock(video_state_get_ptr());
-		SemuCursorPolicy.fill(SemuRetroArchSurfaces.touch_index,
-			SemuRetroArchPointer.hover_allowed != 0,
-			(int)SemuRetroArchPointer.hover_x, (int)SemuRetroArchPointer.hover_y,
-			SemuRetroArchPointer.hover_pressed != 0, false,  // polled every frame: a first sample is only a position
+class BtrEmuRetroArchFrameBridge {
+	class void cursor(struct BtrEmuRenderFrameGl* frame) {  // the window pointer for BTREmu's cursor, on touch systems only
+		btremuRetroArchDisplayLock(video_state_get_ptr());
+		BtrEmuCursorPolicy.fill(BtrEmuRetroArchSurfaces.touch_index,
+			BtrEmuRetroArchPointer.hover_allowed != 0,
+			(int)BtrEmuRetroArchPointer.hover_x, (int)BtrEmuRetroArchPointer.hover_y,
+			BtrEmuRetroArchPointer.hover_pressed != 0, false,  // polled every frame: a first sample is only a position
 			frame->framebuffer_width, frame->framebuffer_height,
 			&frame->cursor.visible, &frame->cursor.x, &frame->cursor.y, &frame->cursor.pressed);
-		semuRetroArchDisplayUnlock(video_state_get_ptr());
+		btremuRetroArchDisplayUnlock(video_state_get_ptr());
 	}
 
-	class bool build(struct SemuRenderFrameGl* frame, uint64_t frameId, unsigned int framebuffer, unsigned int colorBuffer, int framebufferWidth, int framebufferHeight, int viewportX, int viewportY, int viewportWidth, int viewportHeight, unsigned int frameWidth, unsigned int frameHeight, bool libretroRunning, bool menuAlive, __fn_ptr<void*, const char*> getProc, uint64_t contextGeneration) {
+	class bool build(struct BtrEmuRenderFrameGl* frame, uint64_t frameId, unsigned int framebuffer, unsigned int colorBuffer, int framebufferWidth, int framebufferHeight, int viewportX, int viewportY, int viewportWidth, int viewportHeight, unsigned int frameWidth, unsigned int frameHeight, bool libretroRunning, bool menuAlive, __fn_ptr<void*, const char*> getProc, uint64_t contextGeneration) {
 		if (frame == null) { return false; }
-		memset(frame, 0, sizeof(struct SemuRenderFrameGl));
+		memset(frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		(void)menuAlive;
-		if (!libretroRunning || frameId == 0u || framebufferWidth < 1 || framebufferHeight < 1 || viewportX < 0 || viewportY < 0 || viewportWidth < 1 || viewportHeight < 1 || viewportWidth > framebufferWidth || viewportHeight > framebufferHeight || viewportX > framebufferWidth - viewportWidth || viewportY > framebufferHeight - viewportHeight || frameWidth < 1u || frameHeight < 1u || getProc == null || !SemuRetroArchGeneration.active(contextGeneration) || !SemuRetroArchSurfaceModel.load(&SemuRetroArchSurfaces)) { return false; }
+		if (!libretroRunning || frameId == 0u || framebufferWidth < 1 || framebufferHeight < 1 || viewportX < 0 || viewportY < 0 || viewportWidth < 1 || viewportHeight < 1 || viewportWidth > framebufferWidth || viewportHeight > framebufferHeight || viewportX > framebufferWidth - viewportWidth || viewportY > framebufferHeight - viewportHeight || frameWidth < 1u || frameHeight < 1u || getProc == null || !BtrEmuRetroArchGeneration.active(contextGeneration) || !BtrEmuRetroArchSurfaceModel.load(&BtrEmuRetroArchSurfaces)) { return false; }
 
-		frame->abi = SEMU_RENDER_ABI_GL;
-		frame->struct_size = sizeof(struct SemuRenderFrameGl);
+		frame->abi = BTREMU_RENDER_ABI_GL;
+		frame->struct_size = sizeof(struct BtrEmuRenderFrameGl);
 		frame->frame_id = frameId;
 		frame->framebuffer = framebuffer;
 		frame->color_buffer = colorBuffer;
 		frame->framebuffer_width = framebufferWidth;
 		frame->framebuffer_height = framebufferHeight;
 		frame->presentation_aspect = (float)viewportWidth / (float)viewportHeight;
-		frame->layout_variant = SEMU_RENDER_LAYOUT_AUTO;
+		frame->layout_variant = BTREMU_RENDER_LAYOUT_AUTO;
 		frame->get_proc = getProc;
 		frame->context_generation = contextGeneration;
-		SemuRetroArchFrameBridge.cursor(frame);
-		return SemuRetroArchSurfaceModel.partition(&SemuRetroArchSurfaces, frame, semuRetroArchGeometry(), viewportX, viewportY, viewportWidth, viewportHeight, frameWidth, frameHeight);
+		BtrEmuRetroArchFrameBridge.cursor(frame);
+		return BtrEmuRetroArchSurfaceModel.partition(&BtrEmuRetroArchSurfaces, frame, btremuRetroArchGeometry(), viewportX, viewportY, viewportWidth, viewportHeight, frameWidth, frameHeight);
 	}
 }
 
-class SemuRetroArchPointerBridge {
-	class bool sameSurface(struct SemuRenderPointerSurface* first, struct SemuRenderPointerSurface* second) { return first != null && second != null && first->x == second->x && first->y == second->y && first->width == second->width && first->height == second->height && first->native_width == second->native_width && first->native_height == second->native_height && first->rotation == second->rotation && first->origin == second->origin; }
+class BtrEmuRetroArchPointerBridge {
+	class bool sameSurface(struct BtrEmuRenderPointerSurface* first, struct BtrEmuRenderPointerSurface* second) { return first != null && second != null && first->x == second->x && first->y == second->y && first->width == second->width && first->height == second->height && first->native_width == second->native_width && first->native_height == second->native_height && first->rotation == second->rotation && first->origin == second->origin; }
 
-	class bool sameMap(struct SemuRenderPointerMap* first, struct SemuRenderPointerMap* second) {
+	class bool sameMap(struct BtrEmuRenderPointerMap* first, struct BtrEmuRenderPointerMap* second) {
 		if (first == null || second == null || first->abi != second->abi || first->struct_size != second->struct_size || first->framebuffer_width != second->framebuffer_width || first->framebuffer_height != second->framebuffer_height || first->surface_count != second->surface_count) {
 			return false;
 		}
 		for (int index = 0; index < first->surface_count; index++) {
-			if (!SemuRetroArchPointerBridge.sameSurface(&first->surfaces[index], &second->surfaces[index])) { return false; }
+			if (!BtrEmuRetroArchPointerBridge.sameSurface(&first->surfaces[index], &second->surfaces[index])) { return false; }
 		}
 		return true;
 	}
 
 	class void clear(bool requireRelease) {
-		semuRetroArchDisplayLock(video_state_get_ptr());
-		if (SemuRetroArchPointer.map_pointer != null || SemuRetroArchPointer.captured != 0 || SemuRetroArchPointer.down != 0 || (SemuRetroArchPointer.release_required == 0 && requireRelease)) {
-			SemuRetroArchPointer.map_generation = SemuRetroArchGeneration.next(SemuRetroArchPointer.map_generation);
+		btremuRetroArchDisplayLock(video_state_get_ptr());
+		if (BtrEmuRetroArchPointer.map_pointer != null || BtrEmuRetroArchPointer.captured != 0 || BtrEmuRetroArchPointer.down != 0 || (BtrEmuRetroArchPointer.release_required == 0 && requireRelease)) {
+			BtrEmuRetroArchPointer.map_generation = BtrEmuRetroArchGeneration.next(BtrEmuRetroArchPointer.map_generation);
 		}
-		memset(&SemuRetroArchPointer.map, 0, sizeof(struct SemuRenderPointerMap));
-		SemuRetroArchPointer.map_pointer =
-			(__fn_ptr<int, struct SemuRenderPointerMap*,
-			struct SemuRenderPointerQuery*,
-			struct SemuRenderPointerResult*>)0;
-		SemuRetroArchPointer.context_generation = 0ULL;
-		SemuRetroArchPointer.touch_index = -1;
-		SemuRetroArchPointer.captured = 0;
-		SemuRetroArchPointer.release_required = (SemuRetroArchPointer.release_required != 0 || requireRelease || SemuRetroArchPointer.down != 0) ? 1 : 0;
-		SemuRetroArchPointer.down = 0;
-		semuRetroArchDisplayUnlock(video_state_get_ptr());
+		memset(&BtrEmuRetroArchPointer.map, 0, sizeof(struct BtrEmuRenderPointerMap));
+		BtrEmuRetroArchPointer.map_pointer =
+			(__fn_ptr<int, struct BtrEmuRenderPointerMap*,
+			struct BtrEmuRenderPointerQuery*,
+			struct BtrEmuRenderPointerResult*>)0;
+		BtrEmuRetroArchPointer.context_generation = 0ULL;
+		BtrEmuRetroArchPointer.touch_index = -1;
+		BtrEmuRetroArchPointer.captured = 0;
+		BtrEmuRetroArchPointer.release_required = (BtrEmuRetroArchPointer.release_required != 0 || requireRelease || BtrEmuRetroArchPointer.down != 0) ? 1 : 0;
+		BtrEmuRetroArchPointer.down = 0;
+		btremuRetroArchDisplayUnlock(video_state_get_ptr());
 	}
 
-	class bool valid(struct SemuRenderFrameGl* frame, bool applied) {
-		if (!applied || frame == null || (void*)frame->map_pointer == null || !SemuRetroArchSurfaceModel.load(&SemuRetroArchSurfaces) || SemuRetroArchSurfaces.touch_index < 0 || (unsigned int)frame->pointer_map.abi != (unsigned int)SEMU_RENDER_ABI_GL || frame->pointer_map.frame_id != frame->frame_id || frame->pointer_map.surface_count != SemuRetroArchSurfaces.count) { return false; }
-		for (int index = 0; index < SemuRetroArchSurfaces.count; index++) {
-			if (frame->pointer_map.surfaces[index].native_width != (int)SemuRetroArchSurfaces.surfaces[index].native_width || frame->pointer_map.surfaces[index].native_height != (int)SemuRetroArchSurfaces.surfaces[index].native_height) {
+	class bool valid(struct BtrEmuRenderFrameGl* frame, bool applied) {
+		if (!applied || frame == null || (void*)frame->map_pointer == null || !BtrEmuRetroArchSurfaceModel.load(&BtrEmuRetroArchSurfaces) || BtrEmuRetroArchSurfaces.touch_index < 0 || (unsigned int)frame->pointer_map.abi != (unsigned int)BTREMU_RENDER_ABI_GL || frame->pointer_map.frame_id != frame->frame_id || frame->pointer_map.surface_count != BtrEmuRetroArchSurfaces.count) { return false; }
+		for (int index = 0; index < BtrEmuRetroArchSurfaces.count; index++) {
+			if (frame->pointer_map.surfaces[index].native_width != (int)BtrEmuRetroArchSurfaces.surfaces[index].native_width || frame->pointer_map.surfaces[index].native_height != (int)BtrEmuRetroArchSurfaces.surfaces[index].native_height) {
 				return false;
 			}
 		}
 		return true;
 	}
 
-	class void publish(struct SemuRenderFrameGl* frame, bool applied) {
-		if (!SemuRetroArchPointerBridge.valid(frame, applied)) {
-			SemuRetroArchPointerBridge.clear(false);
+	class void publish(struct BtrEmuRenderFrameGl* frame, bool applied) {
+		if (!BtrEmuRetroArchPointerBridge.valid(frame, applied)) {
+			BtrEmuRetroArchPointerBridge.clear(false);
 			return;
 		}
-		if (!SemuRetroArchGeneration.lockActive(frame->context_generation)) {
-			SemuRetroArchPointerBridge.clear(false);
+		if (!BtrEmuRetroArchGeneration.lockActive(frame->context_generation)) {
+			BtrEmuRetroArchPointerBridge.clear(false);
 			return;
 		}
 
-		semuRetroArchDisplayLock(video_state_get_ptr());
-		bool changed = SemuRetroArchPointer.map_pointer != frame->map_pointer || SemuRetroArchPointer.context_generation != frame->context_generation || SemuRetroArchPointer.touch_index != SemuRetroArchSurfaces.touch_index || !SemuRetroArchPointerBridge.sameMap(&SemuRetroArchPointer.map, &frame->pointer_map);
+		btremuRetroArchDisplayLock(video_state_get_ptr());
+		bool changed = BtrEmuRetroArchPointer.map_pointer != frame->map_pointer || BtrEmuRetroArchPointer.context_generation != frame->context_generation || BtrEmuRetroArchPointer.touch_index != BtrEmuRetroArchSurfaces.touch_index || !BtrEmuRetroArchPointerBridge.sameMap(&BtrEmuRetroArchPointer.map, &frame->pointer_map);
 		if (changed) {
-			SemuRetroArchPointer.map_generation = SemuRetroArchGeneration.next(SemuRetroArchPointer.map_generation);
-			if (SemuRetroArchPointer.down != 0) {
-				SemuRetroArchPointer.release_required = 1;
+			BtrEmuRetroArchPointer.map_generation = BtrEmuRetroArchGeneration.next(BtrEmuRetroArchPointer.map_generation);
+			if (BtrEmuRetroArchPointer.down != 0) {
+				BtrEmuRetroArchPointer.release_required = 1;
 			}
-			SemuRetroArchPointer.captured = 0;
-			SemuRetroArchPointer.down = 0;
+			BtrEmuRetroArchPointer.captured = 0;
+			BtrEmuRetroArchPointer.down = 0;
 		}
-		memcpy(&SemuRetroArchPointer.map, &frame->pointer_map, sizeof(struct SemuRenderPointerMap));
-		SemuRetroArchPointer.map_pointer = frame->map_pointer;
-		SemuRetroArchPointer.context_generation = frame->context_generation;
-		SemuRetroArchPointer.touch_index = SemuRetroArchSurfaces.touch_index;
-		semuRetroArchDisplayUnlock(video_state_get_ptr());
-		SemuRetroArchGeneration.unlockActive();
+		memcpy(&BtrEmuRetroArchPointer.map, &frame->pointer_map, sizeof(struct BtrEmuRenderPointerMap));
+		BtrEmuRetroArchPointer.map_pointer = frame->map_pointer;
+		BtrEmuRetroArchPointer.context_generation = frame->context_generation;
+		BtrEmuRetroArchPointer.touch_index = BtrEmuRetroArchSurfaces.touch_index;
+		btremuRetroArchDisplayUnlock(video_state_get_ptr());
+		BtrEmuRetroArchGeneration.unlockActive();
 	}
 
 	class bool screenPixel(int16_t coordinate, int extent, float* pixel) {
@@ -213,16 +213,16 @@ class SemuRetroArchPointerBridge {
 		return true;
 	}
 
-	class void logPress(int16_t screenX, int16_t screenY, bool mapped, struct SemuRenderPointerResult* result, int16_t coreX, int16_t coreY) {  // SEMU_RENDER_DEBUG: each press edge and where it went
-		if (SemuRetroArchDebug < 0) {
-			SemuRetroArchDebug = getenv("SEMU_RENDER_DEBUG") != null ? 1 : 0;
+	class void logPress(int16_t screenX, int16_t screenY, bool mapped, struct BtrEmuRenderPointerResult* result, int16_t coreX, int16_t coreY) {  // BTREMU_RENDER_DEBUG: each press edge and where it went
+		if (BtrEmuRetroArchDebug < 0) {
+			BtrEmuRetroArchDebug = getenv("BTREMU_RENDER_DEBUG") != null ? 1 : 0;
 		}
-		if (SemuRetroArchDebug == 0) { return; }
+		if (BtrEmuRetroArchDebug == 0) { return; }
 		if (!mapped) {
-			fprintf(stderr, "semu-retroarch: touch %d,%d -> no surface\n", (int)screenX, (int)screenY);
+			fprintf(stderr, "btremu-retroarch: touch %d,%d -> no surface\n", (int)screenX, (int)screenY);
 			return;
 		}
-		fprintf(stderr, "semu-retroarch: touch %d,%d -> surface %d native %.1f,%.1f core %d,%d\n", (int)screenX, (int)screenY, result->surface_index, result->native_x, result->native_y, (int)coreX, (int)coreY);
+		fprintf(stderr, "btremu-retroarch: touch %d,%d -> surface %d native %.1f,%.1f core %d,%d\n", (int)screenX, (int)screenY, result->surface_index, result->native_x, result->native_y, (int)coreX, (int)coreY);
 	}
 
 	class int16_t libretroCoordinate(float normalized) {
@@ -233,18 +233,18 @@ class SemuRetroArchPointerBridge {
 
 	class void sample(int16_t screenX, int16_t screenY, bool pressed, bool allowed) {
 		if (!allowed) {
-			SemuRetroArchPointerBridge.clear(true);
+			BtrEmuRetroArchPointerBridge.clear(true);
 			pressed = false;
 		}
 
-		struct SemuRenderPointerMap map;
-		memset(&map, 0, sizeof(struct SemuRenderPointerMap));
-		__fn_ptr<int, struct SemuRenderPointerMap*,
-		struct SemuRenderPointerQuery*,
-		struct SemuRenderPointerResult*> mapPointer =
-			(__fn_ptr<int, struct SemuRenderPointerMap*,
-			struct SemuRenderPointerQuery*,
-			struct SemuRenderPointerResult*>)0;
+		struct BtrEmuRenderPointerMap map;
+		memset(&map, 0, sizeof(struct BtrEmuRenderPointerMap));
+		__fn_ptr<int, struct BtrEmuRenderPointerMap*,
+		struct BtrEmuRenderPointerQuery*,
+		struct BtrEmuRenderPointerResult*> mapPointer =
+			(__fn_ptr<int, struct BtrEmuRenderPointerMap*,
+			struct BtrEmuRenderPointerQuery*,
+			struct BtrEmuRenderPointerResult*>)0;
 		unsigned long long mapGeneration = 0ULL;
 		unsigned long long contextGeneration = 0ULL;
 		int touchIndex = -1;
@@ -252,33 +252,33 @@ class SemuRetroArchPointerBridge {
 		int wasDown = 0;
 		int releaseRequired = 0;
 
-		semuRetroArchDisplayLock(video_state_get_ptr());
-		mapPointer = SemuRetroArchPointer.map_pointer;
-		memcpy(&map, &SemuRetroArchPointer.map, sizeof(struct SemuRenderPointerMap));
-		mapGeneration = SemuRetroArchPointer.map_generation;
-		contextGeneration = SemuRetroArchPointer.context_generation;
-		touchIndex = SemuRetroArchPointer.touch_index;
-		wasCaptured = SemuRetroArchPointer.captured;
-		wasDown = SemuRetroArchPointer.down;
-		releaseRequired = SemuRetroArchPointer.release_required;
-		semuRetroArchDisplayUnlock(video_state_get_ptr());
+		btremuRetroArchDisplayLock(video_state_get_ptr());
+		mapPointer = BtrEmuRetroArchPointer.map_pointer;
+		memcpy(&map, &BtrEmuRetroArchPointer.map, sizeof(struct BtrEmuRenderPointerMap));
+		mapGeneration = BtrEmuRetroArchPointer.map_generation;
+		contextGeneration = BtrEmuRetroArchPointer.context_generation;
+		touchIndex = BtrEmuRetroArchPointer.touch_index;
+		wasCaptured = BtrEmuRetroArchPointer.captured;
+		wasDown = BtrEmuRetroArchPointer.down;
+		releaseRequired = BtrEmuRetroArchPointer.release_required;
+		btremuRetroArchDisplayUnlock(video_state_get_ptr());
 
-		struct SemuRenderPointerResult result;
-		memset(&result, 0, sizeof(struct SemuRenderPointerResult));
+		struct BtrEmuRenderPointerResult result;
+		memset(&result, 0, sizeof(struct BtrEmuRenderPointerResult));
 		bool mapped = false;
-		bool mapAvailable = allowed && mapPointer != null && touchIndex >= 0 && touchIndex < map.surface_count && SemuRetroArchGeneration.active(contextGeneration);
+		bool mapAvailable = allowed && mapPointer != null && touchIndex >= 0 && touchIndex < map.surface_count && BtrEmuRetroArchGeneration.active(contextGeneration);
 		if (mapAvailable && pressed && releaseRequired == 0) {
-			struct SemuRenderPointerQuery query;
-			memset(&query, 0, sizeof(struct SemuRenderPointerQuery));
-			query.abi = SEMU_RENDER_ABI_GL;
-			query.struct_size = sizeof(struct SemuRenderPointerQuery);
+			struct BtrEmuRenderPointerQuery query;
+			memset(&query, 0, sizeof(struct BtrEmuRenderPointerQuery));
+			query.abi = BTREMU_RENDER_ABI_GL;
+			query.struct_size = sizeof(struct BtrEmuRenderPointerQuery);
 			query.frame_id = map.frame_id;
 			query.viewport_width = map.framebuffer_width;
 			query.viewport_height = map.framebuffer_height;
-			query.origin = SEMU_RENDER_ORIGIN_TOP_LEFT;
+			query.origin = BTREMU_RENDER_ORIGIN_TOP_LEFT;
 			query.surface_index = touchIndex;
 			query.clamp = wasCaptured != 0 ? 1 : 0;
-			mapped = SemuRetroArchPointerBridge.screenPixel(screenX, query.viewport_width, &query.x) && SemuRetroArchPointerBridge.screenPixel(screenY, query.viewport_height, &query.y) && mapPointer(&map, &query, &result) == SEMU_RENDER_POINTER_MAPPED && result.surface_index == touchIndex && result.native_width == map.surfaces[touchIndex].native_width && result.native_height == map.surfaces[touchIndex].native_height;
+			mapped = BtrEmuRetroArchPointerBridge.screenPixel(screenX, query.viewport_width, &query.x) && BtrEmuRetroArchPointerBridge.screenPixel(screenY, query.viewport_height, &query.y) && mapPointer(&map, &query, &result) == BTREMU_RENDER_POINTER_MAPPED && result.surface_index == touchIndex && result.native_width == map.surfaces[touchIndex].native_width && result.native_height == map.surfaces[touchIndex].native_height;
 		}
 
 		int nextCaptured = wasCaptured;
@@ -306,86 +306,86 @@ class SemuRetroArchPointerBridge {
 		int16_t count = 0;
 		int16_t offscreen = 1;
 		if (pressed && nextCaptured != 0 && mapped) {
-			x = SemuRetroArchPointerBridge.libretroCoordinate(SemuRetroArchSurfaceModel.coreX(&SemuRetroArchSurfaces, &result));
-			y = SemuRetroArchPointerBridge.libretroCoordinate(SemuRetroArchSurfaceModel.coreY(&SemuRetroArchSurfaces, &result));
+			x = BtrEmuRetroArchPointerBridge.libretroCoordinate(BtrEmuRetroArchSurfaceModel.coreX(&BtrEmuRetroArchSurfaces, &result));
+			y = BtrEmuRetroArchPointerBridge.libretroCoordinate(BtrEmuRetroArchSurfaceModel.coreY(&BtrEmuRetroArchSurfaces, &result));
 			isPressed = 1;
 			count = 1;
 			offscreen = 0;
 		}
 		if (nextDown != 0 && wasDown == 0) {
-			SemuRetroArchPointerBridge.logPress(screenX, screenY, isPressed != 0, &result, x, y);
+			BtrEmuRetroArchPointerBridge.logPress(screenX, screenY, isPressed != 0, &result, x, y);
 		}
 
-		bool contextLocked = contextGeneration != 0ULL && SemuRetroArchGeneration.lockActive(contextGeneration);
-		semuRetroArchDisplayLock(video_state_get_ptr());
-		bool stable = contextLocked && SemuRetroArchPointer.map_generation == mapGeneration && SemuRetroArchPointer.map_pointer == mapPointer && SemuRetroArchPointer.context_generation == contextGeneration;
-		SemuRetroArchPointer.snapshot_generation = SemuRetroArchGeneration.next(SemuRetroArchPointer.snapshot_generation);
-		SemuRetroArchPointer.snapshot_valid = SemuRetroArchSurfaces.loaded != 0 && SemuRetroArchSurfaces.valid != 0 && SemuRetroArchSurfaces.touch_index >= 0 ? 1 : 0;
-		SemuRetroArchPointer.x = 0;
-		SemuRetroArchPointer.y = 0;
-		SemuRetroArchPointer.pressed = 0;
-		SemuRetroArchPointer.count = 0;
-		SemuRetroArchPointer.offscreen = 1;
-		SemuRetroArchPointer.hover_allowed = allowed ? 1 : 0;
-		SemuRetroArchPointer.hover_x = screenX;
-		SemuRetroArchPointer.hover_y = screenY;
-		SemuRetroArchPointer.hover_pressed = pressed ? 1 : 0;
+		bool contextLocked = contextGeneration != 0ULL && BtrEmuRetroArchGeneration.lockActive(contextGeneration);
+		btremuRetroArchDisplayLock(video_state_get_ptr());
+		bool stable = contextLocked && BtrEmuRetroArchPointer.map_generation == mapGeneration && BtrEmuRetroArchPointer.map_pointer == mapPointer && BtrEmuRetroArchPointer.context_generation == contextGeneration;
+		BtrEmuRetroArchPointer.snapshot_generation = BtrEmuRetroArchGeneration.next(BtrEmuRetroArchPointer.snapshot_generation);
+		BtrEmuRetroArchPointer.snapshot_valid = BtrEmuRetroArchSurfaces.loaded != 0 && BtrEmuRetroArchSurfaces.valid != 0 && BtrEmuRetroArchSurfaces.touch_index >= 0 ? 1 : 0;
+		BtrEmuRetroArchPointer.x = 0;
+		BtrEmuRetroArchPointer.y = 0;
+		BtrEmuRetroArchPointer.pressed = 0;
+		BtrEmuRetroArchPointer.count = 0;
+		BtrEmuRetroArchPointer.offscreen = 1;
+		BtrEmuRetroArchPointer.hover_allowed = allowed ? 1 : 0;
+		BtrEmuRetroArchPointer.hover_x = screenX;
+		BtrEmuRetroArchPointer.hover_y = screenY;
+		BtrEmuRetroArchPointer.hover_pressed = pressed ? 1 : 0;
 		if (stable) {
-			SemuRetroArchPointer.captured = nextCaptured;
-			SemuRetroArchPointer.down = nextDown;
-			SemuRetroArchPointer.release_required = nextReleaseRequired;
-			SemuRetroArchPointer.x = x;
-			SemuRetroArchPointer.y = y;
-			SemuRetroArchPointer.pressed = isPressed;
-			SemuRetroArchPointer.count = count;
-			SemuRetroArchPointer.offscreen = offscreen;
+			BtrEmuRetroArchPointer.captured = nextCaptured;
+			BtrEmuRetroArchPointer.down = nextDown;
+			BtrEmuRetroArchPointer.release_required = nextReleaseRequired;
+			BtrEmuRetroArchPointer.x = x;
+			BtrEmuRetroArchPointer.y = y;
+			BtrEmuRetroArchPointer.pressed = isPressed;
+			BtrEmuRetroArchPointer.count = count;
+			BtrEmuRetroArchPointer.offscreen = offscreen;
 		} else {
-			SemuRetroArchPointer.captured = 0;
-			SemuRetroArchPointer.down = 0;
+			BtrEmuRetroArchPointer.captured = 0;
+			BtrEmuRetroArchPointer.down = 0;
 		}
-		semuRetroArchDisplayUnlock(video_state_get_ptr());
-		if (contextLocked) { SemuRetroArchGeneration.unlockActive(); }
+		btremuRetroArchDisplayUnlock(video_state_get_ptr());
+		if (contextLocked) { BtrEmuRetroArchGeneration.unlockActive(); }
 	}
 
 	class bool snapshot(unsigned int id, int16_t* value) {
 		if (value == null) { return false; }
-		semuRetroArchDisplayLock(video_state_get_ptr());
-		bool available = SemuRetroArchPointer.snapshot_valid != 0;
+		btremuRetroArchDisplayLock(video_state_get_ptr());
+		bool available = BtrEmuRetroArchPointer.snapshot_valid != 0;
 		if (available) {
 			if (id == RETRO_DEVICE_ID_POINTER_X) {
-				*value = SemuRetroArchPointer.x;
+				*value = BtrEmuRetroArchPointer.x;
 			} else if (id == RETRO_DEVICE_ID_POINTER_Y) {
-				*value = SemuRetroArchPointer.y;
+				*value = BtrEmuRetroArchPointer.y;
 			} else if (id == RETRO_DEVICE_ID_POINTER_PRESSED) {
-				*value = SemuRetroArchPointer.pressed;
+				*value = BtrEmuRetroArchPointer.pressed;
 			} else if (id == RETRO_DEVICE_ID_POINTER_COUNT) {
-				*value = SemuRetroArchPointer.count;
+				*value = BtrEmuRetroArchPointer.count;
 			} else if (id == RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN) {
-				*value = SemuRetroArchPointer.offscreen;
+				*value = BtrEmuRetroArchPointer.offscreen;
 			} else {
 				available = false;
 			}
 		}
-		semuRetroArchDisplayUnlock(video_state_get_ptr());
+		btremuRetroArchDisplayUnlock(video_state_get_ptr());
 		return available;
 	}
 }
 
-uint64_t video_driver_semu_context_created() { return SemuRetroArchGeneration.create(); }
+uint64_t video_driver_btremu_context_created() { return BtrEmuRetroArchGeneration.create(); }
 
-void video_driver_semu_context_destroying(uint64_t contextGeneration) {
+void video_driver_btremu_context_destroying(uint64_t contextGeneration) {
 	if (contextGeneration == 0u) { return; }
-	SemuRetroArchGeneration.retire(contextGeneration);
-	semu_render_context_invalidate_gl(contextGeneration);
-	SemuRetroArchPointerBridge.clear(true);
+	BtrEmuRetroArchGeneration.retire(contextGeneration);
+	btremu_render_context_invalidate_gl(contextGeneration);
+	BtrEmuRetroArchPointerBridge.clear(true);
 }
 
-bool video_driver_semu_build_frame_gl(struct SemuRenderFrameGl* frame, uint64_t frameId, unsigned int framebuffer, unsigned int colorBuffer, int framebufferWidth, int framebufferHeight, int viewportX, int viewportY, int viewportWidth, int viewportHeight, unsigned int frameWidth, unsigned int frameHeight, bool libretroRunning, bool menuAlive, __fn_ptr<void*, const char*> getProc, uint64_t contextGeneration) { return SemuRetroArchFrameBridge.build(frame, frameId, framebuffer, colorBuffer, framebufferWidth, framebufferHeight, viewportX, viewportY, viewportWidth, viewportHeight, frameWidth, frameHeight, libretroRunning, menuAlive, getProc, contextGeneration); }
+bool video_driver_btremu_build_frame_gl(struct BtrEmuRenderFrameGl* frame, uint64_t frameId, unsigned int framebuffer, unsigned int colorBuffer, int framebufferWidth, int framebufferHeight, int viewportX, int viewportY, int viewportWidth, int viewportHeight, unsigned int frameWidth, unsigned int frameHeight, bool libretroRunning, bool menuAlive, __fn_ptr<void*, const char*> getProc, uint64_t contextGeneration) { return BtrEmuRetroArchFrameBridge.build(frame, frameId, framebuffer, colorBuffer, framebufferWidth, framebufferHeight, viewportX, viewportY, viewportWidth, viewportHeight, frameWidth, frameHeight, libretroRunning, menuAlive, getProc, contextGeneration); }
 
-void video_driver_semu_publish_pointer(struct SemuRenderFrameGl* frame, bool applied) { SemuRetroArchPointerBridge.publish(frame, applied); }
+void video_driver_btremu_publish_pointer(struct BtrEmuRenderFrameGl* frame, bool applied) { BtrEmuRetroArchPointerBridge.publish(frame, applied); }
 
-void video_driver_semu_pointer_clear(bool requireRelease) { SemuRetroArchPointerBridge.clear(requireRelease); }
+void video_driver_btremu_pointer_clear(bool requireRelease) { BtrEmuRetroArchPointerBridge.clear(requireRelease); }
 
-void video_driver_semu_pointer_sample(int16_t screenX, int16_t screenY, bool pressed, bool allowed) { SemuRetroArchPointerBridge.sample(screenX, screenY, pressed, allowed); }
+void video_driver_btremu_pointer_sample(int16_t screenX, int16_t screenY, bool pressed, bool allowed) { BtrEmuRetroArchPointerBridge.sample(screenX, screenY, pressed, allowed); }
 
-bool video_driver_semu_pointer_snapshot(unsigned int id, int16_t* value) { return SemuRetroArchPointerBridge.snapshot(id, value); }
+bool video_driver_btremu_pointer_snapshot(unsigned int id, int16_t* value) { return BtrEmuRetroArchPointerBridge.snapshot(id, value); }

@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 // OpenGL procedure loading and complete caller-state preservation. Every
-// symbol comes from the emulator-provided callback in SemuRenderFrameGl.
+// symbol comes from the emulator-provided callback in BtrEmuRenderFrameGl.
 
 #include <string.h>
 #include <time.h>
@@ -101,9 +101,9 @@ int RGL_UNIFORM_BUFFER_BINDING = 0x8A28;
 int RGL_UNIFORM_BUFFER_START = 0x8A29;
 int RGL_UNIFORM_BUFFER_SIZE = 0x8A2A;
 int RGL_COLOR_CLEAR_VALUE = 0x0C22;
-int SEMU_RENDER_TEXTURE_UNITS = 10;  // game, art, glass, menu, game2, glass2, background, raw, raw2, the room light
-int SEMU_RENDER_GUARDED_TEXTURE_UNITS = 16;  // librashader binds pass textures on units 0..15
-int SEMU_RENDER_GUARDED_UNIFORM_BUFFERS = 4;  // librashader and PCSX2 bind indexed UBOs 0..3
+int BTREMU_RENDER_TEXTURE_UNITS = 10;  // game, art, glass, menu, game2, glass2, background, raw, raw2, the room light
+int BTREMU_RENDER_GUARDED_TEXTURE_UNITS = 16;  // librashader binds pass textures on units 0..15
+int BTREMU_RENDER_GUARDED_UNIFORM_BUFFERS = 4;  // librashader and PCSX2 bind indexed UBOs 0..3
 
 struct RendererGlApi {
 	__fn_ptr<void, unsigned int, int*> get_integer;
@@ -174,11 +174,11 @@ struct RendererGlState {
 	int program;
 	int vertex_array;
 	int active_texture;
-	int guarded_units;  // units saved: the smaller of the context's and SEMU_RENDER_GUARDED_TEXTURE_UNITS
-	int textures[16];  // SEMU_RENDER_GUARDED_TEXTURE_UNITS
+	int guarded_units;  // units saved: the smaller of the context's and BTREMU_RENDER_GUARDED_TEXTURE_UNITS
+	int textures[16];  // BTREMU_RENDER_GUARDED_TEXTURE_UNITS
 	int samplers[16];
 	int uniform_buffer;  // the generic binding, which glBindBufferBase also moves
-	int uniform_buffers[4];  // SEMU_RENDER_GUARDED_UNIFORM_BUFFERS: buffer, start, size each
+	int uniform_buffers[4];  // BTREMU_RENDER_GUARDED_UNIFORM_BUFFERS: buffer, start, size each
 	int uniform_buffer_starts[4];
 	int uniform_buffer_sizes[4];
 	float clear_color[4];
@@ -243,23 +243,23 @@ class RendererGlCapabilities {
 		if (gl == null || gl->get_string == null) { return false; }
 		int openGl = RendererGlCapabilities.parseVersion(gl->get_string((unsigned int)RGL_VERSION));
 		int shadingLanguage = RendererGlCapabilities.parseVersion(gl->get_string((unsigned int)RGL_SHADING_LANGUAGE_VERSION));
-		if (getenv("SEMU_RENDER_DEBUG") != null) {
-			fprintf(stderr, "semu-renderer: GL %d GLSL %d version '%s' glsl '%s'\n", openGl, shadingLanguage, (char*)gl->get_string((unsigned int)RGL_VERSION), (char*)gl->get_string((unsigned int)RGL_SHADING_LANGUAGE_VERSION));
+		if (getenv("BTREMU_RENDER_DEBUG") != null) {
+			fprintf(stderr, "btremu-renderer: GL %d GLSL %d version '%s' glsl '%s'\n", openGl, shadingLanguage, (char*)gl->get_string((unsigned int)RGL_VERSION), (char*)gl->get_string((unsigned int)RGL_SHADING_LANGUAGE_VERSION));
 		}
 		return openGl >= 330 && shadingLanguage >= 330;
 	}
 }
 
 class RendererGlProcedures {
-	class void* resolve(struct SemuRenderFrameGl* frame, const char* name) { return frame == null || frame->get_proc == null ? null : frame->get_proc(name); }
+	class void* resolve(struct BtrEmuRenderFrameGl* frame, const char* name) { return frame == null || frame->get_proc == null ? null : frame->get_proc(name); }
 
-	class void bind(void* slot, struct SemuRenderFrameGl* frame, const char* name) {  // C11 forbids casting void* to a function pointer
+	class void bind(void* slot, struct BtrEmuRenderFrameGl* frame, const char* name) {  // C11 forbids casting void* to a function pointer
 		void* procedure = RendererGlProcedures.resolve(frame, name);
-		if (procedure == null && getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: get_proc(%s) is null\n", name); }
+		if (procedure == null && getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: get_proc(%s) is null\n", name); }
 		memcpy(slot, &procedure, sizeof(procedure));
 	}
 
-	class bool load(struct RendererGlApi* gl, struct SemuRenderFrameGl* frame) {
+	class bool load(struct RendererGlApi* gl, struct BtrEmuRenderFrameGl* frame) {
 		if (gl == null || frame == null || frame->get_proc == null) { return false; }
 		memset(gl, 0, sizeof(struct RendererGlApi));
 		RendererGlProcedures.bind(&gl->get_integer, frame, "glGetIntegerv");
@@ -331,13 +331,13 @@ class RendererGlProcedures {
 
 int RendererGlErrorsPerCall = -1;  // unknown until the first check
 
-double RendererPhaseWall[8];  // SEMU_RENDER_PHASES=1: each phase's wall and thread milliseconds this frame
+double RendererPhaseWall[8];  // BTREMU_RENDER_PHASES=1: each phase's wall and thread milliseconds this frame
 double RendererPhaseThread[8];
 double RendererPhaseLastWall = 0.0;
 double RendererPhaseLastThread = 0.0;
 int RendererPhasesOn = -1;
 
-class RendererPhases {  // where a slow frame went: printed only for frames over 8 ms, with SEMU_RENDER_PHASES=1
+class RendererPhases {  // where a slow frame went: printed only for frames over 8 ms, with BTREMU_RENDER_PHASES=1
 	class double clock(int kind) {
 		struct timespec now;
 		if (kind == 0) { clock_gettime(CLOCK_MONOTONIC, &now); }
@@ -346,7 +346,7 @@ class RendererPhases {  // where a slow frame went: printed only for frames over
 	}
 
 	class bool on() {
-		if (RendererPhasesOn < 0) { RendererPhasesOn = getenv("SEMU_RENDER_PHASES") != null ? 1 : 0; }
+		if (RendererPhasesOn < 0) { RendererPhasesOn = getenv("BTREMU_RENDER_PHASES") != null ? 1 : 0; }
 		return RendererPhasesOn != 0;
 	}
 
@@ -373,7 +373,7 @@ class RendererPhases {  // where a slow frame went: printed only for frames over
 		double total = 0.0;
 		for (int phase = 0; phase < 8; phase++) { total = total + RendererPhaseWall[phase]; }
 		if (total < 8.0) { return; }
-		fprintf(stderr, "semu-renderer: phases frame %llu wall/thread ms: apply %.1f/%.1f init %.1f/%.1f extract %.1f/%.1f chain %.1f/%.1f passes %.1f/%.1f fade %.1f/%.1f commit %.1f/%.1f other %.1f/%.1f\n", frameId, RendererPhaseWall[0], RendererPhaseThread[0], RendererPhaseWall[1], RendererPhaseThread[1], RendererPhaseWall[2], RendererPhaseThread[2], RendererPhaseWall[3], RendererPhaseThread[3], RendererPhaseWall[4], RendererPhaseThread[4], RendererPhaseWall[5], RendererPhaseThread[5], RendererPhaseWall[6], RendererPhaseThread[6], RendererPhaseWall[7], RendererPhaseThread[7]);
+		fprintf(stderr, "btremu-renderer: phases frame %llu wall/thread ms: apply %.1f/%.1f init %.1f/%.1f extract %.1f/%.1f chain %.1f/%.1f passes %.1f/%.1f fade %.1f/%.1f commit %.1f/%.1f other %.1f/%.1f\n", frameId, RendererPhaseWall[0], RendererPhaseThread[0], RendererPhaseWall[1], RendererPhaseThread[1], RendererPhaseWall[2], RendererPhaseThread[2], RendererPhaseWall[3], RendererPhaseThread[3], RendererPhaseWall[4], RendererPhaseThread[4], RendererPhaseWall[5], RendererPhaseThread[5], RendererPhaseWall[6], RendererPhaseThread[6], RendererPhaseWall[7], RendererPhaseThread[7]);
 	}
 }
 
@@ -385,9 +385,9 @@ class RendererGlErrors {
 
 	class bool none(struct RendererGlApi* gl) { return gl != null && gl->get_error != null && gl->get_error() == (unsigned int)RGL_NO_ERROR; }
 
-	class bool perCall() {  // SEMU_RENDER_GL_DEBUG: every step checked; otherwise once per frame, since each check syncs a threaded driver
+	class bool perCall() {  // BTREMU_RENDER_GL_DEBUG: every step checked; otherwise once per frame, since each check syncs a threaded driver
 		if (RendererGlErrorsPerCall < 0) {
-			char* wanted = getenv("SEMU_RENDER_GL_DEBUG");
+			char* wanted = getenv("BTREMU_RENDER_GL_DEBUG");
 			RendererGlErrorsPerCall = wanted != null && wanted[0] != 0 && wanted[0] != '0' ? 1 : 0;
 		}
 		return RendererGlErrorsPerCall == 1;
@@ -510,13 +510,13 @@ class RendererGlStateGuard {
 			units = RendererGlStateGuard.integer(gl, (unsigned int)RGL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
 			gl->max_texture_units = units;
 		}
-		if (units < SEMU_RENDER_TEXTURE_UNITS || units > 1024) { return false; }
+		if (units < BTREMU_RENDER_TEXTURE_UNITS || units > 1024) { return false; }
 		state->full_guard = fullGuard ? 1 : 0;
 		state->program = RendererGlStateGuard.integer(gl, (unsigned int)RGL_CURRENT_PROGRAM);
 		state->vertex_array = RendererGlStateGuard.integer(gl, (unsigned int)RGL_VERTEX_ARRAY_BINDING);
 		state->active_texture = RendererGlStateGuard.integer(gl, (unsigned int)RGL_ACTIVE_TEXTURE);
 		if (fullGuard) {
-			state->guarded_units = units < SEMU_RENDER_GUARDED_TEXTURE_UNITS ? units : SEMU_RENDER_GUARDED_TEXTURE_UNITS;
+			state->guarded_units = units < BTREMU_RENDER_GUARDED_TEXTURE_UNITS ? units : BTREMU_RENDER_GUARDED_TEXTURE_UNITS;
 			for (int unit = 0; unit < state->guarded_units; unit++) {
 				gl->active_texture((unsigned int)(RGL_TEXTURE0 + unit));
 				state->textures[unit] = RendererGlStateGuard.integer(gl, (unsigned int)RGL_TEXTURE_BINDING_2D);
@@ -524,7 +524,7 @@ class RendererGlStateGuard {
 			}
 			gl->active_texture((unsigned int)state->active_texture);
 			state->uniform_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_UNIFORM_BUFFER_BINDING);
-			for (int index = 0; index < SEMU_RENDER_GUARDED_UNIFORM_BUFFERS; index++) {
+			for (int index = 0; index < BTREMU_RENDER_GUARDED_UNIFORM_BUFFERS; index++) {
 				gl->get_integer_indexed((unsigned int)RGL_UNIFORM_BUFFER_BINDING, (unsigned int)index, &state->uniform_buffers[index]);
 				gl->get_integer_indexed((unsigned int)RGL_UNIFORM_BUFFER_START, (unsigned int)index, &state->uniform_buffer_starts[index]);
 				gl->get_integer_indexed((unsigned int)RGL_UNIFORM_BUFFER_SIZE, (unsigned int)index, &state->uniform_buffer_sizes[index]);
@@ -648,7 +648,7 @@ class RendererGlStateGuard {
 				gl->bind_sampler((unsigned int)unit, (unsigned int)state->samplers[unit]);
 			}
 			gl->active_texture((unsigned int)state->active_texture);
-			for (int index = 0; index < SEMU_RENDER_GUARDED_UNIFORM_BUFFERS; index++) {
+			for (int index = 0; index < BTREMU_RENDER_GUARDED_UNIFORM_BUFFERS; index++) {
 				unsigned int buffer = (unsigned int)state->uniform_buffers[index];
 				if (buffer != 0u && state->uniform_buffer_sizes[index] > 0) {
 					gl->bind_buffer_range((unsigned int)RGL_UNIFORM_BUFFER, (unsigned int)index, buffer, (long)state->uniform_buffer_starts[index], (long)state->uniform_buffer_sizes[index]);

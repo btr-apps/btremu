@@ -1,4 +1,4 @@
-// The post-UI phase's state without GL: the supervisor's journal applied to the Semu menu, the toasts
+// The post-UI phase's state without GL: the supervisor's journal applied to the BTREmu menu, the toasts
 // and the live bezel and shader requests, and when the phase needs GL at all. The renderer only
 // reflects what the supervisor executed; replaying the journal after a context reset never re-toasts.
 
@@ -11,28 +11,28 @@ import ./renderer_config.btrc;
 import ./renderer_variants.btrc;
 import ./action_abi.btrc;
 import ./renderer_players.btrc;
-int SEMU_RENDER_MENU_WIDTH = 384;
-int SEMU_RENDER_MENU_HEIGHT = 726;  // the texture: header, up to fourteen rows, slot line; RendererMenuRaster.height draws what a menu needs
-int SEMU_RENDER_MENU_ROWS = 14;  // the Wii menu: every value row (SCALE among them), CONTROLLER, PLAYERS and RESTART GAME
-int SEMU_RENDER_MAX_CAPTURE_FRAME = 900;
-int SEMU_RENDER_MAX_CAPTURE_ATTEMPTS = 8;
-int SEMU_RENDER_ACTION_POLL_INTERVAL = 2;
-int SEMU_RENDER_CAPTURE_NONE = 0;
-int SEMU_RENDER_CAPTURE_READBACK_FAILED = 1;
-int SEMU_RENDER_CAPTURE_BLANK = 2;
-int SEMU_RENDER_CAPTURE_WRITTEN = 3;
-int SEMU_RENDER_CAPTURE_WRITE_FAILED = 4;
-int SEMU_RENDER_POST_NOTHING = 0;  // what the post phase draws: nothing,
-int SEMU_RENDER_POST_MENU = 1;  // the open menu, a toast taking its header,
-int SEMU_RENDER_POST_TOAST = 2;  // or the toast alone at the top of the screen
+int BTREMU_RENDER_MENU_WIDTH = 384;
+int BTREMU_RENDER_MENU_HEIGHT = 726;  // the texture: header, up to fourteen rows, slot line; RendererMenuRaster.height draws what a menu needs
+int BTREMU_RENDER_MENU_ROWS = 14;  // the Wii menu: every value row (SCALE among them), CONTROLLER, PLAYERS and RESTART GAME
+int BTREMU_RENDER_MAX_CAPTURE_FRAME = 900;
+int BTREMU_RENDER_MAX_CAPTURE_ATTEMPTS = 8;
+int BTREMU_RENDER_ACTION_POLL_INTERVAL = 2;
+int BTREMU_RENDER_CAPTURE_NONE = 0;
+int BTREMU_RENDER_CAPTURE_READBACK_FAILED = 1;
+int BTREMU_RENDER_CAPTURE_BLANK = 2;
+int BTREMU_RENDER_CAPTURE_WRITTEN = 3;
+int BTREMU_RENDER_CAPTURE_WRITE_FAILED = 4;
+int BTREMU_RENDER_POST_NOTHING = 0;  // what the post phase draws: nothing,
+int BTREMU_RENDER_POST_MENU = 1;  // the open menu, a toast taking its header,
+int BTREMU_RENDER_POST_TOAST = 2;  // or the toast alone at the top of the screen
 
 struct RendererPostUiState {
 	int initialized;
 	int visible;
 	int selected;
 	int slot;
-	int slot_count;  // SEMU_MENU_SLOTS: under two, no slot to choose
-	int first_slot;  // SEMU_MENU_FIRST_SLOT: how the emulator numbers Semu's first slot
+	int slot_count;  // BTREMU_MENU_SLOTS: under two, no slot to choose
+	int first_slot;  // BTREMU_MENU_FIRST_SLOT: how the emulator numbers BTREmu's first slot
 	int screenshot_requested;
 	int capture_count;
 	int capture_target;
@@ -44,7 +44,7 @@ struct RendererPostUiState {
 	long journal_offset;
 	int item_count;
 	char labels[14 * 24];  // fourteen 24-byte labels
-	char actions[14 * 32];  // SEMU_MENU_ACTIONS: each row's action, so a value row (BEZEL, SHADER, FIT, ASPECT, SCALE) shows its value
+	char actions[14 * 32];  // BTREMU_MENU_ACTIONS: each row's action, so a value row (BEZEL, SHADER, FIT, ASPECT, SCALE) shows its value
 	int bezels_toggles;  // requests the renderer applies to its config after consuming the journal
 	int shaders_toggles;
 	int bezel_request;  // a select's index for the game phase to apply; -1 while none waits
@@ -60,12 +60,12 @@ struct RendererPostUiState {
 	int page;  // 1 while the players page replaces the menu's rows
 	int layout_shown;  // player 1's layout, the CONTROLLER row's value; -1 without layouts
 	int layout_count;
-	char layouts[8 * 24];  // SEMU_MENU_LAYOUTS: each layout's label
+	char layouts[8 * 24];  // BTREMU_MENU_LAYOUTS: each layout's label
 	char toast[48];
 	long long toast_until_ms;  // 0 with no toast
 	int toast_pending;  // a LOADING toast waits for its shader chain to build
 	int placement_noticed;  // a fresh Fit toast is up: FIT: INTEGER BEZEL (SAME) replaces it once the geometry shows nothing moved
-	char toasts[2048];  // SEMU_MENU_TOASTS, the input.json templates
+	char toasts[2048];  // BTREMU_MENU_TOASTS, the input.json templates
 	struct RendererVariantCatalog catalog;
 	unsigned long long last_sequence;
 	unsigned char* menu_pixels;
@@ -78,15 +78,15 @@ class RendererToast {
 
 	class long long durationMs() { return 1500LL; }
 
-	class bool fresh(struct SemuActionRecord* record, long long now) {  // older records are a replay: they set state, never a toast
+	class bool fresh(struct BtrEmuActionRecord* record, long long now) {  // older records are a replay: they set state, never a toast
 		long long age = now - record->monotonic_ms;
 		return age > -2000LL && age < 2000LL;
 	}
 
 	class void show(struct RendererPostUiState* state, char* actionId, char* slot, char* label, long long now) {  // the action's template filled in; none declared, no toast
 		char pattern[128];
-		if (!SemuToastText.find(state->toasts, actionId, pattern, (int)sizeof(pattern))) { return; }
-		SemuToastText.compose(state->toast, RendererToast.characters() + 1, pattern, slot, label);
+		if (!BtrEmuToastText.find(state->toasts, actionId, pattern, (int)sizeof(pattern))) { return; }
+		BtrEmuToastText.compose(state->toast, RendererToast.characters() + 1, pattern, slot, label);
 		state->toast_until_ms = state->toast[0] != 0 ? now + RendererToast.durationMs() : 0LL;
 		state->toast_pending = 0;
 	}
@@ -95,17 +95,17 @@ class RendererToast {
 
 	class int frameDirection(struct RendererPostUiState* state, long long now) { return state != null && now < state->rewind_until_ms ? -1 : 1; }
 
-	class int mode(struct RendererPostUiState* state, long long now) {  // SEMU_RENDER_POST_*: a closed menu still shows a live toast
-		if (state == null) { return SEMU_RENDER_POST_NOTHING; }
-		if (state->visible != 0) { return SEMU_RENDER_POST_MENU; }
-		return RendererToast.active(state, now) ? SEMU_RENDER_POST_TOAST : SEMU_RENDER_POST_NOTHING;
+	class int mode(struct RendererPostUiState* state, long long now) {  // BTREMU_RENDER_POST_*: a closed menu still shows a live toast
+		if (state == null) { return BTREMU_RENDER_POST_NOTHING; }
+		if (state->visible != 0) { return BTREMU_RENDER_POST_MENU; }
+		return RendererToast.active(state, now) ? BTREMU_RENDER_POST_TOAST : BTREMU_RENDER_POST_NOTHING;
 	}
 
 	class void shader(struct RendererPostUiState* state, int index, long long now) {  // LOADING while a new chain will compile, else the plain toast
 		char* label = RendererVariantFile.label(&state->catalog, false, index);
 		bool compiles = index != state->shader_shown && index != state->catalog.shader_none;
 		char pattern[128];
-		if (compiles && SemuToastText.find(state->toasts, "visual.shader.next:loading", pattern, (int)sizeof(pattern))) {
+		if (compiles && BtrEmuToastText.find(state->toasts, "visual.shader.next:loading", pattern, (int)sizeof(pattern))) {
 			RendererToast.show(state, "visual.shader.next:loading", "", label, now);
 			state->toast_pending = 1;
 			return;
@@ -125,11 +125,11 @@ class RendererToast {
 
 class RendererEvidencePolicy {
 	class int configuredFrame() {
-		char* configured = getenv("SEMU_RENDER_CAPTURE_FRAME");
+		char* configured = getenv("BTREMU_RENDER_CAPTURE_FRAME");
 		if (configured == null || configured[0] == 0) { return 0; }
 		char* end = null;
 		long target = strtol(configured, &end, 10);
-		return end != null && *end == 0 && target >= 1L && target <= (long)SEMU_RENDER_MAX_CAPTURE_FRAME ? (int)target : 0;
+		return end != null && *end == 0 && target >= 1L && target <= (long)BTREMU_RENDER_MAX_CAPTURE_FRAME ? (int)target : 0;
 	}
 
 	class void request(struct RendererPostUiState* state) {
@@ -137,24 +137,24 @@ class RendererEvidencePolicy {
 		state->screenshot_requested = 1;
 		state->capture_attempts = 0;
 		state->capture_exhausted = 0;
-		state->capture_outcome = SEMU_RENDER_CAPTURE_NONE;
+		state->capture_outcome = BTREMU_RENDER_CAPTURE_NONE;
 	}
 
-	class bool due(struct RendererPostUiState* state, struct SemuRenderFrameGl* frame) { return state != null && frame != null && RendererEvidenceContract.due(state->capture_target, state->capture_count, state->screenshot_requested, state->capture_exhausted, frame->frame_id); }
+	class bool due(struct RendererPostUiState* state, struct BtrEmuRenderFrameGl* frame) { return state != null && frame != null && RendererEvidenceContract.due(state->capture_target, state->capture_count, state->screenshot_requested, state->capture_exhausted, frame->frame_id); }
 
-	class bool needsGlAt(struct RendererPostUiState* state, struct SemuRenderFrameGl* frame, long long now) {  // the menu, a toast or a capture
+	class bool needsGlAt(struct RendererPostUiState* state, struct BtrEmuRenderFrameGl* frame, long long now) {  // the menu, a toast or a capture
 		return state != null && frame != null && (RendererToast.active(state, now) || RendererEvidenceContract.needsGl(state->visible, state->capture_target, state->capture_count, state->screenshot_requested, state->capture_exhausted, frame->frame_id));
 	}
 
-	class bool needsGl(struct RendererPostUiState* state, struct SemuRenderFrameGl* frame) { return RendererEvidencePolicy.needsGlAt(state, frame, RendererClock.milliseconds()); }
+	class bool needsGl(struct RendererPostUiState* state, struct BtrEmuRenderFrameGl* frame) { return RendererEvidencePolicy.needsGlAt(state, frame, RendererClock.milliseconds()); }
 
 	class char* outcomeName(int outcome) {
-		if (outcome == SEMU_RENDER_CAPTURE_READBACK_FAILED) {
+		if (outcome == BTREMU_RENDER_CAPTURE_READBACK_FAILED) {
 			return "readback_failed";
 		}
-		if (outcome == SEMU_RENDER_CAPTURE_BLANK) { return "blank"; }
-		if (outcome == SEMU_RENDER_CAPTURE_WRITTEN) { return "written"; }
-		if (outcome == SEMU_RENDER_CAPTURE_WRITE_FAILED) {
+		if (outcome == BTREMU_RENDER_CAPTURE_BLANK) { return "blank"; }
+		if (outcome == BTREMU_RENDER_CAPTURE_WRITTEN) { return "written"; }
+		if (outcome == BTREMU_RENDER_CAPTURE_WRITE_FAILED) {
 			return "write_failed";
 		}
 		return "none";
@@ -185,19 +185,19 @@ class RendererMenuModel {
 		return count;
 	}
 
-	class void loadItems(struct RendererPostUiState* state) {  // SEMU_MENU_ITEMS and SEMU_MENU_ACTIONS: the supervisor mirrors the order
-		char* value = getenv("SEMU_MENU_ITEMS");
-		state->item_count = RendererMenuModel.split(value == null ? "RESUME|QUIT GAME" : value, state->labels, 24, SEMU_RENDER_MENU_ROWS);
+	class void loadItems(struct RendererPostUiState* state) {  // BTREMU_MENU_ITEMS and BTREMU_MENU_ACTIONS: the supervisor mirrors the order
+		char* value = getenv("BTREMU_MENU_ITEMS");
+		state->item_count = RendererMenuModel.split(value == null ? "RESUME|QUIT GAME" : value, state->labels, 24, BTREMU_RENDER_MENU_ROWS);
 		memset(state->actions, 0, sizeof(state->actions));
-		RendererMenuModel.split(getenv("SEMU_MENU_ACTIONS"), state->actions, 32, SEMU_RENDER_MENU_ROWS);
-		char* toasts = getenv("SEMU_MENU_TOASTS");
+		RendererMenuModel.split(getenv("BTREMU_MENU_ACTIONS"), state->actions, 32, BTREMU_RENDER_MENU_ROWS);
+		char* toasts = getenv("BTREMU_MENU_TOASTS");
 		snprintf(state->toasts, sizeof(state->toasts), "%s", toasts == null ? "" : toasts);
-		state->layout_count = RendererMenuModel.split(getenv("SEMU_MENU_LAYOUTS"), state->layouts, 24, 8);
+		state->layout_count = RendererMenuModel.split(getenv("BTREMU_MENU_LAYOUTS"), state->layouts, 24, 8);
 	}
 
 	class void loadCatalog(struct RendererPostUiState* state) {  // this launch's variants file, or none: then selects change nothing
 		char path[8192];
-		bool found = RendererStatePaths.path(path, sizeof(path), RendererActionJournal.variantsFileName()) && RendererVariantFile.catalog(path, getenv("SEMU_RENDER_SYSTEM_ID"), getenv(RendererVariantKeys.tokenVariable()), &state->catalog);
+		bool found = RendererStatePaths.path(path, sizeof(path), RendererActionJournal.variantsFileName()) && RendererVariantFile.catalog(path, getenv("BTREMU_RENDER_SYSTEM_ID"), getenv(RendererVariantKeys.tokenVariable()), &state->catalog);
 		state->bezel_shown = found ? state->catalog.current_bezel : -1;
 		state->shader_shown = found ? state->catalog.current_shader : -1;
 		state->placement_shown = found ? state->catalog.current_placement : -1;
@@ -211,8 +211,8 @@ class RendererMenuModel {
 		state->visible = 0;
 		state->selected = 0;
 		state->slot = 0;
-		state->slot_count = SemuSlotLabel.configured("SEMU_MENU_SLOTS", 10, 99);
-		state->first_slot = SemuSlotLabel.configured("SEMU_MENU_FIRST_SLOT", 0, 99);
+		state->slot_count = BtrEmuSlotLabel.configured("BTREMU_MENU_SLOTS", 10, 99);
+		state->first_slot = BtrEmuSlotLabel.configured("BTREMU_MENU_FIRST_SLOT", 0, 99);
 		state->capture_target = RendererEvidencePolicy.configuredFrame();
 		state->next_action_frame = 0ULL;
 		state->journal_offset = 0;
@@ -226,23 +226,23 @@ class RendererMenuModel {
 		state->toast_until_ms = 0LL;
 		RendererMenuModel.loadItems(state);
 		state->page = 0;
-		char* layout = getenv("SEMU_MENU_LAYOUT");
+		char* layout = getenv("BTREMU_MENU_LAYOUT");
 		state->layout_shown = layout == null || layout[0] == 0 ? -1 : atoi(layout);
 		RendererMenuModel.loadCatalog(state);
 	}
 
 	class void observeSavestate(struct RendererPostUiState* state, int requestedSlot) {
-		int slot = requestedSlot >= 0 && requestedSlot < state->slot_count ? requestedSlot : state->slot;  // Semu's index; the emulator shows first_slot + index
+		int slot = requestedSlot >= 0 && requestedSlot < state->slot_count ? requestedSlot : state->slot;  // BTREmu's index; the emulator shows first_slot + index
 		state->slot = slot;
 	}
 
 	class void notice(struct RendererPostUiState* state, int action, char* suffix, char* label, long long now) {  // the action's NAME_toast, e.g. visual.placement.next:unavailable
 		char actionId[96];
-		snprintf(actionId, sizeof(actionId), "%s:%s", SemuActions.toastAction(action), suffix);
+		snprintf(actionId, sizeof(actionId), "%s:%s", BtrEmuActions.toastAction(action), suffix);
 		RendererToast.show(state, actionId, "", label, now);
 	}
 
-	class void select(struct RendererPostUiState* state, struct SemuActionRecord* record, long long now) {  // an absolute choice: replaying it twice asks for the same section
+	class void select(struct RendererPostUiState* state, struct BtrEmuActionRecord* record, long long now) {  // an absolute choice: replaying it twice asks for the same section
 		int action = record->action;
 		bool fresh = RendererToast.fresh(record, now);
 		if (record->slot < 0) {  // nothing to choose on this system: say so, change nothing
@@ -251,19 +251,19 @@ class RendererMenuModel {
 		}
 		if (state->catalog.loaded == 0 || record->slot >= RendererVariantFile.count(&state->catalog, action)) { return; }
 		char* label = RendererVariantFile.choiceLabel(&state->catalog, action, record->slot);
-		if (action == SemuActions.outputSelect() || action == SemuActions.scaleSelect()) {  // drawn from boot (or switched live): the row names the choice, the toast says when it waits for Restart Game
-			if (action == SemuActions.outputSelect()) { state->output_shown = record->slot; }
-			if (action == SemuActions.scaleSelect()) { state->scale_shown = record->slot; }
-			if (action == SemuActions.scaleSelect() && record->reserved == 0) { state->scale_live = RendererVariantFile.scaleFactor(&state->catalog, record->slot); }  // the emulator draws at it now: the game phase follows
+		if (action == BtrEmuActions.outputSelect() || action == BtrEmuActions.scaleSelect()) {  // drawn from boot (or switched live): the row names the choice, the toast says when it waits for Restart Game
+			if (action == BtrEmuActions.outputSelect()) { state->output_shown = record->slot; }
+			if (action == BtrEmuActions.scaleSelect()) { state->scale_shown = record->slot; }
+			if (action == BtrEmuActions.scaleSelect() && record->reserved == 0) { state->scale_live = RendererVariantFile.scaleFactor(&state->catalog, record->slot); }  // the emulator draws at it now: the game phase follows
 			if (fresh && record->reserved != 0) { RendererMenuModel.notice(state, action, "pending", label, now); }
-			if (fresh && record->reserved == 0) { RendererToast.show(state, SemuActions.toastAction(action), "", label, now); }
+			if (fresh && record->reserved == 0) { RendererToast.show(state, BtrEmuActions.toastAction(action), "", label, now); }
 			return;
 		}
-		if (action == SemuActions.bezelSelect()) {
+		if (action == BtrEmuActions.bezelSelect()) {
 			state->bezel_request = record->slot;
 			state->bezels_toggles = 0;  // a choice overrides the On/Off toggles before it
 			state->bezel_shown = record->slot;
-		} else if (action == SemuActions.shaderSelect()) {
+		} else if (action == BtrEmuActions.shaderSelect()) {
 			state->shader_request = record->slot;
 			state->shaders_toggles = 0;
 		} else {
@@ -272,19 +272,19 @@ class RendererMenuModel {
 			state->placement_noticed = fresh ? 1 : 0;
 		}
 		state->apply_countdown = 2;
-		if (fresh && action == SemuActions.shaderSelect()) { RendererToast.shader(state, record->slot, now); }
-		else if (fresh) { RendererToast.show(state, SemuActions.toastAction(action), "", label, now); }
-		if (action == SemuActions.shaderSelect()) { state->shader_shown = record->slot; }
+		if (fresh && action == BtrEmuActions.shaderSelect()) { RendererToast.shader(state, record->slot, now); }
+		else if (fresh) { RendererToast.show(state, BtrEmuActions.toastAction(action), "", label, now); }
+		if (action == BtrEmuActions.shaderSelect()) { state->shader_shown = record->slot; }
 	}
 
-	class void reset(struct RendererPostUiState* state, struct SemuActionRecord* record, long long now) {  // slot 0 asks for the confirming press, 1 is done (reserved 1: something waits for Restart Game)
+	class void reset(struct RendererPostUiState* state, struct BtrEmuActionRecord* record, long long now) {  // slot 0 asks for the confirming press, 1 is done (reserved 1: something waits for Restart Game)
 		if (!RendererToast.fresh(record, now)) { return; }
 		if (record->slot == 1 && record->reserved == 1) { RendererMenuModel.notice(state, record->action, "pending", "", now); }
 		else if (record->slot == 1) { RendererMenuModel.notice(state, record->action, "done", "", now); }
 		else { RendererMenuModel.notice(state, record->action, "confirm", "", now); }
 	}
 
-	class void restart(struct RendererPostUiState* state, struct SemuActionRecord* record, long long now) {  // 87: slot 1 restarting, 0 nothing to apply
+	class void restart(struct RendererPostUiState* state, struct BtrEmuActionRecord* record, long long now) {  // 87: slot 1 restarting, 0 nothing to apply
 		if (!RendererToast.fresh(record, now)) { return; }
 		if (record->slot == 1) { RendererMenuModel.notice(state, record->action, "done", "", now); }
 		else { RendererMenuModel.notice(state, record->action, "unchanged", "", now); }
@@ -302,7 +302,7 @@ class RendererMenuModel {
 
 	class void playersPage(struct RendererPostUiState* state) {  // the rows the supervisor wrote; the menu's stay when there are none
 		char rows[14 * 24];
-		int count = RendererPlayersPage.load(rows, 24, SEMU_RENDER_MENU_ROWS);
+		int count = RendererPlayersPage.load(rows, 24, BTREMU_RENDER_MENU_ROWS);
 		if (count < 1) { return; }
 		memcpy(state->labels, rows, sizeof(rows));
 		memset(state->actions, 0, sizeof(state->actions));
@@ -311,7 +311,7 @@ class RendererMenuModel {
 		if (state->selected >= count) { state->selected = 0; }
 	}
 
-	class void page(struct RendererPostUiState* state, struct SemuActionRecord* record, long long now) {  // 86: open, rows rewritten, back, or one player only
+	class void page(struct RendererPostUiState* state, struct BtrEmuActionRecord* record, long long now) {  // 86: open, rows rewritten, back, or one player only
 		bool fresh = RendererToast.fresh(record, now);
 		if (record->slot < 0) {
 			if (fresh) { RendererMenuModel.notice(state, record->action, "unavailable", "", now); }
@@ -327,7 +327,7 @@ class RendererMenuModel {
 		}
 	}
 
-	class void layout(struct RendererPostUiState* state, struct SemuActionRecord* record, long long now) {  // 83: a player's layout applied, or saved and waiting for Restart Game
+	class void layout(struct RendererPostUiState* state, struct BtrEmuActionRecord* record, long long now) {  // 83: a player's layout applied, or saved and waiting for Restart Game
 		bool fresh = RendererToast.fresh(record, now);
 		int player0 = RendererPlayersPage.player(record->reserved);
 		int kind = RendererPlayersPage.kind(record->reserved);
@@ -344,52 +344,52 @@ class RendererMenuModel {
 		else { RendererToast.show(state, "controller.layout.next", seat, label, now); }
 	}
 
-	class void apply(struct RendererPostUiState* state, struct SemuActionRecord* record, long long now) {  // the supervisor executes; the renderer only reflects
+	class void apply(struct RendererPostUiState* state, struct BtrEmuActionRecord* record, long long now) {  // the supervisor executes; the renderer only reflects
 		if (state == null || record == null) { return; }
 		int action = record->action;
 		int count = RendererMenuModel.itemCount(state);
-		if (action == SemuActions.menuToggle()) {
+		if (action == BtrEmuActions.menuToggle()) {
 			state->visible = state->visible == 0 ? 1 : 0;
 			if (state->visible != 0) { state->selected = 0; }
 			if (state->page != 0) { RendererMenuModel.mainPage(state); }  // the menu opens on its own rows next time
-		} else if (action == SemuActions.menuBack()) {
+		} else if (action == BtrEmuActions.menuBack()) {
 			state->visible = 0;
 			if (state->page != 0) { RendererMenuModel.mainPage(state); }
-		} else if (action == SemuActions.menuUp() && state->visible != 0) {
+		} else if (action == BtrEmuActions.menuUp() && state->visible != 0) {
 			state->selected = (state->selected + count - 1) % count;
-		} else if (action == SemuActions.menuDown() && state->visible != 0) {
+		} else if (action == BtrEmuActions.menuDown() && state->visible != 0) {
 			state->selected = (state->selected + 1) % count;
-		} else if (action == SemuActions.stateSave() || action == SemuActions.stateLoad() || action == SemuActions.stateNext() || action == SemuActions.statePrev()) {  // each record carries the slot now selected
-			bool written = action == SemuActions.stateSave() && record->reserved == SemuActions.stateWritten();
+		} else if (action == BtrEmuActions.stateSave() || action == BtrEmuActions.stateLoad() || action == BtrEmuActions.stateNext() || action == BtrEmuActions.statePrev()) {  // each record carries the slot now selected
+			bool written = action == BtrEmuActions.stateSave() && record->reserved == BtrEmuActions.stateWritten();
 			if (!written) { RendererMenuModel.observeSavestate(state, record->slot); }
 			char slotText[16];
-			SemuSlotLabel.text(slotText, (int)sizeof(slotText), state->first_slot, state->slot_count, written ? record->slot : state->slot);
+			BtrEmuSlotLabel.text(slotText, (int)sizeof(slotText), state->first_slot, state->slot_count, written ? record->slot : state->slot);
 			if (RendererToast.fresh(record, now)) {
 				if (written) { RendererToast.show(state, "state.save:written", slotText, "", now); }
-				else if (record->reserved == SemuActions.stateRequested() && action == SemuActions.stateSave()) { RendererToast.show(state, "state.save:requested", slotText, "", now); }
-				else if (record->reserved == SemuActions.stateRequested() && action == SemuActions.stateLoad()) { RendererToast.show(state, "state.load:requested", slotText, "", now); }
-				else { RendererToast.show(state, SemuActions.id(action), slotText, "", now); }
+				else if (record->reserved == BtrEmuActions.stateRequested() && action == BtrEmuActions.stateSave()) { RendererToast.show(state, "state.save:requested", slotText, "", now); }
+				else if (record->reserved == BtrEmuActions.stateRequested() && action == BtrEmuActions.stateLoad()) { RendererToast.show(state, "state.load:requested", slotText, "", now); }
+				else { RendererToast.show(state, BtrEmuActions.id(action), slotText, "", now); }
 			}
-		} else if (action == SemuActions.screenshot()) {
+		} else if (action == BtrEmuActions.screenshot()) {
 			RendererEvidencePolicy.request(state);
-			if (RendererToast.fresh(record, now)) { RendererToast.show(state, SemuActions.id(action), "", "", now); }
-		} else if (action == SemuActions.bezelsToggle()) {
+			if (RendererToast.fresh(record, now)) { RendererToast.show(state, BtrEmuActions.id(action), "", "", now); }
+		} else if (action == BtrEmuActions.bezelsToggle()) {
 			state->bezels_toggles++;
-		} else if (action == SemuActions.shadersToggle()) {
+		} else if (action == BtrEmuActions.shadersToggle()) {
 			state->shaders_toggles++;
-		} else if (action == SemuActions.bezelSelect() || action == SemuActions.shaderSelect() || action == SemuActions.placementSelect() || action == SemuActions.outputSelect() || action == SemuActions.scaleSelect()) {
+		} else if (action == BtrEmuActions.bezelSelect() || action == BtrEmuActions.shaderSelect() || action == BtrEmuActions.placementSelect() || action == BtrEmuActions.outputSelect() || action == BtrEmuActions.scaleSelect()) {
 			RendererMenuModel.select(state, record, now);
-		} else if (action == SemuActions.resetNotice()) {
+		} else if (action == BtrEmuActions.resetNotice()) {
 			RendererMenuModel.reset(state, record, now);
-		} else if (action == SemuActions.layoutSelect()) {
+		} else if (action == BtrEmuActions.layoutSelect()) {
 			RendererMenuModel.layout(state, record, now);
-		} else if (action == SemuActions.playerAssign()) {
+		} else if (action == BtrEmuActions.playerAssign()) {
 			if (state->page != 0) { RendererMenuModel.playersPage(state); }  // the rows name the new pad
-		} else if (action == SemuActions.menuPage()) {
+		} else if (action == BtrEmuActions.menuPage()) {
 			RendererMenuModel.page(state, record, now);
-		} else if (action == SemuActions.restartNotice()) {
+		} else if (action == BtrEmuActions.restartNotice()) {
 			RendererMenuModel.restart(state, record, now);
-		} else if (action == SemuActions.speedRewind()) {
+		} else if (action == BtrEmuActions.speedRewind()) {
 			if (RendererToast.fresh(record, now)) { state->rewind_until_ms = now + 250LL; }
 		}
 	}
@@ -413,7 +413,7 @@ class RendererVariantRequests {  // when the game phase applies a select, and wh
 	}
 }
 
-struct SemuShmRecordRing RendererActionRing;  // the supervisor's ring, once mapped: the frame path's only reader of actions
+struct BtrEmuShmRecordRing RendererActionRing;  // the supervisor's ring, once mapped: the frame path's only reader of actions
 long long RendererActionRingProbeMs = -1000000LL;  // when the renderer last looked for the ring
 long long RendererActionFileScanMs = 0LL;  // when the ring is mapped, the journal file is read once a second for outside injectors
 
@@ -426,13 +426,13 @@ class RendererActionConsumer {
 		if (RendererActionRing.base == null && now - RendererActionRingProbeMs >= 250LL) {  // four looks a second until the supervisor has made it
 			RendererActionRingProbeMs = now;
 			char ringPath[8192];
-			if (RendererStatePaths.path(ringPath, sizeof(ringPath), RendererActionJournal.ringFileName())) { semu_shm_record_ring_open(&RendererActionRing, ringPath, (unsigned int)sizeof(struct SemuActionRecord)); }
+			if (RendererStatePaths.path(ringPath, sizeof(ringPath), RendererActionJournal.ringFileName())) { btremu_shm_record_ring_open(&RendererActionRing, ringPath, (unsigned int)sizeof(struct BtrEmuActionRecord)); }
 		}
 		int consumed = 0;
 		if (RendererActionRing.base != null) {
-			struct SemuActionRecord record;
+			struct BtrEmuActionRecord record;
 			unsigned long long epoch = RendererActionRing.epoch;
-			while (semu_shm_record_ring_read(&RendererActionRing, &record) != 0) {
+			while (btremu_shm_record_ring_read(&RendererActionRing, &record) != 0) {
 				if (RendererActionRing.epoch != epoch) {  // a new session reset the ring: its sequences start over
 					epoch = RendererActionRing.epoch;
 					state->last_sequence = 0ULL;
@@ -445,8 +445,8 @@ class RendererActionConsumer {
 		return consumed + RendererActionConsumer.file(state, now);
 	}
 
-	class int apply(struct RendererPostUiState* state, struct SemuActionRecord* record, long long now) {
-		bool valid = record->abi == (unsigned int)RendererActionJournal.abi() && record->size == (unsigned int)sizeof(struct SemuActionRecord) && record->sequence > state->last_sequence && SemuActions.rendererOwned(record->action);
+	class int apply(struct RendererPostUiState* state, struct BtrEmuActionRecord* record, long long now) {
+		bool valid = record->abi == (unsigned int)RendererActionJournal.abi() && record->size == (unsigned int)sizeof(struct BtrEmuActionRecord) && record->sequence > state->last_sequence && BtrEmuActions.rendererOwned(record->action);
 		if (!valid) { return 0; }
 		state->last_sequence = record->sequence;
 		RendererMenuModel.apply(state, record, now);
@@ -472,14 +472,14 @@ class RendererActionConsumer {
 		}
 
 		int consumed = 0;
-		struct SemuActionRecord record;
+		struct BtrEmuActionRecord record;
 		long recordOffset = ftell(file);
-		size_t count = fread(&record, sizeof(struct SemuActionRecord), 1, file);
+		size_t count = fread(&record, sizeof(struct BtrEmuActionRecord), 1, file);
 		while (count == (size_t)1) {
 			state->journal_offset = ftell(file);
 			consumed = consumed + RendererActionConsumer.apply(state, &record, now);
 			recordOffset = ftell(file);
-			count = fread(&record, sizeof(struct SemuActionRecord), 1, file);
+			count = fread(&record, sizeof(struct BtrEmuActionRecord), 1, file);
 		}
 		if (!feof(file) && recordOffset >= 0L) {
 			state->journal_offset = recordOffset;

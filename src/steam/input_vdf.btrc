@@ -18,12 +18,12 @@ class SteamInputVdf {  // one template's controller_mappings, walked from declar
 	}
 
 	class void switches(Vector<string> lines, SteamInputDocument document, SteamInputController controller, Vector<SteamInputPreset> presets, SteamInputPreset preset, string identifier) {
-		JSONValue plain = SemuJson.get(controller.layout, "switches");  // input -> the xinput button it passes through
+		JSONValue plain = BtrEmuJson.get(controller.layout, "switches");  // input -> the xinput button it passes through
 		Vector<string> plainInputs = [];
 		if (plain != null && plain.isObject()) { plainInputs = plain.keys(); }
 		SteamInputGroups.head(lines, identifier, "switches", "");
 		for input in plainInputs {
-			string pass = SteamInputBindings.activator("Full_Press", SteamInputBindings.xinput(SemuJson.textAt(plain, input)));
+			string pass = SteamInputBindings.activator("Full_Press", SteamInputBindings.xinput(BtrEmuJson.textAt(plain, input)));
 			string action = document.hotkeyAction(SteamInputButtons.switchButton(input));
 			if (preset.hotkeys && !action.isEmpty()) { lines.push(SteamInputBindings.input(input, "Full_Press", SteamInputBindings.action(document, action))); continue; }
 			if (preset.index > 0 && preset.heldBy(input)) { lines.push(SteamInputBindings.input(input, "release", SteamInputBindings.backToGamepad())); continue; }
@@ -59,25 +59,25 @@ class SteamInputVdf {  // one template's controller_mappings, walked from declar
 		if (kind == "hotkey_left_stick") { lines.push(SteamInputGroups.single(identifier, "joystick_move", SteamInputBindings.action(document, document.hotkeyAction("L3")), "")); }
 		if (kind == "hotkey_right_stick") { lines.push(SteamInputGroups.single(identifier, "joystick_move", SteamInputBindings.action(document, document.hotkeyAction("R3")), "")); }
 		if (kind == "switches") { SteamInputVdf.switches(lines, document, controller, presets, preset, identifier); }
-		if (kind == "quick_radial") { SteamInputGroups.radial(lines, document, presets, identifier, document.slots("quick_slots"), document.center("quick_center"), SemuJson.textAt(template, "quick_radial_name")); }
-		if (kind == "menu_radial") { SteamInputGroups.radial(lines, document, presets, identifier, document.slots("menu_slots"), document.center("menu_center"), SemuJson.textAt(template, "menu_radial_name")); }
-		if (kind == "settings_radial") { SteamInputGroups.radial(lines, document, presets, identifier, document.slots("settings_slots"), document.center("settings_center"), SemuJson.textAt(template, "settings_radial_name")); }
+		if (kind == "quick_radial") { SteamInputGroups.radial(lines, document, presets, identifier, document.slots("quick_slots"), document.center("quick_center"), BtrEmuJson.textAt(template, "quick_radial_name")); }
+		if (kind == "menu_radial") { SteamInputGroups.radial(lines, document, presets, identifier, document.slots("menu_slots"), document.center("menu_center"), BtrEmuJson.textAt(template, "menu_radial_name")); }
+		if (kind == "settings_radial") { SteamInputGroups.radial(lines, document, presets, identifier, document.slots("settings_slots"), document.center("settings_center"), BtrEmuJson.textAt(template, "settings_radial_name")); }
 		if (kind == "layer_radial") {
 			JSONValue layer = document.layers().at(preset.layer);
-			SteamInputGroups.radial(lines, document, presets, identifier, SemuJson.strings(layer.get("slots")), SemuJson.textAt(layer, "center"), SemuJson.textAt(layer, "name"));
+			SteamInputGroups.radial(lines, document, presets, identifier, BtrEmuJson.strings(layer.get("slots")), BtrEmuJson.textAt(layer, "center"), BtrEmuJson.textAt(layer, "name"));
 		}
 	}
 
 	class string render(SteamInputDocument document, JSONValue? template) {
-		SteamInputController controller = SteamInputController(document, SemuJson.textAt(template, "controller"));
+		SteamInputController controller = SteamInputController(document, BtrEmuJson.textAt(template, "controller"));
 		Vector<string> lines = [];
 		lines.push("\"controller_mappings\"");
 		lines.push("{");
 		lines.push("\t\"version\"\t\t\"3\"");
 		lines.push("\t\"revision\"\t\t\"1\"");
-		lines.push("\t\"title\"\t\t\"" + SemuJson.textAt(template, "title") + "\"");
-		lines.push("\t\"description\"\t\t\"Semu gamepad, radial actions, and Start+Select quit.\"");
-		lines.push("\t\"creator\"\t\t\"Semu\"");
+		lines.push("\t\"title\"\t\t\"" + BtrEmuJson.textAt(template, "title") + "\"");
+		lines.push("\t\"description\"\t\t\"BTREmu gamepad, radial actions, and Start+Select quit.\"");
+		lines.push("\t\"creator\"\t\t\"BTREmu\"");
 		lines.push("\t\"controller_type\"\t\t\"" + controller.type() + "\"");
 		if (!controller.declared()) { return lines.join("\n") + "\n}\n"; }  // the rules refuse it before anything is written
 		Vector<SteamInputPreset> presets = SteamInputPresets.ordered(document, controller);

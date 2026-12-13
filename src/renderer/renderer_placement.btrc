@@ -15,7 +15,7 @@ import ./renderer_abi.btrc;
 import ./renderer_config.btrc;
 
 class RendererPlacement {
-	class void canvas(struct SemuRenderFrameGl* frame, struct RendererVariantConfig* variant, int placement, float aspect, int areaWidth, int areaHeight, int sourceWidth, int sourceHeight, struct RendererCanvasRect* canvas) {  // SOURCE: the layered canvas, else the art plate
+	class void canvas(struct BtrEmuRenderFrameGl* frame, struct RendererVariantConfig* variant, int placement, float aspect, int areaWidth, int areaHeight, int sourceWidth, int sourceHeight, struct RendererCanvasRect* canvas) {  // SOURCE: the layered canvas, else the art plate
 		RendererCompositionContract.contain(areaWidth, areaHeight, sourceWidth, sourceHeight, canvas);
 		bool layered = variant->layer_count > 0 && variant->canvas_width > 0;
 		if (layered && variant->canvas_cover != 0) { RendererPlacement.coverKeepingTubes(frame, variant, areaWidth, areaHeight, canvas); }
@@ -28,7 +28,7 @@ class RendererPlacement {
 		return false;
 	}
 
-	class void place(struct SemuRenderFrameGl* frame, struct RendererVariantConfig* variant, int placement, float aspect, int areaWidth, int areaHeight, struct RendererCanvasRect* canvas) {  // the picture at the Fit state's size, the canvas round it
+	class void place(struct BtrEmuRenderFrameGl* frame, struct RendererVariantConfig* variant, int placement, float aspect, int areaWidth, int areaHeight, struct RendererCanvasRect* canvas) {  // the picture at the Fit state's size, the canvas round it
 		struct RendererScreenConfig* screen = &variant->screens[0];
 		struct RendererNormalizedHole area = screen->image;  // the calibrated picture rectangle, else the opening less its inset, as placeInTube fits the game
 		if (area.set == 0) {
@@ -126,7 +126,7 @@ class RendererPlacement {
 		return shift >= 0.0f ? (float)(int)(shift + 0.5f) : -(float)(int)(0.5f - shift);
 	}
 
-	class void coverKeepingTubes(struct SemuRenderFrameGl* frame, struct RendererVariantConfig* variant, int areaWidth, int areaHeight, struct RendererCanvasRect* canvas) {  // scale the canvas to fill the area; keep contain if a tube would leave it
+	class void coverKeepingTubes(struct BtrEmuRenderFrameGl* frame, struct RendererVariantConfig* variant, int areaWidth, int areaHeight, struct RendererCanvasRect* canvas) {  // scale the canvas to fill the area; keep contain if a tube would leave it
 		if (canvas->width <= 0.0f || canvas->height <= 0.0f) { return; }
 		float horizontal = (float)areaWidth / canvas->width;
 		float vertical = (float)areaHeight / canvas->height;

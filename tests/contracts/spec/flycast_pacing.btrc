@@ -2,7 +2,7 @@
 // emulation by its audio and, with vsync, by its swap: the emulator thread waits for the render thread, which swaps
 // every refresh / 60 times the game's own swap interval, truncated (core/wsi/sdl.cpp:86-96, 137-153). Game Mode runs
 // the Deck OLED's screen at 90 Hz, where a scene the game draws at 30 frames a second asked for 3 refreshes and took
-// 4 under gamescope: 22.5 frames per second, the game at 75% (measured off-screen at 90 Hz). Semu's patch swaps at
+// 4 under gamescope: 22.5 frames per second, the game at 75% (measured off-screen at 90 Hz). BTREmu's patch swaps at
 // the next refresh wherever the refresh is not a whole multiple of 60 Hz and keeps Flycast's own interval at 60 and
 // 120 Hz, where its frames come evenly. The Deck harnesses run their private gamescope at the refresh Game Mode's
 // display runs, so a case sees what the owner sees, and the Deck cases measure Sonic Adventure there.
@@ -24,13 +24,13 @@ class FlycastPacingSpecChecks {
 
 class FlycastPacingSpecContract {
 	class void patch(Contract contract, string project) {
-		string flake = FlycastPacingSpecChecks.read(project, "config/emulators/flycast/flake.nix");
-		string patch = FlycastPacingSpecChecks.read(project, "config/emulators/flycast/semu-swap-interval.patch");
-		contract.expect(EmulatorOsdSpecChecks.patched(flake, "semu-swap-interval.patch"), "Flycast is built with the swap-interval patch");
-		contract.contains(patch, "+++ b/core/wsi/sdl.cpp", "the patch changes Flycast's SDL OpenGL context, the one Semu's swap hook composes in");
+		string flake = FlycastPacingSpecChecks.read(project, "resources/emulators/flycast/flake.nix");
+		string patch = FlycastPacingSpecChecks.read(project, "resources/emulators/flycast/btremu-swap-interval.patch");
+		contract.expect(EmulatorOsdSpecChecks.patched(flake, "btremu-swap-interval.patch"), "Flycast is built with the swap-interval patch");
+		contract.contains(patch, "+++ b/core/wsi/sdl.cpp", "the patch changes Flycast's SDL OpenGL context, the one BTREmu's swap hook composes in");
 		string rule = "+\tfloat multiple = settings.display.refreshRate / 60.f;\n+\tint whole = (int)std::lround(multiple);\n+\tif (whole < 1)\n+\t\treturn gameInterval;\n" + "+\tif (std::fabs(multiple - (float)whole) > 0.05f)\n+\t\treturn 1;\n+\treturn whole * gameInterval;\n";
 		contract.contains(patch, rule, "a refresh that is not a whole multiple of 60 Hz (90 on the Deck OLED) swaps at the next refresh; 60 and 120 Hz keep the whole multiple times the game's interval");
-		contract.expect(FlycastPacingSpecChecks.before(patch, "-\t\t\tswapInterval = settings.display.refreshRate / 60.f;", "+\t\tswapInterval = semuSwapInterval(1);") && FlycastPacingSpecChecks.before(patch, "-\t\t\tswapInterval = settings.display.refreshRate / 60.f * gameSwapInterval;", "+\t\tswapInterval = semuSwapInterval(gameSwapInterval);"), "both places Flycast sets the interval use the rule: the context's first swap and every change of the game's interval");
+		contract.expect(FlycastPacingSpecChecks.before(patch, "-\t\t\tswapInterval = settings.display.refreshRate / 60.f;", "+\t\tswapInterval = btremuSwapInterval(1);") && FlycastPacingSpecChecks.before(patch, "-\t\t\tswapInterval = settings.display.refreshRate / 60.f * gameSwapInterval;", "+\t\tswapInterval = btremuSwapInterval(gameSwapInterval);"), "both places Flycast sets the interval use the rule: the context's first swap and every change of the game's interval");
 		contract.lacks(patch, "+\t\t\tswapInterval = settings.display.refreshRate / 60.f * gameSwapInterval;", "and no added line keeps the truncated product");
 	}
 
@@ -45,8 +45,8 @@ class FlycastPacingSpecContract {
 		string probe = "$(DISPLAY=:0 xrandr --current 2>/dev/null | awk '/\\*/ { for (field = 2; field <= NF; field++) if ($field ~ /\\*/) { sub(/[*+]+$/, \"\", $field); printf \"%d\", $field + 0.5; exit } }')";
 		string check = FlycastPacingSpecChecks.read(project, "tests/deck/input-check.sh");
 		string matrix = FlycastPacingSpecChecks.read(project, "tests/deck/system-matrix.sh");
-		contract.contains(check, "refresh=\"${SEMU_CHECK_REFRESH:-" + probe + "}\"", "input-check.sh reads the refresh Game Mode's display runs, SEMU_CHECK_REFRESH overriding it");
-		contract.contains(matrix, "refresh=\"${SEMU_MATRIX_REFRESH:-" + probe + "}\"", "system-matrix.sh reads it too, SEMU_MATRIX_REFRESH overriding it");
+		contract.contains(check, "refresh=\"${BTREMU_CHECK_REFRESH:-" + probe + "}\"", "input-check.sh reads the refresh Game Mode's display runs, BTREMU_CHECK_REFRESH overriding it");
+		contract.contains(matrix, "refresh=\"${BTREMU_MATRIX_REFRESH:-" + probe + "}\"", "system-matrix.sh reads it too, BTREMU_MATRIX_REFRESH overriding it");
 		contract.expect(check.contains("case \"$refresh\" in '') refresh=60 ;;") && matrix.contains("case \"$refresh\" in '') refresh=60 ;;"), "both fall back to 60 Hz when it cannot be read");
 		contract.contains(check, "-w \"$width\" -h \"$height\" -r \"$refresh\" --xwayland-count 2", "input-check.sh's private gamescope runs at that refresh");
 		contract.contains(matrix, "gamescope --backend headless -W 1280 -H 800 -w 1280 -h 800 -r \"$refresh\" --", "system-matrix.sh's too");
@@ -64,7 +64,7 @@ class FlycastPacingSpecContract {
 		contract.contains(checks, "the movie read 22.5 per second at 90 Hz, four refreshes a frame", "D3 names what the owner saw");
 		string docked = FlycastPacingSpecChecks.read(project, "tests/deck/m16-docked.cases");
 		contract.contains(docked, "\n# K5. Item 8 docked", "m16-docked.cases measures the Dreamcast at a 60 Hz TV");
-		contract.contains(docked, "SEMU_CHECK_REFRESH=60 SEMU_CHECK_SIZE=1920x1080 input-check.sh", "and is run at the TV's refresh");
+		contract.contains(docked, "BTREMU_CHECK_REFRESH=60 BTREMU_CHECK_SIZE=1920x1080 input-check.sh", "and is run at the TV's refresh");
 	}
 
 	class void plan(Contract contract, string project) {

@@ -11,10 +11,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # What the owner's machines already passed for this exact commit (`ci-local`, ci/local.json): a status
+  # What the owner's machines already passed for this exact commit (`btrci`, .github/ci/local.json): a status
   # `local/<platform>/<job>` posted by the repository's owner stands in for the same job here.
   local:
-    uses: schiffy91/ci-local/.github/workflows/local-passes.yml@46bebec22a3affc1be02f115640488afdbbcf31a
+    uses: btr-apps/btrci/.github/workflows/local-passes.yml@46bebec22a3affc1be02f115640488afdbbcf31a
     permissions:
       statuses: read
 
@@ -27,7 +27,7 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@v16
         with:
           extra-conf: |
-            extra-substituters = ${{ vars.SEMU_CACHE_URL }}
-            extra-trusted-public-keys = ${{ vars.SEMU_CACHE_PUBLIC_KEY }}
+            extra-substituters = ${{ vars.BTREMU_CACHE_URL }}
+            extra-trusted-public-keys = ${{ vars.BTREMU_CACHE_PUBLIC_KEY }}
       - name: run every check
-        run: ci/checks.sh
+        run: .github/ci/checks.sh

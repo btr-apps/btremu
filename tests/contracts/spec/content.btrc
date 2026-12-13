@@ -13,23 +13,23 @@ class ContentSpecEvery {  // the real config, every target, every extension
 			Fixture fixture = Fixture(target);
 			int extensions = 0;
 			for systemId in fixture.plan.systems {
-				SemuSystem system = fixture.systemOf(systemId);
+				BtrEmuSystem system = fixture.systemOf(systemId);
 				for extension in system.extensions {
 					extensions++;
 					Vector<string> openers = [];
 					for binding in system.bindingsFor(fixture.plan.platform) {
-						SemuEmulator emulator = fixture.emulatorOf(binding.emulator);
-						if (SemuContent.opens(emulator, emulator.platform(fixture.plan.platform), binding.core, extension)) { openers.push(SemuContent.label(binding)); }
+						BtrEmuEmulator emulator = fixture.emulatorOf(binding.emulator);
+						if (BtrEmuContent.opens(emulator, emulator.platform(fixture.plan.platform), binding.core, extension)) { openers.push(BtrEmuContent.label(binding)); }
 					}
 					contract.expect(!openers.isEmpty(), f"{target} {systemId} {extension} is opened by a bound emulator");
 				}
 			}
 			contract.expect(extensions > 80, f"{target} offers its systems' extensions: {extensions}");
 			for emulatorId in fixture.plan.emulators {
-				contract.expect(SemuJson.get(fixture.emulatorOf(emulatorId).definition, "content").isObject(), f"{target} {emulatorId} declares what it opens");
+				contract.expect(BtrEmuJson.get(fixture.emulatorOf(emulatorId).definition, "content").isObject(), f"{target} {emulatorId} declares what it opens");
 			}
-			SemuDiagnostics diagnostics = SemuDiagnostics();
-			contract.expect(SemuChecker.check(fixture.model, fixture.plan, diagnostics), target + " checker passes with every content declaration: " + diagnostics.render());
+			BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+			contract.expect(BtrEmuChecker.check(fixture.model, fixture.plan, diagnostics), target + " checker passes with every content declaration: " + diagnostics.render());
 		}
 	}
 }
@@ -65,30 +65,30 @@ class ContentSpecPins {  // the formats that showed the gap, by name
 		ContentSpecPins.expectExtensions(contract, fixture, "gb", [".gb", ".dmg", ".zip"], [".bin", ".gbs"]);
 		ContentSpecPins.expectExtensions(contract, fixture, "nds", [".nds", ".bin", ".zip"], [".app"]);
 		ContentSpecPins.expectExtensions(contract, fixture, "n64", [".z64", ".n64", ".zip"], [".ndd", ".d64"]);
-		string systems = SemuEsDeDocuments.systems(fixture.model, fixture.plan, fixture.diagnostics);
+		string systems = BtrEmuEsDeDocuments.systems(fixture.model, fixture.plan, fixture.diagnostics);
 		contract.contains(ContentSpecPins.entry(systems, "dreamcast"), ".m3u .M3U", "es_systems.xml offers Dreamcast playlists in both cases");
 		contract.lacks(ContentSpecPins.entry(systems, "dreamcast"), ".iso", "es_systems.xml offers no Dreamcast .iso");
 		for systemId in ["wii", "switch"] {
 			contract.lacks(ContentSpecPins.entry(systems, systemId), ".zip", "es_systems.xml offers no " + systemId + " .zip");
 			contract.lacks(ContentSpecPins.entry(systems, systemId), ".7z", "es_systems.xml offers no " + systemId + " .7z");
 		}
-		SemuEmulator ryujinx = fixture.emulatorOf("ryujinx");
-		contract.expect(!SemuContent.opened(ryujinx, "").contains(".zip") && SemuContent.opened(ryujinx, "").contains(".nsp"), "Ryujinx 1.3.3 opens .nsp and no archive");
-		SemuEmulator dolphin = fixture.emulatorOf("dolphin");
+		BtrEmuEmulator ryujinx = fixture.emulatorOf("ryujinx");
+		contract.expect(!BtrEmuContent.opened(ryujinx, "").contains(".zip") && BtrEmuContent.opened(ryujinx, "").contains(".nsp"), "Ryujinx 1.3.3 opens .nsp and no archive");
+		BtrEmuEmulator dolphin = fixture.emulatorOf("dolphin");
 		JSONValue platform = dolphin.platform("linux");
-		contract.expect(SemuContent.opens(dolphin, platform, "", ".nkit.iso") && SemuContent.opens(dolphin, platform, "", ".NKIT.ISO") && !SemuContent.opens(dolphin, platform, "", ".zip"), "a declared .iso opens .nkit.iso in any case (loaders read the last suffix), and Dolphin opens no .zip");
-		SemuEmulator pcsx2 = fixture.emulatorOf("pcsx2");
-		contract.expect(SemuContent.opens(pcsx2, pcsx2.platform("linux"), "", ".m3u") && !SemuContent.opened(pcsx2, "").contains(".m3u"), "PCSX2 opens no .m3u itself; its first_entry declaration lets Semu open one for it");
-		SemuEmulator retroarch = fixture.emulatorOf("retroarch");
-		contract.expect(SemuContent.opened(retroarch, "gambatte").contains(".zip") && SemuContent.opened(retroarch, "flycast").contains(".zip"), "RetroArch unpacks archives for Gambatte; the Flycast core takes them whole");
-		contract.expect(ContentSpecPins.count(SemuContent.opened(retroarch, "flycast"), ".7z") == 1, "a core that blocks extraction gets no unpacked archives on top of its own");
+		contract.expect(BtrEmuContent.opens(dolphin, platform, "", ".nkit.iso") && BtrEmuContent.opens(dolphin, platform, "", ".NKIT.ISO") && !BtrEmuContent.opens(dolphin, platform, "", ".zip"), "a declared .iso opens .nkit.iso in any case (loaders read the last suffix), and Dolphin opens no .zip");
+		BtrEmuEmulator pcsx2 = fixture.emulatorOf("pcsx2");
+		contract.expect(BtrEmuContent.opens(pcsx2, pcsx2.platform("linux"), "", ".m3u") && !BtrEmuContent.opened(pcsx2, "").contains(".m3u"), "PCSX2 opens no .m3u itself; its first_entry declaration lets BTREmu open one for it");
+		BtrEmuEmulator retroarch = fixture.emulatorOf("retroarch");
+		contract.expect(BtrEmuContent.opened(retroarch, "gambatte").contains(".zip") && BtrEmuContent.opened(retroarch, "flycast").contains(".zip"), "RetroArch unpacks archives for Gambatte; the Flycast core takes them whole");
+		contract.expect(ContentSpecPins.count(BtrEmuContent.opened(retroarch, "flycast"), ".7z") == 1, "a core that blocks extraction gets no unpacked archives on top of its own");
 	}
 }
 
 class ContentSpecMutations {  // each rule fails the checker when its declaration is broken in memory
 	class string diagnose(Fixture fixture) {
-		SemuDiagnostics diagnostics = SemuDiagnostics();
-		return SemuChecker.check(fixture.model, fixture.plan, diagnostics) ? "" : diagnostics.render();
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+		return BtrEmuChecker.check(fixture.model, fixture.plan, diagnostics) ? "" : diagnostics.render();
 	}
 
 	class void run(Contract contract) {
@@ -99,23 +99,23 @@ class ContentSpecMutations {  // each rule fails the checker when its declaratio
 		archive.systemOf("switch").extensions.push(".7z");
 		contract.contains(ContentSpecMutations.diagnose(archive), "switch/system.json: rom.extensions: .7z: no emulator bound", "a switch .7z, which Ryujinx cannot open, fails the checker");
 		Fixture lost = Fixture("macos");
-		SemuJson.get(lost.emulatorOf("dolphin").definition, "content").set("extensions", JSONValue.parse("[\".iso\",\".m3u\",\".wad\"]"));
+		BtrEmuJson.get(lost.emulatorOf("dolphin").definition, "content").set("extensions", JSONValue.parse("[\".iso\",\".m3u\",\".wad\"]"));
 		string rvz = ContentSpecMutations.diagnose(lost);
 		contract.expect(rvz.contains("gc/system.json: rom.extensions: .rvz") && rvz.contains("wii/system.json: rom.extensions: .rvz"), "an emulator that stops declaring .rvz fails every system it serves: " + rvz);
 		Fixture unpacked = Fixture("macos");
-		SemuJson.get(unpacked.emulatorOf("retroarch").definition, "content").set("archives", JSONValue.parse("[]"));
+		BtrEmuJson.get(unpacked.emulatorOf("retroarch").definition, "content").set("archives", JSONValue.parse("[]"));
 		contract.contains(ContentSpecMutations.diagnose(unpacked), "gb/system.json: rom.extensions: .zip: no emulator bound on macos", "without RetroArch's archive support gb offers an unopened .zip");
 		Fixture blocked = Fixture("linux-desktop");
-		SemuContent.core(blocked.emulatorOf("retroarch"), "gambatte").set("block_extract", JSONValue.makeBool(true));
+		BtrEmuContent.core(blocked.emulatorOf("retroarch"), "gambatte").set("block_extract", JSONValue.makeBool(true));
 		contract.contains(ContentSpecMutations.diagnose(blocked), "gbc/system.json: rom.extensions: .7z", "a core that blocks extraction and lists no archive opens none");
 		Fixture missing = Fixture("linux-desktop");
 		missing.emulatorOf("cemu").definition.set("content", JSONValue.makeNull());
 		contract.contains(ContentSpecMutations.diagnose(missing), "cemu/emulator.json: content: must declare what the emulator opens", "an emulator without a content declaration fails the checker");
 		Fixture undeclared = Fixture("linux-desktop");
-		SemuJson.get(undeclared.emulatorOf("retroarch").definition, "content.cores").set("mesen", JSONValue.makeNull());
+		BtrEmuJson.get(undeclared.emulatorOf("retroarch").definition, "content.cores").set("mesen", JSONValue.makeNull());
 		contract.contains(ContentSpecMutations.diagnose(undeclared), "retroarch must declare content.cores.mesen.extensions", "a bound core without a declaration fails the checker");
 		Fixture uppercase = Fixture("linux-desktop");
-		SemuJson.get(uppercase.emulatorOf("ppsspp").definition, "content").set("extensions", JSONValue.parse("[\".ISO\",\"cso\"]"));
+		BtrEmuJson.get(uppercase.emulatorOf("ppsspp").definition, "content").set("extensions", JSONValue.parse("[\".ISO\",\"cso\"]"));
 		contract.contains(ContentSpecMutations.diagnose(uppercase), "ppsspp/emulator.json: content.extensions: must be an array of lowercase extensions starting with a dot", "an extension without its dot, or in capitals, fails the checker");
 	}
 }

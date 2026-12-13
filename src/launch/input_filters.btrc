@@ -1,12 +1,12 @@
-// Which input fires: the pad's face-button layout, the echo of Semu's own typing, and one
+// Which input fires: the pad's face-button layout, the echo of BTREmu's own typing, and one
 // execution per action however many sources deliver the same chord.
 
 #include <stdio.h>
 #include <string.h>
-#include "semu_evdev.h"
+#include "btremu_evdev.h"
 import ./input_state.btrc;
 
-class SemuFaceLayout {  // xpad-ordered pads report their top face button as BTN_WEST
+class BtrEmuFaceLayout {  // xpad-ordered pads report their top face button as BTN_WEST
 	class int nibble(char digit) {  // one lower- or upper-case hex digit; -1 otherwise
 		if (digit >= '0' && digit <= '9') { return digit - '0'; }
 		if (digit >= 'a' && digit <= 'f') { return digit - 'a' + 10; }
@@ -18,7 +18,7 @@ class SemuFaceLayout {  // xpad-ordered pads report their top face button as BTN
 		if (text.length != 4) { return -1; }
 		int value = 0;
 		for (int index = 0; index < 4; index++) {
-			int nibble = SemuFaceLayout.nibble(text.charAt(index));
+			int nibble = BtrEmuFaceLayout.nibble(text.charAt(index));
 			if (nibble < 0) { return -1; }
 			value = value * 16 + nibble;
 		}
@@ -27,14 +27,14 @@ class SemuFaceLayout {  // xpad-ordered pads report their top face button as BTN
 
 	class bool matches(string identity, int vendor, int product) {  // "28de:11ff" exactly, or "045e:*" for every product
 		if (identity.length < 6 || identity.charAt(4) != ':') { return false; }
-		if (SemuFaceLayout.hex(identity.substring(0, 4)) != vendor) { return false; }
+		if (BtrEmuFaceLayout.hex(identity.substring(0, 4)) != vendor) { return false; }
 		string model = identity.substring(5, identity.length - 5);
-		return model == "*" || SemuFaceLayout.hex(model) == product;
+		return model == "*" || BtrEmuFaceLayout.hex(model) == product;
 	}
 
 	class bool swapped(int vendor, int product, Vector<string> identities) {
 		for identity in identities {
-			if (SemuFaceLayout.matches(identity, vendor, product)) { return true; }
+			if (BtrEmuFaceLayout.matches(identity, vendor, product)) { return true; }
 		}
 		return false;
 	}
@@ -48,12 +48,12 @@ class SemuFaceLayout {  // xpad-ordered pads report their top face button as BTN
 	}
 }
 
-class SemuSdlIgnore {  // SDL_GAMECONTROLLER_IGNORE_DEVICES(_EXCEPT): Steam names the pads it virtualises, which the game sees only as Steam's copy
+class BtrEmuSdlIgnore {  // SDL_GAMECONTROLLER_IGNORE_DEVICES(_EXCEPT): Steam names the pads it virtualises, which the game sees only as Steam's copy
 	class int number(string text, int start, int* end) {  // the hex digits after "0x" at START; -1 without any
 		int value = 0;
 		int index = start + 2;
-		while (index < text.length && SemuFaceLayout.nibble(text.charAt(index)) >= 0) {
-			value = (value % 4096) * 16 + SemuFaceLayout.nibble(text.charAt(index));  // the low sixteen bits, as SDL casts to Uint16
+		while (index < text.length && BtrEmuFaceLayout.nibble(text.charAt(index)) >= 0) {
+			value = (value % 4096) * 16 + BtrEmuFaceLayout.nibble(text.charAt(index));  // the low sixteen bits, as SDL casts to Uint16
 			index++;
 		}
 		*end = index;
@@ -65,10 +65,10 @@ class SemuSdlIgnore {  // SDL_GAMECONTROLLER_IGNORE_DEVICES(_EXCEPT): Steam name
 		int position = Strings.find(text, "0x", 0);
 		while (position >= 0) {
 			int end = position;
-			int vendor = SemuSdlIgnore.number(text, position, &end);
+			int vendor = BtrEmuSdlIgnore.number(text, position, &end);
 			int next = Strings.find(text, "0x", end);
 			if (next < 0) { break; }
-			int product = SemuSdlIgnore.number(text, next, &end);
+			int product = BtrEmuSdlIgnore.number(text, next, &end);
 			if (vendor >= 0 && product >= 0) { result.push(vendor * 65536 + product); }
 			position = Strings.find(text, "0x", end);
 		}
@@ -77,64 +77,64 @@ class SemuSdlIgnore {  // SDL_GAMECONTROLLER_IGNORE_DEVICES(_EXCEPT): Steam name
 
 	class bool ignored(int vendor, int product, string ignore, string except) {  // as SDL decides: an allow list wins over the ignore list
 		int identity = vendor * 65536 + product;
-		Vector<int> allowed = SemuSdlIgnore.identities(except);
+		Vector<int> allowed = BtrEmuSdlIgnore.identities(except);
 		if (!allowed.isEmpty()) { return !allowed.contains(identity); }
-		return SemuSdlIgnore.identities(ignore).contains(identity);
+		return BtrEmuSdlIgnore.identities(ignore).contains(identity);
 	}
 }
 
-class SemuKeyEcho {  // Semu's own uinput typing comes back through Xwayland as X keys
+class BtrEmuKeyEcho {  // BTREmu's own uinput typing comes back through Xwayland as X keys
 	class void expect(Vector<int> codes, long long deadline) {  // each typed code is swallowed once until the deadline
 		for code in codes {
-			int slot = SemuSupervisorRuntime.echo_count;
-			for (int index = 0; index < SemuSupervisorRuntime.echo_count; index++) {
-				if (SemuSupervisorRuntime.echo_codes[index] == code) { slot = index; }
+			int slot = BtrEmuSupervisorRuntime.echo_count;
+			for (int index = 0; index < BtrEmuSupervisorRuntime.echo_count; index++) {
+				if (BtrEmuSupervisorRuntime.echo_codes[index] == code) { slot = index; }
 			}
-			if (slot >= SEMU_ECHO_CODES) { continue; }
-			SemuSupervisorRuntime.echo_codes[slot] = code;
-			SemuSupervisorRuntime.echo_deadlines[slot] = deadline;
-			if (slot == SemuSupervisorRuntime.echo_count) { SemuSupervisorRuntime.echo_count++; }
+			if (slot >= BTREMU_ECHO_CODES) { continue; }
+			BtrEmuSupervisorRuntime.echo_codes[slot] = code;
+			BtrEmuSupervisorRuntime.echo_deadlines[slot] = deadline;
+			if (slot == BtrEmuSupervisorRuntime.echo_count) { BtrEmuSupervisorRuntime.echo_count++; }
 		}
 	}
 
 	class bool consume(int code, long long now) {  // true when this press is the echo of our typing
-		for (int index = 0; index < SemuSupervisorRuntime.echo_count; index++) {
-			if (SemuSupervisorRuntime.echo_codes[index] != code) { continue; }
-			bool current = now <= SemuSupervisorRuntime.echo_deadlines[index];
-			int last = SemuSupervisorRuntime.echo_count - 1;
-			SemuSupervisorRuntime.echo_codes[index] = SemuSupervisorRuntime.echo_codes[last];
-			SemuSupervisorRuntime.echo_deadlines[index] = SemuSupervisorRuntime.echo_deadlines[last];
-			SemuSupervisorRuntime.echo_count = last;
+		for (int index = 0; index < BtrEmuSupervisorRuntime.echo_count; index++) {
+			if (BtrEmuSupervisorRuntime.echo_codes[index] != code) { continue; }
+			bool current = now <= BtrEmuSupervisorRuntime.echo_deadlines[index];
+			int last = BtrEmuSupervisorRuntime.echo_count - 1;
+			BtrEmuSupervisorRuntime.echo_codes[index] = BtrEmuSupervisorRuntime.echo_codes[last];
+			BtrEmuSupervisorRuntime.echo_deadlines[index] = BtrEmuSupervisorRuntime.echo_deadlines[last];
+			BtrEmuSupervisorRuntime.echo_count = last;
 			return current;
 		}
 		return false;
 	}
 }
 
-class SemuActionDedupe {  // one chord seen by evdev and X, or by two pads, at once executes once
+class BtrEmuActionDedupe {  // one chord seen by evdev and X, or by two pads, at once executes once
 	class int find(string action) {
-		for (int index = 0; index < SemuSupervisorRuntime.dedupe_count; index++) {
-			if (strcmp(SemuSupervisorRuntime.dedupe_actions + index * SEMU_DEDUPE_ACTION_BYTES, action) == 0) { return index; }
+		for (int index = 0; index < BtrEmuSupervisorRuntime.dedupe_count; index++) {
+			if (strcmp(BtrEmuSupervisorRuntime.dedupe_actions + index * BTREMU_DEDUPE_ACTION_BYTES, action) == 0) { return index; }
 		}
 		return -1;
 	}
 
 	class bool accept(string action, int identity, long long now) {  // false for the same action from another input within the window
-		int index = SemuActionDedupe.find(action);
-		if (index >= 0 && SemuSupervisorRuntime.dedupe_sources[index] != identity && now - SemuSupervisorRuntime.dedupe_ms[index] < (long long)SEMU_DEDUPE_WINDOW_MS) { return false; }
+		int index = BtrEmuActionDedupe.find(action);
+		if (index >= 0 && BtrEmuSupervisorRuntime.dedupe_sources[index] != identity && now - BtrEmuSupervisorRuntime.dedupe_ms[index] < (long long)BTREMU_DEDUPE_WINDOW_MS) { return false; }
 		if (index < 0) {
-			if (SemuSupervisorRuntime.dedupe_count >= SEMU_DEDUPE_ACTIONS || action.length >= SEMU_DEDUPE_ACTION_BYTES) { return true; }
-			index = SemuSupervisorRuntime.dedupe_count;
-			SemuSupervisorRuntime.dedupe_count++;
-			snprintf(SemuSupervisorRuntime.dedupe_actions + index * SEMU_DEDUPE_ACTION_BYTES, (size_t)SEMU_DEDUPE_ACTION_BYTES, "%s", action);
+			if (BtrEmuSupervisorRuntime.dedupe_count >= BTREMU_DEDUPE_ACTIONS || action.length >= BTREMU_DEDUPE_ACTION_BYTES) { return true; }
+			index = BtrEmuSupervisorRuntime.dedupe_count;
+			BtrEmuSupervisorRuntime.dedupe_count++;
+			snprintf(BtrEmuSupervisorRuntime.dedupe_actions + index * BTREMU_DEDUPE_ACTION_BYTES, (size_t)BTREMU_DEDUPE_ACTION_BYTES, "%s", action);
 		}
-		SemuSupervisorRuntime.dedupe_sources[index] = identity;
-		SemuSupervisorRuntime.dedupe_ms[index] = now;
+		BtrEmuSupervisorRuntime.dedupe_sources[index] = identity;
+		BtrEmuSupervisorRuntime.dedupe_ms[index] = now;
 		return true;
 	}
 }
 
-class SemuSlotCounter {  // Semu's save slot wraps both ways like the emulator's
+class BtrEmuSlotCounter {  // BTREmu's save slot wraps both ways like the emulator's
 	class int step(int slot, int count, int delta) {  // one slot fixed or none: nothing to move
 		if (count < 2) { return 0; }
 		return ((slot + delta) % count + count) % count;

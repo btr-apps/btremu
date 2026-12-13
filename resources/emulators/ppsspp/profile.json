@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "compiler": {
+    "bindings": {
+      "emulator_name": {
+        "source": "emulator.name"
+      }
+    },
+    "line_groups": {
+      "keymap_hotkeys": {
+        "rows": "hotkeys.keymap",
+        "format": "${setting} = ${chord}",
+        "chord_encoding": {
+          "mode": "joined",
+          "modifiers": {
+            "Ctrl": "113",
+            "Alt": "57",
+            "Shift": "59",
+            "Meta": "117"
+          },
+          "keys": {
+            "A": "29",
+            "J": "38",
+            "K": "39",
+            "M": "41",
+            "O": "43",
+            "P": "44",
+            "Q": "45",
+            "S": "47",
+            "X": "52",
+            "Enter": "66",
+            "Backspace": "67",
+            "-": "69",
+            "+": "157",
+            "Tab": "61",
+            "Space": "62",
+            "Up": "19",
+            "Down": "20",
+            "Esc": "111"
+          },
+          "require_modifier_map": true,
+          "require_key_map": true,
+          "modifier_format": "1-${value}",
+          "key_format": "1-${value}",
+          "separator": ":"
+        }
+      }
+    }
+  },
+  "controller": {
+    "ownership": "btremu_generated",
+    "consumer": "PPSSPP SDL GameController port zero",
+    "device_id": 10,
+    "device": "PPSSPP DEVICE_ID_PAD_0",
+    "source": "SDL GameController pad zero",
+    "quit_chord": [
+      "select",
+      "start"
+    ],
+    "quit_owner": "steamdeck process-group watcher",
+    "quit_semantics": "immediate"
+  },
+  "storage": {
+    "memstick_root": "${state_root}/config/ppsspp",
+    "settings": "${state_root}/config/ppsspp/PSP/SYSTEM",
+    "game_saves": "${state_root}/config/ppsspp/PSP/SAVEDATA",
+    "save_states": "${state_root}/config/ppsspp/PSP/PPSSPP_STATE",
+    "screenshots": "${state_root}/config/ppsspp/PSP/SCREENSHOT",
+    "external_content_read_only": true
+  },
+  "hotkeys": {
+    "keymap": [
+      {
+        "setting": "Pause (no menu)",
+        "action": "ui.pause"
+      },
+      {
+        "setting": "Screenshot",
+        "action": "ui.screenshot"
+      },
+      {
+        "setting": "Toggle Fullscreen",
+        "action": "ui.fullscreen"
+      },
+      {
+        "setting": "Previous Slot",
+        "action": "state.prev"
+      },
+      {
+        "setting": "Next Slot",
+        "action": "state.next"
+      },
+      {
+        "setting": "Load State",
+        "action": "state.load",
+        "slot": "selected"
+      },
+      {
+        "setting": "Save State",
+        "action": "state.save",
+        "slot": "selected"
+      },
+      {
+        "setting": "Fast-forward",
+        "action": "speed.fast"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "${emulator_name}/config/PSP/SYSTEM/ppsspp.ini",
+      "lines": [
+        "[General]",
+        "FirstRun = False",
+        "Enable Logging = False",
+        "AutoRun = True",
+        "CheckForNewVersion = False",
+        "DiscordRichPresence = False",
+        "StateSlot = 0",
+        "SaveStateSlotCount = 5",
+        "NotificationPos = -1",
+        "",
+        "[Graphics]",
+        "GraphicsBackend = OPENGL",
+        "DisabledGraphicsBackends = VULKAN,DIRECT3D11,DIRECT3D9",
+        "FullScreen = True",
+        "EnableCardboardVR = False",
+        "SoftwareRenderer = False",
+        "SkipBufferEffects = False",
+        "InternalResolution = ${render_scale}",
+        "InternalScreenRotation = 1",
+        "DisplayOffsetX = 0.5",
+        "DisplayOffsetY = 0.5",
+        "DisplayScale = 1",
+        "DisplayIntegerScale = False",
+        "DisplayAspectRatio = 1",
+        "DisplayStretch = False",
+        "DisplayCropTo16x9 = False",
+        "IgnoreScreenInsets = True",
+        "VSync = True",
+        "ReplaceTextures = ${mods.textures}",
+        "SaveNewTextures = False",
+        "",
+        "[Control]",
+        "ShowTouchControls = False",
+        "ShowTouchPause = False",
+        "",
+        "[VR]",
+        "VREnable = False",
+        "VREnableStereo = False",
+        "VRForce = False",
+        "",
+        "[PostShaderList]",
+        "",
+        "[PostShaderSetting]"
+      ]
+    },
+    {
+      "path": "${emulator_name}/config/PSP/SYSTEM/controls.ini",
+      "lines": [
+        "[ControlMapping]",
+        "Up = 10-19",
+        "Down = 10-20",
+        "Left = 10-21",
+        "Right = 10-22",
+        "Circle = 10-190",
+        "Cross = 10-189",
+        "Square = 10-191",
+        "Triangle = 10-188",
+        "Start = 10-197",
+        "Select = 10-196",
+        "L = 10-193",
+        "R = 10-192",
+        "An.Up = 10-4003",
+        "An.Down = 10-4002",
+        "An.Left = 10-4001",
+        "An.Right = 10-4000",
+        "@lines:keymap_hotkeys"
+      ]
+    }
+  ],
+  "doc": {
+    "controller": "The numeric mappings are PPSSPP 1.19.3's SDL GameController translation: Steam/Xbox A/B/X/Y become button codes 189/190/191/188, shoulders 193/192, View/Menu 196/197, and the left stick uses axis key codes 4000-4003.",
+    "quit": "Select and Start remain independent PSP inputs. BTREmu's supervisor quits the process group on Start+Select and on Ctrl+Q (actions.external), so PPSSPP's Exit App is not bound.",
+    "actions": "Pause without UI, screenshot, fullscreen, previous/next state slot, explicit load/save, and fast-forward are compiled from the shared BTREmu keymap into PPSSPP MultiInputMapping chords. PPSSPP's own Pause (its menu) is not bound: ui.menu is BTREmu's alone, or Ctrl+M would open both menus.",
+    "rendering": "OpenGL, horizontal output, non-VR presentation, no stretch/crop/integer scaling, and an empty post-shader chain keep the managed presentation contract deterministic while PPSSPP's live rectangle still adapts to framebuffer size and aspect.",
+    "storage": "Both generated INI files are deployed into the isolated XDG memstick. PPSSPP creates SAVEDATA, PPSSPP_STATE, screenshots, cache, and other writable content below that same BTREmu-owned root.",
+    "save_states": "ppsspp.ini pins StateSlot = 0 and SaveStateSlotCount = 5 (Core/Config.cpp:268,274, the defaults), so each launch starts on the slot BTREmu's counter starts on; Next/Previous Slot wrap over those five (Core/SaveState.cpp:353-359) and PPSSPP shows slot + 1 (SaveState.cpp:822).",
+    "notifications": "NotificationPos = -1 is PPSSPP's Notification screen position None (UI/GameSettingsScreen.cpp:1246-1248 at v1.20.4): every message whose place is that setting (Game controller connected, the save-state and screenshot messages, warnings) is placed nowhere and never drawn (UI/OnScreenDisplay.cpp:151, 183 and 291). The fixed places stay: PPSSPP's progress bars, its centred errors and its fast-forward icon (lines 166-169). The default, top centre, drew Game controller connected over the top of the picture BTREmu composes at boot (the Deck's boot film, 2026-10-06); BTREmu shows its own toasts for the actions it sends.",
+    "keypad_plus": "Ctrl++ (Fast-forward) is 1-113:1-157: Steam types its + as KEYPAD_PLUS, which SDL reports as SDLK_KP_PLUS and PPSSPP maps to NKCODE_NUMPAD_ADD 157 (SDL/NKCodeFromSDL.h:79 at v1.20.4); NKCODE_PLUS 81 is the main-row key and never arrived."
+  },
+  "actions": {
+    "external": [
+      {
+        "action": "app.quit",
+        "chord": "Ctrl+Q",
+        "consumer": "btremu-input-supervisor",
+        "semantics": "immediate process-group termination"
+      }
+    ]
+  },
+  "native_shortcuts": {
+    "source": "ppsspp fa50bb1 Core/KeyMap.cpp:818-848",
+    "fallback": false,
+    "replaced_by": {
+      "file": "config/ppsspp/PSP/SYSTEM/controls.ini",
+      "section": "[ControlMapping]"
+    },
+    "why": "KeyMap::LoadFromIni erases the default mapping of every known name when controls.ini has a [ControlMapping] section and binds only what the file holds, so PPSSPP's keyboard defaults (KeyMapDefaults.cpp, among them Pause on Escape) never apply.",
+    "fixed": []
+  }
+}

@@ -1,84 +1,50 @@
-# Semu
+# BTREmu
 
-A declarative, Nix-built emulation environment that compiles ES-DE configs, emulator profiles, and launch plans from one JSON config tree.
+A declarative, Nix-built emulation environment for the Steam Deck, Linux desktops and macOS. It compiles ES-DE configs, emulator profiles and launch plans from one JSON resource tree, and builds every emulator, libretro core, RetroArch, ES-DE and its own shader and bezel renderer from pinned Nix flakes.
 
-Semu is written in BTRC and builds every emulator, libretro core, RetroArch, ES-DE, and its OpenGL shader/bezel renderer from pinned per-component Nix flakes (`allowSubstitutes = false`). One shared renderer (`libsemurenderer` for hooked emulators like RetroArch and PCSX2, plus `libsemupreload.so` for Flycast, PPSSPP, and Dolphin) drives shaders and Mega Bezel layouts across systems, with live variant switching from `semu settings` or the in-ES-DE `SEMU SETTINGS` menu. A `real-cores` check boots each RetroArch core and loads saved states from the prior lock so save-breaking core updates fail before shipping.
+Source: https://github.com/btr-apps/btremu
 
 ## Targets
 
 | Target | System | Scope |
 | --- | --- | --- |
-| `linux-desktop` | `x86_64-linux` | Full NixOS bundle: ES-DE, RetroArch (13 cores), Azahar, Cemu, Dolphin, Flycast, melonDS, PCSX2, PPSSPP, Ryujinx |
-| `steam-deck` | `x86_64-linux` | Self-contained bubblewrap release tarball for physical Steam Deck (no Nix or FUSE required on the Deck) |
-| `macos` | `aarch64-darwin` | CLI, contract tests, bezel tools, offscreen CGL renderer checks, plus RetroArch, Dolphin, Azahar, and Ryujinx (GameController input; evdev is idle) |
-
-Windows is declared `"planned"` in flake metadata and is not yet supported.
-
-`semu-ui` (`ui/*.ui.toml`, `src/ui`) is a design prototype of a Semu-owned library and gameplay shell. Nothing runs behind it yet: it launches, saves and loads no game. ES-DE is the library until it is built on the library index and recyclable prefabs (`src/ui/prefabs.md`).
+| `linux-desktop` | `x86_64-linux` | ES-DE, RetroArch (13 cores), Azahar, Cemu, Dolphin, Flycast, melonDS, PCSX2, PPSSPP, Ryujinx |
+| `steam-deck` | `x86_64-linux` | Self-contained bubblewrap release tarball (no Nix or FUSE on the Deck) |
+| `macos` | `aarch64-darwin` | CLI, contract tests, bezel tools, RetroArch, Dolphin, Azahar, Ryujinx |
 
 ## Build and test
 
-`make` uses the flake's pinned `btrcpy` if none is on `PATH` and links the external `Steam` BTRC package (`schiffy91/steam-cli`) into `build/steam-cli`.
-
 ```sh
-make build      # transpile and compile the semu CLI at build/semu
-make test       # link Mega Bezel shaders, run repository checks and contract tests
-make configs    # emit ES-DE documents and emulator profiles into build/targets/<target>
-make nix        # build the composed bundle (CLI, ES-DE, emulators) at build/nix/result
-make nix-check  # build and run every flake check for this system
-make doctor     # print resolved paths and missing assets
+btrc-build task steam-cli    # link the pinned Steam BTRC package at build/steam-cli (once)
+btrc-build                   # btremu CLI, contract runner and btremu-ui into build/bin
+btrc-build task bezel-tree   # pinned Mega Bezel shaders for the contracts
+btrc-build task contracts    # contract tests against resources/
+btrc-build task bundle       # composed bundle (CLI, ES-DE, emulators) at build/nix/result
+btrc-build task nix-check    # every flake check for this system
 ```
 
-Emulator derivations do not depend on `btrcpy`; they compile committed C outputs (`src/renderer/loader/generated` and `src/renderer/retroarch/generated`, verified by `generated-c` and refreshed via `ci/generated.sh`).
+Emulator derivations compile committed C outputs (`src/renderer/loader/generated`, `src/renderer/retroarch/generated`); refresh them with `.github/ci/generated.sh`.
 
 ## Usage
 
 ```sh
-semu build configs --target linux-desktop [--output DIR]
-semu prepare --target linux-desktop [--es-de-home DIR]
-semu launch retroarch --system gb --core gambatte --rom "Tetris (World) (Rev 1).zip"
-semu doctor --target linux-desktop
-semu settings put visual.systems.gbc.bezel_variant berry
-semu settings put visual.bezels false
-semu mods list [--json] [--roms] | layout | init | repair
-semu bezel resolve | emit | edit [--port 8765]
-semu migrate --dry-run
-semu steam shortcuts [--steam-root DIR] [--force] | status
+btremu build configs --target linux-desktop [--output DIR]
+btremu prepare --target linux-desktop
+btremu launch retroarch --system gb --core gambatte --rom "Tetris (World) (Rev 1).zip"
+btremu settings put visual.systems.gbc.bezel_variant berry
+btremu doctor --target linux-desktop
 ```
 
-`semu launch` regenerates the emulator's profile under the state root and watches gamepads for Start+Select within 250 ms to terminate the process group and return to ES-DE. Settings resolve in order: `config/settings/defaults.json` < `config/targets/<target>.json` < `$SEMU_HOME/semu.json` < `$SEMU_HOME/overrides/**/*.json` < `--settings-json`.
+Settings resolve in order: `resources/settings/defaults.json`, `resources/targets/<target>.json`, `$BTREMU_HOME/btremu.json`, `$BTREMU_HOME/overrides/**/*.json`, `--settings-json`. The library root defaults to `~/Drive/media/Games/Emulation` (`$BTREMU_ROOT`); per-machine state lives in `~/.cache/btremu` on Linux and `~/Library/Caches/BTREmu` on macOS.
 
-## Library layout
-
-All user data lives under one library root (`paths.root`, defaulting to `~/Drive/media/Games/Emulation`, overridable with `$SEMU_ROOT`):
-
-```text
-roms/<system>/          game ROMs
-media/<system>/         ES-DE scraped art
-gamelists/ themes/ collections/
-bios/                   firmware and keys (RetroArch system files, ps2, wiiu, switch, n3ds, nds, dc)
-mods/<emulator>/        texture packs and mods
-saves/<emulator>/       saves (RetroArch under saves/retroarch/<core>)
-states/<emulator>/      save states
-screenshots/
-settings/<target>/      per-target semu.json
-```
-
-Per-machine emulator state, shader caches, logs, and generated ES-DE homes live in disposable `paths.state_root` (`~/.cache/semu` on Linux, `~/Library/Caches/Semu` on macOS) with save and ES-DE folders linked back into the library.
-
-## Steam Deck release and LAN cache
+## Steam Deck release
 
 ```sh
 nix build .#release --out-link build/release
-sh build/release/install.sh install build/release/Semu-x86_64.tar.zst
-sh build/release/install.sh rollback
+sh build/release/install.sh install build/release/BTREmu-x86_64.tar.zst
 DECK_HOST=deck tests/deck/deploy.sh install
 ```
 
-On the Deck, `~/Applications/Semu/bin/semu-deck` launches ES-DE with the bundled Nix store mounted read-only at `/nix` via bubblewrap; `semu-deck-cli` invokes the CLI. For multi-machine setups without a public cache, run `make cache` (cleared code attrs) or `make cache-all` (adds local bundle and Deck release) and `make cache-serve` (`PORT=8080`).
+## Licensing
 
-## Licensing and repository rules
-
-Semu-owned code is [MIT licensed](LICENSE). Third-party emulators, patches, and artwork keep separate licences documented in [packaging/LICENSES.md](packaging/LICENSES.md) and [config/assets/NOTICE.md](config/assets/NOTICE.md).
-
-Personal-installation outputs (`bezel-layers`, `visual-assets`, `asset-root`, `semu`, `default`, `release`, `release-tree`) contain locally generated artwork and are not cleared for public redistribution. Build and deploy them on your own machines or LAN cache, never to GitHub Releases or a public Nix cache. Keep ROMs, BIOS, keys, and unreviewed media outside Git (`tests/integration/repository-content.sh HEAD`). Hardware observations and contracts live in `PLAN.md`; open work is tracked in [GitHub issues](https://github.com/schiffy91/semu/issues).
+BTREmu's own code is [MIT licensed](LICENSE). Emulators, patches and artwork keep their own licences, listed in [resources/LICENSES.md](resources/LICENSES.md) and [resources/assets/NOTICE.md](resources/assets/NOTICE.md). Personal-installation outputs (`bezel-layers`, `visual-assets`, `asset-root`, `btremu`, `default`, `release`, `release-tree`) contain locally generated artwork and must not be published to GitHub Releases or a public Nix cache.

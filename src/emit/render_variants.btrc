@@ -1,5 +1,5 @@
 // Every bezel x shader combination a system offers, precomputed at launch into
-// $state/semu-render-variants.env: a header naming the choices and their labels (bezels, shaders,
+// $state/btremu-render-variants.env: a header naming the choices and their labels (bezels, shaders,
 // placements, outputs and render scales), then one [bezel,shader] section per combination holding only the keys
 // that combination changes. The supervisor journals an absolute index into these lists; the
 // renderer applies that section, or the placement, live.
@@ -20,30 +20,30 @@ import ../renderer/variant_keys.btrc;
 #include <time.h>
 #include <unistd.h>
 
-class SemuRenderVariantSet {  // the launch's five choices; all empty when no variants file was written
-	public SemuVariantChoice bezel;
-	public SemuVariantChoice shader;
-	public SemuVariantChoice placement;
-	public SemuVariantChoice output;
-	public SemuVariantChoice scale;
-	public SemuRenderScaleSpec scaleSpec;  // how the emulator takes a scale: at boot, or live on its own hotkeys
+class BtrEmuRenderVariantSet {  // the launch's five choices; all empty when no variants file was written
+	public BtrEmuVariantChoice bezel;
+	public BtrEmuVariantChoice shader;
+	public BtrEmuVariantChoice placement;
+	public BtrEmuVariantChoice output;
+	public BtrEmuVariantChoice scale;
+	public BtrEmuRenderScaleSpec scaleSpec;  // how the emulator takes a scale: at boot, or live on its own hotkeys
 	public Vector<string> computed;  // the bezel ids drawn as a computed layout: no art, so Fit has nothing to place there
 	public bool written;
-	public string token;  // the header's token, handed to the renderer as SEMU_MENU_VARIANTS_TOKEN
+	public string token;  // the header's token, handed to the renderer as BTREMU_MENU_VARIANTS_TOKEN
 
-	public SemuRenderVariantSet() {
-		self.bezel = SemuVariantChoice("bezel");
-		self.shader = SemuVariantChoice("shader");
-		self.placement = SemuVariantChoice("placement");
-		self.output = SemuVariantChoice("output");
-		self.scale = SemuVariantChoice("scale");
-		self.scaleSpec = SemuRenderScaleSpec(JSONValue.makeNull(), "");
+	public BtrEmuRenderVariantSet() {
+		self.bezel = BtrEmuVariantChoice("bezel");
+		self.shader = BtrEmuVariantChoice("shader");
+		self.placement = BtrEmuVariantChoice("placement");
+		self.output = BtrEmuVariantChoice("output");
+		self.scale = BtrEmuVariantChoice("scale");
+		self.scaleSpec = BtrEmuRenderScaleSpec(JSONValue.makeNull(), "");
 		self.computed = [];
 		self.written = false;
 		self.token = "";
 	}
 
-	public SemuVariantChoice choice(string kind) {  // KIND's choice; an unknown kind is the shader's, as before
+	public BtrEmuVariantChoice choice(string kind) {  // KIND's choice; an unknown kind is the shader's, as before
 		if (kind == "bezel") { return self.bezel; }
 		if (kind == "placement") { return self.placement; }
 		if (kind == "output") { return self.output; }
@@ -62,13 +62,13 @@ class SemuRenderVariantSet {  // the launch's five choices; all empty when no va
 	}
 }
 
-class SemuRenderVariants {
-	class JSONValue manifest(SemuSystem system, string kind) { return kind == "bezel" ? system.bezels : system.shaders; }
+class BtrEmuRenderVariants {
+	class JSONValue manifest(BtrEmuSystem system, string kind) { return kind == "bezel" ? system.bezels : system.shaders; }
 
-	class Vector<string> choices(SemuSystem system, string kind) {  // the settings page's order: variant ids, then none; empty without variants
-		JSONValue manifest = SemuRenderVariants.manifest(system, kind);
-		Vector<string> ids = SemuSettingsUi.variantIds(manifest);
-		if (ids.isEmpty() || !SemuJson.boolAt(manifest, "enabled", false)) {
+	class Vector<string> choices(BtrEmuSystem system, string kind) {  // the settings page's order: variant ids, then none; empty without variants
+		JSONValue manifest = BtrEmuRenderVariants.manifest(system, kind);
+		Vector<string> ids = BtrEmuSettingsUi.variantIds(manifest);
+		if (ids.isEmpty() || !BtrEmuJson.boolAt(manifest, "enabled", false)) {
 			Vector<string> none = [];
 			return none;
 		}
@@ -76,75 +76,75 @@ class SemuRenderVariants {
 		return ids;
 	}
 
-	class Vector<string> choicesFor(SemuPlan plan, SemuSystem system, string kind) {  // only the bezels drawn for the game's output: a hole's aspect is the picture's
-		Vector<string> ids = SemuRenderVariants.choices(system, kind);
-		string output = SemuRenderEnvironment.outputId(plan, system);
+	class Vector<string> choicesFor(BtrEmuPlan plan, BtrEmuSystem system, string kind) {  // only the bezels drawn for the game's output: a hole's aspect is the picture's
+		Vector<string> ids = BtrEmuRenderVariants.choices(system, kind);
+		string output = BtrEmuRenderEnvironment.outputId(plan, system);
 		if (kind != "bezel" || output.isEmpty()) { return ids; }
 		Vector<string> drawn = [];
 		for variantId in ids {
-			if (variantId == "none" || SemuRenderEnvironment.variantOutput(system, variantId) == output) { drawn.push(variantId); }
+			if (variantId == "none" || BtrEmuRenderEnvironment.variantOutput(system, variantId) == output) { drawn.push(variantId); }
 		}
 		if (drawn.length > 1) { return drawn; }
 		Vector<string> none = [];
 		return none;
 	}
 
-	class string current(SemuPlan plan, SemuSystem system, string kind) {  // under a second output the chosen bezel's partner drawn for it
-		if (kind != "bezel") { return SemuRenderEnvironment.shaderVariantId(plan, system); }
-		string chosen = SemuRenderEnvironment.bezelVariantId(plan, system);
-		string output = SemuRenderEnvironment.outputId(plan, system);
-		return output.isEmpty() || chosen == "none" ? chosen : SemuRenderEnvironment.outputVariant(system, chosen, output);
+	class string current(BtrEmuPlan plan, BtrEmuSystem system, string kind) {  // under a second output the chosen bezel's partner drawn for it
+		if (kind != "bezel") { return BtrEmuRenderEnvironment.shaderVariantId(plan, system); }
+		string chosen = BtrEmuRenderEnvironment.bezelVariantId(plan, system);
+		string output = BtrEmuRenderEnvironment.outputId(plan, system);
+		return output.isEmpty() || chosen == "none" ? chosen : BtrEmuRenderEnvironment.outputVariant(system, chosen, output);
 	}
 
-	class bool drawable(char character) { return SemuRenderLabels.drawable(character); }
+	class bool drawable(char character) { return BtrEmuRenderLabels.drawable(character); }
 
 	class string label(JSONValue manifest, string variantId) {  // the manifest label upper-cased and filtered, at most labelCapacity; none is OFF
 		if (variantId == "none") { return "OFF"; }
-		string source = SemuJson.textAt(SemuRenderEnvironment.findVariant(manifest, variantId), "label");
-		return SemuRenderLabels.toastSafe(source.isEmpty() ? variantId : source, RendererVariantKeys.labelCapacity());
+		string source = BtrEmuJson.textAt(BtrEmuRenderEnvironment.findVariant(manifest, variantId), "label");
+		return BtrEmuRenderLabels.toastSafe(source.isEmpty() ? variantId : source, RendererVariantKeys.labelCapacity());
 	}
 
-	class SemuVariantChoice choice(SemuPlan plan, SemuSystem system, string kind) {  // the ids, labels and the index this launch starts on
-		SemuVariantChoice result = SemuVariantChoice(kind);
-		JSONValue manifest = SemuRenderVariants.manifest(system, kind);
-		result.ids = SemuRenderVariants.choicesFor(plan, system, kind);
+	class BtrEmuVariantChoice choice(BtrEmuPlan plan, BtrEmuSystem system, string kind) {  // the ids, labels and the index this launch starts on
+		BtrEmuVariantChoice result = BtrEmuVariantChoice(kind);
+		JSONValue manifest = BtrEmuRenderVariants.manifest(system, kind);
+		result.ids = BtrEmuRenderVariants.choicesFor(plan, system, kind);
 		result.cycled = result.ids.length;
-		for variantId in result.ids { result.labels.push(SemuRenderVariants.label(manifest, variantId)); }
-		int found = result.ids.indexOf(SemuRenderVariants.current(plan, system, kind));
+		for variantId in result.ids { result.labels.push(BtrEmuRenderVariants.label(manifest, variantId)); }
+		int found = result.ids.indexOf(BtrEmuRenderVariants.current(plan, system, kind));
 		result.index = found >= 0 ? found : 0;
-		string defaultId = SemuJson.textAt(manifest, "default_variant");
-		string output = SemuRenderEnvironment.outputId(plan, system);
-		if (kind == "bezel" && !output.isEmpty()) { defaultId = SemuRenderEnvironment.outputVariant(system, defaultId, output); }  // the default bezel's partner for this output
+		string defaultId = BtrEmuJson.textAt(manifest, "default_variant");
+		string output = BtrEmuRenderEnvironment.outputId(plan, system);
+		if (kind == "bezel" && !output.isEmpty()) { defaultId = BtrEmuRenderEnvironment.outputVariant(system, defaultId, output); }  // the default bezel's partner for this output
 		int fallback = result.ids.indexOf(defaultId);
 		result.lastReal = result.off() ? (fallback >= 0 ? fallback : 0) : result.index;
-		bool switched = SemuJson.boolAt(plan.settings, kind == "bezel" ? "visual.bezels" : "visual.crt_shaders", true);  // the global switch stays the default
+		bool switched = BtrEmuJson.boolAt(plan.settings, kind == "bezel" ? "visual.bezels" : "visual.crt_shaders", true);  // the global switch stays the default
 		result.defaultIndex = result.ids.isEmpty() ? -1 : (switched && fallback >= 0 ? fallback : result.ids.length - 1);
 		return result;
 	}
 
-	class SemuRenderVariantSet choose(SemuPlan plan, SemuSystem system) { return SemuRenderVariants.chooseFor(plan, system, plan.tokens.get("emulator")); }  // the launch's emulator, from the plan's tokens
+	class BtrEmuRenderVariantSet choose(BtrEmuPlan plan, BtrEmuSystem system) { return BtrEmuRenderVariants.chooseFor(plan, system, plan.tokens.get("emulator")); }  // the launch's emulator, from the plan's tokens
 
-	class SemuRenderVariantSet chooseFor(SemuPlan plan, SemuSystem system, string emulatorId) {  // every choice this launch offers, written or not
-		SemuRenderVariantSet set = SemuRenderVariantSet();
-		set.bezel = SemuRenderVariants.choice(plan, system, "bezel");
-		set.shader = SemuRenderVariants.choice(plan, system, "shader");
-		set.placement = SemuRenderChoices.placement(plan, system, set.bezel.available());
-		set.output = SemuRenderChoices.output(plan, system);
-		set.scale = SemuRenderChoices.scale(plan, system, emulatorId);  // the render scales this emulator takes
-		set.scaleSpec = SemuRenderScale.specFor(plan, system, emulatorId);
-		for variantId in set.bezel.ids {  // the DS and 3DS layouts Semu works out from the screen draw no art
-			if (variantId != "none" && SemuBezelPackage.computed(SemuBezelPackage.load(plan, SemuRenderEnvironment.packageFor(plan, system, variantId)))) { set.computed.push(variantId); }
+	class BtrEmuRenderVariantSet chooseFor(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {  // every choice this launch offers, written or not
+		BtrEmuRenderVariantSet set = BtrEmuRenderVariantSet();
+		set.bezel = BtrEmuRenderVariants.choice(plan, system, "bezel");
+		set.shader = BtrEmuRenderVariants.choice(plan, system, "shader");
+		set.placement = BtrEmuRenderChoices.placement(plan, system, set.bezel.available());
+		set.output = BtrEmuRenderChoices.output(plan, system);
+		set.scale = BtrEmuRenderChoices.scale(plan, system, emulatorId);  // the render scales this emulator takes
+		set.scaleSpec = BtrEmuRenderScale.specFor(plan, system, emulatorId);
+		for variantId in set.bezel.ids {  // the DS and 3DS layouts BTREmu works out from the screen draw no art
+			if (variantId != "none" && BtrEmuBezelPackage.computed(BtrEmuBezelPackage.load(plan, BtrEmuRenderEnvironment.packageFor(plan, system, variantId)))) { set.computed.push(variantId); }
 		}
 		return set;
 	}
 
-	class Vector<string> column(SemuVariantChoice choice, string launched) {  // a kind without choices keeps the launch's own value in its one column
+	class Vector<string> column(BtrEmuVariantChoice choice, string launched) {  // a kind without choices keeps the launch's own value in its one column
 		if (choice.available()) { return choice.ids; }
 		Vector<string> single = [launched];
 		return single;
 	}
 
-	class string text(SemuPlan plan, SemuSystem system, string emulatorId, string stateRoot, SemuRenderVariantSet set) {
+	class string text(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId, string stateRoot, BtrEmuRenderVariantSet set) {
 		Vector<string> lines = [f"schema={RendererVariantKeys.schema()}", RendererVariantKeys.systemKey() + "=" + system.id];
 		lines.push(RendererVariantKeys.bezelsKey() + "=" + set.bezel.ids.join("|"));
 		lines.push(RendererVariantKeys.bezelLabelsKey() + "=" + set.bezel.labels.join("|"));
@@ -161,14 +161,14 @@ class SemuRenderVariants {
 		int scale = set.scale.available() ? set.scale.index : -1;
 		lines.push(RendererVariantKeys.currentKey() + f"={set.bezel.index},{set.shader.index},{placement},{output},{scale}");
 		lines.push(RendererVariantKeys.tokenKey() + "=" + set.token);
-		Vector<string> bezels = SemuRenderVariants.column(set.bezel, SemuRenderEnvironment.bezelVariantId(plan, system));
-		Vector<string> shaders = SemuRenderVariants.column(set.shader, SemuRenderEnvironment.shaderVariantId(plan, system));
-		SemuRenderPackages packages = SemuRenderPackages();
-		SemuDiagnostics quiet = SemuDiagnostics();  // the launch's own combination already reported; the checker covers the rest
+		Vector<string> bezels = BtrEmuRenderVariants.column(set.bezel, BtrEmuRenderEnvironment.bezelVariantId(plan, system));
+		Vector<string> shaders = BtrEmuRenderVariants.column(set.shader, BtrEmuRenderEnvironment.shaderVariantId(plan, system));
+		BtrEmuRenderPackages packages = BtrEmuRenderPackages();
+		BtrEmuDiagnostics quiet = BtrEmuDiagnostics();  // the launch's own combination already reported; the checker covers the rest
 		for (int bezel = 0; bezel < bezels.length; bezel++) {
 			for (int shader = 0; shader < shaders.length; shader++) {
 				lines.push(f"[{bezel},{shader}]");
-				for entry in SemuRenderEnvironment.compileFor(plan, system, emulatorId, stateRoot, bezels.get(bezel), shaders.get(shader), packages, quiet) {
+				for entry in BtrEmuRenderEnvironment.compileFor(plan, system, emulatorId, stateRoot, bezels.get(bezel), shaders.get(shader), packages, quiet) {
 					if (RendererVariantKeys.scopedLine(entry)) { lines.push(entry); }
 				}
 			}
@@ -188,16 +188,16 @@ class SemuRenderVariants {
 		return tracked;
 	}
 
-	class Vector<string> environment(SemuRenderVariantSet set) {  // what the renderer needs to trust the file; nothing when none was written
+	class Vector<string> environment(BtrEmuRenderVariantSet set) {  // what the renderer needs to trust the file; nothing when none was written
 		Vector<string> result = [];
 		if (set.written) { result.push(RendererVariantKeys.tokenVariable() + "=" + set.token); }
 		return result;
 	}
 
-	class SemuRenderVariantSet write(SemuPlan plan, SemuSystem system, string emulatorId, string stateRoot) {  // empty choices when the file could not be written: nothing to cycle
-		SemuRenderVariantSet set = SemuRenderVariants.chooseFor(plan, system, emulatorId);
-		set.token = SemuRenderVariants.token();
-		if (!SemuPaths.writeOwned(stateRoot, SemuRenderVariants.path(stateRoot), SemuRenderVariants.text(plan, system, emulatorId, stateRoot, set))) { return SemuRenderVariantSet(); }
+	class BtrEmuRenderVariantSet write(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId, string stateRoot) {  // empty choices when the file could not be written: nothing to cycle
+		BtrEmuRenderVariantSet set = BtrEmuRenderVariants.chooseFor(plan, system, emulatorId);
+		set.token = BtrEmuRenderVariants.token();
+		if (!BtrEmuPaths.writeOwned(stateRoot, BtrEmuRenderVariants.path(stateRoot), BtrEmuRenderVariants.text(plan, system, emulatorId, stateRoot, set))) { return BtrEmuRenderVariantSet(); }
 		set.written = true;
 		return set;
 	}

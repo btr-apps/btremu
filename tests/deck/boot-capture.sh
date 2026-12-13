@@ -1,12 +1,12 @@
 #!/bin/bash
 # The first seconds of a launch on the Steam Deck, off-screen, as a film: each case runs the installed release
-# the way ES-DE does (semu-deck-cli launch), inside a private headless gamescope at the Deck's 1280x800 with the
+# the way ES-DE does (btremu-deck-cli launch), inside a private headless gamescope at the Deck's 1280x800 with the
 # sound cut, as system-matrix.sh does, and asks that gamescope for a screenshot every INTERVAL seconds (default
-# 0.25, SEMU_BOOT_INTERVAL) from the launch to SECONDS, without waiting for each to be written. Beside each shot
+# 0.25, BTREMU_BOOT_INTERVAL) from the launch to SECONDS, without waiting for each to be written. Beside each shot
 # it notes the X windows gamescope's Xwayland holds (xwininfo, when the Deck has it), and the launch runs with
-# SEMU_RENDER_DEBUG=1, so the renderer's "semu-renderer: framebuffer WxH" lines say what size Semu composed into and
+# BTREMU_RENDER_DEBUG=1, so the renderer's "btremu-renderer: framebuffer WxH" lines say what size BTREmu composed into and
 # when. That is what the owner's "correctly sized, then a third of the screen in the top left, then right again"
-# boot looks like from the inside (M16 item 4). Quits the way Semu quits (SIGTERM to semu-btrc), tracks
+# boot looks like from the inside (M16 item 4). Quits the way BTREmu quits (SIGTERM to btremu-btrc), tracks
 # everything by PID, writes only below OUT and removes nothing.
 #
 #   boot-capture.sh CASES OUT               # on the Deck
@@ -56,11 +56,11 @@ if [ "${1:-}" = --analyse ]; then
 fi
 
 cases="$1"; out="$(mkdir -p "$2" && cd "$2" && pwd -P)"
-interval="${SEMU_BOOT_INTERVAL:-0.25}"
-cli="${SEMU_CLI:-$(command -v semu 2>/dev/null || echo "$HOME/Applications/Semu/bin/semu-deck-cli")}"
-roms="${SEMU_ROMS:-$("$cli" path roms --target steam-deck 2>/dev/null || echo /run/media/deck/SD/Emulation/roms)}"
+interval="${BTREMU_BOOT_INTERVAL:-0.25}"
+cli="${BTREMU_CLI:-$(command -v btremu 2>/dev/null || echo "$HOME/Applications/BTREmu/bin/btremu-deck-cli")}"
+roms="${BTREMU_ROMS:-$("$cli" path roms --target steam-deck 2>/dev/null || echo /run/media/deck/SD/Emulation/roms)}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-emulators='retroarch|azahar|dolphin|pcsx2|ppsspp|melonds|flycast|cemu|ryujinx|semu-btrc'
+emulators='retroarch|azahar|dolphin|pcsx2|ppsspp|melonds|flycast|cemu|ryujinx|btremu-btrc'
 printf "pcm.!default {\n  type null\n}\nctl.!default {\n  type hw\n  card 0\n}\n" > "$out/alsa-null.conf"
 
 descendants() { local child; for child in $(pgrep -P "$1"); do echo "$child"; descendants "$child"; done; }
@@ -81,18 +81,18 @@ while IFS= read -r line; do
   note() { echo "$*" >> "$dir/result"; }
   if [ "$(battery)" -lt 25 ] && ! charging; then note "skipped: battery $(battery)% and not charging"; { echo "== $name"; cat "$dir/result"; } >> "$out/summary"; continue; fi
   for pid in $(pgrep -f "/(es-de|$emulators)([^/]*)( |$)" 2>/dev/null); do  # the owner is playing: leave the Deck to them
-    { tr '\0' '\n' < "/proc/$pid/environ"; } 2>/dev/null | grep -q '^SEMU_MATRIX_ROM=' && continue
+    { tr '\0' '\n' < "/proc/$pid/environ"; } 2>/dev/null | grep -q '^BTREMU_MATRIX_ROM=' && continue
     note "stopped: the owner's $(cat "/proc/$pid/comm" 2>/dev/null) (pid $pid) is running"; { echo "== $name"; cat "$dir/result"; } >> "$out/summary"; date > "$out/done"; exit 0
   done
   rom="$(compgen -G "$roms/$system/$pattern" | head -1)"
   if [ -z "$rom" ]; then note "skipped: no ROM matches $system/$pattern"; { echo "== $name"; cat "$dir/result"; } >> "$out/summary"; continue; fi
   note "rom: ${rom#"$roms/"} (battery $(battery)%)"
   core_argument=""; [ "$core" = - ] || core_argument="--core $core"
-  printf '#!/bin/sh\nexec "%s" launch %s --system %s %s ${SEMU_MATRIX_SETTINGS:+--settings-json "$SEMU_MATRIX_SETTINGS"} --rom "$SEMU_MATRIX_ROM"\n' "$cli" "$emulator" "$system" "$core_argument" > "$dir/inner.sh"
+  printf '#!/bin/sh\nexec "%s" launch %s --system %s %s ${BTREMU_MATRIX_SETTINGS:+--settings-json "$BTREMU_MATRIX_SETTINGS"} --rom "$BTREMU_MATRIX_ROM"\n' "$cli" "$emulator" "$system" "$core_argument" > "$dir/inner.sh"
   chmod +x "$dir/inner.sh"
 
   start_ms=$(date +%s%3N)
-  PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=semu-none SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy ALSA_CONFIG_PATH="$out/alsa-null.conf" SEMU_RENDER_DEBUG=1 SEMU_MATRIX_ROM="$rom" \
+  PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=btremu-none SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy ALSA_CONFIG_PATH="$out/alsa-null.conf" BTREMU_RENDER_DEBUG=1 BTREMU_MATRIX_ROM="$rom" \
     gamescope --backend headless -W 1280 -H 800 -w 1280 -h 800 -- "$dir/inner.sh" > "$dir/run.log" 2>&1 &
   headless=$!
   game=""; display=""; xdisplay=""
@@ -103,7 +103,7 @@ while IFS= read -r line; do
         environment="$({ tr '\0' '\n' < "/proc/$pid/environ"; } 2>/dev/null)"
         [ -z "$display" ] && display="$(printf '%s\n' "$environment" | sed -n 's/^GAMESCOPE_WAYLAND_DISPLAY=//p')"
         [ -z "$xdisplay" ] && xdisplay="$(printf '%s\n' "$environment" | sed -n 's/^DISPLAY=//p')"
-        [ -z "$game" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = semu-btrc ] && { game=$pid; note "semu-btrc: pid $game at t=$(awk -v at="$tick" 'BEGIN { print at / 1000 }')"; }
+        [ -z "$game" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = btremu-btrc ] && { game=$pid; note "btremu-btrc: pid $game at t=$(awk -v at="$tick" 'BEGIN { print at / 1000 }')"; }
       done
     fi
     if [ -n "$display" ]; then
@@ -120,17 +120,17 @@ while IFS= read -r line; do
   leaf="$(leaf_of "$game")"
   [ -n "$leaf" ] && [ "$leaf" != "$game" ] && { tr '\0' '\n' < "/proc/$leaf/cmdline"; } > "$dir/cmdline" 2>/dev/null
   note "shots: $(ls "$dir"/shot-*.png 2>/dev/null | wc -l) written, every $interval s to $seconds s"
-  grep -a -o 'semu-renderer: framebuffer [0-9]*x[0-9]* (was [0-9]*x[0-9]*) at frame [0-9]* ms=[0-9]*' "$dir/run.log" \
+  grep -a -o 'btremu-renderer: framebuffer [0-9]*x[0-9]* (was [0-9]*x[0-9]*) at frame [0-9]* ms=[0-9]*' "$dir/run.log" \
     | awk -v zero="$start_ms" '{ split($NF, pair, "="); $NF = ""; printf "%s t=%.3f\n", $0, (pair[2] - zero) / 1000 }' >> "$dir/result"
-  grep -a -o 'semu-renderer: [0-9]* frames in .*' "$dir/run.log" | head -12 >> "$dir/result"
-  grep -a -o 'semu-compose: first frame .*' "$dir/run.log" | head -1 >> "$dir/result"
+  grep -a -o 'btremu-renderer: [0-9]* frames in .*' "$dir/run.log" | head -12 >> "$dir/result"
+  grep -a -o 'btremu-compose: first frame .*' "$dir/run.log" | head -1 >> "$dir/result"
 
   if [ -n "$game" ] && kill -0 "$game" 2>/dev/null; then
     kill -TERM "$game"
     for _ in $(seq 1 40); do kill -0 "$game" 2>/dev/null || break; sleep 0.5; done
-    kill -0 "$game" 2>/dev/null && note "quit: semu-btrc still running 20 s after SIGTERM" || note "quit: clean"
+    kill -0 "$game" 2>/dev/null && note "quit: btremu-btrc still running 20 s after SIGTERM" || note "quit: clean"
   else
-    note "quit: semu-btrc had already exited"
+    note "quit: btremu-btrc had already exited"
   fi
   for _ in $(seq 1 20); do kill -0 "$headless" 2>/dev/null || break; sleep 0.5; done
   if kill -0 "$headless" 2>/dev/null; then  # the private gamescope outlived its game: stop what is left of this case
@@ -139,9 +139,9 @@ while IFS= read -r line; do
     for pid in $(descendants "$headless") "$headless"; do kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null; done
     note "cleanup: the private gamescope had to be stopped"
   fi
-  orphans=""  # started by this case (they carry its SEMU_MATRIX_ROM) and outlived it; anyone else's are left alone
+  orphans=""  # started by this case (they carry its BTREMU_MATRIX_ROM) and outlived it; anyone else's are left alone
   for pid in $(comm -13 <(echo "$before") <(emulator_pids)); do
-    { tr '\0' '\n' < "/proc/$pid/environ"; } 2>/dev/null | grep -q '^SEMU_MATRIX_ROM=' && orphans="$orphans $pid"
+    { tr '\0' '\n' < "/proc/$pid/environ"; } 2>/dev/null | grep -q '^BTREMU_MATRIX_ROM=' && orphans="$orphans $pid"
   done
   if [ -n "$orphans" ]; then
     note "cleanup: orphans $(for pid in $orphans; do printf '%s(%s) ' "$pid" "$(cat "/proc/$pid/comm" 2>/dev/null)"; done)"

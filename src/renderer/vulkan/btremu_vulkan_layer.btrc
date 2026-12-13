@@ -1,0 +1,341 @@
+// VK_LAYER_BTREMU_compositor: BTREmu's bezels and shaders for Vulkan emulators on Linux, drawn into the
+// emulator's own swapchain image at present (btremu_vulkan_core.btrc). No window of BTREmu's is
+// involved, so focus, keyboard, pads and mouse stay the emulator's. The shared image's memory is
+// exported as a file descriptor and imported by a surfaceless EGL context
+// (GL_EXT_memory_object_fd). A device without external memory, or a missing GL import, presents
+// unchanged.
+import ./btremu_vulkan_core.btrc;
+#include <vulkan/vk_layer.h>
+#include <EGL/egl.h>
+
+struct BtrEmuLayerCreateInfo {  // VkLayerInstanceCreateInfo and VkLayerDeviceCreateInfo: untagged in vk_layer.h, one pointer-sized union
+	int sType;
+	const void* pNext;
+	int role;  // VkLayerFunction
+	void* data;  // the link (VK_LAYER_LINK_INFO) or the loader-data callback (VK_LOADER_DATA_CALLBACK)
+};
+
+struct BtrEmuVulkanEglState {  // one surfaceless OpenGL context for every composition in the process
+	bool attempted;
+	bool ready;
+	void* display;
+	void* context;
+	void* previousDisplay;
+	void* previousDrawSurface;
+	void* previousReadSurface;
+	void* previousContext;
+	__fn_ptr<void*, const char*> getProc;
+	__fn_ptr<void, int, unsigned int*> createMemoryObjects;
+	__fn_ptr<void, int, unsigned int*> deleteMemoryObjects;
+	__fn_ptr<void, unsigned int, int, const int*> memoryObjectParameter;
+	__fn_ptr<void, unsigned int, uint64_t, unsigned int, int> importMemoryFd;
+	__fn_ptr<void, unsigned int, int, unsigned int, int, int, unsigned int, uint64_t> textureStorageMemory;
+	__fn_ptr<void, int, unsigned int*> generateTextures;
+	__fn_ptr<void, int, const unsigned int*> deleteTextures;
+	__fn_ptr<void, unsigned int, unsigned int> bindTexture;
+	__fn_ptr<void, unsigned int, unsigned int, int> textureParameter;
+	__fn_ptr<void, int, unsigned int*> generateFramebuffers;
+	__fn_ptr<void, int, const unsigned int*> deleteFramebuffers;
+	__fn_ptr<void, unsigned int, unsigned int> bindFramebuffer;
+	__fn_ptr<void, unsigned int, unsigned int, unsigned int, unsigned int, int> framebufferTexture;
+	__fn_ptr<unsigned int, unsigned int> framebufferStatus;
+	__fn_ptr<void> finish;
+	__fn_ptr<void> flush;
+	__fn_ptr<void, unsigned int> disable;
+	__fn_ptr<void, int, unsigned int*> generateSemaphores;  // GL_EXT_semaphore_fd: OpenGL waits on and signals Vulkan's semaphores
+	__fn_ptr<void, int, const unsigned int*> deleteSemaphores;
+	__fn_ptr<void, unsigned int, unsigned int, int> importSemaphoreFd;
+	__fn_ptr<void, unsigned int, unsigned int, const unsigned int*, unsigned int, const unsigned int*, const unsigned int*> waitSemaphore;
+	__fn_ptr<void, unsigned int, unsigned int, const unsigned int*, unsigned int, const unsigned int*, const unsigned int*> signalSemaphore;
+};
+
+struct BtrEmuVulkanEglState BtrEmuVulkanEgl;
+
+class BtrEmuVulkanLinux {
+	class void* glProc(const char* name) { return BtrEmuVulkanEgl.getProc(name); }
+
+	class bool start() {
+		if (BtrEmuVulkanEgl.attempted) { return BtrEmuVulkanEgl.ready; }
+		BtrEmuVulkanEgl.attempted = true;
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.getProc, dlsym(RTLD_DEFAULT, "eglGetProcAddress"));
+		if (BtrEmuVulkanEgl.getProc == null) { return false; }
+		__fn_ptr<void*, unsigned int, void*, const int*> platformDisplay;
+		BtrEmuVulkanCore.bind(&platformDisplay, BtrEmuVulkanEgl.getProc("eglGetPlatformDisplayEXT"));
+		void* display = null;
+		if (platformDisplay != null) { display = platformDisplay(0x31DDu, null, null); }  // EGL_PLATFORM_SURFACELESS_MESA
+		if (display == null || eglInitialize(display, null, null) == 0u) {
+			display = (void*)eglGetDisplay(null);  // EGL_DEFAULT_DISPLAY
+			if (display == null || eglInitialize(display, null, null) == 0u) { return false; }
+		}
+		eglBindAPI(0x30A2u);  // EGL_OPENGL_API
+		int attributes[8];
+		attributes[0] = 0x3098; attributes[1] = 4;  // EGL_CONTEXT_MAJOR_VERSION
+		attributes[2] = 0x30FB; attributes[3] = 1;  // EGL_CONTEXT_MINOR_VERSION
+		attributes[4] = 0x30FD; attributes[5] = 1;  // EGL_CONTEXT_OPENGL_PROFILE_MASK: core
+		attributes[6] = 0x3038; attributes[7] = 0;  // EGL_NONE
+		void* context = (void*)eglCreateContext(display, null, null, attributes);
+		if (context == null) { return false; }
+		BtrEmuVulkanEgl.display = display;
+		BtrEmuVulkanEgl.context = context;
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.createMemoryObjects, BtrEmuVulkanLinux.glProc("glCreateMemoryObjectsEXT"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.deleteMemoryObjects, BtrEmuVulkanLinux.glProc("glDeleteMemoryObjectsEXT"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.memoryObjectParameter, BtrEmuVulkanLinux.glProc("glMemoryObjectParameterivEXT"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.importMemoryFd, BtrEmuVulkanLinux.glProc("glImportMemoryFdEXT"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.textureStorageMemory, BtrEmuVulkanLinux.glProc("glTexStorageMem2DEXT"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.generateTextures, BtrEmuVulkanLinux.glProc("glGenTextures"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.deleteTextures, BtrEmuVulkanLinux.glProc("glDeleteTextures"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.bindTexture, BtrEmuVulkanLinux.glProc("glBindTexture"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.textureParameter, BtrEmuVulkanLinux.glProc("glTexParameteri"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.generateFramebuffers, BtrEmuVulkanLinux.glProc("glGenFramebuffers"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.deleteFramebuffers, BtrEmuVulkanLinux.glProc("glDeleteFramebuffers"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.bindFramebuffer, BtrEmuVulkanLinux.glProc("glBindFramebuffer"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.framebufferTexture, BtrEmuVulkanLinux.glProc("glFramebufferTexture2D"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.framebufferStatus, BtrEmuVulkanLinux.glProc("glCheckFramebufferStatus"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.finish, BtrEmuVulkanLinux.glProc("glFinish"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.disable, BtrEmuVulkanLinux.glProc("glDisable"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.flush, BtrEmuVulkanLinux.glProc("glFlush"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.generateSemaphores, BtrEmuVulkanLinux.glProc("glGenSemaphoresEXT"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.deleteSemaphores, BtrEmuVulkanLinux.glProc("glDeleteSemaphoresEXT"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.importSemaphoreFd, BtrEmuVulkanLinux.glProc("glImportSemaphoreFdEXT"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.waitSemaphore, BtrEmuVulkanLinux.glProc("glWaitSemaphoreEXT"));
+		BtrEmuVulkanCore.bind(&BtrEmuVulkanEgl.signalSemaphore, BtrEmuVulkanLinux.glProc("glSignalSemaphoreEXT"));
+		BtrEmuVulkanEgl.ready = BtrEmuVulkanEgl.createMemoryObjects != null && BtrEmuVulkanEgl.importMemoryFd != null && BtrEmuVulkanEgl.textureStorageMemory != null;
+		if (BtrEmuVulkan.debug) { fprintf(stderr, "btremu-vulkan: OpenGL %s\n", BtrEmuVulkanEgl.ready ? "ready" : "lacks GL_EXT_memory_object_fd"); }
+		return BtrEmuVulkanEgl.ready;
+	}
+
+	class void restore() {  // restore the caller's EGL context so Vulkan emulators sharing EGL state never lose it
+		if (BtrEmuVulkanEgl.previousDisplay != null) {
+			eglMakeCurrent(BtrEmuVulkanEgl.previousDisplay, BtrEmuVulkanEgl.previousDrawSurface, BtrEmuVulkanEgl.previousReadSurface, BtrEmuVulkanEgl.previousContext);
+		} else {
+			eglMakeCurrent(BtrEmuVulkanEgl.display, null, null, null);
+		}
+		BtrEmuVulkanEgl.previousDisplay = null;
+		BtrEmuVulkanEgl.previousDrawSurface = null;
+		BtrEmuVulkanEgl.previousReadSurface = null;
+		BtrEmuVulkanEgl.previousContext = null;
+	}
+
+	class void current() {
+		BtrEmuVulkanEgl.previousDisplay = (void*)eglGetCurrentDisplay();
+		BtrEmuVulkanEgl.previousDrawSurface = (void*)eglGetCurrentSurface(0x3059);  // EGL_DRAW
+		BtrEmuVulkanEgl.previousReadSurface = (void*)eglGetCurrentSurface(0x305A);  // EGL_READ
+		BtrEmuVulkanEgl.previousContext = (void*)eglGetCurrentContext();
+		eglMakeCurrent(BtrEmuVulkanEgl.display, null, null, BtrEmuVulkanEgl.context);  // EGL_NO_SURFACE: surfaceless
+		BtrEmuVulkanEgl.disable(0x8DB9u);  // GL_FRAMEBUFFER_SRGB: raw values, as on RetroArch's framebuffer
+	}
+
+	class void finish() {
+		BtrEmuVulkanEgl.finish();
+		BtrEmuVulkanLinux.restore();
+	}
+
+	class bool importSemaphores(int toGl, int fromGl, unsigned int* glToGl, unsigned int* glFromGl) {  // with the context current; OpenGL owns both fds after
+		if (BtrEmuVulkanEgl.generateSemaphores == null || BtrEmuVulkanEgl.importSemaphoreFd == null || BtrEmuVulkanEgl.waitSemaphore == null || BtrEmuVulkanEgl.signalSemaphore == null || BtrEmuVulkanEgl.flush == null) { return false; }
+		__fn_ptr<void, unsigned int, int*> integers;
+		__fn_ptr<const unsigned char*, unsigned int, unsigned int> extensionAt;
+		BtrEmuVulkanCore.bind(&integers, BtrEmuVulkanLinux.glProc("glGetIntegerv"));
+		BtrEmuVulkanCore.bind(&extensionAt, BtrEmuVulkanLinux.glProc("glGetStringi"));
+		if (integers == null || extensionAt == null) { return false; }
+		int extensions = 0;
+		integers(0x821Du, &extensions);  // GL_NUM_EXTENSIONS
+		bool offered = false;
+		for (int index = 0; index < extensions && !offered; index++) {  // a driver hands out entry points it cannot run
+			const unsigned char* name = extensionAt(0x1F03u, (unsigned int)index);  // GL_EXTENSIONS
+			offered = name != null && strcmp((const char*)name, "GL_EXT_semaphore_fd") == 0;
+		}
+		if (!offered) { return false; }
+		BtrEmuVulkanEgl.generateSemaphores(1, glToGl);
+		BtrEmuVulkanEgl.generateSemaphores(1, glFromGl);
+		BtrEmuVulkanEgl.importSemaphoreFd(*glToGl, 0x9586u, toGl);  // GL_HANDLE_TYPE_OPAQUE_FD_EXT
+		BtrEmuVulkanEgl.importSemaphoreFd(*glFromGl, 0x9586u, fromGl);
+		return *glToGl != 0u && *glFromGl != 0u;
+	}
+
+	class void waitGl(unsigned int semaphore, unsigned int texture) {  // the blit in is done before OpenGL reads the image
+		unsigned int layout = 0x958Du;  // GL_LAYOUT_GENERAL_EXT, as the blit in left it
+		BtrEmuVulkanEgl.waitSemaphore(semaphore, 0u, null, 1u, &texture, &layout);
+	}
+
+	class void signalGl(unsigned int semaphore, unsigned int texture) {  // after composing: signal, flush, and the caller's context back; no CPU wait
+		unsigned int layout = 0x958Du;
+		BtrEmuVulkanEgl.signalSemaphore(semaphore, 0u, null, 1u, &texture, &layout);
+		BtrEmuVulkanEgl.flush();
+		BtrEmuVulkanLinux.restore();
+	}
+
+	class void deleteGlSemaphore(unsigned int semaphore) {
+		if (BtrEmuVulkanEgl.deleteSemaphores == null) { return; }
+		BtrEmuVulkanLinux.current();
+		BtrEmuVulkanEgl.deleteSemaphores(1, &semaphore);
+		BtrEmuVulkanLinux.restore();
+	}
+
+	class int sharedFormat(int swapchainFormat) {  // same encoding as the swapchain, RGBA order for OpenGL
+		if (swapchainFormat == 50 || swapchainFormat == 43) { return 43; }  // B8G8R8A8_SRGB, R8G8B8A8_SRGB
+		return 37;  // R8G8B8A8_UNORM
+	}
+
+	class bool share(struct BtrEmuVulkanDevice* device, struct BtrEmuVulkanSwapchain* swapchain) {
+		struct VkExternalMemoryImageCreateInfo external;
+		memset(&external, 0, sizeof(struct VkExternalMemoryImageCreateInfo));
+		external.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
+		external.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+		struct VkExportMemoryAllocateInfo export;
+		memset(&export, 0, sizeof(struct VkExportMemoryAllocateInfo));
+		export.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
+		export.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+		int format = BtrEmuVulkanLinux.sharedFormat(swapchain->format);
+		if (!BtrEmuVulkanCore.createShared(device, swapchain, format, &external, &export)) { return false; }
+		struct VkMemoryGetFdInfoKHR fdInfo;
+		memset(&fdInfo, 0, sizeof(struct VkMemoryGetFdInfoKHR));
+		fdInfo.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
+		fdInfo.memory = swapchain->sharedMemory;
+		fdInfo.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+		int descriptor = -1;
+		if (device->memoryFd == null || device->memoryFd(device->handle, &fdInfo, &descriptor) < 0 || descriptor < 0) { return false; }
+		BtrEmuVulkanLinux.current();
+		int dedicatedFlag = 1;
+		BtrEmuVulkanEgl.createMemoryObjects(1, &swapchain->glMemory);
+		if (BtrEmuVulkanEgl.memoryObjectParameter != null) { BtrEmuVulkanEgl.memoryObjectParameter(swapchain->glMemory, 0x9581, &dedicatedFlag); }  // GL_DEDICATED_MEMORY_OBJECT_EXT
+		BtrEmuVulkanEgl.importMemoryFd(swapchain->glMemory, swapchain->sharedSize, 0x9586u, descriptor);  // GL_HANDLE_TYPE_OPAQUE_FD_EXT; GL owns the fd now
+		BtrEmuVulkanEgl.generateTextures(1, &swapchain->glTexture);
+		BtrEmuVulkanEgl.bindTexture(0x0DE1u, swapchain->glTexture);  // GL_TEXTURE_2D
+		BtrEmuVulkanEgl.textureParameter(0x0DE1u, 0x9580u, 0x9584);  // GL_TEXTURE_TILING_EXT: GL_OPTIMAL_TILING_EXT
+		bool srgb = format == 43;
+		BtrEmuVulkanEgl.textureStorageMemory(0x0DE1u, 1, srgb ? 0x8C43u : 0x8058u, swapchain->width, swapchain->height, swapchain->glMemory, 0ULL);  // GL_SRGB8_ALPHA8 : GL_RGBA8
+		if (srgb) { BtrEmuVulkanEgl.textureParameter(0x0DE1u, 0x8A48u, 0x8A4A); }  // GL_TEXTURE_SRGB_DECODE_EXT: GL_SKIP_DECODE_EXT
+		BtrEmuVulkanEgl.generateFramebuffers(1, &swapchain->glFramebuffer);
+		BtrEmuVulkanEgl.bindFramebuffer(0x8D40u, swapchain->glFramebuffer);  // GL_FRAMEBUFFER
+		BtrEmuVulkanEgl.framebufferTexture(0x8D40u, 0x8CE0u, 0x0DE1u, swapchain->glTexture, 0);  // GL_COLOR_ATTACHMENT0
+		bool complete = BtrEmuVulkanEgl.framebufferStatus(0x8D40u) == 0x8CD5u;  // GL_FRAMEBUFFER_COMPLETE
+		BtrEmuVulkanEgl.bindFramebuffer(0x8D40u, 0u);
+		BtrEmuVulkanLinux.restore();
+		if (BtrEmuVulkan.debug) { fprintf(stderr, "btremu-vulkan: swapchain %dx%d format %d, %u images, shared framebuffer %s\n", swapchain->width, swapchain->height, swapchain->format, swapchain->imageCount, complete ? "complete" : "incomplete"); }
+		return complete;
+	}
+
+	class void unshare(struct BtrEmuVulkanDevice* device, struct BtrEmuVulkanSwapchain* swapchain) {
+		BtrEmuVulkanLinux.current();
+		if (swapchain->glFramebuffer != 0u) { BtrEmuVulkanEgl.deleteFramebuffers(1, &swapchain->glFramebuffer); }
+		if (swapchain->glTexture != 0u) { BtrEmuVulkanEgl.deleteTextures(1, &swapchain->glTexture); }
+		if (swapchain->glMemory != 0u && BtrEmuVulkanEgl.deleteMemoryObjects != null) { BtrEmuVulkanEgl.deleteMemoryObjects(1, &swapchain->glMemory); }
+		BtrEmuVulkanLinux.restore();
+	}
+
+	class void install() {
+		if (BtrEmuVulkan.interop.start != null) { return; }
+		BtrEmuVulkan.interop.deviceExtension = "VK_KHR_external_memory_fd";
+		BtrEmuVulkan.interop.start = BtrEmuVulkanLinux.start;
+		BtrEmuVulkan.interop.current = BtrEmuVulkanLinux.current;
+		BtrEmuVulkan.interop.share = BtrEmuVulkanLinux.share;
+		BtrEmuVulkan.interop.unshare = BtrEmuVulkanLinux.unshare;
+		BtrEmuVulkan.interop.glProc = BtrEmuVulkanLinux.glProc;
+		BtrEmuVulkan.interop.finish = BtrEmuVulkanLinux.finish;
+		BtrEmuVulkan.interop.semaphoreExtension = "VK_KHR_external_semaphore_fd";
+		BtrEmuVulkan.interop.importSemaphores = BtrEmuVulkanLinux.importSemaphores;
+		BtrEmuVulkan.interop.waitGl = BtrEmuVulkanLinux.waitGl;
+		BtrEmuVulkan.interop.signalGl = BtrEmuVulkanLinux.signalGl;
+		BtrEmuVulkan.interop.deleteGlSemaphore = BtrEmuVulkanLinux.deleteGlSemaphore;
+	}
+}
+
+// ---- entry points (named in the layer manifest) ----
+
+int btremu_vkCreateInstance(const struct VkInstanceCreateInfo* create, const void* allocator, void** result);
+void btremu_vkDestroyInstance(void* instance, const void* allocator);
+int btremu_vkCreateDevice(void* physical, const struct VkDeviceCreateInfo* create, const void* allocator, void** result);
+void btremu_vkDestroyDevice(void* device, const void* allocator);
+int btremu_vkCreateSwapchainKHR(void* device, const struct VkSwapchainCreateInfoKHR* create, const void* allocator, void** result);
+void btremu_vkDestroySwapchainKHR(void* device, void* swapchain, const void* allocator);
+int btremu_vkQueuePresentKHR(void* queue, const struct VkPresentInfoKHR* info);
+void btremu_vkGetDeviceQueue(void* device, uint32_t family, uint32_t index, void** queue);
+void btremu_vkGetDeviceQueue2(void* device, const struct VkDeviceQueueInfo2* info, void** queue);
+__fn_ptr<void> btremu_vkGetDeviceProcAddr(void* device, const char* name);
+
+__fn_ptr<void> btremu_vkGetInstanceProcAddr(void* instance, const char* name) {
+	if (strcmp(name, "vkGetInstanceProcAddr") == 0) { return (__fn_ptr<void>)btremu_vkGetInstanceProcAddr; }
+	if (strcmp(name, "vkCreateInstance") == 0) { return (__fn_ptr<void>)btremu_vkCreateInstance; }
+	if (strcmp(name, "vkDestroyInstance") == 0) { return (__fn_ptr<void>)btremu_vkDestroyInstance; }
+	if (strcmp(name, "vkCreateDevice") == 0) { return (__fn_ptr<void>)btremu_vkCreateDevice; }
+	if (strcmp(name, "vkGetDeviceProcAddr") == 0 || strncmp(name, "vkQueuePresent", 14) == 0 || strcmp(name, "vkCreateSwapchainKHR") == 0 || strcmp(name, "vkDestroySwapchainKHR") == 0 || strcmp(name, "vkDestroyDevice") == 0 || strncmp(name, "vkGetDeviceQueue", 16) == 0) {
+		return btremu_vkGetDeviceProcAddr(null, name);
+	}
+	if (instance == null) { return BtrEmuVulkanCore.callable(null); }
+	struct BtrEmuVulkanInstance* record = BtrEmuVulkanCore.instance(instance);
+	return BtrEmuVulkanCore.callable(record != null ? record->nextInstanceProcAddress(instance, name) : null);
+}
+
+__fn_ptr<void> btremu_vkGetDeviceProcAddr(void* device, const char* name) {
+	if (strcmp(name, "vkGetDeviceProcAddr") == 0) { return (__fn_ptr<void>)btremu_vkGetDeviceProcAddr; }
+	if (strcmp(name, "vkDestroyDevice") == 0) { return (__fn_ptr<void>)btremu_vkDestroyDevice; }
+	if (strcmp(name, "vkCreateSwapchainKHR") == 0) { return (__fn_ptr<void>)btremu_vkCreateSwapchainKHR; }
+	if (strcmp(name, "vkDestroySwapchainKHR") == 0) { return (__fn_ptr<void>)btremu_vkDestroySwapchainKHR; }
+	if (strcmp(name, "vkQueuePresentKHR") == 0) { return (__fn_ptr<void>)btremu_vkQueuePresentKHR; }
+	if (strcmp(name, "vkGetDeviceQueue") == 0) { return (__fn_ptr<void>)btremu_vkGetDeviceQueue; }
+	if (strcmp(name, "vkGetDeviceQueue2") == 0) { return (__fn_ptr<void>)btremu_vkGetDeviceQueue2; }
+	if (device == null) { return BtrEmuVulkanCore.callable(null); }
+	struct BtrEmuVulkanDevice* record = BtrEmuVulkanCore.device(device);
+	return BtrEmuVulkanCore.callable(record != null ? BtrEmuVulkanCore.deviceFunction(record, name) : null);
+}
+
+int btremu_vkCreateInstance(const struct VkInstanceCreateInfo* create, const void* allocator, void** result) {
+	BtrEmuVulkanLinux.install();
+	struct BtrEmuLayerCreateInfo* link = (struct BtrEmuLayerCreateInfo*)create->pNext;
+	while (link != null && (link->sType != 47 || link->role != 0)) {  // LOADER_INSTANCE_CREATE_INFO, VK_LAYER_LINK_INFO
+		link = (struct BtrEmuLayerCreateInfo*)link->pNext;
+	}
+	if (link == null) { return -3; }  // VK_ERROR_INITIALIZATION_FAILED
+	__fn_ptr<void*, void*, const char*> next;
+	struct VkLayerInstanceLink_* instanceLink = (struct VkLayerInstanceLink_*)link->data;
+	memcpy(&next, &instanceLink->pfnNextGetInstanceProcAddr, sizeof(next));
+	link->data = (void*)instanceLink->pNext;  // the next layer sees its own link
+	__fn_ptr<int, const void*, const void*, void**> nextCreate;
+	BtrEmuVulkanCore.bind(&nextCreate, next(null, "vkCreateInstance"));
+	int status = nextCreate(create, allocator, result);
+	if (status >= 0) { BtrEmuVulkanCore.addInstance(*result, next); }
+	return status;
+}
+
+void btremu_vkDestroyInstance(void* instance, const void* allocator) { BtrEmuVulkanCore.destroyInstance(instance, allocator); }
+
+int btremu_vkCreateDevice(void* physical, const struct VkDeviceCreateInfo* create, const void* allocator, void** result) {
+	struct BtrEmuLayerCreateInfo* link = (struct BtrEmuLayerCreateInfo*)create->pNext;
+	while (link != null && (link->sType != 48 || link->role != 0)) {  // LOADER_DEVICE_CREATE_INFO, VK_LAYER_LINK_INFO
+		link = (struct BtrEmuLayerCreateInfo*)link->pNext;
+	}
+	struct BtrEmuLayerCreateInfo* loaderData = (struct BtrEmuLayerCreateInfo*)create->pNext;
+	while (loaderData != null && (loaderData->sType != 48 || loaderData->role != 1)) {  // VK_LOADER_DATA_CALLBACK
+		loaderData = (struct BtrEmuLayerCreateInfo*)loaderData->pNext;
+	}
+	struct BtrEmuVulkanInstance* instance = BtrEmuVulkanCore.instance(physical);
+	if (link == null || instance == null) { return -3; }
+	__fn_ptr<void*, void*, const char*> nextInstance;
+	__fn_ptr<void*, void*, const char*> nextDevice;
+	struct VkLayerDeviceLink_* deviceLink = (struct VkLayerDeviceLink_*)link->data;
+	memcpy(&nextInstance, &deviceLink->pfnNextGetInstanceProcAddr, sizeof(nextInstance));
+	memcpy(&nextDevice, &deviceLink->pfnNextGetDeviceProcAddr, sizeof(nextDevice));
+	link->data = (void*)deviceLink->pNext;
+	__fn_ptr<int, void*, const void*, const void*, void**> nextCreate;
+	BtrEmuVulkanCore.bind(&nextCreate, nextInstance(instance->handle, "vkCreateDevice"));
+	return BtrEmuVulkanCore.createDevice(instance, physical, create, allocator, result, nextCreate, nextDevice, loaderData != null ? loaderData->data : null);
+}
+
+void btremu_vkDestroyDevice(void* device, const void* allocator) { BtrEmuVulkanCore.destroyDevice(device, allocator); }
+
+void btremu_vkGetDeviceQueue(void* device, uint32_t family, uint32_t index, void** queue) { BtrEmuVulkanCore.deviceQueue(device, family, index, queue); }
+
+void btremu_vkGetDeviceQueue2(void* device, const struct VkDeviceQueueInfo2* info, void** queue) { BtrEmuVulkanCore.deviceQueue2(device, info, queue); }
+
+int btremu_vkCreateSwapchainKHR(void* device, const struct VkSwapchainCreateInfoKHR* create, const void* allocator, void** result) { return BtrEmuVulkanCore.createSwapchain(device, create, allocator, result); }
+
+void btremu_vkDestroySwapchainKHR(void* device, void* swapchain, const void* allocator) { BtrEmuVulkanCore.destroySwapchain(device, swapchain, allocator); }
+
+int btremu_vkQueuePresentKHR(void* queue, const struct VkPresentInfoKHR* info) { return BtrEmuVulkanCore.present(queue, info); }
+
+// For an emulator's touch input: Azahar's btremu-touch patch finds it with dlopen RTLD_NOLOAD.
+int btremu_touch_unmap(float x, float y, int clamp, float* emulatorX, float* emulatorY) { return BtrEmuVulkanCore.unmapTouch(x, y, clamp, emulatorX, emulatorY); }
+
+// The emulator's window pointer for the cursor BTREmu draws (Azahar's btremu-touch patch finds it as it
+// finds btremu_touch_unmap).
+void btremu_pointer_sample(float pointerX, float pointerY, int pressed, int inside) { BtrEmuVulkanCore.samplePointer(pointerX, pointerY, pressed, inside); }

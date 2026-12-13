@@ -1,4 +1,4 @@
-// Mods spec, the primitives (M13 item 0): Semu makes and removes only its own links, under real folders of the
+// Mods spec, the primitives (M13 item 0): BTREmu makes and removes only its own links, under real folders of the
 // root it owns, never over a real file or folder; it removes a folder only when it is empty and a file only
 // when it is a real file; it reads a header, never a pack. Everything lives in scratch.
 
@@ -70,9 +70,9 @@ class ModsSpecPaths {
 		string state = PathTools.join(root, "state");
 		FileSystem.mkdirp(PathTools.join(state, "load"));
 		string link = PathTools.join(state, "load/0004000000033600");
-		contract.expect(SemuPaths.linkOwned(state, link, pack) && FileSystem.readLink(link) == pack, "linkOwned makes the link to the library entry");
-		contract.expect(!FileSystem.isSymlink(link + ".semu-link") && FileSystem.readText(PathTools.join(pack, "tex.png")) == "png", "no .semu-link is left and the entry's files are unchanged");
-		contract.expect(SemuPaths.linkOwned(state, link, other) && FileSystem.readLink(link) == other, "a second linkOwned replaces Semu's link with the new target");
+		contract.expect(BtrEmuPaths.linkOwned(state, link, pack) && FileSystem.readLink(link) == pack, "linkOwned makes the link to the library entry");
+		contract.expect(!FileSystem.isSymlink(link + ".btremu-link") && FileSystem.readText(PathTools.join(pack, "tex.png")) == "png", "no .btremu-link is left and the entry's files are unchanged");
+		contract.expect(BtrEmuPaths.linkOwned(state, link, other) && FileSystem.readLink(link) == other, "a second linkOwned replaces BTREmu's link with the new target");
 		string empty = PathTools.join(state, "load/empty");
 		string full = PathTools.join(state, "load/full");
 		string file = PathTools.join(state, "load/file");
@@ -83,16 +83,16 @@ class ModsSpecPaths {
 		FileSystem.mkdirp(elsewhere);
 		FileSystem.symlink(elsewhere, PathTools.join(state, "linked"));
 		string before = ModsSpecTree.snapshot(root);
-		contract.expect(!SemuPaths.linkOwned(state, PathTools.join(state, "../escape"), pack), "linkOwned refuses root/../escape");
-		contract.expect(!SemuPaths.linkOwned(state, PathTools.join(state, "linked/title"), pack), "linkOwned refuses a path under a symlinked folder");
-		contract.expect(!SemuPaths.linkOwned(state, empty, pack) && !SemuPaths.linkOwned(state, full, pack) && !SemuPaths.linkOwned(state, file, pack), "linkOwned never replaces an empty folder, a full folder or a file");
-		contract.expect(!SemuPaths.linkOwned("", link, pack) && !SemuPaths.linkOwned("state", link, pack) && !SemuPaths.linkOwned(state, state, pack), "linkOwned refuses an empty or relative root and the root itself");
+		contract.expect(!BtrEmuPaths.linkOwned(state, PathTools.join(state, "../escape"), pack), "linkOwned refuses root/../escape");
+		contract.expect(!BtrEmuPaths.linkOwned(state, PathTools.join(state, "linked/title"), pack), "linkOwned refuses a path under a symlinked folder");
+		contract.expect(!BtrEmuPaths.linkOwned(state, empty, pack) && !BtrEmuPaths.linkOwned(state, full, pack) && !BtrEmuPaths.linkOwned(state, file, pack), "linkOwned never replaces an empty folder, a full folder or a file");
+		contract.expect(!BtrEmuPaths.linkOwned("", link, pack) && !BtrEmuPaths.linkOwned("state", link, pack) && !BtrEmuPaths.linkOwned(state, state, pack), "linkOwned refuses an empty or relative root and the root itself");
 		contract.expect(ModsSpecTree.snapshot(root) == before && !FileSystem.exists(PathTools.join(root, "escape")) && FileSystem.listDir(elsewhere).isEmpty(), "every refusal leaves the tree byte-identical");
-		contract.expect(!SemuPaths.removeOwnedLink(state, link, pack), "removeOwnedLink refuses a link that names another target");
-		contract.expect(!SemuPaths.removeOwnedLink(state, empty, pack) && !SemuPaths.removeOwnedLink(state, file, pack), "removeOwnedLink refuses a real folder and a file");
-		contract.expect(SemuPaths.removeOwnedLink(state, link, other) && !FileSystem.isSymlink(link) && FileSystem.readText(PathTools.join(other, "tex.png")) == "other", "removeOwnedLink unlinks Semu's link and the entry it named survives with its files");
+		contract.expect(!BtrEmuPaths.removeOwnedLink(state, link, pack), "removeOwnedLink refuses a link that names another target");
+		contract.expect(!BtrEmuPaths.removeOwnedLink(state, empty, pack) && !BtrEmuPaths.removeOwnedLink(state, file, pack), "removeOwnedLink refuses a real folder and a file");
+		contract.expect(BtrEmuPaths.removeOwnedLink(state, link, other) && !FileSystem.isSymlink(link) && FileSystem.readText(PathTools.join(other, "tex.png")) == "other", "removeOwnedLink unlinks BTREmu's link and the entry it named survives with its files");
 		FileSystem.symlink(PathTools.join(root, "library"), PathTools.join(state, "through"));
-		contract.expect(!SemuPaths.removeOwnedLink(state, PathTools.join(state, "through/pack"), pack) && FileSystem.isDir(pack), "removeOwnedLink refuses a path reached through a linked folder");
+		contract.expect(!BtrEmuPaths.removeOwnedLink(state, PathTools.join(state, "through/pack"), pack) && FileSystem.isDir(pack), "removeOwnedLink refuses a path reached through a linked folder");
 	}
 
 	class void folders(Contract contract, string root) {
@@ -107,31 +107,31 @@ class ModsSpecPaths {
 		string library = PathTools.join(root, "library");
 		FileSystem.mkdirp(PathTools.join(library, "title/empty-mod"));
 		FileSystem.symlink(PathTools.join(library, "title"), PathTools.join(state, "title"));
-		contract.expect(SemuPaths.removeEmptyDirectory(state, empty) && !FileSystem.exists(empty), "removeEmptyDirectory removes an empty folder");
-		contract.expect(!SemuPaths.removeEmptyDirectory(state, full) && FileSystem.isFile(PathTools.join(full, "keep")), "removeEmptyDirectory refuses a folder that holds a file");
-		contract.expect(!SemuPaths.removeEmptyDirectory(state, PathTools.join(state, "to-empty")) && FileSystem.isDir(emptyTarget), "removeEmptyDirectory refuses a link to an empty folder, which survives");
-		contract.expect(!SemuPaths.removeEmptyDirectory(state, emptyTarget), "removeEmptyDirectory refuses a folder outside the root");
-		contract.expect(!SemuPaths.removeEmptyDirectory(state, PathTools.join(state, "title/empty-mod")) && FileSystem.isDir(PathTools.join(library, "title/empty-mod")), "removeEmptyDirectory never reaches into the library through a linked title folder");
+		contract.expect(BtrEmuPaths.removeEmptyDirectory(state, empty) && !FileSystem.exists(empty), "removeEmptyDirectory removes an empty folder");
+		contract.expect(!BtrEmuPaths.removeEmptyDirectory(state, full) && FileSystem.isFile(PathTools.join(full, "keep")), "removeEmptyDirectory refuses a folder that holds a file");
+		contract.expect(!BtrEmuPaths.removeEmptyDirectory(state, PathTools.join(state, "to-empty")) && FileSystem.isDir(emptyTarget), "removeEmptyDirectory refuses a link to an empty folder, which survives");
+		contract.expect(!BtrEmuPaths.removeEmptyDirectory(state, emptyTarget), "removeEmptyDirectory refuses a folder outside the root");
+		contract.expect(!BtrEmuPaths.removeEmptyDirectory(state, PathTools.join(state, "title/empty-mod")) && FileSystem.isDir(PathTools.join(library, "title/empty-mod")), "removeEmptyDirectory never reaches into the library through a linked title folder");
 		string written = PathTools.join(state, "custom/title.ini");
 		ModsSpecTree.write(written, "setting=1");
 		ModsSpecTree.write(PathTools.join(root, "outside.ini"), "outside");
 		FileSystem.symlink(PathTools.join(root, "outside.ini"), PathTools.join(state, "custom/linked.ini"));
-		contract.expect(!SemuPaths.removeOwnedFile(state, PathTools.join(state, "custom/linked.ini")) && FileSystem.isFile(PathTools.join(root, "outside.ini")), "removeOwnedFile refuses a link to a file, which survives");
-		contract.expect(!SemuPaths.removeOwnedFile(state, full), "removeOwnedFile refuses a folder");
-		contract.expect(SemuPaths.removeOwnedFile(state, written) && !FileSystem.exists(written), "removeOwnedFile removes a file Semu wrote");
+		contract.expect(!BtrEmuPaths.removeOwnedFile(state, PathTools.join(state, "custom/linked.ini")) && FileSystem.isFile(PathTools.join(root, "outside.ini")), "removeOwnedFile refuses a link to a file, which survives");
+		contract.expect(!BtrEmuPaths.removeOwnedFile(state, full), "removeOwnedFile refuses a folder");
+		contract.expect(BtrEmuPaths.removeOwnedFile(state, written) && !FileSystem.exists(written), "removeOwnedFile removes a file BTREmu wrote");
 	}
 
 	class void headers(Contract contract, string root) {
 		string patch = PathTools.join(root, "code.ips");
 		ModsSpecTree.write(patch, "PATCH-records-EOF");
 		ModsSpecTree.write(PathTools.join(root, "short.bin"), "abc");
-		contract.expect(SemuPaths.readPrefix(patch, 5).toStringLossy() == "PATCH", "readPrefix reads the first five bytes of an IPS patch");
-		contract.expect(SemuPaths.readPrefix(PathTools.join(root, "short.bin"), 64).length == 3 && SemuPaths.readPrefix(PathTools.join(root, "absent"), 4).length == 0, "readPrefix stops at a short file and reads nothing of a missing one");
+		contract.expect(BtrEmuPaths.readPrefix(patch, 5).toStringLossy() == "PATCH", "readPrefix reads the first five bytes of an IPS patch");
+		contract.expect(BtrEmuPaths.readPrefix(PathTools.join(root, "short.bin"), 64).length == 3 && BtrEmuPaths.readPrefix(PathTools.join(root, "absent"), 4).length == 0, "readPrefix stops at a short file and reads nothing of a missing one");
 		Bytes clean = Bytes.fromString("BPS1");
 		for value in [72, 128, 128, 128] { clean.append(value); }  // source 200 bytes, target 0, metadata 0
 		Bytes metadata = Bytes.fromString("BPS1");
 		for value in [128, 128, 129] { metadata.append(value); }
-		contract.expect(SemuModCheck.bpsMetadata(clean) == 0 && SemuModCheck.bpsMetadata(metadata) == 1 && SemuModCheck.bpsMetadata(Bytes.fromString("BPS1")) == -1, "the BPS header's third beat number is its metadata size, -1 when cut short");
+		contract.expect(BtrEmuModCheck.bpsMetadata(clean) == 0 && BtrEmuModCheck.bpsMetadata(metadata) == 1 && BtrEmuModCheck.bpsMetadata(Bytes.fromString("BPS1")) == -1, "the BPS header's third beat number is its metadata size, -1 when cut short");
 	}
 
 	class void run(Contract contract) {

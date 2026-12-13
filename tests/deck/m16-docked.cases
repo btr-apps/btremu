@@ -1,7 +1,7 @@
 # M16 docked at a 1920x1080 TV, off-screen: the Fit states where the Deck's own screen cannot show a difference.
-#   SEMU_CHECK_REFRESH=60 SEMU_CHECK_SIZE=1920x1080 input-check.sh PAD m16-docked.cases OUT     (--plan accepts it too)
-# SEMU_CHECK_REFRESH=60 is a 60 Hz TV (without it the private gamescope runs at the Deck screen's own refresh, 90 Hz
-# on the OLED); a 120 Hz TV is SEMU_CHECK_REFRESH=120.
+#   BTREMU_CHECK_REFRESH=60 BTREMU_CHECK_SIZE=1920x1080 input-check.sh PAD m16-docked.cases OUT     (--plan accepts it too)
+# BTREMU_CHECK_REFRESH=60 is a 60 Hz TV (without it the private gamescope runs at the Deck screen's own refresh, 90 Hz
+# on the OLED); a 120 Hz TV is BTREMU_CHECK_REFRESH=120.
 # The same format and evidence as m16-check.cases (a fresh OUT starts every system on its defaults); x,y are from the
 # bottom left of 1920x1080, as surface0_content reads. The render scale's offered list stays the target's
 # (visual.display 1280x800, a reversible decision in PLAN M16), so these cases press no Scale.
@@ -37,7 +37,7 @@ wiiu cemu - 60 key:ctrl+shift+f -- MARIO KART 8 (US).wua
 #     apart, the movie's about 34 ms; off-screen on 2026-10-06 with vsync off instead they bunched to 22 and 44 ms).
 #     before: the movie inside the whole TV.
 dreamcast flycast - 90 -- Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd
-# K6. RetroArch at a 60 Hz TV (M16's Deck probe, R1's case docked): run.log "semu-retroarch: screen 60.00 Hz, content
+# K6. RetroArch at a 60 Hz TV (M16's Deck probe, R1's case docked): run.log "btremu-retroarch: screen 60.00 Hz, content
 #     60.10 fps, 1.00 refreshes a frame: RetroArch's own sync (a whole multiple)" (any reading within a hertz of 60), which
 #     locks the game to the screen (every rate line 59.9 to 60.1 per second; the content's own rate there would drop a
 #     frame every 10 s, and a Game Boy's 59.73 repeat one every 4 s). result: "sound: into the null sink". Shots: the

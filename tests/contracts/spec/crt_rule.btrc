@@ -17,20 +17,20 @@ import ../../../src/renderer/renderer_scanline_pitch.btrc;
 class CrtRuleSpec {
 	class string defaultScreen(Fixture fixture, string systemId) {  // the default variant's screen asset, or "" without one
 		JSONValue shaders = fixture.systemOf(systemId).shaders;
-		string chosen = SemuJson.textAt(shaders, "default_variant");
+		string chosen = BtrEmuJson.textAt(shaders, "default_variant");
 		JSONValue variants = shaders.get("variants");
 		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
-			if (SemuJson.textAt(variants.at(index), "id") == chosen) { return SemuJson.textAt(variants.at(index), "screen"); }
+			if (BtrEmuJson.textAt(variants.at(index), "id") == chosen) { return BtrEmuJson.textAt(variants.at(index), "screen"); }
 		}
 		return "";
 	}
 
 	class bool liquidCrystal(JSONValue recipe) {  // a wrapper of a handheld/ preset, or a pipeline with a handheld/ pass
 		if (recipe == null) { return false; }
-		if (SemuJson.textAt(recipe, "reference.path").startsWith("handheld/")) { return true; }
+		if (BtrEmuJson.textAt(recipe, "reference.path").startsWith("handheld/")) { return true; }
 		JSONValue passes = recipe.get("passes");
 		for (int index = 0; passes != null && passes.isArray() && index < passes.length; index++) {
-			if (SemuJson.textAt(passes.at(index), "path").startsWith("handheld/")) { return true; }
+			if (BtrEmuJson.textAt(passes.at(index), "path").startsWith("handheld/")) { return true; }
 		}
 		return false;
 	}
@@ -45,7 +45,7 @@ class CrtRuleSpec {
 		contract.expect(classified == declared.length && television.length + handheld.length + high.length == declared.length, f"every system is a TV console, a handheld or an HD console ({classified} of {declared.length} classified)");
 		for system in television {  // the 480-line four included, since the Deck measured them at full speed on it (M16 item 9)
 			string screen = CrtRuleSpec.defaultScreen(fixture, system);
-			bool guest = SemuJson.textAt(manifest.get("assets").get(screen), "reference.path") == "crt/crt-guest-advanced-ntsc.slangp";
+			bool guest = BtrEmuJson.textAt(manifest.get("assets").get(screen), "reference.path") == "crt/crt-guest-advanced-ntsc.slangp";
 			contract.expect(guest, system + " (a TV console) defaults to Retro Crisis's GDV-NTSC, crt-guest-advanced-ntsc: " + screen);
 		}
 		for system in handheld {
@@ -54,7 +54,7 @@ class CrtRuleSpec {
 		}
 		for system in high {
 			JSONValue shaders = fixture.systemOf(system).shaders;
-			contract.expect(!SemuJson.boolAt(shaders, "enabled", true) && CrtRuleSpec.defaultScreen(fixture, system).isEmpty(), system + " (an HD console) draws no shader");
+			contract.expect(!BtrEmuJson.boolAt(shaders, "enabled", true) && CrtRuleSpec.defaultScreen(fixture, system).isEmpty(), system + " (an HD console) draws no shader");
 		}
 	}
 

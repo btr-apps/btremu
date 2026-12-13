@@ -90,7 +90,7 @@ class MegaBezelParams {  // converted the way params-0-screen-scale.inc, params-
 	}
 
 	public double get(string name) {
-		self.used.put(name, self.preset.has(name) ? self.preset.value(name) : (self.defaults.has(name) ? SemuNumberText.text(self.defaults.get(name)) : "0"));
+		self.used.put(name, self.preset.has(name) ? self.preset.value(name) : (self.defaults.has(name) ? BtrEmuNumberText.text(self.defaults.get(name)) : "0"));
 		return self.raw(name) * MegaBezelParams.conversion(name);
 	}
 
@@ -99,7 +99,7 @@ class MegaBezelParams {  // converted the way params-0-screen-scale.inc, params-
 	public int mode(string name) { return (int)(self.raw(name) + 0.5); }
 }
 
-class SemuNumberText {
+class BtrEmuNumberText {
 	class string text(double value) {  // shortest text that survives a round trip through the shader's floats
 		JSONValue number = JSONValue.makeFloat(value);
 		return number.stringify();

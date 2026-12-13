@@ -42,22 +42,22 @@ class DualLayoutSpecContract {
 	}
 
 	class int frameWidth(Fixture fixture, string package, int areaHeight) {  // the package's frame.width, a fraction of the height, as the renderer rounds it
-		JSONValue bezel = Path.readJSON(PathTools.join(fixture.project, "config/bezels/" + package + "/bezel.json"));
-		double fraction = atof(SemuJson.textAt(bezel, "frame.width"));
+		JSONValue bezel = Path.readJSON(PathTools.join(fixture.project, "resources/bezels/" + package + "/bezel.json"));
+		double fraction = atof(BtrEmuJson.textAt(bezel, "frame.width"));
 		return (int)(fraction * (double)areaHeight + 0.5);
 	}
 
 	class float gapFraction(Fixture fixture) {  // visual.dual_screen_gap, a fraction of the width
-		return (float)atof(SemuJson.textAt(SemuJson.get(fixture.plan.settings, "visual"), "dual_screen_gap"));
+		return (float)atof(BtrEmuJson.textAt(BtrEmuJson.get(fixture.plan.settings, "visual"), "dual_screen_gap"));
 	}
 
-	class void prepare(struct RendererCompositionGeometry* geometry, SemuSystem system) {  // two lanes at the system's native screen sizes
+	class void prepare(struct RendererCompositionGeometry* geometry, BtrEmuSystem system) {  // two lanes at the system's native screen sizes
 		memset(geometry, 0, sizeof(struct RendererCompositionGeometry));
 		geometry->lane_count = 2;
-		JSONValue screens = SemuJson.get(system.definition, "display.screens");
+		JSONValue screens = BtrEmuJson.get(system.definition, "display.screens");
 		for (int index = 0; index < 2; index++) {
-			geometry->lanes[index].native_width = SemuJson.intAt(screens.at(index), "native.w", 0);
-			geometry->lanes[index].native_height = SemuJson.intAt(screens.at(index), "native.h", 0);
+			geometry->lanes[index].native_width = BtrEmuJson.intAt(screens.at(index), "native.w", 0);
+			geometry->lanes[index].native_height = BtrEmuJson.intAt(screens.at(index), "native.h", 0);
 		}
 	}
 
@@ -68,12 +68,12 @@ class DualLayoutSpecContract {
 		int secondHeight = geometry->lanes[1].native_height;
 		int widest = mainWidth > secondWidth ? mainWidth : secondWidth;
 		int tallest = mainHeight > secondHeight ? mainHeight : secondHeight;
-		if (layout == SEMU_LAYOUT_STACKED) {
+		if (layout == BTREMU_LAYOUT_STACKED) {
 			int across = areaWidth / widest;
 			int down = (areaHeight - gap) / (mainHeight + secondHeight);
 			return across < down ? across : down;
 		}
-		if (layout == SEMU_LAYOUT_SIDE_BY_SIDE) {
+		if (layout == BTREMU_LAYOUT_SIDE_BY_SIDE) {
 			int across = (areaWidth - gap) / (mainWidth + secondWidth);
 			int down = areaHeight / tallest;
 			return across < down ? across : down;
@@ -84,7 +84,7 @@ class DualLayoutSpecContract {
 	}
 
 	class int secondLargest(int layout, int areaWidth, int gap, int mainStep, struct RendererCompositionGeometry* geometry) {  // the second's step beside a main at its step: the room a centred pair leaves, no taller than the main
-		if (layout == SEMU_LAYOUT_STACKED || layout == SEMU_LAYOUT_SIDE_BY_SIDE) { return mainStep; }
+		if (layout == BTREMU_LAYOUT_STACKED || layout == BTREMU_LAYOUT_SIDE_BY_SIDE) { return mainStep; }
 		int room = areaWidth - mainStep * geometry->lanes[0].native_width - gap;  // a centred pair has the most room: only the gap between the screens
 		int across = room / geometry->lanes[1].native_width;
 		int down = mainStep * geometry->lanes[0].native_height / geometry->lanes[1].native_height;
@@ -104,7 +104,7 @@ class DualLayoutSpecContract {
 		int secondStep = DualLayoutSpecContract.step(second);
 		int want = DualLayoutSpecContract.largest(layout, areaWidth, areaHeight, gap, &geometry);
 		string label = f"{systemId} {package} {areaWidth}x{areaHeight}: main " + DualLayoutSpecContract.text(main) + ", second " + DualLayoutSpecContract.text(second) + f", frame {drawn} of {frame}";
-		bool uniform = layout == SEMU_LAYOUT_STACKED || layout == SEMU_LAYOUT_SIDE_BY_SIDE;
+		bool uniform = layout == BTREMU_LAYOUT_STACKED || layout == BTREMU_LAYOUT_SIDE_BY_SIDE;
 		bool paired = secondStep <= mainStep;
 		if (uniform) { paired = secondStep == mainStep; }
 		contract.expect(mainStep >= 1 && secondStep >= 1 && paired, label + ": both screens at whole steps" + (uniform ? ", one step for both" : ", the second no larger than the main"));
@@ -114,16 +114,16 @@ class DualLayoutSpecContract {
 		contract.expect(frame == 0 && drawn == 0 && DualLayoutSpecContract.onScreen(main, 0, areaWidth, areaHeight) && DualLayoutSpecContract.onScreen(second, 0, areaWidth, areaHeight), label + ": plain screens, no drawn frame, both on screen");
 		contract.expect(DualLayoutSpecContract.centred(main, second, areaWidth, areaHeight), label + ": the pair centred, or the main centred on its own");
 		int apart = 0;
-		if (layout == SEMU_LAYOUT_STACKED) { apart = main->output_y - second->output_y - second->output_height; }  // lane 0 above lane 1, GL rows up
-		else if (layout == SEMU_LAYOUT_MAIN_LEFT) { apart = main->output_x - second->output_x - second->output_width; }
+		if (layout == BTREMU_LAYOUT_STACKED) { apart = main->output_y - second->output_y - second->output_height; }  // lane 0 above lane 1, GL rows up
+		else if (layout == BTREMU_LAYOUT_MAIN_LEFT) { apart = main->output_x - second->output_x - second->output_width; }
 		else { apart = second->output_x - main->output_x - main->output_width; }
 		contract.expect(apart >= gap, label + f": the screens {apart} px apart, at least the gap");
 	}
 
 	class int code(string layout) {
-		if (layout == "main_right") { return SEMU_LAYOUT_MAIN_RIGHT; }
-		if (layout == "main_left") { return SEMU_LAYOUT_MAIN_LEFT; }
-		return layout == "side_by_side" ? SEMU_LAYOUT_SIDE_BY_SIDE : SEMU_LAYOUT_STACKED;
+		if (layout == "main_right") { return BTREMU_LAYOUT_MAIN_RIGHT; }
+		if (layout == "main_left") { return BTREMU_LAYOUT_MAIN_LEFT; }
+		return layout == "side_by_side" ? BTREMU_LAYOUT_SIDE_BY_SIDE : BTREMU_LAYOUT_STACKED;
 	}
 
 	class void exact(Contract contract, Fixture fixture, string row) {  // "system/layout/WxH/main x,y WxH/second x,y WxH", GL rows up
@@ -142,14 +142,14 @@ class DualLayoutSpecContract {
 		int checked = 0;
 		for systemId in ["nds", "n3ds"] {
 			for variant in ["main_right", "main_left", "side_by_side", "stacked"] {
-				SemuDiagnostics diagnostics = SemuDiagnostics();
-				SemuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.semuHome, fixture.plan.assetRoot, "{\"visual\":{\"systems\":{\"" + systemId + "\":{\"bezel_variant\":\"" + variant + "\"}}}}", diagnostics);
-				Vector<string> environment = SemuRenderEnvironment.compile(plan, fixture.systemOf(systemId), "retroarch", "/state/retroarch", diagnostics);
-				if (!environment.contains("SEMU_RENDER_LAYOUT=" + variant)) { drawn.push(systemId + ":" + variant + " is not the computed layout"); continue; }
+				BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+				BtrEmuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.btremuHome, fixture.plan.assetRoot, "{\"visual\":{\"systems\":{\"" + systemId + "\":{\"bezel_variant\":\"" + variant + "\"}}}}", diagnostics);
+				Vector<string> environment = BtrEmuRenderEnvironment.compile(plan, fixture.systemOf(systemId), "retroarch", "/state/retroarch", diagnostics);
+				if (!environment.contains("BTREMU_RENDER_LAYOUT=" + variant)) { drawn.push(systemId + ":" + variant + " is not the computed layout"); continue; }
 				checked++;
 				for line in environment {
-					bool frame = line.startsWith("SEMU_RENDER_FRAME=");
-					bool plate = (line.startsWith("SEMU_RENDER_BACKGROUND=") || line.startsWith("SEMU_RENDER_ART=") || line.startsWith("SEMU_RENDER_LAYER_COUNT=")) && !line.endsWith("=");
+					bool frame = line.startsWith("BTREMU_RENDER_FRAME=");
+					bool plate = (line.startsWith("BTREMU_RENDER_BACKGROUND=") || line.startsWith("BTREMU_RENDER_ART=") || line.startsWith("BTREMU_RENDER_LAYER_COUNT=")) && !line.endsWith("=");
 					if (frame || plate) { drawn.push(systemId + ":" + variant + " " + line); }
 				}
 			}
@@ -161,7 +161,7 @@ class DualLayoutSpecContract {
 		Fixture fixture = Fixture("linux-desktop");
 		int widths[3] = {1280, 1920, 3840};
 		int heights[3] = {800, 1080, 2160};
-		int layouts[4] = {SEMU_LAYOUT_MAIN_RIGHT, SEMU_LAYOUT_MAIN_LEFT, SEMU_LAYOUT_SIDE_BY_SIDE, SEMU_LAYOUT_STACKED};
+		int layouts[4] = {BTREMU_LAYOUT_MAIN_RIGHT, BTREMU_LAYOUT_MAIN_LEFT, BTREMU_LAYOUT_SIDE_BY_SIDE, BTREMU_LAYOUT_STACKED};
 		Vector<string> packages = ["dual-main-right", "dual-main-left", "dual-side-by-side", "dual-stacked"];
 		for systemId in ["nds", "n3ds"] {
 			for (int size = 0; size < 3; size++) {
@@ -181,12 +181,12 @@ class DualLayoutSpecContract {
 		struct RendererCompositionGeometry geometry;  // a package may still name a frame: it shrinks to the room the screens leave and never costs a step
 		float gapFraction = DualLayoutSpecContract.gapFraction(fixture);
 		DualLayoutSpecContract.prepare(&geometry, fixture.systemOf("nds"));
-		int drawn = RendererLayout.computed(&geometry, SEMU_LAYOUT_STACKED, 1280, 800, 24, gapFraction);
+		int drawn = RendererLayout.computed(&geometry, BTREMU_LAYOUT_STACKED, 1280, 800, 24, gapFraction);
 		contract.expect(DualLayoutSpecContract.step(&geometry.lanes[0]) == 2 && DualLayoutSpecContract.step(&geometry.lanes[1]) == 2 && drawn == 3, f"nds stacked on the Deck with a 24 px frame named: both screens 2x (768 px and the 20 px gap) with a {drawn} px frame: " + DualLayoutSpecContract.text(&geometry.lanes[0]));
-		RendererLayout.computed(&geometry, SEMU_LAYOUT_MAIN_RIGHT, 1280, 800, 24, gapFraction);
+		RendererLayout.computed(&geometry, BTREMU_LAYOUT_MAIN_RIGHT, 1280, 800, 24, gapFraction);
 		contract.expect(DualLayoutSpecContract.step(&geometry.lanes[0]) == 3 && DualLayoutSpecContract.step(&geometry.lanes[1]) == 1, "nds main_right on the Deck with a 24 px frame named: main 3x, second 1x: " + DualLayoutSpecContract.text(&geometry.lanes[1]));
 		DualLayoutSpecContract.prepare(&geometry, fixture.systemOf("n3ds"));
-		RendererLayout.computed(&geometry, SEMU_LAYOUT_MAIN_LEFT, 1280, 800, 24, gapFraction);
+		RendererLayout.computed(&geometry, BTREMU_LAYOUT_MAIN_LEFT, 1280, 800, 24, gapFraction);
 		contract.expect(DualLayoutSpecContract.step(&geometry.lanes[0]) == 2 && DualLayoutSpecContract.step(&geometry.lanes[1]) == 1, "n3ds main_left on the Deck with a 24 px frame named: main 2x, the touch screen 1x: " + DualLayoutSpecContract.text(&geometry.lanes[1]));
 	}
 }

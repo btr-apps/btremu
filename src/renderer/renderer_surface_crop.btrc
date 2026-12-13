@@ -20,7 +20,7 @@ struct RendererSurfaceCrop {
 };
 
 class RendererSurfaceCropping {
-	class void parse(struct RendererSurfaceCrop* crop, char* value) {  // SEMU_RENDER_SURFACE_<n>_CROP: left,top,right,bottom in native pixels
+	class void parse(struct RendererSurfaceCrop* crop, char* value) {  // BTREMU_RENDER_SURFACE_<n>_CROP: left,top,right,bottom in native pixels
 		if (crop == null) { return; }
 		memset(crop, 0, sizeof(struct RendererSurfaceCrop));
 		if (value == null || sscanf(value, "%d,%d,%d,%d", &crop->left, &crop->top, &crop->right, &crop->bottom) != 4 || crop->left < 0 || crop->top < 0 || crop->right < 0 || crop->bottom < 0) {
@@ -34,14 +34,14 @@ class RendererSurfaceCropping {
 		if (crops == null) { return; }
 		char name[64];
 		for (int index = 0; index < 2; index++) {
-			snprintf(name, sizeof(name), "SEMU_RENDER_SURFACE_%d_CROP", index);
+			snprintf(name, sizeof(name), "BTREMU_RENDER_SURFACE_%d_CROP", index);
 			RendererSurfaceCropping.parse(&crops[index], getenv(name));
 		}
 	}
 
 	class int scaled(int pixels, float perPixel) { return (int)((float)pixels * perPixel + 0.5f); }  // native pixels in the frame's own pixels, to the nearest
 
-	class bool applySurface(struct SemuRenderSurfaceGl* surface, struct RendererSurfaceCrop* crop) {  // the reported rectangle shrinks to the picture; false leaves it whole
+	class bool applySurface(struct BtrEmuRenderSurfaceGl* surface, struct RendererSurfaceCrop* crop) {  // the reported rectangle shrinks to the picture; false leaves it whole
 		if (surface == null || crop == null || crop->set == 0 || surface->rotation != 0) { return false; }  // the crop is in the picture's own axes, and no rotated screen declares one
 		int keptWidth = surface->native_width - crop->left - crop->right;
 		int keptHeight = surface->native_height - crop->top - crop->bottom;
@@ -55,14 +55,14 @@ class RendererSurfaceCropping {
 		if (surface->width - left - right < 1 || surface->height - top - bottom < 1) { return false; }
 		surface->x = surface->x + left;
 		surface->width = surface->width - left - right;
-		surface->y = surface->y + (surface->origin == SEMU_RENDER_ORIGIN_TOP_LEFT ? top : bottom);  // rows count up from the bottom unless the surface says otherwise
+		surface->y = surface->y + (surface->origin == BTREMU_RENDER_ORIGIN_TOP_LEFT ? top : bottom);  // rows count up from the bottom unless the surface says otherwise
 		surface->height = surface->height - top - bottom;
 		surface->native_width = keptWidth;
 		surface->native_height = keptHeight;
 		return true;
 	}
 
-	class void apply(struct SemuRenderFrameGl* frame, struct RendererSurfaceCrop* crops, float declaredAspect) {  // once per frame, before the geometry: one screen's shown aspect keeps its pixels square
+	class void apply(struct BtrEmuRenderFrameGl* frame, struct RendererSurfaceCrop* crops, float declaredAspect) {  // once per frame, before the geometry: one screen's shown aspect keeps its pixels square
 		if (frame == null || crops == null) { return; }
 		int firstWidth = frame->surfaces[0].native_width;
 		int firstHeight = frame->surfaces[0].native_height;

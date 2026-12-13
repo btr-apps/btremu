@@ -16,12 +16,12 @@ import Library.System.Platform;
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
-#include "semu_evdev.h"
+#include "btremu_evdev.h"
 import ../lib/json.btrc;
 import ../lib/paths.btrc;
 import ./input_filters.btrc;
 
-class SemuPadGuid {  // SDL's joystick GUID and the spellings emulators print it in
+class BtrEmuPadGuid {  // SDL's joystick GUID and the spellings emulators print it in
 	class int crcByte(int value) {  // SDL_crc16's table entry, computed
 		int crc = 0;
 		int remaining = value & 255;
@@ -34,7 +34,7 @@ class SemuPadGuid {  // SDL's joystick GUID and the spellings emulators print it
 
 	class int crc16(string text) {  // SDL_crc16(0, name, length)
 		int crc = 0;
-		for (int index = 0; index < text.length; index++) { crc = SemuPadGuid.crcByte((crc ^ (int)text.charAt(index)) & 255) ^ (crc >> 8); }
+		for (int index = 0; index < text.length; index++) { crc = BtrEmuPadGuid.crcByte((crc ^ (int)text.charAt(index)) & 255) ^ (crc >> 8); }
 		return crc & 65535;
 	}
 
@@ -43,20 +43,20 @@ class SemuPadGuid {  // SDL's joystick GUID and the spellings emulators print it
 		return digits.substring((value >> 4) & 15, 1) + digits.substring(value & 15, 1);
 	}
 
-	class string word(int value) { return SemuPadGuid.hexByte(value & 255) + SemuPadGuid.hexByte((value >> 8) & 255); }  // little-endian, as the GUID's bytes
+	class string word(int value) { return BtrEmuPadGuid.hexByte(value & 255) + BtrEmuPadGuid.hexByte((value >> 8) & 255); }  // little-endian, as the GUID's bytes
 
 	class string sdl(int bus, int vendor, int product, int version, string name) {  // SDL_CreateJoystickGUID with a vendor and product, no driver signature
-		return SemuPadGuid.word(bus) + SemuPadGuid.word(SemuPadGuid.crc16(name)) + SemuPadGuid.word(vendor) + "0000" + SemuPadGuid.word(product) + "0000" + SemuPadGuid.word(version) + "0000";
+		return BtrEmuPadGuid.word(bus) + BtrEmuPadGuid.word(BtrEmuPadGuid.crc16(name)) + BtrEmuPadGuid.word(vendor) + "0000" + BtrEmuPadGuid.word(product) + "0000" + BtrEmuPadGuid.word(version) + "0000";
 	}
 
 	class string ryujinx(int bus, int vendor, int product, int version) {  // "0000" + .NET's Guid.ToString() of those bytes from the fifth digit on (SDL2GamepadDriver)
-		string busWord = SemuPadGuid.hexByte((bus >> 8) & 255) + SemuPadGuid.hexByte(bus & 255);
-		string vendorWord = SemuPadGuid.hexByte((vendor >> 8) & 255) + SemuPadGuid.hexByte(vendor & 255);
-		return "0000" + busWord + "-" + vendorWord + "-0000-" + SemuPadGuid.word(product) + "-0000" + SemuPadGuid.word(version) + "0000";
+		string busWord = BtrEmuPadGuid.hexByte((bus >> 8) & 255) + BtrEmuPadGuid.hexByte(bus & 255);
+		string vendorWord = BtrEmuPadGuid.hexByte((vendor >> 8) & 255) + BtrEmuPadGuid.hexByte(vendor & 255);
+		return "0000" + busWord + "-" + vendorWord + "-0000-" + BtrEmuPadGuid.word(product) + "-0000" + BtrEmuPadGuid.word(version) + "0000";
 	}
 }
 
-class SemuPadRoster {
+class BtrEmuPadRoster {
 	class int hex(string text) {  // a sysfs id file: "28de"
 		int value = 0;
 		string digits = "0123456789abcdef";
@@ -91,26 +91,26 @@ class SemuPadRoster {
 	}
 
 	class string sdlName(JSONValue? sdlNames, int vendor, int product, string evdevName) {  // SDL's gamepad name for a pad its mapping database renames (players.sdl_names), else the evdev name
-		string key = SemuPadGuid.hexByte((vendor >> 8) & 255) + SemuPadGuid.hexByte(vendor & 255) + ":" + SemuPadGuid.hexByte((product >> 8) & 255) + SemuPadGuid.hexByte(product & 255);
-		string named = sdlNames != null && sdlNames.isObject() && sdlNames.has(key) ? SemuJson.text(sdlNames.get(key)) : "";
+		string key = BtrEmuPadGuid.hexByte((vendor >> 8) & 255) + BtrEmuPadGuid.hexByte(vendor & 255) + ":" + BtrEmuPadGuid.hexByte((product >> 8) & 255) + BtrEmuPadGuid.hexByte(product & 255);
+		string named = sdlNames != null && sdlNames.isObject() && sdlNames.has(key) ? BtrEmuJson.text(sdlNames.get(key)) : "";
 		return named.isEmpty() ? evdevName : named;
 	}
 
 	class JSONValue pad(int node, string evdevName, int bus, int vendor, int product, int version, int slot, Vector<string> names, JSONValue? sdlNames) {  // one roster entry before its place is known
 		JSONValue entry = JSONValue.makeObject();
-		string name = slot >= 0 && slot < names.length && !names.get(slot).isEmpty() ? names.get(slot) : SemuPadRoster.sdlName(sdlNames, vendor, product, evdevName);  // the name SDL gives it: Dolphin matches SDL/<n>/<name>
+		string name = slot >= 0 && slot < names.length && !names.get(slot).isEmpty() ? names.get(slot) : BtrEmuPadRoster.sdlName(sdlNames, vendor, product, evdevName);  // the name SDL gives it: Dolphin matches SDL/<n>/<name>
 		entry.set("node", JSONValue.makeInt(node));
 		entry.set("slot", JSONValue.makeInt(slot));
 		entry.set("evdev_name", JSONValue.makeString(evdevName));
 		entry.set("name", JSONValue.makeString(name));
-		entry.set("guid", JSONValue.makeString(SemuPadGuid.sdl(bus, vendor, product, version, evdevName)));
-		entry.set("ryujinx_guid", JSONValue.makeString(SemuPadGuid.ryujinx(bus, vendor, product, version)));
+		entry.set("guid", JSONValue.makeString(BtrEmuPadGuid.sdl(bus, vendor, product, version, evdevName)));
+		entry.set("ryujinx_guid", JSONValue.makeString(BtrEmuPadGuid.ryujinx(bus, vendor, product, version)));
 		return entry;
 	}
 
 	class int rank(JSONValue entry) {  // Steam's slots first, then event nodes
-		int slot = SemuJson.intAt(entry, "slot", -1);
-		return slot >= 0 ? slot : 100000 + SemuJson.intAt(entry, "node", 0);
+		int slot = BtrEmuJson.intAt(entry, "slot", -1);
+		return slot >= 0 ? slot : 100000 + BtrEmuJson.intAt(entry, "node", 0);
 	}
 
 	class JSONValue order(Vector<JSONValue> found) {  // sorted, then numbered: index, same_name_index, same_guid_index, same_ryujinx_index
@@ -118,15 +118,15 @@ class SemuPadRoster {
 		Vector<JSONValue> remaining = found;
 		while (!remaining.isEmpty()) {
 			int best = 0;
-			for (int index = 1; index < remaining.length; index++) { if (SemuPadRoster.rank(remaining.get(index)) < SemuPadRoster.rank(remaining.get(best))) { best = index; } }
+			for (int index = 1; index < remaining.length; index++) { if (BtrEmuPadRoster.rank(remaining.get(index)) < BtrEmuPadRoster.rank(remaining.get(best))) { best = index; } }
 			JSONValue entry = remaining.get(best);
 			int sameName = 0;
 			int sameGuid = 0;
 			int sameRyujinx = 0;
 			for (int earlier = 0; earlier < result.length; earlier++) {
-				if (SemuJson.textAt(result.at(earlier), "name") == SemuJson.textAt(entry, "name")) { sameName++; }
-				if (SemuJson.textAt(result.at(earlier), "guid") == SemuJson.textAt(entry, "guid")) { sameGuid++; }
-				if (SemuJson.textAt(result.at(earlier), "ryujinx_guid") == SemuJson.textAt(entry, "ryujinx_guid")) { sameRyujinx++; }
+				if (BtrEmuJson.textAt(result.at(earlier), "name") == BtrEmuJson.textAt(entry, "name")) { sameName++; }
+				if (BtrEmuJson.textAt(result.at(earlier), "guid") == BtrEmuJson.textAt(entry, "guid")) { sameGuid++; }
+				if (BtrEmuJson.textAt(result.at(earlier), "ryujinx_guid") == BtrEmuJson.textAt(entry, "ryujinx_guid")) { sameRyujinx++; }
 			}
 			entry.set("index", JSONValue.makeInt(result.length));
 			entry.set("same_name_index", JSONValue.makeInt(sameName));
@@ -155,9 +155,9 @@ class SemuPadRoster {
 	class JSONValue? scan(JSONValue players) {  // the pads present now; null without /sys/class/input (macOS), so the launch keeps its defaults
 		string classes = "/sys/class/input";
 		if (!FileSystem.isDir(classes)) { return null; }
-		string slotFile = Environment.get(SemuJson.textAt(players, "steam_slots_variable"), "");
+		string slotFile = Environment.get(BtrEmuJson.textAt(players, "steam_slots_variable"), "");
 		Vector<string> names = [];
-		if (!slotFile.isEmpty() && FileSystem.isFile(slotFile)) { names = SemuPadRoster.slotNames(FileSystem.readText(slotFile)); }
+		if (!slotFile.isEmpty() && FileSystem.isFile(slotFile)) { names = BtrEmuPadRoster.slotNames(FileSystem.readText(slotFile)); }
 		string ignore = Environment.get("SDL_GAMECONTROLLER_IGNORE_DEVICES", "");
 		string except = Environment.get("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT", "");
 		Vector<JSONValue> found = [];
@@ -165,13 +165,13 @@ class SemuPadRoster {
 			if (!node.startsWith("event") || !node.substring(5, node.length - 5).isDigit()) { continue; }
 			string device = PathTools.join(PathTools.join(classes, node), "device");
 			string evdevName = FileSystem.isFile(PathTools.join(device, "name")) ? FileSystem.readText(PathTools.join(device, "name")).trim() : "";
-			int vendor = SemuPadRoster.hex(FileSystem.isFile(PathTools.join(device, "id/vendor")) ? FileSystem.readText(PathTools.join(device, "id/vendor")) : "");
-			int product = SemuPadRoster.hex(FileSystem.isFile(PathTools.join(device, "id/product")) ? FileSystem.readText(PathTools.join(device, "id/product")) : "");
-			if (evdevName == "Semu Virtual Keyboard" || SemuSdlIgnore.ignored(vendor, product, ignore, except) || !SemuPadRoster.gamepad("/dev/input/" + node)) { continue; }
-			int bus = SemuPadRoster.hex(FileSystem.readText(PathTools.join(device, "id/bustype")));
-			int version = SemuPadRoster.hex(FileSystem.readText(PathTools.join(device, "id/version")));
-			found.push(SemuPadRoster.pad(Strings.toInt(node.substring(5, node.length - 5)), evdevName, bus, vendor, product, version, SemuPadRoster.steamSlot(evdevName, SemuJson.textAt(players, "steam_pad_prefix")), names, SemuJson.get(players, "sdl_names")));
+			int vendor = BtrEmuPadRoster.hex(FileSystem.isFile(PathTools.join(device, "id/vendor")) ? FileSystem.readText(PathTools.join(device, "id/vendor")) : "");
+			int product = BtrEmuPadRoster.hex(FileSystem.isFile(PathTools.join(device, "id/product")) ? FileSystem.readText(PathTools.join(device, "id/product")) : "");
+			if (evdevName == "BTREmu Virtual Keyboard" || BtrEmuSdlIgnore.ignored(vendor, product, ignore, except) || !BtrEmuPadRoster.gamepad("/dev/input/" + node)) { continue; }
+			int bus = BtrEmuPadRoster.hex(FileSystem.readText(PathTools.join(device, "id/bustype")));
+			int version = BtrEmuPadRoster.hex(FileSystem.readText(PathTools.join(device, "id/version")));
+			found.push(BtrEmuPadRoster.pad(Strings.toInt(node.substring(5, node.length - 5)), evdevName, bus, vendor, product, version, BtrEmuPadRoster.steamSlot(evdevName, BtrEmuJson.textAt(players, "steam_pad_prefix")), names, BtrEmuJson.get(players, "sdl_names")));
 		}
-		return SemuPadRoster.order(found);
+		return BtrEmuPadRoster.order(found);
 	}
 }

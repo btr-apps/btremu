@@ -1,6 +1,6 @@
-// Flycast keys spec (M16 item 8, the review round): Semu's emu.cfg had [rend] and [Dreamcast] blocks Flycast 2.7 never
+// Flycast keys spec (M16 item 8, the review round): BTREmu's emu.cfg had [rend] and [Dreamcast] blocks Flycast 2.7 never
 // reads (every option is a dotted key in [config]: option.h:107, option.cpp:68-127 at 5aa091fd), so the OpenGL pin was
-// only Flycast's default and a speed setting written there would change nothing. Every key Semu writes is one the
+// only Flycast's default and a speed setting written there would change nothing. Every key BTREmu writes is one the
 // pinned Flycast declares in that section (the profile's upstream_keys, copied from the pin's source), the renderer
 // pin is [config] pvr.rend = 0, and emulator.json's graphics pins name keys the rendered file carries.
 
@@ -21,7 +21,7 @@ class FlycastKeysSpecContract {
 			int equals = text.indexOf("=");
 			string key = equals > 0 ? text.substring(0, equals).trim() : text;
 			JSONValue declared = sections.get(section);
-			if (declared == null || !SemuJson.strings(declared).contains(key)) { result.push("[" + section + "] " + key); }
+			if (declared == null || !BtrEmuJson.strings(declared).contains(key)) { result.push("[" + section + "] " + key); }
 		}
 		return result;
 	}
@@ -30,17 +30,17 @@ class FlycastKeysSpecContract {
 		for target in ["steam-deck", "linux-desktop"] {
 			Fixture fixture = Fixture(target);
 			string document = fixture.profile("flycast", "config/flycast/emu.cfg");
-			JSONValue sections = SemuJson.get(fixture.emulatorOf("flycast").profile, "upstream_keys.sections");
+			JSONValue sections = BtrEmuJson.get(fixture.emulatorOf("flycast").profile, "upstream_keys.sections");
 			Vector<string> unread = FlycastKeysSpecContract.undeclared(document, sections);
-			contract.expect(!document.isEmpty() && sections != null && sections.isObject() && SemuJson.strings(sections.get("config")).length >= 80 && unread.isEmpty(), target + " every key Semu writes to Flycast's emu.cfg is one the pinned Flycast reads in that section: " + unread.join(", "));
+			contract.expect(!document.isEmpty() && sections != null && sections.isObject() && BtrEmuJson.strings(sections.get("config")).length >= 80 && unread.isEmpty(), target + " every key BTREmu writes to Flycast's emu.cfg is one the pinned Flycast reads in that section: " + unread.join(", "));
 			contract.expect(document.contains("[config]\n") && document.contains("\npvr.rend = 0\n") && !document.contains("[rend]") && !document.contains("[Dreamcast]") && document.contains("\nrend.WidescreenGameHacks = no\n"), target + " Flycast's OpenGL pin is [config] pvr.rend = 0, no section Flycast ignores, and its widescreen cheats off (the 4:3 picture the owner plays)");
-			JSONValue graphics = SemuJson.get(fixture.emulatorOf("flycast").definition, "platforms.linux.graphics");
-			Vector<string> pins = [SemuJson.textAt(graphics, "key") + " = " + SemuJson.textAt(graphics, "values.opengl")];
+			JSONValue graphics = BtrEmuJson.get(fixture.emulatorOf("flycast").definition, "platforms.linux.graphics");
+			Vector<string> pins = [BtrEmuJson.textAt(graphics, "key") + " = " + BtrEmuJson.textAt(graphics, "values.opengl")];
 			JSONValue? extra = graphics == null ? null : graphics.get("extra_pins");
-			for (int index = 0; extra != null && extra.isArray() && index < extra.length; index++) { pins.push(SemuJson.textAt(extra.at(index), "key") + " = " + SemuJson.textAt(extra.at(index), "value")); }
+			for (int index = 0; extra != null && extra.isArray() && index < extra.length; index++) { pins.push(BtrEmuJson.textAt(extra.at(index), "key") + " = " + BtrEmuJson.textAt(extra.at(index), "value")); }
 			Vector<string> missing = [];
 			for pin in pins { if (!document.contains("\n" + pin + "\n")) { missing.push(pin); } }
-			contract.expect(SemuJson.textAt(graphics, "section") == "config" && pins.length == 3 && missing.isEmpty(), target + " emulator.json's graphics pins name [config] keys the rendered emu.cfg carries: missing " + missing.join(", "));
+			contract.expect(BtrEmuJson.textAt(graphics, "section") == "config" && pins.length == 3 && missing.isEmpty(), target + " emulator.json's graphics pins name [config] keys the rendered emu.cfg carries: missing " + missing.join(", "));
 		}
 	}
 }

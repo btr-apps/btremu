@@ -1,0 +1,81 @@
+# BTREmu Game Library Declarative Adaptive Layout
+#
+# Pinch-to-scale & controller-friendly responsive box-art grid (`gallery`) adapting cleanly
+# across Phone (390x844), Tablet (768x1024), iPad (1024x768), Steam Deck / Laptop (1280x800),
+# Desktop (1440x900), 4K / Studio (2560x1440), and Tall Vertical (1080x1920) viewports,
+# plus Context Menu and BTREmu Settings (`inspector_form`) modals.
+
+schema = 1
+
+[window]
+title = "BTREmu — {library.title}"
+width = 1280
+height = 800
+min_width = 360
+min_height = 540
+theme = "studio-dark"
+gestures = "continuous_n_finger"
+
+[layout]
+preset = "gallery"
+bind = "library.gallery"
+min_card_width = 156
+aspect_ratio = 0.75
+gap = 12
+pad = 16
+density_scale = 1.0
+min_cols = { compact = 2, medium = 3, regular = 4, wide = 6, ultrawide = 8 }
+max_cols = { compact = 2, medium = 4, regular = 6, wide = 8, ultrawide = 10 }
+gestures = ["pan_2d", "pinch_zoom", "context_action"]
+items = [
+  "Super Mario Bros. 3 (NES)",
+  "Chrono Trigger (SNES)",
+  "Tetris (Game Boy)",
+  "Metroid Fusion (GBA)",
+  "Super Mario 64 (N64)",
+  "Metal Gear Solid (PSX)",
+  "Crazy Taxi (Dreamcast)",
+  "The Legend of Zelda: Wind Waker (GC)",
+  "Shadow of the Colossus (PS2)",
+  "Super Mario Galaxy (Wii)",
+  "New Super Mario Bros. (NDS)",
+  "The Legend of Zelda: A Link Between Worlds (3DS)",
+]
+
+[modals.game_context]
+preset = "inspector_form"
+title = "Game Actions"
+pad = 16
+sections = [
+  { title = "Launch", fields = [
+    { id = "ctx_launch", kind = "button", label = "Launch Game", action = "game.launch" },
+    { id = "ctx_resume", kind = "button", label = "Resume Save State", action = "state.load" },
+    { id = "ctx_emulator", kind = "select", label = "Emulator / Core", bind = "game.emulator", items = ["Default", "RetroArch", "Dolphin", "PCSX2", "Flycast", "Azahar"] },
+  ]},
+  { title = "Per-Game Visuals & Mods", fields = [
+    { id = "ctx_shader", kind = "select", label = "Shader", bind = "visual.shader", items = ["System Default", "GDV-NTSC", "CRT-Royale", "LCD-Grid", "None"] },
+    { id = "ctx_bezel", kind = "select", label = "Bezel", bind = "visual.bezel", items = ["System Default", "Shell", "TV Room", "None"] },
+    { id = "ctx_mods", kind = "toggle", label = "Enable Texture Mods", bind = "game.mods_enabled" },
+  ]},
+]
+
+[modals.settings]
+preset = "inspector_form"
+title = "BTREmu Settings"
+pad = 16
+sections = [
+  { title = "Visuals", fields = [
+    { id = "lib_set_shaders", kind = "toggle", label = "CRT Shaders", bind = "visual.crt_shaders" },
+    { id = "lib_set_bezels", kind = "toggle", label = "Bezels", bind = "visual.bezels" },
+    { id = "lib_set_fit", kind = "select", label = "Default Fit", bind = "visual.placement", items = ["bezel", "bezel_fractional", "game", "game_fractional"] },
+    { id = "lib_set_perf", kind = "toggle", label = "Speed Overlay", bind = "visual.performance_overlay" },
+  ]},
+  { title = "Library & Paths", fields = [
+    { id = "lib_set_roms", kind = "text_field", label = "ROM Folder", bind = "paths.roms" },
+    { id = "lib_set_bios", kind = "text_field", label = "BIOS Folder", bind = "paths.bios" },
+  ]},
+  { title = "Controller & Interface", fields = [
+    { id = "lib_set_pad", kind = "select", label = "P1 Controller", bind = "input.p1_layout", items = ["Standard", "Six-Button", "Wiimote", "Twin-Stick"] },
+    { id = "lib_set_theme", kind = "select", label = "Theme", bind = "ui.theme", items = ["horizon-es-de", "slate-es-de", "linear-es-de", "modern-es-de"] },
+  ]},
+]

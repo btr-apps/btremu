@@ -1,13 +1,13 @@
-// The real Semu renderer, offscreen on macOS (CGL, OpenGL 4.1 core): a test card (or a flat one,
+// The real BTREmu renderer, offscreen on macOS (CGL, OpenGL 4.1 core): a test card (or a flat one,
 // RENDER_HOST_CARD=white/black with RENDER_HOST_LIT=screen, a measuring card: ramp, lines, bars, clip, or the bezel
 // editor's card with RENDER_HOST_CARD=editor, or a screenshot with RENDER_HOST_CARD=/path/to/it.png, the second screen's
 // from RENDER_HOST_CARD_1 when it is set) stands in for the
-// emulator's picture, SEMU_RENDER_* comes from `semu render-env`, and the last of RENDER_HOST_FRAMES
+// emulator's picture, BTREMU_RENDER_* comes from `btremu render-env`, and the last of RENDER_HOST_FRAMES
 // frames (default 12, so a history pass sees a running game) is written as PPM; --switch then journals a
 // bezel and shader select and writes the toast frame and the switched one. RENDER_HOST_CURSOR=X,Y hands
 // the renderer a moving pointer there, as RetroArch's bridge does on a touch system.
 // RENDER_HOST_GPU_TIME=1 prints the renderer's GPU time per frame (median past ten warm-up frames) on stderr.
-// RENDER_HOST_PRODUCER=frame or window hands the card over as an emulator rendering at SEMU_RENDER_SCALE does.
+// RENDER_HOST_PRODUCER=frame or window hands the card over as an emulator rendering at BTREMU_RENDER_SCALE does.
 // RENDER_HOST_NATIVE=WxH hands the first screen over at that size instead of the declared one, as a core that
 // changes resolution does (the set stays sized for the declared lines, RendererNominalFrame).
 import Library.System.Terminal.Console;
@@ -20,10 +20,10 @@ import Library.System.Platform;
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-import ../../src/renderer/libsemurenderer.btrc;
+import ../../src/renderer/libbtremurenderer.btrc;
 import ../../src/renderer/renderer_surface_crop.btrc;
 
-void* semuHostProcedure(const char* name) { return dlsym((void*)RTLD_DEFAULT, name); }  // the emulator's get_proc
+void* btremuHostProcedure(const char* name) { return dlsym((void*)RTLD_DEFAULT, name); }  // the emulator's get_proc
 unsigned long long RenderHostGeneration = 1ULL;  // a new context after RENDER_HOST_RESET
 
 class RenderHostContext {  // a core-profile context with nothing on screen; CGL constants by value, which BTRC cannot see
@@ -142,7 +142,7 @@ class RenderHostTestCard {  // the editor's card: blue over green (orange over y
 
 	class unsigned char* editorFrame(unsigned char* data, int width, int height, int screen) {  // the editor's card in the picture a declared crop keeps (the N64's 313x237 of GLideN64's 320x240), black round it as the emulator hands it over, so the renderer's crop leaves exactly the card the editor draws
 		char name[64];
-		snprintf(name, sizeof(name), "SEMU_RENDER_SURFACE_%d_CROP", screen);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SURFACE_%d_CROP", screen);
 		struct RendererSurfaceCrop crop;
 		RendererSurfaceCropping.parse(&crop, getenv(name));
 		int keptWidth = width - crop.left - crop.right;
@@ -248,7 +248,7 @@ class RenderHostTarget {  // the emulator's backbuffer: an FBO with the game dra
 	}
 }
 
-class RenderHostProducer {  // RENDER_HOST_PRODUCER: how the emulator hands its picture over under SEMU_RENDER_SCALE; unset, the card at native as before
+class RenderHostProducer {  // RENDER_HOST_PRODUCER: how the emulator hands its picture over under BTREMU_RENDER_SCALE; unset, the card at native as before
 	class bool kind(char* expected) {  // RENDER_HOST_PRODUCER is EXPECTED
 		char* value = getenv("RENDER_HOST_PRODUCER");
 		return value != null && strcmp(value, expected) == 0;
@@ -256,12 +256,12 @@ class RenderHostProducer {  // RENDER_HOST_PRODUCER: how the emulator hands its 
 
 	class void nativeUnlessNamed() {  // no producer named: the card is the native picture, so the renderer is told no scale (the gallery, the editor and pixel checks compare native)
 		if (RenderHostProducer.kind("frame") || RenderHostProducer.kind("window")) { return; }
-		unsetenv("SEMU_RENDER_SCALE");
-		unsetenv("SEMU_RENDER_SURFACE_SCALED");
+		unsetenv("BTREMU_RENDER_SCALE");
+		unsetenv("BTREMU_RENDER_SURFACE_SCALED");
 	}
 
 	class int rendered() {  // the render scale the emulator draws at
-		char* value = getenv("SEMU_RENDER_SCALE");
+		char* value = getenv("BTREMU_RENDER_SCALE");
 		int scale = value == null ? 1 : atoi(value);
 		return scale > 1 && scale <= 8 ? scale : 1;
 	}
@@ -269,7 +269,7 @@ class RenderHostProducer {  // RENDER_HOST_PRODUCER: how the emulator hands its 
 	class int scale() { return RenderHostProducer.kind("frame") ? RenderHostProducer.rendered() : 1; }  // frame: RetroArch's frame or PCSX2's texel picture, drawn at the render scale
 
 	class bool reportsScaled() {  // the producer reports that picture's size as its native one
-		char* value = getenv("SEMU_RENDER_SURFACE_SCALED");
+		char* value = getenv("BTREMU_RENDER_SURFACE_SCALED");
 		return RenderHostProducer.scale() > 1 && value != null && strcmp(value, "1") == 0;
 	}
 
@@ -298,7 +298,7 @@ class RenderHostProducer {  // RENDER_HOST_PRODUCER: how the emulator hands its 
 		glDeleteTextures(1, &texture);
 	}
 
-	class void letterbox(RenderHostTarget target, struct SemuRenderSurfaceGl* surface, int nativeWidth, int nativeHeight, float aspect) {  // the window's picture at the system aspect, centred, as SemuFrameLayout cuts it
+	class void letterbox(RenderHostTarget target, struct BtrEmuRenderSurfaceGl* surface, int nativeWidth, int nativeHeight, float aspect) {  // the window's picture at the system aspect, centred, as BtrEmuFrameLayout cuts it
 		float shape = aspect > 0.01f ? aspect : (float)nativeWidth / (float)nativeHeight;
 		int width = target.width;
 		int height = (int)((float)width / shape + 0.5f);
@@ -374,9 +374,9 @@ class RenderHost {
 
 	class int nativeHeight(int screen) { return RenderHost.nativePart(screen, 1); }
 
-	class int nativePart(int screen, int part) {  // RENDER_HOST_NATIVE=WxH on one screen: the frame the emulator reports this time (Beetle PSX's 640x472 in the PS1's 240-line set), else SEMU_RENDER_SURFACE_<n>_NATIVE=WxH, the declared one
+	class int nativePart(int screen, int part) {  // RENDER_HOST_NATIVE=WxH on one screen: the frame the emulator reports this time (Beetle PSX's 640x472 in the PS1's 240-line set), else BTREMU_RENDER_SURFACE_<n>_NATIVE=WxH, the declared one
 		char name[64];
-		snprintf(name, sizeof(name), "SEMU_RENDER_SURFACE_%d_NATIVE", screen);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SURFACE_%d_NATIVE", screen);
 		char* reported = getenv("RENDER_HOST_NATIVE");
 		char* value = screen == 0 && reported != null && reported[0] != 0 ? reported : getenv(name);
 		int width = 0;
@@ -385,17 +385,17 @@ class RenderHost {
 		return part == 0 ? width : height;
 	}
 
-	class float aspect() {  // RENDER_HOST_ASPECT, else SEMU_RENDER_ASPECT=W:H, else the native shape
+	class float aspect() {  // RENDER_HOST_ASPECT, else BTREMU_RENDER_ASPECT=W:H, else the native shape
 		char* forced = getenv("RENDER_HOST_ASPECT");
 		if (forced != null && atof(forced) > 0.1) { return (float)atof(forced); }  // a widescreen title, for the wide variants
-		char* value = getenv("SEMU_RENDER_ASPECT");
+		char* value = getenv("BTREMU_RENDER_ASPECT");
 		int width = 0;
 		int height = 0;
 		if (value != null && sscanf(value, "%d:%d", &width, &height) == 2 && width > 0 && height > 0) { return (float)width / (float)height; }
 		return 0.0f;
 	}
 
-	class void cursor(struct SemuRenderFrameGl* frame, unsigned long long frameId) {  // RENDER_HOST_CURSOR=X,Y: a pointer that arrives one pixel left, then moves there
+	class void cursor(struct BtrEmuRenderFrameGl* frame, unsigned long long frameId) {  // RENDER_HOST_CURSOR=X,Y: a pointer that arrives one pixel left, then moves there
 		char* value = getenv("RENDER_HOST_CURSOR");
 		int x = 0;
 		int y = 0;
@@ -406,15 +406,15 @@ class RenderHost {
 	}
 
 	class int frame(RenderHostTarget target, unsigned long long frameId) {
-		char* countText = getenv("SEMU_RENDER_SURFACE_COUNT");
+		char* countText = getenv("BTREMU_RENDER_SURFACE_COUNT");
 		int screens = countText == null ? 1 : atoi(countText);
 		if (screens < 1) { screens = 1; }
 		if (screens > 2) { screens = 2; }
 		target.clear();
-		struct SemuRenderFrameGl frame;
-		memset(&frame, 0, sizeof(struct SemuRenderFrameGl));
+		struct BtrEmuRenderFrameGl frame;
+		memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		frame.abi = 3u;
-		frame.struct_size = (unsigned int)sizeof(struct SemuRenderFrameGl);
+		frame.struct_size = (unsigned int)sizeof(struct BtrEmuRenderFrameGl);
 		frame.frame_id = frameId;
 		frame.framebuffer = target.framebuffer;
 		frame.color_buffer = (unsigned int)GL_COLOR_ATTACHMENT0;
@@ -423,14 +423,14 @@ class RenderHost {
 		frame.presentation_aspect = RenderHost.aspect();
 		frame.layout_variant = 0u;
 		frame.surface_count = screens;
-		frame.get_proc = semuHostProcedure;
+		frame.get_proc = btremuHostProcedure;
 		frame.context_generation = RenderHostGeneration;
 		RenderHost.cursor(&frame, frameId);
 		int x = 0;
 		for (int screen = 0; screen < screens; screen++) {
 			int width = RenderHost.nativeWidth(screen);
 			int height = RenderHost.nativeHeight(screen);
-			if (width < 1 || height < 1) { Console.error(f"render-host: no SEMU_RENDER_SURFACE_{screen}_NATIVE"); return 2; }
+			if (width < 1 || height < 1) { Console.error(f"render-host: no BTREMU_RENDER_SURFACE_{screen}_NATIVE"); return 2; }
 			if (RenderHostProducer.window(target, screens, width, height)) {  // a standalone's window: the game drawn letterboxed at the window's size
 				RenderHostProducer.letterbox(target, &frame.surfaces[0], width, height, RenderHost.aspect());
 				break;
@@ -447,16 +447,16 @@ class RenderHost {
 			x += width * scale;
 		}
 		unsigned int query = RenderHostGpuClock.begin();
-		int game = semu_render_game_gl(&frame);
-		int menu = semu_render_post_ui_gl(&frame);
+		int game = btremu_render_game_gl(&frame);
+		int menu = btremu_render_post_ui_gl(&frame);
 		RenderHostGpuClock.end(query, frameId);
 		glFinish();
-		if (game != 1) { Console.error(f"render-host: semu_render_game_gl returned {game}, post-ui {menu}"); return 3; }
+		if (game != 1) { Console.error(f"render-host: btremu_render_game_gl returned {game}, post-ui {menu}"); return 3; }
 		return 0;
 	}
 
 	class void touchCompositor() {  // an edit the hot reload must pick up: one more comment line in the fragment shader
-		char* dir = getenv("SEMU_RENDER_COMPOSITOR_DIR");
+		char* dir = getenv("BTREMU_RENDER_COMPOSITOR_DIR");
 		if (dir == null) { return; }
 		char path[4096];
 		snprintf(path, sizeof(path), "%s/compositor.frag", dir);
@@ -475,10 +475,10 @@ class RenderHostSwitch {  // --switch B,S: a bezel and a shader select in the jo
 		if (!RendererStatePaths.path(path, sizeof(path), RendererActionJournal.fileName())) { return false; }
 		FILE* file = fopen(path, "ab");
 		if (file == null) { return false; }
-		struct SemuActionRecord record;
+		struct BtrEmuActionRecord record;
 		memset(&record, 0, sizeof(record));
 		record.abi = (unsigned int)RendererActionJournal.abi();
-		record.size = (unsigned int)sizeof(struct SemuActionRecord);
+		record.size = (unsigned int)sizeof(struct BtrEmuActionRecord);
 		record.sequence = sequence;
 		record.monotonic_ms = RendererClock.milliseconds();
 		record.action = action;
@@ -499,7 +499,7 @@ class RenderHostSwitch {  // --switch B,S: a bezel and a shader select in the jo
 		char* menuRow = getenv("RENDER_HOST_MENU_ROW");  // the menu open on that row first, to see a row's live value
 		for (int row = -1; menuRow != null && row < atoi(menuRow); row++) {
 			sequence = sequence + 1ULL;
-			RenderHostSwitch.append(row < 0 ? SemuActions.menuToggle() : SemuActions.menuDown(), 0, sequence);
+			RenderHostSwitch.append(row < 0 ? BtrEmuActions.menuToggle() : BtrEmuActions.menuDown(), 0, sequence);
 		}
 		char* selects = getenv("RENDER_HOST_SELECT");  // CODE,SLOT[,RESERVED];... any journal record, e.g. 81,1 for a placement or 79,-1 for nothing to choose
 		for (char* entry = selects; entry != null && entry[0] != 0; entry = strchr(entry, (int)';') == null ? null : strchr(entry, (int)';') + 1) {
@@ -508,10 +508,10 @@ class RenderHostSwitch {  // --switch B,S: a bezel and a shader select in the jo
 			int reserved = 0;
 			if (sscanf(entry, "%d,%d,%d", &code, &slot, &reserved) < 2) { Console.error("render-host: RENDER_HOST_SELECT takes CODE,SLOT[,RESERVED] entries joined by ;"); return 64; }
 			sequence = sequence + 1ULL;
-			if (!RenderHostSwitch.appendWith(code, slot, reserved, sequence)) { Console.error("render-host: no journal under SEMU_RENDER_STATE_DIR"); return 1; }
+			if (!RenderHostSwitch.appendWith(code, slot, reserved, sequence)) { Console.error("render-host: no journal under BTREMU_RENDER_STATE_DIR"); return 1; }
 		}
-		if (bezel >= 0) { sequence = sequence + 1ULL; if (!RenderHostSwitch.append(SemuActions.bezelSelect(), bezel, sequence)) { Console.error("render-host: no journal under SEMU_RENDER_STATE_DIR"); return 1; } }
-		if (shader >= 0) { sequence = sequence + 1ULL; if (!RenderHostSwitch.append(SemuActions.shaderSelect(), shader, sequence)) { Console.error("render-host: no journal under SEMU_RENDER_STATE_DIR"); return 1; } }
+		if (bezel >= 0) { sequence = sequence + 1ULL; if (!RenderHostSwitch.append(BtrEmuActions.bezelSelect(), bezel, sequence)) { Console.error("render-host: no journal under BTREMU_RENDER_STATE_DIR"); return 1; } }
+		if (shader >= 0) { sequence = sequence + 1ULL; if (!RenderHostSwitch.append(BtrEmuActions.shaderSelect(), shader, sequence)) { Console.error("render-host: no journal under BTREMU_RENDER_STATE_DIR"); return 1; } }
 		for (int drawn = 1; drawn <= 10; drawn++) {
 			long long started = RendererClock.milliseconds();
 			int result = RenderHost.frame(target, (unsigned long long)(frames + drawn));
@@ -522,7 +522,7 @@ class RenderHostSwitch {  // --switch B,S: a bezel and a shader select in the jo
 		if (!target.writePortablePixmap(afterPath)) { return 1; }
 		char* resetPath = getenv("RENDER_HOST_RESET");  // the context lost and remade: the live choice must survive it
 		if (resetPath == null || resetPath[0] == 0) { return 0; }
-		semu_render_context_invalidate_gl(RenderHostGeneration);
+		btremu_render_context_invalidate_gl(RenderHostGeneration);
 		RenderHostGeneration = RenderHostGeneration + 1ULL;
 		for (int drawn = 11; drawn <= 14; drawn++) {
 			int result = RenderHost.frame(target, (unsigned long long)(frames + drawn));

@@ -4,4 +4,4 @@ manifest-version = 1
 # checkout where the Steam package the root manifest names is not linked. Their own manifest keeps them
 # from needing it.
 [package]
-name = "semu_visual_harness"
+name = "btremu_visual_harness"

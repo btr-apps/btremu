@@ -2,13 +2,13 @@
 // the declared surfaces and their stacked composite, and where a mapped touch lands in the core's
 // whole frame. The cursor the bridge hands the renderer follows cursor_policy.btrc.
 
-struct SemuRetroArchSurface {
+struct BtrEmuRetroArchSurface {
 	char id[64];
 	unsigned int native_width;
 	unsigned int native_height;
 };
 
-struct SemuRetroArchSurfaceContract {
+struct BtrEmuRetroArchSurfaceContract {
 	int loaded;
 	int valid;
 	int count;
@@ -16,11 +16,11 @@ struct SemuRetroArchSurfaceContract {
 	int native_width_policy;
 	int geometry_policy;
 	int touch_index;
-	struct SemuRetroArchSurface surfaces[2];
+	struct BtrEmuRetroArchSurface surfaces[2];
 };
 
-class SemuRetroArchComposite {  // the core's whole frame: the surfaces stacked top to bottom, as wide as the widest
-	class unsigned int width(struct SemuRetroArchSurfaceContract* contract) {
+class BtrEmuRetroArchComposite {  // the core's whole frame: the surfaces stacked top to bottom, as wide as the widest
+	class unsigned int width(struct BtrEmuRetroArchSurfaceContract* contract) {
 		if (contract == null || contract->count < 1) { return 0u; }
 		if (contract->count == 1 || contract->surfaces[0].native_width >= contract->surfaces[1].native_width) {
 			return contract->surfaces[0].native_width;
@@ -28,14 +28,14 @@ class SemuRetroArchComposite {  // the core's whole frame: the surfaces stacked 
 		return contract->surfaces[1].native_width;
 	}
 
-	class unsigned int height(struct SemuRetroArchSurfaceContract* contract) {
+	class unsigned int height(struct BtrEmuRetroArchSurfaceContract* contract) {
 		if (contract == null || contract->count < 1) { return 0u; }
 		if (contract->count == 1) { return contract->surfaces[0].native_height; }
 		return contract->surfaces[0].native_height + contract->surfaces[1].native_height;
 	}
 }
 
-class SemuRetroArchCoreAxis {
+class BtrEmuRetroArchCoreAxis {
 	class float x(float compositeWidth, float surfaceWidth, float normalized) {  // the narrower screen sits centred, as partition() cuts it
 		if (compositeWidth <= 0.0f || surfaceWidth <= 0.0f) { return 0.0f; }
 		return ((compositeWidth - surfaceWidth) * 0.5f + normalized * surfaceWidth) / compositeWidth;
@@ -46,17 +46,17 @@ class SemuRetroArchCoreAxis {
 		return (rowsBefore + normalized * surfaceHeight) / compositeHeight;
 	}
 
-	class bool declared(struct SemuRetroArchSurfaceContract* contract, int surface) { return contract != null && surface >= 0 && surface < contract->count; }
+	class bool declared(struct BtrEmuRetroArchSurfaceContract* contract, int surface) { return contract != null && surface >= 0 && surface < contract->count; }
 
-	class float column(struct SemuRetroArchSurfaceContract* contract, int surface, float normalized) {  // the core's x for a tap NORMALIZED across SURFACE; 0 for an undeclared surface
-		if (!SemuRetroArchCoreAxis.declared(contract, surface)) { return 0.0f; }
-		return SemuRetroArchCoreAxis.x((float)SemuRetroArchComposite.width(contract), (float)contract->surfaces[surface].native_width, normalized);
+	class float column(struct BtrEmuRetroArchSurfaceContract* contract, int surface, float normalized) {  // the core's x for a tap NORMALIZED across SURFACE; 0 for an undeclared surface
+		if (!BtrEmuRetroArchCoreAxis.declared(contract, surface)) { return 0.0f; }
+		return BtrEmuRetroArchCoreAxis.x((float)BtrEmuRetroArchComposite.width(contract), (float)contract->surfaces[surface].native_width, normalized);
 	}
 
-	class float row(struct SemuRetroArchSurfaceContract* contract, int surface, float normalized) {  // the core's y: the surfaces above it come first
-		if (!SemuRetroArchCoreAxis.declared(contract, surface)) { return 0.0f; }
+	class float row(struct BtrEmuRetroArchSurfaceContract* contract, int surface, float normalized) {  // the core's y: the surfaces above it come first
+		if (!BtrEmuRetroArchCoreAxis.declared(contract, surface)) { return 0.0f; }
 		unsigned int before = 0u;
 		for (int index = 0; index < surface; index++) { before = before + contract->surfaces[index].native_height; }
-		return SemuRetroArchCoreAxis.y((float)before, (float)contract->surfaces[surface].native_height, (float)SemuRetroArchComposite.height(contract), normalized);
+		return BtrEmuRetroArchCoreAxis.y((float)before, (float)contract->surfaces[surface].native_height, (float)BtrEmuRetroArchComposite.height(contract), normalized);
 	}
 }

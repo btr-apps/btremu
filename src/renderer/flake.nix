@@ -1,10 +1,10 @@
 {
-  description = "libsemurenderer and libsemupreload: the one shader and bezel renderer every Semu emulator draws through";
+  description = "libbtremurenderer and libbtremupreload: the one shader and bezel renderer every BTREmu emulator draws through";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/e554fab72f81915600f3f449b786fd9af40439a5";
     btrc = {
-      url = "github:schiffy91/btrc";
+      url = "github:btr-apps/btrc";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -15,9 +15,9 @@
       platforms = { linux = true; macos = true; windows = "planned"; };  # OpenGL: EGL/GLX on Linux, CGL on macOS; D3D is planned
       systems = [ "x86_64-linux" "aarch64-darwin" ];
     in {
-      semu = { id = "renderer"; inherit platforms; };
+      btremu = { id = "renderer"; inherit platforms; };
       # Compiled into RetroArch's gl3 driver by the retroarch flake: the bridge's committed C and the header it names.
-      retroarchBridge = lib.fileset.toSource { root = ./retroarch; fileset = lib.fileset.unions [ ./retroarch/generated ./retroarch/semu_render_abi.h ]; };
+      retroarchBridge = lib.fileset.toSource { root = ./retroarch; fileset = lib.fileset.unions [ ./retroarch/generated ./retroarch/btremu_render_abi.h ]; };
       packages = lib.genAttrs systems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};

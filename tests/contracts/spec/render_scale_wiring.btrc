@@ -15,8 +15,8 @@ import ../../../src/renderer/renderer_render_scale.btrc;
 import ../../../src/renderer/renderer_surface_crop.btrc;
 
 class RenderScaleWiringBehaviour {  // the GL-free halves of the game phase and the picture choice
-	class void frame(struct SemuRenderFrameGl* frame, int width, int height) {  // one surface reporting WIDTHxHEIGHT as its own size
-		memset(frame, 0, sizeof(struct SemuRenderFrameGl));
+	class void frame(struct BtrEmuRenderFrameGl* frame, int width, int height) {  // one surface reporting WIDTHxHEIGHT as its own size
+		memset(frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		frame->surface_count = 1;
 		frame->surfaces[0].width = width;
 		frame->surfaces[0].height = height;
@@ -25,13 +25,13 @@ class RenderScaleWiringBehaviour {  // the GL-free halves of the game phase and 
 	}
 
 	class void run(Contract contract) {
-		struct SemuRenderFrameGl frame;
+		struct BtrEmuRenderFrameGl frame;
 		RenderScaleWiringBehaviour.frame(&frame, 939, 711);
 		struct RendererRenderScale scale;
 		scale.scale = 3;
 		scale.frames_scaled = 1;
 		RendererRenderScaling.apply(&frame, &scale, 0);
-		contract.expect(frame.surfaces[0].native_width == 313 && frame.surfaces[0].native_height == 237 && scale.scale == 3, f"the game phase reads GLideN64's 3x frame (939x711, SEMU_RENDER_SURFACE_SCALED=1) as the N64's native 313x237: {frame.surfaces[0].native_width}x{frame.surfaces[0].native_height}");
+		contract.expect(frame.surfaces[0].native_width == 313 && frame.surfaces[0].native_height == 237 && scale.scale == 3, f"the game phase reads GLideN64's 3x frame (939x711, BTREMU_RENDER_SURFACE_SCALED=1) as the N64's native 313x237: {frame.surfaces[0].native_width}x{frame.surfaces[0].native_height}");
 		RenderScaleWiringBehaviour.frame(&frame, 1067, 800);
 		scale.scale = 1;
 		scale.frames_scaled = 0;
@@ -60,11 +60,11 @@ class RenderScaleWiringBehaviour {  // the GL-free halves of the game phase and 
 
 class RenderScaleWiringSource {  // where the renderer calls them: before the crop, in the extraction, and for every unshaded binding
 	class void run(Contract contract, string project) {
-		string library = FileSystem.readText(PathTools.join(project, "src/renderer/libsemurenderer.btrc"));
-		int entry = Strings.find(library, "semu_render_game_gl(", 0);
-		int apply = Strings.find(library, "RendererRenderScaling.apply(frame, &SemuRenderer.config.render_scale, SemuRenderer.post_ui.scale_live);", entry < 0 ? 0 : entry);
-		int crop = Strings.find(library, "RendererSurfaceCropping.apply(frame, SemuRenderer.config.surface_crops, SemuRenderer.config.display_aspect);", entry < 0 ? 0 : entry);
-		contract.expect(entry >= 0 && apply > entry && crop > apply && !library.contains("RendererRenderScaling.normalize(frame,"), "semu_render_game_gl applies the render scale (the live switch, then the division) before RendererSurfaceCropping.apply counts game pixels");
+		string library = FileSystem.readText(PathTools.join(project, "src/renderer/libbtremurenderer.btrc"));
+		int entry = Strings.find(library, "btremu_render_game_gl(", 0);
+		int apply = Strings.find(library, "RendererRenderScaling.apply(frame, &BtrEmuRenderer.config.render_scale, BtrEmuRenderer.post_ui.scale_live);", entry < 0 ? 0 : entry);
+		int crop = Strings.find(library, "RendererSurfaceCropping.apply(frame, BtrEmuRenderer.config.surface_crops, BtrEmuRenderer.config.display_aspect);", entry < 0 ? 0 : entry);
+		contract.expect(entry >= 0 && apply > entry && crop > apply && !library.contains("RendererRenderScaling.normalize(frame,"), "btremu_render_game_gl applies the render scale (the live switch, then the division) before RendererSurfaceCropping.apply counts game pixels");
 		string compositor = FileSystem.readText(PathTools.join(project, "src/renderer/renderer_compositor.btrc"));
 		int branch = Strings.find(compositor, "if (RendererRenderScaling.keeps(lane)) {  // a render scale", 0);
 		int capture = Strings.find(compositor, "if (!RendererScaledLane.capture(gl, &resources->scaled, resources->extraction_framebuffer, frame, lane, index)", branch < 0 ? 0 : branch);
@@ -84,6 +84,6 @@ class RenderScaleWiringSource {  // where the renderer calls them: before the cr
 class RenderScaleWiringSpecContract {
 	class void run(Contract contract) {
 		RenderScaleWiringBehaviour.run(contract);
-		RenderScaleWiringSource.run(contract, Environment.get("SEMU_PROJECT", Platform.currentDirectory()));
+		RenderScaleWiringSource.run(contract, Environment.get("BTREMU_PROJECT", Platform.currentDirectory()));
 	}
 }

@@ -1,5 +1,5 @@
 // The choices beside the bezel and the shader: where the picture sits (placement, Fit's four states, whole
-// steps or not, picture or bezel first, SemuFitStates), which output the game draws (Aspect, 4:3 or
+// steps or not, picture or bezel first, BtrEmuFitStates), which output the game draws (Aspect, 4:3 or
 // 16:9 where a system declares two) and the render scale its emulator draws at (Scale, 1x native,
 // 2x, 3x). Each is an ordered list of ids with toast-safe labels, the index the launch starts on and
 // the one Reset to Default selects; the variants file carries them.
@@ -12,7 +12,7 @@ import ./render_scale.btrc;
 import ./fit_states.btrc;
 #include <stdlib.h>
 
-class SemuVariantChoice {  // one kind's ordered ids, their labels and the live index
+class BtrEmuVariantChoice {  // one kind's ordered ids, their labels and the live index
 	public string kind;  // "bezel", "shader", "placement", "output" or "scale", as in visual.systems.<id>.<kind>_variant
 	public Vector<string> ids;
 	public Vector<string> labels;
@@ -22,7 +22,7 @@ class SemuVariantChoice {  // one kind's ordered ids, their labels and the live 
 	public int defaultIndex;  // what Reset to Default selects, -1 with nothing to choose
 	public int launched;  // the index the game booted on: an output it draws from boot changes only at Restart Game
 
-	public SemuVariantChoice(string kind) {
+	public BtrEmuVariantChoice(string kind) {
 		self.kind = kind;
 		self.ids = [];
 		self.labels = [];
@@ -46,7 +46,7 @@ class SemuVariantChoice {  // one kind's ordered ids, their labels and the live 
 	}
 }
 
-class SemuRenderLabels {
+class BtrEmuRenderLabels {
 	class bool drawable(char character) {  // the renderer's 5x7 font: A-Z, 0-9, space and : / + - , . ( )
 		if ((character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9')) { return true; }
 		return character == ' ' || character == ':' || character == '/' || character == '+' || character == '-' || character == ',' || character == '.' || character == '(' || character == ')';
@@ -58,7 +58,7 @@ class SemuRenderLabels {
 		for (int index = 0; index < source.length && written < capacity; index++) {
 			char character = source.charAt(index);
 			if (character >= 'a' && character <= 'z') { character = character - 32; }
-			if (!SemuRenderLabels.drawable(character)) { character = ' '; }
+			if (!BtrEmuRenderLabels.drawable(character)) { character = ' '; }
 			if (character == ' ' && (written == 0 || buffer[written - 1] == ' ')) { continue; }  // no leading or doubled spaces
 			buffer[written] = character;
 			written++;
@@ -71,30 +71,30 @@ class SemuRenderLabels {
 	}
 }
 
-class SemuRenderChoices {
-	class string placementLabel(SemuPlan plan, string placement) {  // input.json's visual.placement.next choices: INTEGER GAME for game
+class BtrEmuRenderChoices {
+	class string placementLabel(BtrEmuPlan plan, string placement) {  // input.json's visual.placement.next choices: INTEGER GAME for game
 		JSONValue? actions = plan.input == null ? null : plan.input.definition.get("actions");
 		JSONValue? action = actions != null && actions.isObject() && actions.has("visual.placement.next") ? actions.get("visual.placement.next") : null;
-		string label = SemuJson.textAt(action, "choices." + placement);
-		return SemuRenderLabels.toastSafe(label.isEmpty() ? placement : label, 31);
+		string label = BtrEmuJson.textAt(action, "choices." + placement);
+		return BtrEmuRenderLabels.toastSafe(label.isEmpty() ? placement : label, 31);
 	}
 
-	class void pushOnce(SemuVariantChoice choice, SemuPlan plan, string placement) {
+	class void pushOnce(BtrEmuVariantChoice choice, BtrEmuPlan plan, string placement) {
 		if (choice.ids.contains(placement)) { return; }
 		choice.ids.push(placement);
-		choice.labels.push(SemuRenderChoices.placementLabel(plan, placement));
+		choice.labels.push(BtrEmuRenderChoices.placementLabel(plan, placement));
 	}
 
-	class SemuVariantChoice placement(SemuPlan plan, SemuSystem system, bool bezels) {  // the four Fit states in cycle order; with no bezel to place the two game states, whole steps or not
-		SemuVariantChoice result = SemuVariantChoice("placement");
-		Vector<string> domain = bezels ? SemuFitStates.all() : SemuFitStates.pictureOnly();
-		for placement in domain { SemuRenderChoices.pushOnce(result, plan, placement); }
+	class BtrEmuVariantChoice placement(BtrEmuPlan plan, BtrEmuSystem system, bool bezels) {  // the four Fit states in cycle order; with no bezel to place the two game states, whole steps or not
+		BtrEmuVariantChoice result = BtrEmuVariantChoice("placement");
+		Vector<string> domain = bezels ? BtrEmuFitStates.all() : BtrEmuFitStates.pictureOnly();
+		for placement in domain { BtrEmuRenderChoices.pushOnce(result, plan, placement); }
 		result.cycled = result.ids.length;
-		string fallback = SemuFitStates.fallback(plan.settings, system);
-		string current = SemuFitStates.current(plan.settings, system);
+		string fallback = BtrEmuFitStates.fallback(plan.settings, system);
+		string current = BtrEmuFitStates.current(plan.settings, system);
 		if (!bezels) {  // the integer states read as integer game, the others as non-integer game
-			fallback = SemuFitStates.whole(fallback) ? "game" : "game_fractional";
-			current = SemuFitStates.whole(current) ? "game" : "game_fractional";
+			fallback = BtrEmuFitStates.whole(fallback) ? "game" : "game_fractional";
+			current = BtrEmuFitStates.whole(current) ? "game" : "game_fractional";
 		}
 		result.index = result.ids.indexOf(current);
 		result.defaultIndex = result.ids.indexOf(fallback);
@@ -102,36 +102,36 @@ class SemuRenderChoices {
 		return result;
 	}
 
-	class SemuVariantChoice output(SemuPlan plan, SemuSystem system) {  // the system's outputs, on the game's own choice; none with one output
-		SemuVariantChoice result = SemuVariantChoice("output");
-		JSONValue outputs = SemuJson.get(system.definition, "display.outputs");
+	class BtrEmuVariantChoice output(BtrEmuPlan plan, BtrEmuSystem system) {  // the system's outputs, on the game's own choice; none with one output
+		BtrEmuVariantChoice result = BtrEmuVariantChoice("output");
+		JSONValue outputs = BtrEmuJson.get(system.definition, "display.outputs");
 		if (!outputs.isArray() || outputs.length < 2) { return result; }
 		for (int index = 0; index < outputs.length; index++) {
-			string identifier = SemuJson.textAt(outputs.at(index), "id");
-			string label = SemuJson.textAt(outputs.at(index), "label");
+			string identifier = BtrEmuJson.textAt(outputs.at(index), "id");
+			string label = BtrEmuJson.textAt(outputs.at(index), "label");
 			result.ids.push(identifier);
-			result.labels.push(SemuRenderLabels.toastSafe(label.isEmpty() ? identifier : label, 31));
+			result.labels.push(BtrEmuRenderLabels.toastSafe(label.isEmpty() ? identifier : label, 31));
 		}
 		result.cycled = result.ids.length;
-		result.index = result.ids.indexOf(SemuRenderEnvironment.outputId(plan, system));
-		result.defaultIndex = result.ids.indexOf(SemuRenderEnvironment.defaultOutput(system));
+		result.index = result.ids.indexOf(BtrEmuRenderEnvironment.outputId(plan, system));
+		result.defaultIndex = result.ids.indexOf(BtrEmuRenderEnvironment.defaultOutput(system));
 		if (result.index < 0) { result.index = result.defaultIndex >= 0 ? result.defaultIndex : 0; }
 		result.launched = result.index;
 		result.lastReal = result.index;
 		return result;
 	}
 
-	class SemuVariantChoice scale(SemuPlan plan, SemuSystem system, string emulatorId) {  // the render scales EMULATOR takes for this system, on its own choice; none with one
-		SemuVariantChoice result = SemuVariantChoice("scale");
-		Vector<int> offered = SemuRenderScale.choices(plan, system, SemuRenderScale.specFor(plan, system, emulatorId));
+	class BtrEmuVariantChoice scale(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {  // the render scales EMULATOR takes for this system, on its own choice; none with one
+		BtrEmuVariantChoice result = BtrEmuVariantChoice("scale");
+		Vector<int> offered = BtrEmuRenderScale.choices(plan, system, BtrEmuRenderScale.specFor(plan, system, emulatorId));
 		if (offered.length < 2) { return result; }
 		for scale in offered {
-			result.ids.push(SemuRenderScale.id(scale));
-			result.labels.push(SemuRenderScale.label(scale));
+			result.ids.push(BtrEmuRenderScale.id(scale));
+			result.labels.push(BtrEmuRenderScale.label(scale));
 		}
 		result.cycled = result.ids.length;
-		result.index = result.ids.indexOf(SemuRenderScale.id(SemuRenderScale.current(plan, system, offered)));
-		result.defaultIndex = result.ids.indexOf(SemuRenderScale.id(SemuRenderScale.defaultScale(system)));
+		result.index = result.ids.indexOf(BtrEmuRenderScale.id(BtrEmuRenderScale.current(plan, system, offered)));
+		result.defaultIndex = result.ids.indexOf(BtrEmuRenderScale.id(BtrEmuRenderScale.defaultScale(system)));
 		if (result.defaultIndex < 0) { result.defaultIndex = 0; }  // a default the emulator cannot take here: native
 		result.launched = result.index;
 		result.lastReal = result.index;

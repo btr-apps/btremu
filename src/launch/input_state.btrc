@@ -1,72 +1,72 @@
 #include <string.h>
-#include "semu_evdev.h"
-#include "semu_x11.h"
+#include "btremu_evdev.h"
+#include "btremu_x11.h"
 
-#define SEMU_SUPERVISOR_DEVICES 64
-#define SEMU_SUPERVISOR_KEYS 768
-#define SEMU_SUPERVISOR_RESCAN_MS 1500
-#define SEMU_SCHEDULED_KEYS 256
-#define SEMU_BIT_WORDS 16
-#define SEMU_QUIT_CHORD_BUTTONS 4
-#define SEMU_SOURCE_GAMEPAD 0  // evdev pads and macOS GameController pads
-#define SEMU_SOURCE_KEYBOARD 1  // evdev keyboards the supervisor can open
-#define SEMU_SOURCE_X11 2  // raw keys from the emulator's own X display
-#define SEMU_IDENTITY_PAD_BASE 16  // an evdev pad deduplicates as this plus its slot: one chord read from two pads runs once
-#define SEMU_IDENTITY_CONTROLLER_BASE 96  // a GameController pad, plus its slot
-#define SEMU_KEY_SOURCE_XCB 1  // a libxcb connection drained with xcb_poll_for_event
-#define SEMU_KEY_SOURCE_WIRE 2  // raw X event bytes read from the descriptor
-#define SEMU_ECHO_CODES 16
-#define SEMU_ECHO_MS 750  // how long Semu's own typing may take to echo back
-#define SEMU_DEDUPE_ACTIONS 32
-#define SEMU_DEDUPE_ACTION_BYTES 64
-#define SEMU_DEDUPE_TABLE_BYTES 2048  // thirty-two action ids of sixty-four bytes each
-#define SEMU_DEDUPE_WINDOW_MS 250  // one chord through two sources inside this window
-#define SEMU_PAD_AXES 64  // ABS_CNT: every absolute axis evdev numbers
+#define BTREMU_SUPERVISOR_DEVICES 64
+#define BTREMU_SUPERVISOR_KEYS 768
+#define BTREMU_SUPERVISOR_RESCAN_MS 1500
+#define BTREMU_SCHEDULED_KEYS 256
+#define BTREMU_BIT_WORDS 16
+#define BTREMU_QUIT_CHORD_BUTTONS 4
+#define BTREMU_SOURCE_GAMEPAD 0  // evdev pads and macOS GameController pads
+#define BTREMU_SOURCE_KEYBOARD 1  // evdev keyboards the supervisor can open
+#define BTREMU_SOURCE_X11 2  // raw keys from the emulator's own X display
+#define BTREMU_IDENTITY_PAD_BASE 16  // an evdev pad deduplicates as this plus its slot: one chord read from two pads runs once
+#define BTREMU_IDENTITY_CONTROLLER_BASE 96  // a GameController pad, plus its slot
+#define BTREMU_KEY_SOURCE_XCB 1  // a libxcb connection drained with xcb_poll_for_event
+#define BTREMU_KEY_SOURCE_WIRE 2  // raw X event bytes read from the descriptor
+#define BTREMU_ECHO_CODES 16
+#define BTREMU_ECHO_MS 750  // how long BTREmu's own typing may take to echo back
+#define BTREMU_DEDUPE_ACTIONS 32
+#define BTREMU_DEDUPE_ACTION_BYTES 64
+#define BTREMU_DEDUPE_TABLE_BYTES 2048  // thirty-two action ids of sixty-four bytes each
+#define BTREMU_DEDUPE_WINDOW_MS 250  // one chord through two sources inside this window
+#define BTREMU_PAD_AXES 64  // ABS_CNT: every absolute axis evdev numbers
 
-struct SemuChordState {  // one device's view of the configured quit chord
-	int buttons[SEMU_QUIT_CHORD_BUTTONS];
+struct BtrEmuChordState {  // one device's view of the configured quit chord
+	int buttons[BTREMU_QUIT_CHORD_BUTTONS];
 	int count;
 	int window_ms;
-	int held[SEMU_QUIT_CHORD_BUTTONS];
-	long long pressed_at[SEMU_QUIT_CHORD_BUTTONS];
+	int held[BTREMU_QUIT_CHORD_BUTTONS];
+	long long pressed_at[BTREMU_QUIT_CHORD_BUTTONS];
 };
 
-struct SemuInputDevice {
+struct BtrEmuInputDevice {
 	int descriptor;
 	int gamepad;
 	int keyboard;
-	int source;  // SEMU_SOURCE_*: a keyboard chord already reached the emulator, a pad press did not
+	int source;  // BTREMU_SOURCE_*: a keyboard chord already reached the emulator, a pad press did not
 	int identity;  // which input this is to the dedupe: the source for keyboards and X, one per pad; 0 falls back to the source
 	int face_swapped;  // an xpad-ordered pad: BTN_WEST is its top button
-	unsigned char down[SEMU_SUPERVISOR_KEYS];
+	unsigned char down[BTREMU_SUPERVISOR_KEYS];
 	int hat_x;
 	int hat_y;
-	struct SemuChordState quit_chord;
-	int grabbed;  // Semu asked for EVIOCGRAB: while the menu holds the pad no other reader gets its events
-	unsigned char axis_known[SEMU_PAD_AXES];  // calibrated from EVIOCGABS when the pad was opened
-	int axis_value[SEMU_PAD_AXES];
-	int axis_rest[SEMU_PAD_AXES];  // where the axis sits untouched: centre for a stick or hat, minimum for a trigger
-	int axis_reach[SEMU_PAD_AXES];  // how far from rest still counts as untouched
+	struct BtrEmuChordState quit_chord;
+	int grabbed;  // BTREmu asked for EVIOCGRAB: while the menu holds the pad no other reader gets its events
+	unsigned char axis_known[BTREMU_PAD_AXES];  // calibrated from EVIOCGABS when the pad was opened
+	int axis_value[BTREMU_PAD_AXES];
+	int axis_rest[BTREMU_PAD_AXES];  // where the axis sits untouched: centre for a stick or hat, minimum for a trigger
+	int axis_reach[BTREMU_PAD_AXES];  // how far from rest still counts as untouched
 };
 
-struct SemuKeySource {  // keys beside evdev: one descriptor to poll and its drain
+struct BtrEmuKeySource {  // keys beside evdev: one descriptor to poll and its drain
 	int descriptor;  // -1 while idle
-	int kind;  // SEMU_KEY_SOURCE_XCB or SEMU_KEY_SOURCE_WIRE
+	int kind;  // BTREMU_KEY_SOURCE_XCB or BTREMU_KEY_SOURCE_WIRE
 	int opcode;  // the XInputExtension major opcode events must carry
 	void* connection;  // the xcb_connection_t of an XCB source
 	int buffered;
-	unsigned char buffer[SEMU_X11_BUFFER];
+	unsigned char buffer[BTREMU_X11_BUFFER];
 };
 
-struct SemuScheduledKey {  // non-blocking key edge dispatched inside the supervisor poll loop
+struct BtrEmuScheduledKey {  // non-blocking key edge dispatched inside the supervisor poll loop
 	long long due_ms;
 	int code;
 	int down;
 	int use_xtest;
 };
 
-struct SemuSupervisorState {
-	struct SemuInputDevice devices[SEMU_SUPERVISOR_DEVICES];
+struct BtrEmuSupervisorState {
+	struct BtrEmuInputDevice devices[BTREMU_SUPERVISOR_DEVICES];
 	int device_count;
 	int uinput_descriptor;
 	long long uinput_ready_ms;  // monotonic settle timestamp after uinput device creation (no blocking usleep)
@@ -74,24 +74,24 @@ struct SemuSupervisorState {
 	int device_watch;  // inotify on /dev/input, -1 without one (then a timed rescan)
 	int child_pid;
 	int process_paused;  // 1 when paused via SIGSTOP while overlay menu is open
-	struct SemuScheduledKey scheduled_keys[SEMU_SCHEDULED_KEYS];
+	struct BtrEmuScheduledKey scheduled_keys[BTREMU_SCHEDULED_KEYS];
 	int scheduled_count;
 	unsigned long long sequence;
 	int menu_visible;
 	int menu_selected;
 	int slot;
 	int quit;
-	struct SemuChordState quit_template;
-	struct SemuInputDevice x11_keyboard;  // the X display's keyboard as one pseudo-device
-	struct SemuKeySource key_source;
-	int echo_codes[SEMU_ECHO_CODES];
-	long long echo_deadlines[SEMU_ECHO_CODES];
+	struct BtrEmuChordState quit_template;
+	struct BtrEmuInputDevice x11_keyboard;  // the X display's keyboard as one pseudo-device
+	struct BtrEmuKeySource key_source;
+	int echo_codes[BTREMU_ECHO_CODES];
+	long long echo_deadlines[BTREMU_ECHO_CODES];
 	int echo_count;
-	char dedupe_actions[SEMU_DEDUPE_TABLE_BYTES];
-	int dedupe_sources[SEMU_DEDUPE_ACTIONS];
-	long long dedupe_ms[SEMU_DEDUPE_ACTIONS];
+	char dedupe_actions[BTREMU_DEDUPE_TABLE_BYTES];
+	int dedupe_sources[BTREMU_DEDUPE_ACTIONS];
+	long long dedupe_ms[BTREMU_DEDUPE_ACTIONS];
 	int dedupe_count;
-	int modal_phase;  // SEMU_MODAL_*: whether the open menu holds the pads
+	int modal_phase;  // BTREMU_MODAL_*: whether the open menu holds the pads
 	long long modal_since;  // when that phase began
 	int confirm_action;  // the journal code a first press armed (an output select or a reset), 0 for none
 	int confirm_slot;  // the choice it armed: only the same choice confirms
@@ -99,11 +99,11 @@ struct SemuSupervisorState {
 	int relaunch;  // set with quit: stop the emulator, then start the same game again on the new choice
 };
 
-struct SemuSupervisorState SemuSupervisorRuntime;
+struct BtrEmuSupervisorState BtrEmuSupervisorRuntime;
 
-char SemuDevicePaths[SEMU_SUPERVISOR_DEVICES * 64];  // one 64-byte path per device slot
+char BtrEmuDevicePaths[BTREMU_SUPERVISOR_DEVICES * 64];  // one 64-byte path per device slot
 
-class SemuKeyNames {  // "Ctrl+Shift+S" -> evdev codes; the same table types chords into the emulator
+class BtrEmuKeyNames {  // "Ctrl+Shift+S" -> evdev codes; the same table types chords into the emulator
 	class int modifier(string name) {
 		string lower = name.toLower();
 		if (lower == "ctrl" || lower == "control") { return KEY_LEFTCTRL; }
@@ -172,15 +172,15 @@ class SemuKeyNames {  // "Ctrl+Shift+S" -> evdev codes; the same table types cho
 		for (int index = 0; index < parts.length; index++) {
 			string part = parts.get(index).trim();
 			if (part.isEmpty()) { continue; }
-			int code = index == parts.length - 1 ? SemuKeyNames.key(part) : SemuKeyNames.modifier(part);
-			if (code == 0 && index == parts.length - 1) { code = SemuKeyNames.modifier(part); }
+			int code = index == parts.length - 1 ? BtrEmuKeyNames.key(part) : BtrEmuKeyNames.modifier(part);
+			if (code == 0 && index == parts.length - 1) { code = BtrEmuKeyNames.modifier(part); }
 			if (code == 0) { Vector<int> none = []; return none; }
 			codes.push(code);
 		}
 		return codes;
 	}
 
-	class int button(string name) {  // gamepad button names from config/input
+	class int button(string name) {  // gamepad button names from resources/input
 		string lower = name.toLower();
 		if (lower == "south" || lower == "a") { return BTN_SOUTH; }
 		if (lower == "east" || lower == "b") { return BTN_EAST; }
@@ -203,13 +203,13 @@ class SemuKeyNames {  // "Ctrl+Shift+S" -> evdev codes; the same table types cho
 	}
 }
 
-class SemuQuitChord {  // pure state machine: every configured button held within the window
-	class bool configure(struct SemuChordState* state, Vector<string> names, int windowMs) {  // false when a name is unknown
-		memset(state, 0, sizeof(struct SemuChordState));
+class BtrEmuQuitChord {  // pure state machine: every configured button held within the window
+	class bool configure(struct BtrEmuChordState* state, Vector<string> names, int windowMs) {  // false when a name is unknown
+		memset(state, 0, sizeof(struct BtrEmuChordState));
 		state->window_ms = windowMs;
 		for name in names {
-			int code = SemuKeyNames.button(name);
-			if (code == 0 || state->count >= SEMU_QUIT_CHORD_BUTTONS) {
+			int code = BtrEmuKeyNames.button(name);
+			if (code == 0 || state->count >= BTREMU_QUIT_CHORD_BUTTONS) {
 				state->count = 0;
 				return false;
 			}
@@ -219,7 +219,7 @@ class SemuQuitChord {  // pure state machine: every configured button held withi
 		return state->count >= 2;
 	}
 
-	class bool event(struct SemuChordState* state, int code, int value, long long now) {  // true the moment the chord completes
+	class bool event(struct BtrEmuChordState* state, int code, int value, long long now) {  // true the moment the chord completes
 		bool matched = false;
 		for (int index = 0; index < state->count; index++) {
 			if (state->buttons[index] != code) { continue; }

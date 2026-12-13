@@ -7,24 +7,24 @@ import ./model.btrc;
 import ./resolve.btrc;
 import ./emit/rendering.btrc;
 
-class SemuOutputChecker {
-	class Vector<string> ids(SemuSystem system) {
+class BtrEmuOutputChecker {
+	class Vector<string> ids(BtrEmuSystem system) {
 		Vector<string> result = [];
-		JSONValue outputs = SemuJson.get(system.definition, "display.outputs");
-		for (int index = 0; outputs.isArray() && index < outputs.length; index++) { result.push(SemuJson.textAt(outputs.at(index), "id")); }
+		JSONValue outputs = BtrEmuJson.get(system.definition, "display.outputs");
+		for (int index = 0; outputs.isArray() && index < outputs.length; index++) { result.push(BtrEmuJson.textAt(outputs.at(index), "id")); }
 		return result;
 	}
 
-	class void check(SemuModel model, SemuPlan plan, SemuSystem system, SemuDiagnostics diagnostics) {
-		Vector<string> outputs = SemuOutputChecker.ids(system);
+	class void check(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system, BtrEmuDiagnostics diagnostics) {
+		Vector<string> outputs = BtrEmuOutputChecker.ids(system);
 		if (outputs.isEmpty()) { return; }
 		if (outputs.length < 2) { diagnostics.add(system.file, "display.outputs", "declare two or more outputs, or none"); }
-		if (!outputs.contains(SemuRenderEnvironment.defaultOutput(system))) { diagnostics.add(system.file, "display.default_output", "names no declared output"); }
+		if (!outputs.contains(BtrEmuRenderEnvironment.defaultOutput(system))) { diagnostics.add(system.file, "display.default_output", "names no declared output"); }
 		for binding in system.bindingsFor(plan.platform) {
-			SemuEmulator? emulator = model.emulator(binding.emulator);
-			JSONValue? declared = emulator == null ? null : SemuJson.get(emulator.platform(plan.platform), "outputs." + system.id);
+			BtrEmuEmulator? emulator = model.emulator(binding.emulator);
+			JSONValue? declared = emulator == null ? null : BtrEmuJson.get(emulator.platform(plan.platform), "outputs." + system.id);
 			for output in outputs {
-				if (declared == null || !declared.isObject() || !SemuJson.get(declared, output + ".args").isArray()) {
+				if (declared == null || !declared.isObject() || !BtrEmuJson.get(declared, output + ".args").isArray()) {
 					diagnostics.add(system.file, "display.outputs", f"{binding.emulator} gives no platforms.{plan.platform}.outputs.{system.id}.{output}.args: the game would draw one picture for both");
 				}
 			}
@@ -32,18 +32,18 @@ class SemuOutputChecker {
 		JSONValue? variants = system.bezels == null ? null : system.bezels.get("variants");
 		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
 			JSONValue variant = variants.at(index);
-			string own = SemuJson.textAt(variant, "output");
-			if (!own.isEmpty() && !outputs.contains(own)) { diagnostics.add(system.file, "bezels.variants", "variant " + SemuJson.textAt(variant, "id") + " is drawn for an undeclared output " + own); }
+			string own = BtrEmuJson.textAt(variant, "output");
+			if (!own.isEmpty() && !outputs.contains(own)) { diagnostics.add(system.file, "bezels.variants", "variant " + BtrEmuJson.textAt(variant, "id") + " is drawn for an undeclared output " + own); }
 			JSONValue partners = variant.get("outputs");
 			if (partners == null || !partners.isObject()) { continue; }
 			for key in partners.keys() {
-				string partner = SemuJson.text(partners.get(key));
-				if (SemuRenderEnvironment.variantOutput(system, partner) != key) { diagnostics.add(system.file, "bezels.variants", "variant " + SemuJson.textAt(variant, "id") + " names " + partner + " for " + key + ", which is not drawn for it"); }
+				string partner = BtrEmuJson.text(partners.get(key));
+				if (BtrEmuRenderEnvironment.variantOutput(system, partner) != key) { diagnostics.add(system.file, "bezels.variants", "variant " + BtrEmuJson.textAt(variant, "id") + " names " + partner + " for " + key + ", which is not drawn for it"); }
 			}
 		}
-		if (!SemuJson.boolAt(system.bezels, "enabled", false)) { return; }
+		if (!BtrEmuJson.boolAt(system.bezels, "enabled", false)) { return; }
 		for output in outputs {
-			if (SemuRenderEnvironment.outputVariant(system, SemuJson.textAt(system.bezels, "default_variant"), output).isEmpty()) { diagnostics.add(system.file, "bezels.default_variant", "has no bezel for the " + output + " output"); }
+			if (BtrEmuRenderEnvironment.outputVariant(system, BtrEmuJson.textAt(system.bezels, "default_variant"), output).isEmpty()) { diagnostics.add(system.file, "bezels.default_variant", "has no bezel for the " + output + " output"); }
 		}
 	}
 }

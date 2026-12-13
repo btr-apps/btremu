@@ -1,4 +1,4 @@
-//! Standalone pure-BTRC adaptive UI entrypoint (`semu-ui`) for Semu's declarative `.ui.toml` shell.
+//! Standalone pure-BTRC adaptive UI entrypoint (`btremu-ui`) for BTREmu's declarative `.ui.toml` shell.
 
 import Library.System.CLI;
 import Library.System.FileSystem;
@@ -8,50 +8,50 @@ import Library.UI.Declarative;
 import Library.UI.Declarative.AdaptiveLayout;
 import Library.UI.Native.ViewportMetrics;
 
-import ./SemuAdaptiveUi.btrc;
+import ./BtrEmuAdaptiveUi.btrc;
 
-/// Command-line driver for `semu-ui` (live adaptive mount or headless 7-screen + Steam Deck audit).
-class SemuUiCli {
+/// Command-line driver for `btremu-ui` (live adaptive mount or headless 7-screen + Steam Deck audit).
+class BtrEmuUiCli {
 	private CLISpec _spec;
 
-	/// Configures declarative CLI options for `semu-ui`.
-	public SemuUiCli() {
-		self._spec = CLISpec("semu-ui", "Semu declarative .ui.toml adaptive UI shell and headless layout auditor");
-		self._spec.flag("--audit", "Audit ui/semu.ui.toml and ui/library.ui.toml across all 7 canonical profiles + Steam Deck 1280x800");
+	/// Configures declarative CLI options for `btremu-ui`.
+	public BtrEmuUiCli() {
+		self._spec = CLISpec("btremu-ui", "BTREmu declarative .ui.toml adaptive UI shell and headless layout auditor");
+		self._spec.flag("--audit", "Audit src/ui/btremu.ui.toml and src/ui/library.ui.toml across all 7 canonical profiles + Steam Deck 1280x800");
 		self._spec.option("--mode", "MODE", "UI view to launch or inspect: library or gameplay (default: library)", "-m", "library");
-		self._spec.option("--project", "DIR", "Repository root containing ui/semu.ui.toml and ui/library.ui.toml", "-p", "");
+		self._spec.option("--project", "DIR", "Repository root containing src/ui/btremu.ui.toml and src/ui/library.ui.toml", "-p", "");
 		self._spec.option("--viewport", "WxH", "Print solved layout rects for a logical WxH viewport instead of opening a window", "", "");
 	}
 
 	private class string resolveProjectRoot(string declared) {
 		if (!declared.isEmpty()) { return FileSystem.absolutePath(declared); }
-		string envRoot = Environment.get("SEMU_PROJECT", "");
+		string envRoot = Environment.get("BTREMU_PROJECT", "");
 		if (!envRoot.isEmpty()) { return FileSystem.absolutePath(envRoot); }
 		return Platform.currentDirectory();
 	}
 
-	private int runAudit(SemuAdaptiveUi adaptiveUi) {
-		SemuLayoutAuditSummary gameplayReport = adaptiveUi.auditTemplate(adaptiveUi.gameplayTemplatePath);
-		SemuLayoutAuditSummary libraryReport = adaptiveUi.auditTemplate(adaptiveUi.libraryTemplatePath);
+	private int runAudit(BtrEmuAdaptiveUi adaptiveUi) {
+		BtrEmuLayoutAuditSummary gameplayReport = adaptiveUi.auditTemplate(adaptiveUi.gameplayTemplatePath);
+		BtrEmuLayoutAuditSummary libraryReport = adaptiveUi.auditTemplate(adaptiveUi.libraryTemplatePath);
 		bool passed = gameplayReport.passed() && libraryReport.passed();
 
-		Console.log(f"semu-ui audit [ui/semu.ui.toml]: {(gameplayReport.passed() ? "PASS" : "FAIL")} ({gameplayReport.passedChecks}/{gameplayReport.totalChecks} checks)");
+		Console.log(f"btremu-ui audit [src/ui/btremu.ui.toml]: {(gameplayReport.passed() ? "PASS" : "FAIL")} ({gameplayReport.passedChecks}/{gameplayReport.totalChecks} checks)");
 		for violation in gameplayReport.violations { Console.error(f"  {violation}"); }
-		Console.log(f"semu-ui audit [ui/library.ui.toml]: {(libraryReport.passed() ? "PASS" : "FAIL")} ({libraryReport.passedChecks}/{libraryReport.totalChecks} checks)");
+		Console.log(f"btremu-ui audit [src/ui/library.ui.toml]: {(libraryReport.passed() ? "PASS" : "FAIL")} ({libraryReport.passedChecks}/{libraryReport.totalChecks} checks)");
 		for violation in libraryReport.violations { Console.error(f"  {violation}"); }
 		return passed ? 0 : 1;
 	}
 
-	private int inspectViewport(SemuAdaptiveUi adaptiveUi, string mode, string viewportSpec) {
+	private int inspectViewport(BtrEmuAdaptiveUi adaptiveUi, string mode, string viewportSpec) {
 		Vector<string> parts = Strings.split(viewportSpec.toLower().trim(), "x");
 		if (parts.length != 2) {
-			Console.error(f"semu-ui: --viewport expects WxH (e.g. 1280x800), got '{viewportSpec}'");
+			Console.error(f"btremu-ui: --viewport expects WxH (e.g. 1280x800), got '{viewportSpec}'");
 			return 2;
 		}
 		int width = Strings.toInt(parts.get(0));
 		int height = Strings.toInt(parts.get(1));
 		if (width < 240 || height < 240) {
-			Console.error(f"semu-ui: --viewport dimensions must be >= 240x240, got '{viewportSpec}'");
+			Console.error(f"btremu-ui: --viewport dimensions must be >= 240x240, got '{viewportSpec}'");
 			return 2;
 		}
 		ViewportMetrics metrics = ViewportMetrics((double)width, (double)height, 1.0, width == 1280 && height == 800 ? INPUT_MODALITY_HYBRID : INPUT_MODALITY_POINTER);
@@ -71,19 +71,19 @@ class SemuUiCli {
 			return 0;
 		}
 		if (!parsed.ok()) {
-			Console.error(f"semu-ui: {parsed.errorMessage()}");
+			Console.error(f"btremu-ui: {parsed.errorMessage()}");
 			return 2;
 		}
 
-		string projectRoot = SemuUiCli.resolveProjectRoot(parsed.option("project"));
+		string projectRoot = BtrEmuUiCli.resolveProjectRoot(parsed.option("project"));
 		string mode = parsed.option("mode").trim().toLower();
 		if (mode != "library" && mode != "gameplay") {
-			Console.error(f"semu-ui: unsupported --mode '{mode}' (expected 'library' or 'gameplay')");
+			Console.error(f"btremu-ui: unsupported --mode '{mode}' (expected 'library' or 'gameplay')");
 			return 2;
 		}
 
 		try {
-			SemuAdaptiveUi adaptiveUi = SemuAdaptiveUi(projectRoot);
+			BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot);
 			if (parsed.flag("audit")) { return self.runAudit(adaptiveUi); }
 			string viewportSpec = parsed.option("viewport").trim();
 			if (!viewportSpec.isEmpty()) { return self.inspectViewport(adaptiveUi, mode, viewportSpec); }
@@ -97,10 +97,10 @@ class SemuUiCli {
 			}
 			return 0;
 		} catch (string error) {
-			Console.error(f"semu-ui: {error}");
+			Console.error(f"btremu-ui: {error}");
 			return 1;
 		}
 	}
 }
 
-int main(Vector<string> arguments) { return SemuUiCli().run(arguments); }
+int main(Vector<string> arguments) { return BtrEmuUiCli().run(arguments); }

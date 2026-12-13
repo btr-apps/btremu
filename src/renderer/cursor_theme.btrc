@@ -1,6 +1,6 @@
-// Builds an Xcursor v1.0 file holding Semu's crosshair (renderer_cursor.btrc) at whole scales
+// Builds an Xcursor v1.0 file holding BTREmu's crosshair (renderer_cursor.btrc) at whole scales
 // 1 to 8 (15 to 120 pixels square, hotspot at RendererCursor.hotspot(scale)), so X11/Xwayland
-// emulators that do not draw Semu's OpenGL cursor (Switch, Wii U, standalone melonDS) show the
+// emulators that do not draw BTREmu's OpenGL cursor (Switch, Wii U, standalone melonDS) show the
 // exact same crosshair as RetroArch and Azahar.
 
 #include <stdint.h>
@@ -37,12 +37,12 @@ class CursorThemeWriter {
 			&& CursorThemeWriter.writeU32(file, (uint32_t)scales);
 		uint32_t offset = headerSize + tocSize;
 		for (int scale = 1; ok && scale <= scales; scale++) {
-			uint32_t side = (uint32_t)(SEMU_RENDER_CURSOR_WIDTH * scale);
+			uint32_t side = (uint32_t)(BTREMU_RENDER_CURSOR_WIDTH * scale);
 			ok = CursorThemeWriter.writeU32(file, imageType) && CursorThemeWriter.writeU32(file, side) && CursorThemeWriter.writeU32(file, offset);
 			offset = offset + 36u + side * side * 4u;
 		}
 		for (int scale = 1; ok && scale <= scales; scale++) {
-			uint32_t side = (uint32_t)(SEMU_RENDER_CURSOR_WIDTH * scale);
+			uint32_t side = (uint32_t)(BTREMU_RENDER_CURSOR_WIDTH * scale);
 			uint32_t hot = (uint32_t)RendererCursor.hotspot(scale);
 			ok = CursorThemeWriter.writeU32(file, 36u)  // XCURSOR_IMAGE_HEADER_LEN
 				&& CursorThemeWriter.writeU32(file, imageType)
@@ -53,10 +53,10 @@ class CursorThemeWriter {
 				&& CursorThemeWriter.writeU32(file, hot)
 				&& CursorThemeWriter.writeU32(file, hot)
 				&& CursorThemeWriter.writeU32(file, 0u);  // static cursor: no animation delay
-			for (int row = 0; ok && row < SEMU_RENDER_CURSOR_HEIGHT; row++) {
+			for (int row = 0; ok && row < BTREMU_RENDER_CURSOR_HEIGHT; row++) {
 				const char* text = RendererCursor.row(row);
 				for (int repeatY = 0; ok && repeatY < scale; repeatY++) {
-					for (int column = 0; ok && column < SEMU_RENDER_CURSOR_WIDTH; column++) {
+					for (int column = 0; ok && column < BTREMU_RENDER_CURSOR_WIDTH; column++) {
 						uint32_t pixel = CursorThemeWriter.cellArgb(text[column]);
 						for (int repeatX = 0; ok && repeatX < scale; repeatX++) {
 							ok = CursorThemeWriter.writeU32(file, pixel);

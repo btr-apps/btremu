@@ -1,4 +1,4 @@
-// What Semu put into one emulator's state for its mods: ${state_root}/semu-mods.tsv, one line per link or file
+// What BTREmu put into one emulator's state for its mods: ${state_root}/btremu-mods.tsv, one line per link or file
 // (type, kind, path, link target). Only what is listed here is ever removed again, so a folder the emulator
 // made or a link someone else made is never touched.
 
@@ -6,13 +6,13 @@ import Library.System.FileSystem;
 
 import ../lib/paths.btrc;
 
-class SemuModRecord {
+class BtrEmuModRecord {
 	public string type;  // link or file
 	public string kind;
 	public string path;
 	public string target;  // a link's target; "-" for a file
 
-	public SemuModRecord(string type, string kind, string path, string target) {
+	public BtrEmuModRecord(string type, string kind, string path, string target) {
 		self.type = type;
 		self.kind = kind;
 		self.path = path;
@@ -22,12 +22,12 @@ class SemuModRecord {
 	public string line() { return self.type + "\t" + self.kind + "\t" + self.path + "\t" + self.target; }
 }
 
-class SemuModManifest {
+class BtrEmuModManifest {
 	public string path;
 	public string original;  // the text read, so an unchanged manifest is not rewritten
-	public Vector<SemuModRecord> records;
+	public Vector<BtrEmuModRecord> records;
 
-	public SemuModManifest(string path, string original) {
+	public BtrEmuModManifest(string path, string original) {
 		self.path = path;
 		self.original = original;
 		self.records = [];
@@ -35,22 +35,22 @@ class SemuModManifest {
 			Vector<string> fields = Strings.split(line, "\t");
 			if (fields.length == 4 && (fields.get(0) == "link" || fields.get(0) == "file")) {
 				string place = fields.get(2);
-				if (!PathTools.isAbsolute(place)) { place = SemuPaths.normalize(PathTools.join(PathTools.dirname(path), place)); }
-				self.records.push(SemuModRecord(fields.get(0), fields.get(1), place, fields.get(3)));
+				if (!PathTools.isAbsolute(place)) { place = BtrEmuPaths.normalize(PathTools.join(PathTools.dirname(path), place)); }
+				self.records.push(BtrEmuModRecord(fields.get(0), fields.get(1), place, fields.get(3)));
 			}
 		}
 	}
 
-	class string fileName() { return "semu-mods.tsv"; }
+	class string fileName() { return "btremu-mods.tsv"; }
 
-	class SemuModManifest read(string stateRoot) {
-		string path = PathTools.join(stateRoot, SemuModManifest.fileName());
+	class BtrEmuModManifest read(string stateRoot) {
+		string path = PathTools.join(stateRoot, BtrEmuModManifest.fileName());
 		bool readable = FileSystem.isFile(path) && !FileSystem.isSymlink(path);
-		return SemuModManifest(path, readable ? FileSystem.readText(path) : "");
+		return BtrEmuModManifest(path, readable ? FileSystem.readText(path) : "");
 	}
 
-	public Vector<SemuModRecord> of(string type, string kind) {
-		Vector<SemuModRecord> result = [];
+	public Vector<BtrEmuModRecord> of(string type, string kind) {
+		Vector<BtrEmuModRecord> result = [];
 		for record in self.records { if (record.type == type && record.kind == kind) { result.push(record); } }
 		return result;
 	}
@@ -62,8 +62,8 @@ class SemuModManifest {
 
 	public bool ownsLink(string stateRoot, string place) {
 		if (self.owns(place)) { return true; }
-		if (!SemuPaths.ownedPlace(stateRoot, place) || !FileSystem.isSymlink(place)) { return false; }
-		string suffix = "/" + SemuPaths.relative(stateRoot, place);
+		if (!BtrEmuPaths.ownedPlace(stateRoot, place) || !FileSystem.isSymlink(place)) { return false; }
+		string suffix = "/" + BtrEmuPaths.relative(stateRoot, place);
 		string target = FileSystem.readLink(place);
 		for record in self.records {
 			if (record.type == "link" && record.path.endsWith(suffix) && record.target == target) { return true; }
@@ -71,8 +71,8 @@ class SemuModManifest {
 		return false;
 	}
 
-	public void replace(string type, string kind, Vector<SemuModRecord> fresh) {  // this kind's records of this type become FRESH
-		Vector<SemuModRecord> kept = [];
+	public void replace(string type, string kind, Vector<BtrEmuModRecord> fresh) {  // this kind's records of this type become FRESH
+		Vector<BtrEmuModRecord> kept = [];
 		for record in self.records { if (record.type != type || record.kind != kind) { kept.push(record); } }
 		for record in fresh { kept.push(record); }
 		self.records = kept;
@@ -82,8 +82,8 @@ class SemuModManifest {
 		Vector<string> lines = [];
 		for record in self.records {
 			string root = PathTools.dirname(self.path);
-			string place = SemuPaths.inside(root, record.path) ? SemuPaths.relative(root, record.path) : record.path;
-			lines.push(SemuModRecord(record.type, record.kind, place, record.target).line());
+			string place = BtrEmuPaths.inside(root, record.path) ? BtrEmuPaths.relative(root, record.path) : record.path;
+			lines.push(BtrEmuModRecord(record.type, record.kind, place, record.target).line());
 		}
 		return lines.isEmpty() ? "" : lines.join("\n") + "\n";
 	}
@@ -91,6 +91,6 @@ class SemuModManifest {
 	public bool write(string stateRoot) {
 		string text = self.text();
 		if (text == self.original) { return true; }
-		return SemuPaths.writeOwned(stateRoot, self.path, text);
+		return BtrEmuPaths.writeOwned(stateRoot, self.path, text);
 	}
 }

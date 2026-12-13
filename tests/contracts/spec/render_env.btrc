@@ -1,4 +1,4 @@
-// Render environment spec: every SEMU_RENDER_* the renderer reads is emitted for some system, and every emitted name is read.
+// Render environment spec: every BTREMU_RENDER_* the renderer reads is emitted for some system, and every emitted name is read.
 
 import Library.System.FileSystem;
 
@@ -22,18 +22,18 @@ class RenderEnvSpecSources {  // the names the renderer sources ask for, as lite
 	}
 
 	class void scan(string text, Vector<string> names) {
-		int start = Strings.find(text, "\"SEMU_RENDER", 0);  // SEMU_RENDER_* and the loader's SEMU_RENDERER_LIBRARY
+		int start = Strings.find(text, "\"BTREMU_RENDER", 0);  // BTREMU_RENDER_* and the loader's BTREMU_RENDERER_LIBRARY
 		while (start >= 0) {
 			int close = Strings.find(text, "\"", start + 1);
 			if (close < 0) { return; }
 			string name = text.substring(start + 1, close - start - 1);
 			if (!names.contains(name)) { names.push(name); }
-			start = Strings.find(text, "\"SEMU_RENDER", close + 1);
+			start = Strings.find(text, "\"BTREMU_RENDER", close + 1);
 		}
 	}
 
 	class bool harnessKnob(string name) {  // set by a person or a test harness, never by the launch
-		return name == "SEMU_RENDER_DEBUG" || name == "SEMU_RENDER_CAPTURE_FRAME" || name == "SEMU_RENDER_GPU_TIME" || name == "SEMU_RENDER_GL_DEBUG" || name == "SEMU_RENDER_PHASES";
+		return name == "BTREMU_RENDER_DEBUG" || name == "BTREMU_RENDER_CAPTURE_FRAME" || name == "BTREMU_RENDER_GPU_TIME" || name == "BTREMU_RENDER_GL_DEBUG" || name == "BTREMU_RENDER_PHASES";
 	}
 }
 
@@ -77,12 +77,12 @@ class RenderEnvSpecMatch {  // %d is one or more digits, %s a variant suffix: no
 
 class RenderEnvSpecAssets {  // a stub for every asset a manifest or package names, so every optional name can be emitted
 	class void stub(string assets, string reference) {
-		string logical = reference.startsWith("semu:") ? reference.substring(5, reference.length - 5) : reference;
+		string logical = reference.startsWith("btremu:") ? reference.substring(7, reference.length - 7) : reference;
 		string shaders = "assets/shaders/";
 		if (logical.startsWith(shaders)) {
-			RenderEnvSpecAssets.write(PathTools.join(assets, "share/libretro/shaders/semu/" + logical.substring(shaders.length, logical.length - shaders.length)));
+			RenderEnvSpecAssets.write(PathTools.join(assets, "share/libretro/shaders/btremu/" + logical.substring(shaders.length, logical.length - shaders.length)));
 		} else if (logical.startsWith("assets/")) {
-			RenderEnvSpecAssets.write(PathTools.join(assets, "share/semu/" + logical));
+			RenderEnvSpecAssets.write(PathTools.join(assets, "share/btremu/" + logical));
 		}
 	}
 
@@ -108,7 +108,7 @@ class RenderEnvSpecAssets {  // a stub for every asset a manifest or package nam
 		if (layerId.isEmpty() || reference.isEmpty()) { return; }
 		int dot = Strings.rfind(reference, ".");
 		string extension = dot > 0 ? reference.substring(dot, reference.length - dot) : "";
-		RenderEnvSpecAssets.write(PathTools.join(assets, "share/semu/assets/bezels/layers/" + packageId + "/" + layerId + extension));
+		RenderEnvSpecAssets.write(PathTools.join(assets, "share/btremu/assets/bezels/layers/" + packageId + "/" + layerId + extension));
 	}
 
 	class void packages(string assets, string configRoot) {
@@ -121,29 +121,29 @@ class RenderEnvSpecAssets {  // a stub for every asset a manifest or package nam
 			RenderEnvSpecAssets.walk(assets, package);
 			JSONValue layers = package.get("layers");
 			for (int index = 0; layers != null && layers.isArray() && index < layers.length; index++) {
-				RenderEnvSpecAssets.layer(assets, packageId, SemuJson.textAt(layers.at(index), "id"), SemuJson.textAt(layers.at(index), "file"));
+				RenderEnvSpecAssets.layer(assets, packageId, BtrEmuJson.textAt(layers.at(index), "id"), BtrEmuJson.textAt(layers.at(index), "file"));
 			}
 			JSONValue ambient = package.get("ambient");
-			if (ambient != null && ambient.isObject()) { RenderEnvSpecAssets.layer(assets, packageId, "ambient", SemuJson.textAt(ambient, "file")); }
+			if (ambient != null && ambient.isObject()) { RenderEnvSpecAssets.layer(assets, packageId, "ambient", BtrEmuJson.textAt(ambient, "file")); }
 		}
 	}
 }
 
 class RenderEnvSpecContract {
 	class void emittedNames(Fixture fixture, Vector<string> names) {  // every system under every bezel variant, names only
-		SemuDiagnostics diagnostics = SemuDiagnostics();
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		for systemId in fixture.model.systemIds() {
-			SemuSystem system = fixture.systemOf(systemId);
+			BtrEmuSystem system = fixture.systemOf(systemId);
 			Vector<string> variants = [""];
 			JSONValue? declared = system.bezels == null ? null : system.bezels.get("variants");
-			for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { variants.push(SemuJson.textAt(declared.at(index), "id")); }
+			for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { variants.push(BtrEmuJson.textAt(declared.at(index), "id")); }
 			for variant in variants {
 				string overlay = variant.isEmpty() ? "{}" : "{\"visual\":{\"systems\":{\"" + systemId + "\":{\"bezel_variant\":\"" + variant + "\"}}}}";
-				SemuPlan plan = Fixture.resolved(fixture.model, "linux-desktop", fixture.plan.semuHome, fixture.plan.assetRoot, overlay, diagnostics);
+				BtrEmuPlan plan = Fixture.resolved(fixture.model, "linux-desktop", fixture.plan.btremuHome, fixture.plan.assetRoot, overlay, diagnostics);
 				Vector<string> emulatorIds = ["retroarch"];
 				for binding in system.bindingsFor("linux") { if (!emulatorIds.contains(binding.emulator)) { emulatorIds.push(binding.emulator); } }
 				for emulatorId in emulatorIds {
-					for entry in SemuRenderEnvironment.compile(plan, system, emulatorId, "/state/" + emulatorId, diagnostics) {
+					for entry in BtrEmuRenderEnvironment.compile(plan, system, emulatorId, "/state/" + emulatorId, diagnostics) {
 						int equals = Strings.find(entry, "=", 0);
 						string name = equals > 0 ? entry.substring(0, equals) : entry;
 						if (!names.contains(name)) { names.push(name); }
@@ -154,18 +154,18 @@ class RenderEnvSpecContract {
 	}
 
 	class void packageOptions(Fixture fixture, Vector<string> names) {  // fields a package may name though none ships one since M15: a background plate and a drawn frame
-		SemuSystem system = fixture.systemOf("nds");
-		JSONValue package = SemuBezelPackage.load(fixture.plan, "dual-main-right");
+		BtrEmuSystem system = fixture.systemOf("nds");
+		JSONValue package = BtrEmuBezelPackage.load(fixture.plan, "dual-main-right");
 		if (package == null || !package.isObject()) { return; }
-		FileSystem.mkdirp(PathTools.join(fixture.plan.assetRoot, "share/semu/assets/bezels/backgrounds"));
-		FileSystem.writeText(PathTools.join(fixture.plan.assetRoot, "share/semu/assets/bezels/backgrounds/plate.png"), "png");
+		FileSystem.mkdirp(PathTools.join(fixture.plan.assetRoot, "share/btremu/assets/bezels/backgrounds"));
+		FileSystem.writeText(PathTools.join(fixture.plan.assetRoot, "share/btremu/assets/bezels/backgrounds/plate.png"), "png");
 		package.set("background", JSONValue.makeString("assets/bezels/backgrounds/plate.png"));
 		JSONValue frame = JSONValue.makeObject();
 		frame.set("width", JSONValue.makeFloat(0.03));
 		frame.set("color", JSONValue.makeString("#121212"));
 		package.set("frame", frame);
-		SemuRenderEnvironment env = SemuRenderEnvironment();
-		SemuRenderEnvironment.variant(env, fixture.plan, system, "", package, "", "", SemuDiagnostics());
+		BtrEmuRenderEnvironment env = BtrEmuRenderEnvironment();
+		BtrEmuRenderEnvironment.variant(env, fixture.plan, system, "", package, "", "", BtrEmuDiagnostics());
 		for entry in env.entries {
 			int equals = Strings.find(entry, "=", 0);
 			string name = equals > 0 ? entry.substring(0, equals) : entry;
@@ -174,9 +174,9 @@ class RenderEnvSpecContract {
 	}
 
 	class void editorAuthored(Fixture fixture, Vector<string> names) {  // fields only the bezel editor writes today: a bulged tube
-		SemuSystem system = fixture.systemOf("nes");
-		JSONValue package = SemuBezelPackage.load(fixture.plan, SemuRenderEnvironment.packageId(system, SemuJson.textAt(system.bezels, "default_variant")));
-		JSONValue screen = SemuBezelPackage.screen(package, "main");
+		BtrEmuSystem system = fixture.systemOf("nes");
+		JSONValue package = BtrEmuBezelPackage.load(fixture.plan, BtrEmuRenderEnvironment.packageId(system, BtrEmuJson.textAt(system.bezels, "default_variant")));
+		JSONValue screen = BtrEmuBezelPackage.screen(package, "main");
 		if (screen == null || !screen.isObject()) { return; }
 		JSONValue shape = screen.get("shape");
 		if (shape == null || !shape.isObject()) {
@@ -187,8 +187,8 @@ class RenderEnvSpecContract {
 		bulge.set("x", JSONValue.makeFloat(4.0));
 		bulge.set("y", JSONValue.makeFloat(4.0));
 		shape.set("bulge", bulge);
-		SemuRenderEnvironment env = SemuRenderEnvironment();
-		SemuRenderEnvironment.variant(env, fixture.plan, system, "", package, "", "", SemuDiagnostics());
+		BtrEmuRenderEnvironment env = BtrEmuRenderEnvironment();
+		BtrEmuRenderEnvironment.variant(env, fixture.plan, system, "", package, "", "", BtrEmuDiagnostics());
 		for entry in env.entries {
 			int equals = Strings.find(entry, "=", 0);
 			string name = equals > 0 ? entry.substring(0, equals) : entry;
@@ -199,7 +199,7 @@ class RenderEnvSpecContract {
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		for systemId in fixture.model.systemIds() {
-			SemuSystem system = fixture.systemOf(systemId);
+			BtrEmuSystem system = fixture.systemOf(systemId);
 			RenderEnvSpecAssets.walk(fixture.plan.assetRoot, system.shaders);
 			RenderEnvSpecAssets.walk(fixture.plan.assetRoot, system.bezels);
 		}

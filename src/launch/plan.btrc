@@ -19,7 +19,7 @@ import ./links.btrc;
 import ./seeds.btrc;
 import ./save_receipt.btrc;
 
-class SemuLaunchPlan {
+class BtrEmuLaunchPlan {
 	public Vector<string> argv;
 	public Vector<string> environment;
 	public string error;
@@ -27,10 +27,10 @@ class SemuLaunchPlan {
 	public string system;
 	public string core;
 	public string rom;
-	public string playlist;  // the .m3u Semu opened for disc 1, else empty
+	public string playlist;  // the .m3u BTREmu opened for disc 1, else empty
 	public string notice;  // a launch that went ahead without something, e.g. unquotable playlist arguments
 	public int chordWindowMs;
-	public Vector<string> quitButtons;  // config/input quit_chord.buttons, e.g. start and select
+	public Vector<string> quitButtons;  // resources/input quit_chord.buttons, e.g. start and select
 	public Vector<string> menuLabels;
 	public Vector<string> menuActions;
 	public string pauseAction;
@@ -40,26 +40,26 @@ class SemuLaunchPlan {
 	public Vector<string> actionChords;  // "action=Ctrl+S" for every action with a keyboard chord
 	public Vector<string> keyChordActions;  // actionChords compiled once: the action,
 	public Vector<int> keyChordKeys;  // its key code,
-	public Vector<int> keyChordModifiers;  // and its modifier mask (SemuKeyChords)
+	public Vector<int> keyChordModifiers;  // and its modifier mask (BtrEmuKeyChords)
 	public Vector<string> emulatorActions;  // emulator.json input.actions: only these reach the emulator
 	public Vector<string> xpadLayoutIds;  // vendor:product pads whose top face button is BTN_WEST
-	public Vector<string> nativeChords;  // "action=Shift+F1": the emulator's own key, not Semu's chord
+	public Vector<string> nativeChords;  // "action=Shift+F1": the emulator's own key, not BTREmu's chord
 	public int stateSlots;  // save_states.slots: 0 none, 1 fixed, more wrap
-	public int firstSlot;  // the number the emulator shows for Semu's first slot
-	public SemuSaveReceipt saveReceipt;
+	public int firstSlot;  // the number the emulator shows for BTREmu's first slot
+	public BtrEmuSaveReceipt saveReceipt;
 	public int pineSlot;  // save_states.pine_slot: PCSX2's PINE socket number, 0 without one
-	public bool menuDrawn;  // a compositor draws the Semu menu over this emulator
+	public bool menuDrawn;  // a compositor draws the BTREmu menu over this emulator
 	public int retroarchPort;
 	public string stopSignal;  // signal used for graceful process-group stop (SIGTERM by default, SIGINT where emulator expects it)
 	public string stateDir;
-	public string semuHome;
+	public string btremuHome;
 	public bool bezelsOn;
 	public bool shadersOn;
-	public SemuRenderVariantSet variants;  // the bezel and shader choices the menu and radial cycle
+	public BtrEmuRenderVariantSet variants;  // the bezel and shader choices the menu and radial cycle
 	public Vector<string> mods;  // each mod entry and what the launch did with it, for --print-plan
-	public SemuPlayerSet players;  // who holds which pad and layout; the menu's CONTROLLER and PLAYERS act on it
+	public BtrEmuPlayerSet players;  // who holds which pad and layout; the menu's CONTROLLER and PLAYERS act on it
 
-	public SemuLaunchPlan() {
+	public BtrEmuLaunchPlan() {
 		self.argv = [];
 		self.environment = [];
 		self.error = "";
@@ -86,18 +86,18 @@ class SemuLaunchPlan {
 		self.nativeChords = [];
 		self.stateSlots = 0;
 		self.firstSlot = 0;
-		self.saveReceipt = SemuSaveReceipt();
+		self.saveReceipt = BtrEmuSaveReceipt();
 		self.pineSlot = 0;
 		self.menuDrawn = true;
 		self.retroarchPort = 0;
 		self.stopSignal = "SIGTERM";
 		self.stateDir = "";
-		self.semuHome = "";
+		self.btremuHome = "";
 		self.bezelsOn = true;
 		self.shadersOn = true;
-		self.variants = SemuRenderVariantSet();
+		self.variants = BtrEmuRenderVariantSet();
 		self.mods = [];
-		self.players = SemuPlayerSet();
+		self.players = BtrEmuPlayerSet();
 	}
 
 	public bool ok() { return self.error.isEmpty() && !self.argv.isEmpty(); }
@@ -116,10 +116,10 @@ class SemuLaunchPlan {
 		result.set("rom", JSONValue.makeString(self.rom));
 		result.set("playlist", JSONValue.makeString(self.playlist));
 		result.set("notice", JSONValue.makeString(self.notice));
-		result.set("mods", SemuJson.array(self.mods));
+		result.set("mods", BtrEmuJson.array(self.mods));
 		Vector<string> players = [];
 		for (int player0 = 0; player0 < self.players.count && player0 < self.players.pads.length; player0++) { players.push(self.players.row(player0)); }
-		result.set("players", SemuJson.array(players));  // the players page's rows as dealt at launch
+		result.set("players", BtrEmuJson.array(players));  // the players page's rows as dealt at launch
 		result.set("quit_chord_window_ms", JSONValue.makeInt(self.chordWindowMs));
 		JSONValue quitButtons = JSONValue.makeArray();
 		for button in self.quitButtons { quitButtons.push(JSONValue.makeString(button)); }
@@ -131,42 +131,42 @@ class SemuLaunchPlan {
 	}
 }
 
-class SemuLauncher {
-	class string romRoot(SemuPlan plan, SemuSystem system) { return PathTools.join(plan.romsRoot(), system.romDir); }
+class BtrEmuLauncher {
+	class string romRoot(BtrEmuPlan plan, BtrEmuSystem system) { return PathTools.join(plan.romsRoot(), system.romDir); }
 
-	class string romPath(SemuPlan plan, SemuSystem system, string rom) {  // ROM must live inside the system's ROM directory
-		string root = SemuLauncher.romRoot(plan, system);
+	class string romPath(BtrEmuPlan plan, BtrEmuSystem system, string rom) {  // ROM must live inside the system's ROM directory
+		string root = BtrEmuLauncher.romRoot(plan, system);
 		string path = PathTools.isAbsolute(rom) ? rom : PathTools.join(root, rom);
 		if (FileSystem.isDir(path)) { path = PathTools.join(path, PathTools.basename(path)); }  // an ES-DE directory-as-file: the same-named file inside is the game
-		return SemuPaths.fileInside(root, path) ? path : "";
+		return BtrEmuPaths.fileInside(root, path) ? path : "";
 	}
 
-	class string coreFile(SemuPlan plan, JSONValue loader, string core) {
-		string filename = plan.tokens.resolve(SemuJson.textAt(loader, "filename").replace("${core}", core));
-		for directory in SemuJson.strings(loader.get("directories")) {
+	class string coreFile(BtrEmuPlan plan, JSONValue loader, string core) {
+		string filename = plan.tokens.resolve(BtrEmuJson.textAt(loader, "filename").replace("${core}", core));
+		for directory in BtrEmuJson.strings(loader.get("directories")) {
 			string candidate = PathTools.join(plan.tokens.resolve(directory), filename);
 			if (FileSystem.isFile(candidate)) { return candidate; }
 		}
 		return "";
 	}
 
-	class string coreOptions(SemuPlan plan, JSONValue platform, string core, SemuSystem system) {  // literals, the system's render scale, then the drawn shader's own
+	class string coreOptions(BtrEmuPlan plan, JSONValue platform, string core, BtrEmuSystem system) {  // literals, the system's render scale, then the drawn shader's own
 		Vector<string> keys = [];
 		Vector<string> values = [];
-		JSONValue options = SemuJson.get(platform, "retroarch.core_options." + core);
-		int scale = system == null ? 1 : SemuRenderScale.current(plan, system, SemuRenderScale.choices(plan, system, SemuRenderScaleSpec(platform, core)));  // 1 where the core takes none
+		JSONValue options = BtrEmuJson.get(platform, "retroarch.core_options." + core);
+		int scale = system == null ? 1 : BtrEmuRenderScale.current(plan, system, BtrEmuRenderScale.choices(plan, system, BtrEmuRenderScaleSpec(platform, core)));  // 1 where the core takes none
 		if (options != null && options.isArray()) {
 			for (int index = 0; index < options.length; index++) {
 				JSONValue option = options.at(index);
-				if (option.has("aspect") && SemuJson.textAt(option, "aspect") != "standard") { continue; }
-				string kind = SemuJson.textAt(option, "source.kind");
-				string value = kind == "literal" ? SemuJson.textAt(option, "source.value") : (kind == "render_scale" && system != null ? SemuRenderScale.formatted(system, option.get("source"), scale) : "");
-				if (!value.isEmpty()) { SemuLauncher.setOption(keys, values, SemuJson.textAt(option, "key"), value); }
+				if (option.has("aspect") && BtrEmuJson.textAt(option, "aspect") != "standard") { continue; }
+				string kind = BtrEmuJson.textAt(option, "source.kind");
+				string value = kind == "literal" ? BtrEmuJson.textAt(option, "source.value") : (kind == "render_scale" && system != null ? BtrEmuRenderScale.formatted(system, option.get("source"), scale) : "");
+				if (!value.isEmpty()) { BtrEmuLauncher.setOption(keys, values, BtrEmuJson.textAt(option, "key"), value); }
 			}
 		}
-		JSONValue shader = SemuJson.get(SemuRenderEnvironment.drawnShaderVariant(plan, system), "core_options." + core);  // e.g. a colour-matrix pass turns the core's own correction off
+		JSONValue shader = BtrEmuJson.get(BtrEmuRenderEnvironment.drawnShaderVariant(plan, system), "core_options." + core);  // e.g. a colour-matrix pass turns the core's own correction off
 		if (shader.isObject()) {
-			for key in shader.keys().sorted() { SemuLauncher.setOption(keys, values, key, SemuJson.text(shader.get(key))); }
+			for key in shader.keys().sorted() { BtrEmuLauncher.setOption(keys, values, key, BtrEmuJson.text(shader.get(key))); }
 		}
 		Vector<string> lines = [];
 		for (int index = 0; index < keys.length; index++) { lines.push(f"{keys.get(index)} = \"{values.get(index)}\""); }
@@ -183,11 +183,11 @@ class SemuLauncher {
 		values.push(value);
 	}
 
-	class string coreOverrides(SemuPlan plan, JSONValue platform, string core) {
-		JSONValue overrides = SemuJson.get(platform, "retroarch.core_overrides." + core);
+	class string coreOverrides(BtrEmuPlan plan, JSONValue platform, string core) {
+		JSONValue overrides = BtrEmuJson.get(platform, "retroarch.core_overrides." + core);
 		if (overrides == null || !overrides.isObject()) { return ""; }
 		Vector<string> lines = [];
-		for key in overrides.keys().sorted() { lines.push(f"{key} = \"{plan.tokens.resolve(SemuJson.text(overrides.get(key)))}\""); }
+		for key in overrides.keys().sorted() { lines.push(f"{key} = \"{plan.tokens.resolve(BtrEmuJson.text(overrides.get(key)))}\""); }
 		return lines.join("\n") + "\n";
 	}
 
@@ -197,24 +197,24 @@ class SemuLauncher {
 		return name + "=" + prefix + ":" + existing;
 	}
 
-	class void stateEnvironment(SemuLaunchPlan launch, SemuPlan plan, SemuEmulator emulator, JSONValue platform) {
+	class void stateEnvironment(BtrEmuLaunchPlan launch, BtrEmuPlan plan, BtrEmuEmulator emulator, JSONValue platform) {
 		string stateRoot = PathTools.join(plan.stateRoot(), emulator.id);
-		bool xdgConfig = SemuJson.textAt(platform, "state.config_home") == "xdg";
-		bool xdgData = SemuJson.textAt(platform, "state.data_home") == "xdg";
+		bool xdgConfig = BtrEmuJson.textAt(platform, "state.config_home") == "xdg";
+		bool xdgData = BtrEmuJson.textAt(platform, "state.data_home") == "xdg";
 		if (xdgConfig || xdgData) { launch.environment.push("XDG_CONFIG_HOME=" + PathTools.join(stateRoot, "config")); }
 		if (xdgData) {
 			launch.environment.push("XDG_DATA_HOME=" + PathTools.join(stateRoot, "data"));
 			launch.environment.push("XDG_CACHE_HOME=" + PathTools.join(stateRoot, "cache"));
 			launch.environment.push("XDG_STATE_HOME=" + PathTools.join(stateRoot, "state"));
 		}
-		JSONValue set = SemuJson.get(platform, "env.set");
+		JSONValue set = BtrEmuJson.get(platform, "env.set");
 		if (set.isObject()) {
 			for key in set.keys().sorted() {
 				if (key.isEmpty() || key.contains("=")) { launch.error = "invalid environment name: " + key; }
-				launch.environment.push(key + "=" + plan.tokens.resolve(SemuJson.text(set.get(key))));
+				launch.environment.push(key + "=" + plan.tokens.resolve(BtrEmuJson.text(set.get(key))));
 			}
 		}
-		launch.environment.push("SEMU_TARGET=" + plan.target.id);
+		launch.environment.push("BTREMU_TARGET=" + plan.target.id);
 	}
 
 	class string configValue(string document, string key) {  // the last `key = "value"` line of a retroarch.cfg
@@ -228,109 +228,109 @@ class SemuLauncher {
 	}
 
 	class int commandPort(string retroarchConfig) {  // the port the generated profile opens; 0 when off
-		if (SemuLauncher.configValue(retroarchConfig, "network_cmd_enable") != "true") { return 0; }
-		int port = Strings.toInt(SemuLauncher.configValue(retroarchConfig, "network_cmd_port"));
+		if (BtrEmuLauncher.configValue(retroarchConfig, "network_cmd_enable") != "true") { return 0; }
+		int port = Strings.toInt(BtrEmuLauncher.configValue(retroarchConfig, "network_cmd_port"));
 		return port > 0 && port <= 65535 ? port : 0;
 	}
 
-	class Vector<string> nativeChords(SemuEmulator emulator) {  // declared rows where the emulator listens for its own key
+	class Vector<string> nativeChords(BtrEmuEmulator emulator) {  // declared rows where the emulator listens for its own key
 		Vector<string> result = [];
 		for group in ["hotkeys.keymap", "actions.native", "actions.external"] {
-			JSONValue rows = SemuJson.get(emulator.profile, group);
+			JSONValue rows = BtrEmuJson.get(emulator.profile, group);
 			for (int index = 0; rows.isArray() && index < rows.length; index++) {
-				string action = SemuJson.textAt(rows.at(index), "action");
-				string chord = SemuJson.textAt(rows.at(index), "native_chord");
+				string action = BtrEmuJson.textAt(rows.at(index), "action");
+				string chord = BtrEmuJson.textAt(rows.at(index), "native_chord");
 				if (!action.isEmpty() && !chord.isEmpty() && emulator.actions.contains(action)) { result.push(action + "=" + chord); }
 			}
 		}
 		return result;
 	}
 
-	class void inputContracts(SemuLaunchPlan launch, SemuPlan plan, JSONValue platform, string stateRoot, SemuEmulator emulator) {  // what the supervisor mirrors from config/input
+	class void inputContracts(BtrEmuLaunchPlan launch, BtrEmuPlan plan, JSONValue platform, string stateRoot, BtrEmuEmulator emulator) {  // what the supervisor mirrors from resources/input
 		launch.stateDir = stateRoot;
-		if (SemuJson.textAt(emulator.definition, "save_states.file_pattern") == "{stem}.state{slot_suffix}") {
+		if (BtrEmuJson.textAt(emulator.definition, "save_states.file_pattern") == "{stem}.state{slot_suffix}") {
 			launch.saveReceipt.directory = PathTools.join(plan.path("states"), launch.emulator);
 			launch.saveReceipt.core = launch.core;
 		}
-		launch.semuHome = plan.semuHome;
+		launch.btremuHome = plan.btremuHome;
 		launch.emulatorActions = emulator.actions;
-		launch.nativeChords = SemuLauncher.nativeChords(emulator);
-		launch.stateSlots = SemuJson.intAt(emulator.definition, "save_states.slots", 0);
-		launch.firstSlot = SemuJson.intAt(emulator.definition, "save_states.first_slot", 0);
-		launch.pineSlot = SemuJson.intAt(emulator.definition, "save_states.pine_slot", 0);
-		launch.environment.push(f"SEMU_MENU_SLOTS={launch.stateSlots}");  // the renderer shows the slot as the emulator numbers it
-		launch.environment.push(f"SEMU_MENU_FIRST_SLOT={launch.firstSlot}");
-		launch.bezelsOn = SemuJson.boolAt(plan.settings, "visual.bezels", true);
-		launch.shadersOn = SemuJson.boolAt(plan.settings, "visual.crt_shaders", true);
+		launch.nativeChords = BtrEmuLauncher.nativeChords(emulator);
+		launch.stateSlots = BtrEmuJson.intAt(emulator.definition, "save_states.slots", 0);
+		launch.firstSlot = BtrEmuJson.intAt(emulator.definition, "save_states.first_slot", 0);
+		launch.pineSlot = BtrEmuJson.intAt(emulator.definition, "save_states.pine_slot", 0);
+		launch.environment.push(f"BTREMU_MENU_SLOTS={launch.stateSlots}");  // the renderer shows the slot as the emulator numbers it
+		launch.environment.push(f"BTREMU_MENU_FIRST_SLOT={launch.firstSlot}");
+		launch.bezelsOn = BtrEmuJson.boolAt(plan.settings, "visual.bezels", true);
+		launch.shadersOn = BtrEmuJson.boolAt(plan.settings, "visual.crt_shaders", true);
 		if (plan.input == null) { return; }
-		SemuInput input = plan.input;  // the field's non-null fact does not survive the calls below
+		BtrEmuInput input = plan.input;  // the field's non-null fact does not survive the calls below
 		JSONValue definition = input.definition;
 		Vector<string> shown = launch.variants.shown();  // a FIT or ASPECT row only where that choice offers two or more
 		launch.players.show(shown);  // CONTROLLER and PLAYERS where they apply
 		for entry in launch.players.environment() { launch.environment.push(entry); }
 		launch.menuLabels = input.menuItemsShown("label", shown);  // the renderer draws this list, the supervisor mirrors it
 		launch.menuActions = input.menuItemsShown("action", shown);
-		string menuPause = SemuJson.textAt(emulator.definition, "menu.pause");
+		string menuPause = BtrEmuJson.textAt(emulator.definition, "menu.pause");
 		if (menuPause == "emulator") {
-			launch.pauseAction = SemuJson.textAt(definition, "menu.pause_action");
+			launch.pauseAction = BtrEmuJson.textAt(definition, "menu.pause_action");
 		} else if (menuPause == "signal") {
 			launch.pauseAction = "process.pause";
 		} else {
 			launch.pauseAction = "";
 		}
-		launch.chordModifier = SemuJson.textAt(definition, "gamepad_chords.modifier");
-		launch.xpadLayoutIds = SemuJson.strings(SemuJson.get(definition, "gamepad_chords.xpad_layout_ids"));
-		JSONValue bindings = SemuJson.get(definition, "gamepad_chords.bindings");
+		launch.chordModifier = BtrEmuJson.textAt(definition, "gamepad_chords.modifier");
+		launch.xpadLayoutIds = BtrEmuJson.strings(BtrEmuJson.get(definition, "gamepad_chords.xpad_layout_ids"));
+		JSONValue bindings = BtrEmuJson.get(definition, "gamepad_chords.bindings");
 		if (bindings != null && bindings.isObject()) {
 			for button in bindings.keys().sorted() {
 				launch.chordButtons.push(button);
-				launch.chordActions.push(SemuJson.text(bindings.get(button)));
+				launch.chordActions.push(BtrEmuJson.text(bindings.get(button)));
 			}
 		}
 		JSONValue actions = definition.get("actions");
 		if (actions != null && actions.isObject()) {
 			for action in actions.keys().sorted() {
-				string chord = SemuJson.textAt(actions.get(action), "chord");
+				string chord = BtrEmuJson.textAt(actions.get(action), "chord");
 				if (!chord.isEmpty()) { launch.actionChords.push(action + "=" + chord); }
 			}
 		}
-		for entry in input.menuEnvironment(shown) { launch.environment.push(entry); }  // SEMU_MENU_ITEMS, _ACTIONS and _TOASTS
+		for entry in input.menuEnvironment(shown) { launch.environment.push(entry); }  // BTREMU_MENU_ITEMS, _ACTIONS and _TOASTS
 	}
 
-	class SemuLaunchPlan plan(SemuModel model, SemuPlan plan, string emulatorId, string systemId, string core, string rom, SemuDiagnostics diagnostics) {
-		SemuLaunchPlan launch = SemuLaunchPlan();
+	class BtrEmuLaunchPlan plan(BtrEmuModel model, BtrEmuPlan plan, string emulatorId, string systemId, string core, string rom, BtrEmuDiagnostics diagnostics) {
+		BtrEmuLaunchPlan launch = BtrEmuLaunchPlan();
 		launch.emulator = emulatorId;
 		launch.system = systemId;
-		SemuEmulator? emulator = model.emulator(emulatorId);
-		SemuSystem? system = model.system(systemId);
+		BtrEmuEmulator? emulator = model.emulator(emulatorId);
+		BtrEmuSystem? system = model.system(systemId);
 		if (emulator == null || system == null) {
 			launch.error = "unknown emulator or system";
 			return launch;
 		}
-		SemuSystemBinding? binding = system.bindingFor(plan.platform, emulatorId, core);
+		BtrEmuSystemBinding? binding = system.bindingFor(plan.platform, emulatorId, core);
 		if (binding == null || !plan.systems.contains(systemId) || !plan.emulators.contains(emulatorId)) {
 			launch.error = f"{systemId} does not bind {emulatorId} on target {plan.target.id}";
 			return launch;
 		}
 		launch.core = binding.core;
 		JSONValue platform = emulator.platform(plan.platform);
-		string declaredStop = SemuJson.textAt(platform, "stop_signal");
-		if (declaredStop.isEmpty()) { declaredStop = SemuJson.textAt(emulator.definition, "stop_signal"); }
+		string declaredStop = BtrEmuJson.textAt(platform, "stop_signal");
+		if (declaredStop.isEmpty()) { declaredStop = BtrEmuJson.textAt(emulator.definition, "stop_signal"); }
 		if (!declaredStop.isEmpty()) { launch.stopSignal = declaredStop; }
 		plan.tokens.put("emulator", emulatorId);
 		plan.tokens.put("system", systemId);
 		plan.tokens.put("core", binding.core);
-		string executable = plan.tokens.resolve(SemuJson.textAt(platform, "executable"));
+		string executable = plan.tokens.resolve(BtrEmuJson.textAt(platform, "executable"));
 		if (executable.contains("${") || !FileSystem.isFile(executable)) {
 			launch.error = "emulator executable is unavailable: " + executable;
 			return launch;
 		}
-		string selectedRom = SemuLauncher.romPath(plan, system, rom);
+		string selectedRom = BtrEmuLauncher.romPath(plan, system, rom);
 		if (selectedRom.isEmpty()) {
 			launch.error = "ROM is not a file inside the system ROM directory: " + rom;
 			return launch;
 		}
-		SemuPlaylistLaunch content = SemuPlaylist.open(platform, SemuLauncher.romRoot(plan, system), selectedRom);
+		BtrEmuPlaylistLaunch content = BtrEmuPlaylist.open(platform, BtrEmuLauncher.romRoot(plan, system), selectedRom);
 		if (!content.error.isEmpty()) {
 			launch.error = content.error;
 			return launch;
@@ -339,7 +339,7 @@ class SemuLauncher {
 		launch.playlist = content.playlist;
 		launch.notice = content.notice;
 		plan.tokens.put("rom", content.rom);
-		for name in ["playlist", "playlist_dir"] { plan.tokens.remove(name); }  // set only for a playlist Semu opened
+		for name in ["playlist", "playlist_dir"] { plan.tokens.remove(name); }  // set only for a playlist BTREmu opened
 		if (!content.playlist.isEmpty()) {
 			plan.tokens.put("playlist", content.playlist);
 			plan.tokens.put("playlist_dir", content.directory);
@@ -347,7 +347,7 @@ class SemuLauncher {
 		JSONValue loader = platform.get("core_loader");
 		string coreFile = "";
 		if (loader != null && loader.isObject()) {
-			coreFile = SemuLauncher.coreFile(plan, loader, binding.core);
+			coreFile = BtrEmuLauncher.coreFile(plan, loader, binding.core);
 			if (coreFile.isEmpty()) {
 				launch.error = "core is unavailable: " + binding.core;
 				return launch;
@@ -357,110 +357,110 @@ class SemuLauncher {
 		string stateRoot = PathTools.join(plan.stateRoot(), emulatorId);
 		plan.tokens.put("state_root", stateRoot);
 		for name in ["config", "data", "cache", "state"] {
-			if (!SemuPaths.prepareDirectory(PathTools.join(stateRoot, name))) {
+			if (!BtrEmuPaths.prepareDirectory(PathTools.join(stateRoot, name))) {
 				launch.error = "could not create state directory " + stateRoot;
 				return launch;
 			}
 		}
-		for name in ["saves", "states", "screenshots"] { SemuPaths.prepareDirectory(plan.path(name)); }
-		for name in ["saves", "states"] { SemuPaths.prepareDirectory(PathTools.join(plan.path(name), emulatorId)); }  // each emulator's own folder: RetroArch writes no save into a folder that is not there
-		if (plan.pads == null && plan.platform == "linux" && Environment.get("SEMU_PAD_ROSTER", "") != "off" && plan.input != null) { plan.pads = SemuPadRoster.scan(SemuJson.get(plan.input.definition, "players")); }  // the pads present now, dealt to the players
-		SemuModInstallReport mods = SemuModInstaller.install(plan, emulator, system);  // library mods linked before the profiles that switch them on
+		for name in ["saves", "states", "screenshots"] { BtrEmuPaths.prepareDirectory(plan.path(name)); }
+		for name in ["saves", "states"] { BtrEmuPaths.prepareDirectory(PathTools.join(plan.path(name), emulatorId)); }  // each emulator's own folder: RetroArch writes no save into a folder that is not there
+		if (plan.pads == null && plan.platform == "linux" && Environment.get("BTREMU_PAD_ROSTER", "") != "off" && plan.input != null) { plan.pads = BtrEmuPadRoster.scan(BtrEmuJson.get(plan.input.definition, "players")); }  // the pads present now, dealt to the players
+		BtrEmuModInstallReport mods = BtrEmuModInstaller.install(plan, emulator, system);  // library mods linked before the profiles that switch them on
 		launch.mods = mods.lines;
 		if (!mods.notice.isEmpty()) { launch.notice = launch.notice.isEmpty() ? mods.notice : launch.notice + "; " + mods.notice; }
-		Vector<SemuProfileFile> files = SemuProfiles.render(model, plan, emulator, diagnostics);
-		if (!diagnostics.ok() || !SemuProfiles.write(stateRoot, files, diagnostics)) {
+		Vector<BtrEmuProfileFile> files = BtrEmuProfiles.render(model, plan, emulator, diagnostics);
+		if (!diagnostics.ok() || !BtrEmuProfiles.write(stateRoot, files, diagnostics)) {
 			launch.error = "profile generation failed: " + diagnostics.render();
 			return launch;
 		}
-		launch.players = SemuPlayerSets.from(plan, system, emulator);  // the same rows the profiles were rendered from
-		if (!SemuStateLinks.link(plan, platform, launch)) { return launch; }  // save folders lead into the library before anything writes them
-		for directory in SemuJson.strings(SemuJson.get(platform, "state.create_dirs")) {  // emulator-written dirs the profile points at
+		launch.players = BtrEmuPlayerSets.from(plan, system, emulator);  // the same rows the profiles were rendered from
+		if (!BtrEmuStateLinks.link(plan, platform, launch)) { return launch; }  // save folders lead into the library before anything writes them
+		for directory in BtrEmuJson.strings(BtrEmuJson.get(platform, "state.create_dirs")) {  // emulator-written dirs the profile points at
 			string resolved = plan.tokens.resolve(directory);
-			if (SemuPaths.inside(stateRoot, resolved)) { SemuPaths.prepareDirectory(resolved); }
+			if (BtrEmuPaths.inside(stateRoot, resolved)) { BtrEmuPaths.prepareDirectory(resolved); }
 		}
-		if (!SemuSeeds.seed(plan, platform, launch)) { return launch; }
+		if (!BtrEmuSeeds.seed(plan, platform, launch)) { return launch; }
 		launch.argv.push(executable);
-		for argument in SemuJson.strings(SemuJson.get(platform, "state.extra_args")) { launch.argv.push(plan.tokens.resolve(argument)); }
-		for argument in SemuJson.strings(SemuJson.get(platform, "outputs." + systemId + "." + SemuRenderEnvironment.outputId(plan, system) + ".args")) { launch.argv.push(plan.tokens.resolve(argument)); }  // the game's output (Wii 4:3 or 16:9), before args that end on the content
-		for argument in SemuJson.strings(platform.get("args")) { launch.argv.push(plan.tokens.resolve(argument)); }
-		for argument in content.arguments { launch.argv.push(plan.tokens.resolve(argument)); }  // only a playlist Semu opened carries these
-		if (SemuJson.get(platform, "retroarch").isObject()) {
+		for argument in BtrEmuJson.strings(BtrEmuJson.get(platform, "state.extra_args")) { launch.argv.push(plan.tokens.resolve(argument)); }
+		for argument in BtrEmuJson.strings(BtrEmuJson.get(platform, "outputs." + systemId + "." + BtrEmuRenderEnvironment.outputId(plan, system) + ".args")) { launch.argv.push(plan.tokens.resolve(argument)); }  // the game's output (Wii 4:3 or 16:9), before args that end on the content
+		for argument in BtrEmuJson.strings(platform.get("args")) { launch.argv.push(plan.tokens.resolve(argument)); }
+		for argument in content.arguments { launch.argv.push(plan.tokens.resolve(argument)); }  // only a playlist BTREmu opened carries these
+		if (BtrEmuJson.get(platform, "retroarch").isObject()) {
 			string config = PathTools.join(stateRoot, "retroarch.cfg");
 			for file in files {
 				if (!file.path.endsWith("retroarch.cfg")) { continue; }
 				config = PathTools.join(stateRoot, file.path);
-				launch.retroarchPort = SemuLauncher.commandPort(file.content);  // QUIT and actions use this port
+				launch.retroarchPort = BtrEmuLauncher.commandPort(file.content);  // QUIT and actions use this port
 			}
 			launch.argv.push("--config");
 			launch.argv.push(config);
-			SemuPaths.writeOwned(stateRoot, PathTools.join(PathTools.dirname(config), "retroarch-core-options.cfg"), SemuLauncher.coreOptions(plan, platform, binding.core, system));
-			string overrides = SemuLauncher.coreOverrides(plan, platform, binding.core);
+			BtrEmuPaths.writeOwned(stateRoot, PathTools.join(PathTools.dirname(config), "retroarch-core-options.cfg"), BtrEmuLauncher.coreOptions(plan, platform, binding.core, system));
+			string overrides = BtrEmuLauncher.coreOverrides(plan, platform, binding.core);
 			if (!overrides.isEmpty()) {  // per-core retroarch.cfg keys, e.g. a different video driver
 				string overrideFile = PathTools.join(PathTools.dirname(config), "core-" + binding.core + ".cfg");
-				SemuPaths.writeOwned(stateRoot, overrideFile, overrides);
+				BtrEmuPaths.writeOwned(stateRoot, overrideFile, overrides);
 				launch.argv.push("--appendconfig");
 				launch.argv.push(overrideFile);
 			}
 		}
 		for argument in binding.arguments { launch.argv.push(plan.tokens.resolve(argument)); }
 		if (loader != null && loader.isObject()) {
-			for argument in SemuJson.strings(loader.get("args")) { launch.argv.push(plan.tokens.resolve(argument)); }
+			for argument in BtrEmuJson.strings(loader.get("args")) { launch.argv.push(plan.tokens.resolve(argument)); }
 		}
 		launch.argv.push(content.rom);
-		SemuLauncher.stateEnvironment(launch, plan, emulator, platform);
-		bool preload = SemuJson.boolAt(platform, "render_preload", false);  // GL emulator hooked at its SDL swap by libsemupreload
-		bool vulkan = SemuJson.boolAt(platform, "render_vulkan", false);  // Vulkan emulator composed at present by VK_LAYER_SEMU_compositor
+		BtrEmuLauncher.stateEnvironment(launch, plan, emulator, platform);
+		bool preload = BtrEmuJson.boolAt(platform, "render_preload", false);  // GL emulator hooked at its SDL swap by libbtremupreload
+		bool vulkan = BtrEmuJson.boolAt(platform, "render_vulkan", false);  // Vulkan emulator composed at present by VK_LAYER_BTREMU_compositor
 		Vector<string> preloads = [];
-		if (SemuJson.boolAt(platform, "render_hook", false) || preload || vulkan) {  // the renderer composes from SEMU_RENDER_*: a render_hook emulator links the loader, which loads SEMU_RENDERER_LIBRARY; the preload and Vulkan shims link the renderer
-			for entry in SemuRenderEnvironment.compile(plan, system, emulatorId, stateRoot, diagnostics) { launch.environment.push(entry); }
-			launch.variants = SemuRenderVariants.write(plan, system, emulatorId, stateRoot);  // every combination beside the journal, for live switching
-			for entry in SemuRenderVariants.environment(launch.variants) { launch.environment.push(entry); }  // the renderer trusts only this launch's file
-			string shim = PathTools.join(plan.assetRoot, "lib/libsemupreload.so");
+		if (BtrEmuJson.boolAt(platform, "render_hook", false) || preload || vulkan) {  // the renderer composes from BTREMU_RENDER_*: a render_hook emulator links the loader, which loads BTREMU_RENDERER_LIBRARY; the preload and Vulkan shims link the renderer
+			for entry in BtrEmuRenderEnvironment.compile(plan, system, emulatorId, stateRoot, diagnostics) { launch.environment.push(entry); }
+			launch.variants = BtrEmuRenderVariants.write(plan, system, emulatorId, stateRoot);  // every combination beside the journal, for live switching
+			for entry in BtrEmuRenderVariants.environment(launch.variants) { launch.environment.push(entry); }  // the renderer trusts only this launch's file
+			string shim = PathTools.join(plan.assetRoot, "lib/libbtremupreload.so");
 			if (preload && FileSystem.isFile(shim)) { preloads.push(shim); }
-			if (preload && plan.platform == "macos" && SemuJson.boolAt(platform, "window_shim", false)) { launch.environment.push("SEMU_WINDOW_COMPOSE=1"); }  // macOS: the window shim composes at the GL flush
+			if (preload && plan.platform == "macos" && BtrEmuJson.boolAt(platform, "window_shim", false)) { launch.environment.push("BTREMU_WINDOW_COMPOSE=1"); }  // macOS: the window shim composes at the GL flush
 			string layers = PathTools.join(plan.assetRoot, "share/vulkan/explicit_layer.d");
-			string standIn = PathTools.join(plan.assetRoot, "lib/semu-vulkan");  // macOS: emulators load MoltenVK directly, so Semu's stand-in is found by name
-			bool beside = SemuJson.textAt(platform, "vulkan_stand_in") == "beside";  // the package placed it as the app's own libMoltenVK.dylib
+			string standIn = PathTools.join(plan.assetRoot, "lib/btremu-vulkan");  // macOS: emulators load MoltenVK directly, so BTREmu's stand-in is found by name
+			bool beside = BtrEmuJson.textAt(platform, "vulkan_stand_in") == "beside";  // the package placed it as the app's own libMoltenVK.dylib
 			if (vulkan && plan.platform == "macos" && beside) {
 				// nothing on DYLD_LIBRARY_PATH: a library-path MoltenVK would shadow the app's own
 			} else if (vulkan && plan.platform == "macos" && FileSystem.isFile(PathTools.join(standIn, "libvulkan.dylib"))) {
 				string library = PathTools.join(standIn, "libvulkan.dylib");
-				launch.environment.push(SemuLauncher.prependEnvPath("DYLD_LIBRARY_PATH", standIn));
+				launch.environment.push(BtrEmuLauncher.prependEnvPath("DYLD_LIBRARY_PATH", standIn));
 				launch.environment.push("LIBVULKAN_PATH=" + library);  // emulators that dlopen a bundled MoltenVK honor LIBVULKAN_PATH first
-				launch.environment.push("SEMU_TOUCH_LIBRARY=" + library);
-			} else if (vulkan && FileSystem.isFile(PathTools.join(layers, "semu_compositor.json"))) {
+				launch.environment.push("BTREMU_TOUCH_LIBRARY=" + library);
+			} else if (vulkan && FileSystem.isFile(PathTools.join(layers, "btremu_compositor.json"))) {
 				launch.environment.push("VK_ADD_LAYER_PATH=" + layers);
-				launch.environment.push("VK_INSTANCE_LAYERS=VK_LAYER_SEMU_compositor");
+				launch.environment.push("VK_INSTANCE_LAYERS=VK_LAYER_BTREMU_compositor");
 			}
 			if (!diagnostics.ok()) {
 				launch.error = "rendering configuration failed: " + diagnostics.render();
 				return launch;
 			}
 		}
-		if (SemuJson.boolAt(platform, "window_shim", false)) {  // macOS: fullscreen on the frontend's Space, shown once fullscreen (libsemuwindow)
-			string windowShim = PathTools.join(plan.assetRoot, "lib/libsemuwindow.dylib");
-			if (FileSystem.isFile(windowShim)) { launch.environment.push(SemuLauncher.prependEnvPath("DYLD_INSERT_LIBRARIES", windowShim)); }
+		if (BtrEmuJson.boolAt(platform, "window_shim", false)) {  // macOS: fullscreen on the frontend's Space, shown once fullscreen (libbtremuwindow)
+			string windowShim = PathTools.join(plan.assetRoot, "lib/libbtremuwindow.dylib");
+			if (FileSystem.isFile(windowShim)) { launch.environment.push(BtrEmuLauncher.prependEnvPath("DYLD_INSERT_LIBRARIES", windowShim)); }
 		}
-		if (SemuJson.boolAt(platform, "cursor_theme", false)) {  // Linux Xcursor crosshair theme (renderer_cursor.btrc) for emulators without Semu's GL cursor
+		if (BtrEmuJson.boolAt(platform, "cursor_theme", false)) {  // Linux Xcursor crosshair theme (renderer_cursor.btrc) for emulators without BTREmu's GL cursor
 			string icons = PathTools.join(plan.assetRoot, "share/icons");
-			if (FileSystem.isFile(PathTools.join(icons, "semu/cursors/default"))) {
-				int displayHeight = SemuJson.intAt(plan.settings, "visual.display.height", 800);
+			if (FileSystem.isFile(PathTools.join(icons, "btremu/cursors/default"))) {
+				int displayHeight = BtrEmuJson.intAt(plan.settings, "visual.display.height", 800);
 				int scale = displayHeight / 400;
 				if (scale < 1) { scale = 1; }
 				if (scale > 8) { scale = 8; }
 				launch.environment.push("XCURSOR_PATH=" + icons);
-				launch.environment.push("XCURSOR_THEME=semu");
+				launch.environment.push("XCURSOR_THEME=btremu");
 				launch.environment.push("XCURSOR_SIZE=" + Strings.fromInt(15 * scale));
-				string cursorShim = PathTools.join(plan.assetRoot, "lib/libsemucursor.so");
-				if (FileSystem.isFile(cursorShim)) { preloads.push(cursorShim); }  // keeps XUndefineCursor / None on Semu's crosshair
+				string cursorShim = PathTools.join(plan.assetRoot, "lib/libbtremucursor.so");
+				if (FileSystem.isFile(cursorShim)) { preloads.push(cursorShim); }  // keeps XUndefineCursor / None on BTREmu's crosshair
 			}
 		}
-		if (!preloads.isEmpty()) { launch.environment.push(SemuLauncher.prependEnvPath("LD_PRELOAD", preloads.join(":"))); }
-		launch.menuDrawn = SemuJson.boolAt(platform, "render_hook", false) || preload || vulkan;  // no compositor here: the menu could never be seen
+		if (!preloads.isEmpty()) { launch.environment.push(BtrEmuLauncher.prependEnvPath("LD_PRELOAD", preloads.join(":"))); }
+		launch.menuDrawn = BtrEmuJson.boolAt(platform, "render_hook", false) || preload || vulkan;  // no compositor here: the menu could never be seen
 		launch.chordWindowMs = plan.input == null ? 250 : plan.input.chordWindowMs();
 		if (plan.input != null) { launch.quitButtons = plan.input.quitChord(); }
-		SemuLauncher.inputContracts(launch, plan, platform, stateRoot, emulator);
+		BtrEmuLauncher.inputContracts(launch, plan, platform, stateRoot, emulator);
 		for argument in launch.argv {
 			if (argument.contains("${")) { launch.error = "unresolved token in launch arguments: " + argument; }
 		}

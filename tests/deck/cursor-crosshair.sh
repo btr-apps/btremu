@@ -1,5 +1,5 @@
 #!/bin/bash
-# Is Semu's touch crosshair drawn in a capture, centred on a point? The crosshair is
+# Is BTREmu's touch crosshair drawn in a capture, centred on a point? The crosshair is
 # renderer_cursor.btrc's (a contract keeps the rows below the same), drawn at one whole step per
 # 400 rows of the capture (2 on the Deck's 800: 30x30, 64 white arm and 224 black outline pixels),
 # its centre cell's middle pixel on the pointer. Counts the arm pixels that are white and the

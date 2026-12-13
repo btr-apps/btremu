@@ -3,7 +3,7 @@
 // so each press is held and followed by a gap, both at least 30 ms (the emulator's press_ms and
 // gap_ms). The keys reach the game's X display through XTest (libxcb-xtest's xcb_test_fake_input,
 // an X keycode being the evdev code plus eight) while the supervisor reads keys there, as in Game
-// Mode's Xwayland, and Semu's uinput keyboard otherwise. steps() is the timeline the contracts
+// Mode's Xwayland, and BTREmu's uinput keyboard otherwise. steps() is the timeline the contracts
 // check with a fake clock; play() schedules non-blocking key edges dispatched in the supervisor loop.
 
 import Library.System.Terminal.Console;
@@ -15,43 +15,43 @@ import Library.System.Platform;
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
-#include "semu_evdev.h"
-#include "semu_x11.h"
+#include "btremu_evdev.h"
+#include "btremu_x11.h"
 import ./input_state.btrc;
 import ./input_filters.btrc;
 import ./process.btrc;
 import ./x11_keys.btrc;
 
-void* SemuXTestFakeInput = null;  // xcb_test_fake_input, resolved once
-int SemuXTestAttempted = 0;
+void* BtrEmuXTestFakeInput = null;  // xcb_test_fake_input, resolved once
+int BtrEmuXTestAttempted = 0;
 
-#define SEMU_TYPED_STEPS 256
+#define BTREMU_TYPED_STEPS 256
 
-struct SemuTypedLog {  // the contracts' seam: while recording, play() keeps its steps instead of typing them
+struct BtrEmuTypedLog {  // the contracts' seam: while recording, play() keeps its steps instead of typing them
 	int recording;
 	int count;
-	int offset_ms[SEMU_TYPED_STEPS];
-	int code[SEMU_TYPED_STEPS];
-	int down[SEMU_TYPED_STEPS];
+	int offset_ms[BTREMU_TYPED_STEPS];
+	int code[BTREMU_TYPED_STEPS];
+	int down[BTREMU_TYPED_STEPS];
 };
 
-struct SemuTypedLog SemuTypedSteps;
+struct BtrEmuTypedLog BtrEmuTypedSteps;
 
-class SemuKeyStep {  // one key edge offsetMs milliseconds after the typing began
+class BtrEmuKeyStep {  // one key edge offsetMs milliseconds after the typing began
 	public int offsetMs;
 	public int code;
 	public bool down;
 
-	public SemuKeyStep(int offsetMs, int code, bool down) {
+	public BtrEmuKeyStep(int offsetMs, int code, bool down) {
 		self.offsetMs = offsetMs;
 		self.code = code;
 		self.down = down;
 	}
 }
 
-class SemuUinputKeyboard {  // Semu's own virtual keyboard: created once, written per key edge
+class BtrEmuUinputKeyboard {  // BTREmu's own virtual keyboard: created once, written per key edge
 	class bool open() {
-		if (SemuSupervisorRuntime.uinput_descriptor > 0) { return true; }
+		if (BtrEmuSupervisorRuntime.uinput_descriptor > 0) { return true; }
 		int flags = (int)O_WRONLY | (int)O_NONBLOCK;
 		int handle = open("/dev/uinput", flags);
 		if (handle < 0) { return false; }
@@ -68,15 +68,15 @@ class SemuUinputKeyboard {  // Semu's own virtual keyboard: created once, writte
 		setup.id.vendor = 0x5345;
 		setup.id.product = 0x4d55;
 		int nameCapacity = UINPUT_MAX_NAME_SIZE;
-		snprintf(setup.name, (size_t)nameCapacity, "%s", "Semu Virtual Keyboard");
+		snprintf(setup.name, (size_t)nameCapacity, "%s", "BTREmu Virtual Keyboard");
 		unsigned long deviceSetup = (unsigned long)UI_DEV_SETUP;
 		unsigned long deviceCreate = (unsigned long)UI_DEV_CREATE;
 		if (ioctl(handle, deviceSetup, &setup) < 0 || ioctl(handle, deviceCreate) < 0) {
 			close(handle);
 			return false;
 		}
-		SemuSupervisorRuntime.uinput_descriptor = handle;
-		SemuSupervisorRuntime.uinput_ready_ms = SemuClock.milliseconds() + 200LL;  // non-blocking settle window for emulator input discovery
+		BtrEmuSupervisorRuntime.uinput_descriptor = handle;
+		BtrEmuSupervisorRuntime.uinput_ready_ms = BtrEmuClock.milliseconds() + 200LL;  // non-blocking settle window for emulator input discovery
 		return true;
 	}
 
@@ -86,7 +86,7 @@ class SemuUinputKeyboard {  // Semu's own virtual keyboard: created once, writte
 		event.type = (unsigned short)type;
 		event.code = (unsigned short)code;
 		event.value = value;
-		int handle = SemuSupervisorRuntime.uinput_descriptor;
+		int handle = BtrEmuSupervisorRuntime.uinput_descriptor;
 		ssize_t wrote = write(handle, &event, sizeof(event));
 		(void)wrote;
 	}
@@ -95,56 +95,56 @@ class SemuUinputKeyboard {  // Semu's own virtual keyboard: created once, writte
 		int keyType = EV_KEY;
 		int synType = EV_SYN;
 		int synReport = SYN_REPORT;
-		SemuUinputKeyboard.emit(keyType, code, down ? 1 : 0);
-		SemuUinputKeyboard.emit(synType, synReport, 0);
+		BtrEmuUinputKeyboard.emit(keyType, code, down ? 1 : 0);
+		BtrEmuUinputKeyboard.emit(synType, synReport, 0);
 	}
 }
 
-class SemuXTest {  // fake key events on the X display the supervisor already reads
-	class int keycode(int code) { return code + (int)SEMU_X11_KEYCODE_OFFSET; }
+class BtrEmuXTest {  // fake key events on the X display the supervisor already reads
+	class int keycode(int code) { return code + (int)BTREMU_X11_KEYCODE_OFFSET; }
 
 	class bool ready() {  // the key source is a live libxcb connection and libxcb-xtest loaded
-		struct SemuKeySource* source = &SemuSupervisorRuntime.key_source;
-		if (source->kind != SEMU_KEY_SOURCE_XCB || source->connection == null) { return false; }
-		if (SemuXTestAttempted == 0) {
-			SemuXTestAttempted = 1;
+		struct BtrEmuKeySource* source = &BtrEmuSupervisorRuntime.key_source;
+		if (source->kind != BTREMU_KEY_SOURCE_XCB || source->connection == null) { return false; }
+		if (BtrEmuXTestAttempted == 0) {
+			BtrEmuXTestAttempted = 1;
 			int flags = (int)RTLD_NOW | (int)RTLD_LOCAL;
-			void* library = dlopen((char*)SEMU_XCB_TEST_LIBRARY, flags);
-			SemuXTestFakeInput = library == null ? null : dlsym(library, "xcb_test_fake_input");
-			if (SemuXTestFakeInput == null && Environment.get("SEMU_RENDER_DEBUG", "").length > 0) { Console.error("semu: libxcb-xtest did not load; typing through uinput"); }
+			void* library = dlopen((char*)BTREMU_XCB_TEST_LIBRARY, flags);
+			BtrEmuXTestFakeInput = library == null ? null : dlsym(library, "xcb_test_fake_input");
+			if (BtrEmuXTestFakeInput == null && Environment.get("BTREMU_RENDER_DEBUG", "").length > 0) { Console.error("btremu: libxcb-xtest did not load; typing through uinput"); }
 		}
-		return SemuXTestFakeInput != null && SemuX11Loaded.flush != null;
+		return BtrEmuXTestFakeInput != null && BtrEmuX11Loaded.flush != null;
 	}
 
 	class void key(int code, bool down) {  // xcb_test_fake_input(connection, type, detail, time, root, x, y, device), then flush
-		void* connection = SemuSupervisorRuntime.key_source.connection;
+		void* connection = BtrEmuSupervisorRuntime.key_source.connection;
 		__fn_ptr<unsigned int, void*, unsigned char, unsigned char, unsigned int, unsigned int, short, short, unsigned char> fake;
-		memcpy(&fake, &SemuXTestFakeInput, sizeof(fake));
-		int type = down ? (int)SEMU_X11_KEY_PRESS : (int)SEMU_X11_KEY_RELEASE;
-		fake(connection, (unsigned char)type, (unsigned char)SemuXTest.keycode(code), 0u, 0u, (short)0, (short)0, (unsigned char)0);
+		memcpy(&fake, &BtrEmuXTestFakeInput, sizeof(fake));
+		int type = down ? (int)BTREMU_X11_KEY_PRESS : (int)BTREMU_X11_KEY_RELEASE;
+		fake(connection, (unsigned char)type, (unsigned char)BtrEmuXTest.keycode(code), 0u, 0u, (short)0, (short)0, (unsigned char)0);
 		__fn_ptr<int, void*> flusher;
-		memcpy(&flusher, &SemuX11Loaded.flush, sizeof(flusher));
+		memcpy(&flusher, &BtrEmuX11Loaded.flush, sizeof(flusher));
 		flusher(connection);
 	}
 }
 
-class SemuKeyScheduler {  // non-blocking scheduled key edges dispatched inside the supervisor poll loop
-	class void clear() { SemuSupervisorRuntime.scheduled_count = 0; }
+class BtrEmuKeyScheduler {  // non-blocking scheduled key edges dispatched inside the supervisor poll loop
+	class void clear() { BtrEmuSupervisorRuntime.scheduled_count = 0; }
 
-	class int pending() { return SemuSupervisorRuntime.scheduled_count; }
+	class int pending() { return BtrEmuSupervisorRuntime.scheduled_count; }
 
 	class long long nextDueMs() {
-		if (SemuSupervisorRuntime.scheduled_count <= 0) { return -1LL; }
-		long long earliest = SemuSupervisorRuntime.scheduled_keys[0].due_ms;
-		for (int slot = 1; slot < SemuSupervisorRuntime.scheduled_count; slot++) {
-			long long candidate = SemuSupervisorRuntime.scheduled_keys[slot].due_ms;
+		if (BtrEmuSupervisorRuntime.scheduled_count <= 0) { return -1LL; }
+		long long earliest = BtrEmuSupervisorRuntime.scheduled_keys[0].due_ms;
+		for (int slot = 1; slot < BtrEmuSupervisorRuntime.scheduled_count; slot++) {
+			long long candidate = BtrEmuSupervisorRuntime.scheduled_keys[slot].due_ms;
 			if (candidate < earliest) { earliest = candidate; }
 		}
 		return earliest;
 	}
 
 	class int pollTimeoutMs(long long now, int defaultTimeoutMs) {
-		long long nextDue = SemuKeyScheduler.nextDueMs();
+		long long nextDue = BtrEmuKeyScheduler.nextDueMs();
 		if (nextDue < 0LL) { return defaultTimeoutMs; }
 		long long remaining = nextDue - now;
 		if (remaining <= 0LL) { return 0; }
@@ -152,120 +152,120 @@ class SemuKeyScheduler {  // non-blocking scheduled key edges dispatched inside 
 	}
 
 	class void emitEdge(int code, bool down, bool useXTest) {
-		if (SemuTypedSteps.recording != 0) {
-			if (SemuTypedSteps.count < SEMU_TYPED_STEPS) {
-				SemuTypedSteps.code[SemuTypedSteps.count] = code;
-				SemuTypedSteps.down[SemuTypedSteps.count] = down ? 1 : 0;
-				SemuTypedSteps.count++;
+		if (BtrEmuTypedSteps.recording != 0) {
+			if (BtrEmuTypedSteps.count < BTREMU_TYPED_STEPS) {
+				BtrEmuTypedSteps.code[BtrEmuTypedSteps.count] = code;
+				BtrEmuTypedSteps.down[BtrEmuTypedSteps.count] = down ? 1 : 0;
+				BtrEmuTypedSteps.count++;
 			}
 			return;
 		}
 		if (useXTest) {
-			SemuXTest.key(code, down);
-		} else if (SemuSupervisorRuntime.uinput_descriptor > 0) {
-			SemuUinputKeyboard.key(code, down);
+			BtrEmuXTest.key(code, down);
+		} else if (BtrEmuSupervisorRuntime.uinput_descriptor > 0) {
+			BtrEmuUinputKeyboard.key(code, down);
 		}
 	}
 
 	class int tick(long long now) {
 		int dispatched = 0;
 		int retained = 0;
-		int total = SemuSupervisorRuntime.scheduled_count;
+		int total = BtrEmuSupervisorRuntime.scheduled_count;
 		for (int slot = 0; slot < total; slot++) {
-			struct SemuScheduledKey item = SemuSupervisorRuntime.scheduled_keys[slot];
+			struct BtrEmuScheduledKey item = BtrEmuSupervisorRuntime.scheduled_keys[slot];
 			if (item.due_ms <= now) {
-				SemuKeyScheduler.emitEdge(item.code, item.down != 0, item.use_xtest != 0);
+				BtrEmuKeyScheduler.emitEdge(item.code, item.down != 0, item.use_xtest != 0);
 				dispatched++;
 			} else {
-				SemuSupervisorRuntime.scheduled_keys[retained] = item;
+				BtrEmuSupervisorRuntime.scheduled_keys[retained] = item;
 				retained++;
 			}
 		}
-		SemuSupervisorRuntime.scheduled_count = retained;
+		BtrEmuSupervisorRuntime.scheduled_count = retained;
 		return dispatched;
 	}
 
-	class bool enqueue(Vector<SemuKeyStep> steps, bool useXTest, long long now) {
+	class bool enqueue(Vector<BtrEmuKeyStep> steps, bool useXTest, long long now) {
 		if (steps.isEmpty()) { return false; }
 		long long startMs = now;
-		if (!useXTest && SemuSupervisorRuntime.uinput_ready_ms > startMs) { startMs = SemuSupervisorRuntime.uinput_ready_ms; }
-		if (SemuSupervisorRuntime.scheduled_count > 0) {
-			long long latest = SemuSupervisorRuntime.scheduled_keys[0].due_ms;
-			for (int slot = 1; slot < SemuSupervisorRuntime.scheduled_count; slot++) {
-				if (SemuSupervisorRuntime.scheduled_keys[slot].due_ms > latest) { latest = SemuSupervisorRuntime.scheduled_keys[slot].due_ms; }
+		if (!useXTest && BtrEmuSupervisorRuntime.uinput_ready_ms > startMs) { startMs = BtrEmuSupervisorRuntime.uinput_ready_ms; }
+		if (BtrEmuSupervisorRuntime.scheduled_count > 0) {
+			long long latest = BtrEmuSupervisorRuntime.scheduled_keys[0].due_ms;
+			for (int slot = 1; slot < BtrEmuSupervisorRuntime.scheduled_count; slot++) {
+				if (BtrEmuSupervisorRuntime.scheduled_keys[slot].due_ms > latest) { latest = BtrEmuSupervisorRuntime.scheduled_keys[slot].due_ms; }
 			}
 			if (latest + 15LL > startMs) { startMs = latest + 15LL; }
 		}
 		Vector<int> typed = [];
 		long long lastDue = startMs;
 		for step in steps {
-			if (SemuSupervisorRuntime.scheduled_count >= SEMU_SCHEDULED_KEYS) { break; }
+			if (BtrEmuSupervisorRuntime.scheduled_count >= BTREMU_SCHEDULED_KEYS) { break; }
 			long long due = startMs + (long long)step.offsetMs;
-			int slot = SemuSupervisorRuntime.scheduled_count;
-			SemuSupervisorRuntime.scheduled_keys[slot].due_ms = due;
-			SemuSupervisorRuntime.scheduled_keys[slot].code = step.code;
-			SemuSupervisorRuntime.scheduled_keys[slot].down = step.down ? 1 : 0;
-			SemuSupervisorRuntime.scheduled_keys[slot].use_xtest = useXTest ? 1 : 0;
-			SemuSupervisorRuntime.scheduled_count++;
+			int slot = BtrEmuSupervisorRuntime.scheduled_count;
+			BtrEmuSupervisorRuntime.scheduled_keys[slot].due_ms = due;
+			BtrEmuSupervisorRuntime.scheduled_keys[slot].code = step.code;
+			BtrEmuSupervisorRuntime.scheduled_keys[slot].down = step.down ? 1 : 0;
+			BtrEmuSupervisorRuntime.scheduled_keys[slot].use_xtest = useXTest ? 1 : 0;
+			BtrEmuSupervisorRuntime.scheduled_count++;
 			if (due > lastDue) { lastDue = due; }
 			if (step.down && !typed.contains(step.code)) { typed.push(step.code); }
 		}
-		SemuKeyEcho.expect(typed, lastDue + (long long)SEMU_ECHO_MS);  // covers the whole non-blocking press/release timeline
-		SemuKeyScheduler.tick(now);
+		BtrEmuKeyEcho.expect(typed, lastDue + (long long)BTREMU_ECHO_MS);  // covers the whole non-blocking press/release timeline
+		BtrEmuKeyScheduler.tick(now);
 		return true;
 	}
 }
 
-class SemuPacedTyper {
+class BtrEmuPacedTyper {
 	class int minimumMs() { return 30; }
 
-	class Vector<SemuKeyStep> steps(Vector<int> codes, int presses, int pressMs, int gapMs) {  // modifiers first and the key last (SemuKeyNames.chord), each press whole
-		Vector<SemuKeyStep> result = [];
-		int hold = pressMs < SemuPacedTyper.minimumMs() ? SemuPacedTyper.minimumMs() : pressMs;
-		int gap = gapMs < SemuPacedTyper.minimumMs() ? SemuPacedTyper.minimumMs() : gapMs;
+	class Vector<BtrEmuKeyStep> steps(Vector<int> codes, int presses, int pressMs, int gapMs) {  // modifiers first and the key last (BtrEmuKeyNames.chord), each press whole
+		Vector<BtrEmuKeyStep> result = [];
+		int hold = pressMs < BtrEmuPacedTyper.minimumMs() ? BtrEmuPacedTyper.minimumMs() : pressMs;
+		int gap = gapMs < BtrEmuPacedTyper.minimumMs() ? BtrEmuPacedTyper.minimumMs() : gapMs;
 		if (codes.isEmpty()) { return result; }
 		int key = codes.get(codes.length - 1);
 		for (int press = 0; press < presses; press++) {
 			int start = press * (hold + gap);
-			for (int index = 0; index < codes.length - 1; index++) { result.push(SemuKeyStep(start, codes.get(index), true)); }
-			result.push(SemuKeyStep(start, key, true));
-			result.push(SemuKeyStep(start + hold, key, false));
-			for (int index = codes.length - 2; index >= 0; index--) { result.push(SemuKeyStep(start + hold, codes.get(index), false)); }
+			for (int index = 0; index < codes.length - 1; index++) { result.push(BtrEmuKeyStep(start, codes.get(index), true)); }
+			result.push(BtrEmuKeyStep(start, key, true));
+			result.push(BtrEmuKeyStep(start + hold, key, false));
+			for (int index = codes.length - 2; index >= 0; index--) { result.push(BtrEmuKeyStep(start + hold, codes.get(index), false)); }
 		}
 		return result;
 	}
 
-	class Vector<SemuKeyStep> then(Vector<SemuKeyStep> first, Vector<SemuKeyStep> second, int gapMs) {  // FIRST, then SECOND a gap after FIRST's last edge
-		int gap = gapMs < SemuPacedTyper.minimumMs() ? SemuPacedTyper.minimumMs() : gapMs;
+	class Vector<BtrEmuKeyStep> then(Vector<BtrEmuKeyStep> first, Vector<BtrEmuKeyStep> second, int gapMs) {  // FIRST, then SECOND a gap after FIRST's last edge
+		int gap = gapMs < BtrEmuPacedTyper.minimumMs() ? BtrEmuPacedTyper.minimumMs() : gapMs;
 		int start = first.isEmpty() ? 0 : first.get(first.length - 1).offsetMs + gap;
-		Vector<SemuKeyStep> result = [];
+		Vector<BtrEmuKeyStep> result = [];
 		for step in first { result.push(step); }
-		for step in second { result.push(SemuKeyStep(start + step.offsetMs, step.code, step.down)); }
+		for step in second { result.push(BtrEmuKeyStep(start + step.offsetMs, step.code, step.down)); }
 		return result;
 	}
 
-	class bool available() {  // some way to type: the recording seam, XTest on the game's display, or Semu's uinput keyboard (none on macOS)
-		return SemuTypedSteps.recording != 0 || SemuXTest.ready() || SemuUinputKeyboard.open();
+	class bool available() {  // some way to type: the recording seam, XTest on the game's display, or BTREmu's uinput keyboard (none on macOS)
+		return BtrEmuTypedSteps.recording != 0 || BtrEmuXTest.ready() || BtrEmuUinputKeyboard.open();
 	}
 
 	class string route() {  // where play() would type now
-		if (SemuTypedSteps.recording != 0) { return "record"; }
-		return SemuXTest.ready() ? "X" : "uinput";
+		if (BtrEmuTypedSteps.recording != 0) { return "record"; }
+		return BtrEmuXTest.ready() ? "X" : "uinput";
 	}  // where play() would type now
 
-	class bool play(Vector<SemuKeyStep> steps) {  // false when neither XTest nor uinput is available; never blocks with usleep
-		if (SemuTypedSteps.recording != 0) {
+	class bool play(Vector<BtrEmuKeyStep> steps) {  // false when neither XTest nor uinput is available; never blocks with usleep
+		if (BtrEmuTypedSteps.recording != 0) {
 			for step in steps {
-				if (SemuTypedSteps.count >= SEMU_TYPED_STEPS) { break; }
-				SemuTypedSteps.offset_ms[SemuTypedSteps.count] = step.offsetMs;
-				SemuTypedSteps.code[SemuTypedSteps.count] = step.code;
-				SemuTypedSteps.down[SemuTypedSteps.count] = step.down ? 1 : 0;
-				SemuTypedSteps.count++;
+				if (BtrEmuTypedSteps.count >= BTREMU_TYPED_STEPS) { break; }
+				BtrEmuTypedSteps.offset_ms[BtrEmuTypedSteps.count] = step.offsetMs;
+				BtrEmuTypedSteps.code[BtrEmuTypedSteps.count] = step.code;
+				BtrEmuTypedSteps.down[BtrEmuTypedSteps.count] = step.down ? 1 : 0;
+				BtrEmuTypedSteps.count++;
 			}
 			return true;
 		}
-		bool xTestReady = SemuXTest.ready();
-		if (!xTestReady && !SemuUinputKeyboard.open()) { return false; }
-		return SemuKeyScheduler.enqueue(steps, xTestReady, SemuClock.milliseconds());
+		bool xTestReady = BtrEmuXTest.ready();
+		if (!xTestReady && !BtrEmuUinputKeyboard.open()) { return false; }
+		return BtrEmuKeyScheduler.enqueue(steps, xTestReady, BtrEmuClock.milliseconds());
 	}
 }

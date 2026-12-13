@@ -1,0 +1,1080 @@
+{
+  "schema_version": 1,
+  "name": "RetroArch",
+  "input": {
+    "actions": [
+      "ui.pause",
+      "ui.screenshot",
+      "ui.fullscreen",
+      "ui.escape",
+      "app.quit",
+      "state.prev",
+      "state.next",
+      "state.load",
+      "state.save",
+      "speed.rewind",
+      "speed.fast"
+    ]
+  },
+  "content": {
+    "archives": [
+      ".7z",
+      ".zip"
+    ],
+    "cores": {
+      "azahar": {
+        "extensions": [
+          ".3ds",
+          ".3dsx",
+          ".app",
+          ".axf",
+          ".cci",
+          ".cxi",
+          ".elf",
+          ".z3dsx",
+          ".zcci",
+          ".zcxi"
+        ],
+        "doc": "azahar fbd3fb02 src/citra_libretro/environment.cpp:272"
+      },
+      "citra": {
+        "extensions": [
+          ".3ds",
+          ".3dsx",
+          ".cia",
+          ".elf"
+        ],
+        "doc": "libretro/citra e4cbe379 src/citra_libretro/environment.cpp:183"
+      },
+      "desmume": {
+        "extensions": [
+          ".bin",
+          ".ids",
+          ".nds"
+        ],
+        "doc": "libretro/desmume 8f6b32cb desmume/src/frontend/libretro/libretro.cpp:523"
+      },
+      "flycast": {
+        "extensions": [
+          ".7z",
+          ".bin",
+          ".cdi",
+          ".chd",
+          ".cue",
+          ".dat",
+          ".elf",
+          ".gdi",
+          ".lst",
+          ".m3u",
+          ".zip"
+        ],
+        "block_extract": true,
+        "doc": "flycast d8a76809 shell/libretro/libretro.cpp:2565-2567: reads .m3u itself (read_m3u) and takes archives whole as NAOMI or Atomiswave carts (block_extract)"
+      },
+      "gambatte": {
+        "extensions": [
+          ".dmg",
+          ".gb",
+          ".gbc"
+        ],
+        "doc": "gambatte-libretro d9d6cd06 libgambatte/libretro/libretro.cpp:1666"
+      },
+      "genesis_plus_gx": {
+        "extensions": [
+          ".68k",
+          ".bin",
+          ".bms",
+          ".chd",
+          ".cue",
+          ".gen",
+          ".gg",
+          ".iso",
+          ".m3u",
+          ".md",
+          ".mdx",
+          ".sg",
+          ".sgd",
+          ".smd",
+          ".sms"
+        ],
+        "doc": "Genesis-Plus-GX c2838c7d libretro/libretro.c:3129"
+      },
+      "mednafen_psx": {
+        "extensions": [
+          ".bin",
+          ".ccd",
+          ".chd",
+          ".cue",
+          ".exe",
+          ".img",
+          ".iso",
+          ".m3u",
+          ".pbp",
+          ".toc"
+        ],
+        "doc": "beetle-psx-libretro 82d8e051 libretro.c:6876 (MEDNAFEN_CORE_EXTENSIONS, libretro_options.h:20): reads .m3u itself (ReadM3U_r)"
+      },
+      "melonds": {
+        "extensions": [
+          ".dsi",
+          ".ids",
+          ".nds"
+        ],
+        "doc": "libretro/melonds 66b5d263 src/libretro/libretro.cpp:120"
+      },
+      "mesen": {
+        "extensions": [
+          ".fds",
+          ".nes",
+          ".unf",
+          ".unif"
+        ],
+        "doc": "libretro/mesen 0102910c Libretro/libretro.cpp:1167"
+      },
+      "mgba": {
+        "extensions": [
+          ".gb",
+          ".gba",
+          ".gbc",
+          ".sgb"
+        ],
+        "doc": "libretro/mgba 7a12d6d4 src/platform/libretro/libretro.c:1336 (built with M_CORE_GB)"
+      },
+      "mupen64plus_next": {
+        "extensions": [
+          ".bin",
+          ".n64",
+          ".u1",
+          ".v64",
+          ".z64"
+        ],
+        "doc": "mupen64plus-libretro-nx f275caf4 libretro/libretro.c:656; a 64DD .ndd is a side file found beside the ROM (1884-1893), never content"
+      },
+      "ppsspp": {
+        "extensions": [
+          ".chd",
+          ".cso",
+          ".elf",
+          ".iso",
+          ".pbp",
+          ".prx"
+        ],
+        "doc": "ppsspp a3998322 libretro/libretro.cpp:1307"
+      },
+      "snes9x": {
+        "extensions": [
+          ".bs",
+          ".fig",
+          ".sfc",
+          ".smc",
+          ".swc"
+        ],
+        "doc": "snes9x a0420aef libretro/libretro.cpp:779"
+      }
+    }
+  },
+  "platforms": {
+    "linux": {
+      "executable": "${asset_root}/bin/retroarch",
+      "args": [
+        "-f"
+      ],
+      "playlist": {
+        "open": "native"
+      },
+      "state": {
+        "data_home": "xdg",
+        "seeds": [
+          {
+            "purpose": "system_files",
+            "copy": "missing_files",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}"
+            ],
+            "target": "${state_root}/system"
+          }
+        ],
+        "mods": {
+          "kinds": [],
+          "doc": "The libretro routes are exceptions with no kind: a core reads its packs inside RetroArch's save or system folder (the library's saves, or ${state_root}/system), behind a core option per core, and RetroArch rewrites the loaded .cht on every unload (command.c:1394-1417), so a linked cheat would be written into the library. ROM soft-patches (.ips, .bps, .ups beside the ROM) already apply for the cores that load content into memory (runloop.c:4918-4975). Mods for 3DS, PSP and Dreamcast install for the standalone emulators."
+        }
+      },
+      "firmware": {
+        "dir": "${bios}",
+        "fallback_dirs": []
+      },
+      "core_loader": {
+        "filename": "${core}_libretro.so",
+        "directories": [
+          "${asset_root}/lib/retroarch/cores"
+        ],
+        "args": [
+          "-L",
+          "${core_file}"
+        ]
+      },
+      "retroarch": {
+        "video_driver": "glcore",
+        "input_driver": "sdl2",
+        "frame_output": {
+          "fullscreen": true,
+          "scope": "game_only",
+          "origin": "bottom_left",
+          "orientation": "upright",
+          "filter": "nearest",
+          "native_shader": false,
+          "native_bezel": false
+        },
+        "core_options": {
+          "mesen": [
+            {
+              "key": "mesen_aspect_ratio",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            }
+          ],
+          "snes9x": [
+            {
+              "key": "snes9x_aspect",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            },
+            {
+              "key": "snes9x_overscan",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            }
+          ],
+          "genesis_plus_gx": [
+            {
+              "key": "genesis_plus_gx_aspect_ratio",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            },
+            {
+              "key": "genesis_plus_gx_overscan",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "genesis_plus_gx_render",
+              "source": {
+                "kind": "literal",
+                "value": "single field"
+              }
+            }
+          ],
+          "mupen64plus_next": [
+            {
+              "key": "mupen64plus-aspect",
+              "aspect": "standard",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            },
+            {
+              "key": "mupen64plus-aspect",
+              "aspect": "widescreen",
+              "source": {
+                "kind": "literal",
+                "value": "16:9 adjusted"
+              }
+            },
+            {
+              "key": "mupen64plus-43screensize",
+              "aspect": "standard",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${width}x${height}"
+              }
+            },
+            {
+              "key": "mupen64plus-169screensize",
+              "aspect": "widescreen",
+              "source": {
+                "kind": "literal",
+                "value": "640x360"
+              }
+            },
+            {
+              "key": "mupen64plus-EnableFBEmulation",
+              "source": {
+                "kind": "literal",
+                "value": "True"
+              }
+            },
+            {
+              "key": "mupen64plus-EnableNativeResFactor",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}"
+              }
+            },
+            {
+              "key": "mupen64plus-rdp-plugin",
+              "source": {
+                "kind": "literal",
+                "value": "gliden64"
+              }
+            },
+            {
+              "key": "mupen64plus-rsp-plugin",
+              "source": {
+                "kind": "literal",
+                "value": "hle"
+              }
+            }
+          ],
+          "mednafen_psx": [
+            {
+              "key": "beetle_psx_aspect_ratio",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            },
+            {
+              "key": "beetle_psx_widescreen_hack",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "beetle_psx_display_vram",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "beetle_psx_internal_resolution",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}x",
+                "native": "1x(native)"
+              }
+            }
+          ],
+          "desmume": [
+            {
+              "key": "desmume_screens_layout",
+              "source": {
+                "kind": "literal",
+                "value": "top/bottom"
+              }
+            },
+            {
+              "key": "desmume_screens_gap",
+              "source": {
+                "kind": "literal",
+                "value": "0"
+              }
+            },
+            {
+              "key": "desmume_internal_resolution",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${width}x${height}"
+              }
+            },
+            {
+              "key": "desmume_pointer_type",
+              "source": {
+                "kind": "literal",
+                "value": "touch"
+              }
+            },
+            {
+              "key": "desmume_pointer_mouse",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            }
+          ],
+          "ppsspp": [
+            {
+              "key": "ppsspp_cropto16x9",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "ppsspp_internal_resolution",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${width}x${height}"
+              }
+            }
+          ],
+          "citra": [
+            {
+              "key": "citra_layout_option",
+              "source": {
+                "kind": "literal",
+                "value": "Default Top-Bottom Screen"
+              }
+            },
+            {
+              "key": "citra_swap_screen",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "citra_use_hw_shaders",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            },
+            {
+              "key": "citra_use_hw_shader_cache",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            },
+            {
+              "key": "citra_resolution_factor",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}x"
+              }
+            },
+            {
+              "key": "citra_use_libretro_save_path",
+              "source": {
+                "kind": "literal",
+                "value": "LibRetro Default"
+              }
+            },
+            {
+              "key": "citra_mouse_touchscreen",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "citra_touch_touchscreen",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            }
+          ],
+          "azahar": [
+            {
+              "key": "citra_layout_option",
+              "source": {
+                "kind": "literal",
+                "value": "default"
+              }
+            },
+            {
+              "key": "citra_swap_screen",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "citra_resolution_factor",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}"
+              }
+            },
+            {
+              "key": "citra_use_libretro_save_path",
+              "source": {
+                "kind": "literal",
+                "value": "LibRetro Default"
+              }
+            },
+            {
+              "key": "citra_use_hw_shader",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            },
+            {
+              "key": "citra_use_disk_shader_cache",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            },
+            {
+              "key": "citra_enable_mouse_touchscreen",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "citra_enable_touch_touchscreen",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            }
+          ],
+          "melonds": [
+            {
+              "key": "melonds_screen_layout",
+              "source": {
+                "kind": "literal",
+                "value": "Top/Bottom"
+              }
+            },
+            {
+              "key": "melonds_screen_gap",
+              "source": {
+                "kind": "literal",
+                "value": "0"
+              }
+            },
+            {
+              "key": "melonds_opengl_renderer",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "enabled",
+                "native": "disabled"
+              }
+            },
+            {
+              "key": "melonds_touch_mode",
+              "source": {
+                "kind": "literal",
+                "value": "Touch"
+              }
+            },
+            {
+              "key": "melonds_opengl_resolution",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}x native (${width}x${height})"
+              }
+            }
+          ],
+          "flycast": [
+            {
+              "key": "reicast_internal_resolution",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${width}x${height}"
+              }
+            }
+          ]
+        },
+        "core_overrides": {
+          "ppsspp": {
+            "video_context_driver": "x"
+          }
+        },
+        "audio_driver": "pulse",
+        "joypad_driver": "sdl2",
+        "render_scale": {
+          "fit": "display",
+          "apply": "restart",
+          "cores": {
+            "mupen64plus_next": "scaled",
+            "mednafen_psx": "scaled",
+            "ppsspp": "scaled",
+            "flycast": "scaled",
+            "desmume": "declared",
+            "melonds": "declared",
+            "citra": "declared",
+            "azahar": "declared"
+          },
+          "doc": "RetroArch reads core options only at load, so a new scale waits for Restart Game. Each core option of kind render_scale takes the chosen scale: ${scale} the factor, ${width}x${height} the first screen's native size times it, native the value at 1x where the core spells 1x apart (Beetle PSX, melonDS's software renderer). RetroArch draws the frame at whole steps of its own size (video_scale_integer), so fit display offers only the scales whose frame fits the target's screen: a larger frame would be drawn past the screen. A scaled core's frame is the picture at the scale and BTREmu's tap reports that size, so the renderer divides it back to native (BTREMU_RENDER_SURFACE_SCALED); a declared core's two screens are cut at their declared native sizes already."
+        }
+      },
+      "render_hook": true
+    },
+    "macos": {
+      "executable": "${asset_root}/bin/retroarch",
+      "args": [
+        "-f"
+      ],
+      "playlist": {
+        "open": "native"
+      },
+      "state": {
+        "data_home": "xdg",
+        "seeds": [
+          {
+            "purpose": "system_files",
+            "copy": "missing_files",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}"
+            ],
+            "target": "${state_root}/system"
+          }
+        ],
+        "mods": {
+          "kinds": [],
+          "doc": "The libretro routes are exceptions with no kind: a core reads its packs inside RetroArch's save or system folder (the library's saves, or ${state_root}/system), behind a core option per core, and RetroArch rewrites the loaded .cht on every unload (command.c:1394-1417), so a linked cheat would be written into the library. ROM soft-patches (.ips, .bps, .ups beside the ROM) already apply for the cores that load content into memory (runloop.c:4918-4975). Mods for 3DS, PSP and Dreamcast install for the standalone emulators."
+        }
+      },
+      "firmware": {
+        "dir": "${bios}",
+        "fallback_dirs": []
+      },
+      "core_loader": {
+        "filename": "${core}_libretro.dylib",
+        "directories": [
+          "${asset_root}/lib/retroarch/cores"
+        ],
+        "args": [
+          "-L",
+          "${core_file}"
+        ]
+      },
+      "retroarch": {
+        "video_driver": "glcore",
+        "input_driver": "cocoa",
+        "frame_output": {
+          "fullscreen": true,
+          "scope": "game_only",
+          "origin": "bottom_left",
+          "orientation": "upright",
+          "filter": "nearest",
+          "native_shader": false,
+          "native_bezel": false
+        },
+        "core_options": {
+          "mesen": [
+            {
+              "key": "mesen_aspect_ratio",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            }
+          ],
+          "snes9x": [
+            {
+              "key": "snes9x_aspect",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            },
+            {
+              "key": "snes9x_overscan",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            }
+          ],
+          "genesis_plus_gx": [
+            {
+              "key": "genesis_plus_gx_aspect_ratio",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            },
+            {
+              "key": "genesis_plus_gx_overscan",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "genesis_plus_gx_render",
+              "source": {
+                "kind": "literal",
+                "value": "single field"
+              }
+            }
+          ],
+          "mupen64plus_next": [
+            {
+              "key": "mupen64plus-aspect",
+              "aspect": "standard",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            },
+            {
+              "key": "mupen64plus-aspect",
+              "aspect": "widescreen",
+              "source": {
+                "kind": "literal",
+                "value": "16:9 adjusted"
+              }
+            },
+            {
+              "key": "mupen64plus-43screensize",
+              "aspect": "standard",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${width}x${height}"
+              }
+            },
+            {
+              "key": "mupen64plus-169screensize",
+              "aspect": "widescreen",
+              "source": {
+                "kind": "literal",
+                "value": "640x360"
+              }
+            },
+            {
+              "key": "mupen64plus-EnableFBEmulation",
+              "source": {
+                "kind": "literal",
+                "value": "True"
+              }
+            },
+            {
+              "key": "mupen64plus-EnableNativeResFactor",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}"
+              }
+            },
+            {
+              "key": "mupen64plus-rdp-plugin",
+              "source": {
+                "kind": "literal",
+                "value": "gliden64"
+              }
+            },
+            {
+              "key": "mupen64plus-rsp-plugin",
+              "source": {
+                "kind": "literal",
+                "value": "hle"
+              }
+            }
+          ],
+          "mednafen_psx": [
+            {
+              "key": "beetle_psx_aspect_ratio",
+              "source": {
+                "kind": "literal",
+                "value": "4:3"
+              }
+            },
+            {
+              "key": "beetle_psx_widescreen_hack",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "beetle_psx_display_vram",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "beetle_psx_internal_resolution",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}x",
+                "native": "1x(native)"
+              }
+            }
+          ],
+          "desmume": [
+            {
+              "key": "desmume_screens_layout",
+              "source": {
+                "kind": "literal",
+                "value": "top/bottom"
+              }
+            },
+            {
+              "key": "desmume_screens_gap",
+              "source": {
+                "kind": "literal",
+                "value": "0"
+              }
+            },
+            {
+              "key": "desmume_internal_resolution",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${width}x${height}"
+              }
+            },
+            {
+              "key": "desmume_pointer_type",
+              "source": {
+                "kind": "literal",
+                "value": "touch"
+              }
+            },
+            {
+              "key": "desmume_pointer_mouse",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            }
+          ],
+          "ppsspp": [
+            {
+              "key": "ppsspp_cropto16x9",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "ppsspp_internal_resolution",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${width}x${height}"
+              }
+            }
+          ],
+          "citra": [
+            {
+              "key": "citra_layout_option",
+              "source": {
+                "kind": "literal",
+                "value": "Default Top-Bottom Screen"
+              }
+            },
+            {
+              "key": "citra_swap_screen",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "citra_use_hw_shaders",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            },
+            {
+              "key": "citra_use_hw_shader_cache",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            },
+            {
+              "key": "citra_resolution_factor",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}x"
+              }
+            },
+            {
+              "key": "citra_use_libretro_save_path",
+              "source": {
+                "kind": "literal",
+                "value": "LibRetro Default"
+              }
+            },
+            {
+              "key": "citra_mouse_touchscreen",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "citra_touch_touchscreen",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            }
+          ],
+          "azahar": [
+            {
+              "key": "citra_layout_option",
+              "source": {
+                "kind": "literal",
+                "value": "default"
+              }
+            },
+            {
+              "key": "citra_swap_screen",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "citra_resolution_factor",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}"
+              }
+            },
+            {
+              "key": "citra_use_libretro_save_path",
+              "source": {
+                "kind": "literal",
+                "value": "LibRetro Default"
+              }
+            },
+            {
+              "key": "citra_use_hw_shader",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            },
+            {
+              "key": "citra_use_disk_shader_cache",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            },
+            {
+              "key": "citra_enable_mouse_touchscreen",
+              "source": {
+                "kind": "literal",
+                "value": "disabled"
+              }
+            },
+            {
+              "key": "citra_enable_touch_touchscreen",
+              "source": {
+                "kind": "literal",
+                "value": "enabled"
+              }
+            }
+          ],
+          "melonds": [
+            {
+              "key": "melonds_screen_layout",
+              "source": {
+                "kind": "literal",
+                "value": "Top/Bottom"
+              }
+            },
+            {
+              "key": "melonds_screen_gap",
+              "source": {
+                "kind": "literal",
+                "value": "0"
+              }
+            },
+            {
+              "key": "melonds_opengl_renderer",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "enabled",
+                "native": "disabled"
+              }
+            },
+            {
+              "key": "melonds_touch_mode",
+              "source": {
+                "kind": "literal",
+                "value": "Touch"
+              }
+            },
+            {
+              "key": "melonds_opengl_resolution",
+              "source": {
+                "kind": "render_scale",
+                "basis": "screen",
+                "format": "${scale}x native (${width}x${height})"
+              }
+            }
+          ]
+        },
+        "core_overrides": {},
+        "audio_driver": "coreaudio",
+        "joypad_driver": "mfi",
+        "render_scale": {
+          "fit": "display",
+          "apply": "restart",
+          "cores": {
+            "mupen64plus_next": "scaled",
+            "mednafen_psx": "scaled",
+            "ppsspp": "scaled",
+            "flycast": "scaled",
+            "desmume": "declared",
+            "melonds": "declared",
+            "citra": "declared",
+            "azahar": "declared"
+          },
+          "doc": "RetroArch reads core options only at load, so a new scale waits for Restart Game. Each core option of kind render_scale takes the chosen scale: ${scale} the factor, ${width}x${height} the first screen's native size times it, native the value at 1x where the core spells 1x apart (Beetle PSX, melonDS's software renderer). RetroArch draws the frame at whole steps of its own size (video_scale_integer), so fit display offers only the scales whose frame fits the target's screen: a larger frame would be drawn past the screen. A scaled core's frame is the picture at the scale and BTREmu's tap reports that size, so the renderer divides it back to native (BTREMU_RENDER_SURFACE_SCALED); a declared core's two screens are cut at their declared native sizes already."
+        }
+      },
+      "render_hook": true
+    }
+  },
+  "doc": {
+    "runtime": "Linux executes the source-built RetroArch and the selected cores from the bundle asset root. No host RetroArch app or Flatpak runtime participates.",
+    "input": "The declared action set is the exact RetroArch profile/watcher capability surface. Linux uses SDL2 port 1 (joypad index 0) with autodetection and the packaged 28de:11ff aliases; it deliberately has no name-based device reservation because Steam Game Mode exposes the same virtual pad under multiple SDL names. Only autoconfiguration notifications are suppressed.",
+    "frame_output": "The forced Linux glcore GL3 package calls one shared geometry tap after the game renderchain draw and again after gameplay overlays, widgets, and OSD. The compiler selects semantic surfaces from each system declaration; live geometry validates and partitions them but never selects a system mode. A successful game composition publishes the touch map independently of post-UI evidence. RetroArch menus and settings bypass the tap. Native shaders and filtering stay disabled so BTREmu remains the only shader, bezel, and composition owner.",
+    "state": "data_home=xdg confines RetroArch config, data, and cache writes to its BTREmu-owned state root; saves, states, screenshots, and firmware use their separately declared paths.",
+    "playlist": "The cores bound to systems that list .m3u (mednafen_psx and flycast) read playlists through libretro and register disk control, so the .m3u passes through unchanged (playlist.open native). Each declares .m3u among its content extensions; the checker refuses a native playlist binding whose core does not.",
+    "content": "archives: RetroArch 69a4f0e unpacks a .zip (zlib) or .7z (HAVE_7ZIP=yes, qb/config.params.sh:144) and hands the core the first inner file it takes (tasks/task_content.c:803-866, extracted to a temporary file for a full-path core at 985-996), unless the core blocks extraction. cores.<core>.extensions: the core's own valid_extensions at its pinned revision (each core's doc names the line). RetroArch passes any file to a core, but these are what each core declares it opens, and an .m3u among them is how a core says it reads playlists, which a native playlist binding needs."
+  },
+  "save_states": {
+    "file_pattern": "{stem}.state{slot_suffix}",
+    "slots": 10,
+    "first_slot": 0,
+    "doc": "BTREmu cycles RetroArch slots 0-9 and wraps both ways. Saves and loads name the slot over the command port (SAVE_STATE_SLOT and LOAD_STATE_SLOT, retroarch_commands.patch), so RetroArch's own counter, which runs 0-999 and then the auto slot (runloop.c:6888-6917 at 69a4f0e), never decides where a state goes."
+  },
+  "menu": {
+    "pause": "emulator",
+    "doc": "RetroArch keeps presenting while paused: the BTREmu menu over a paused Game Boy was captured headlessly (PLAN M8, tests/visual/menu-e2e.sh)."
+  },
+  "players": {
+    "max": 8,
+    "doc": "RetroArch ports; each system says how many it has (players.max)."
+  }
+}

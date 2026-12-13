@@ -1,11 +1,11 @@
 // What one launch did with the mods: a line per entry and outcome for --print-plan, and a notice for anything
 // the owner should hear about. Mods never stop a launch.
 
-class SemuModInstallReport {
+class BtrEmuModInstallReport {
 	public Vector<string> lines;  // e.g. "<emulator> <kind> <entry>: installed"
 	public string notice;
 
-	public SemuModInstallReport() {
+	public BtrEmuModInstallReport() {
 		self.lines = [];
 		self.notice = "";
 	}

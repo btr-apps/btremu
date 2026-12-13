@@ -1,7 +1,7 @@
-// What an off-screen run reads from the composed frames of any emulator (SEMU_RENDER_DEBUG): every change of the
+// What an off-screen run reads from the composed frames of any emulator (BTREMU_RENDER_DEBUG): every change of the
 // framebuffer the game phase composes into, with its frame and time, so a boot that draws into a stale smaller
 // surface shows in the log; and every two seconds the frame rate, the longest gap between two frames, and what
-// the game phase (picture, shader, bezel, reflections) cost on the CPU. SEMU_RENDER_GPU_TIME=1 adds its GPU time,
+// the game phase (picture, shader, bezel, reflections) cost on the CPU. BTREMU_RENDER_GPU_TIME=1 adds its GPU time,
 // read back from GL_TIME_ELAPSED queries four frames later, so the reading never waits on the GPU.
 // The ms= stamp is the wall clock, which a harness lines up with its own date +%s%3N.
 #include <stdio.h>
@@ -15,7 +15,7 @@ struct RendererFrameTimingState {
 	bool debug_initialized;
 	bool gpu_initialized;
 	bool debug;
-	bool gpu;  // SEMU_RENDER_GPU_TIME=1, and the context answered every query entry point
+	bool gpu;  // BTREMU_RENDER_GPU_TIME=1, and the context answered every query entry point
 	int last_width;
 	int last_height;
 	unsigned long long frames;
@@ -49,7 +49,7 @@ class RendererFrameTiming {
 		return (long long)now.tv_sec * 1000000000LL + (long long)now.tv_nsec;
 	}
 
-	class void bind(void* slot, struct SemuRenderFrameGl* frame, const char* name) {  // C11 forbids casting void* to a function pointer
+	class void bind(void* slot, struct BtrEmuRenderFrameGl* frame, const char* name) {  // C11 forbids casting void* to a function pointer
 		void* symbol = frame->get_proc(name);
 		memcpy(slot, &symbol, sizeof(symbol));
 	}
@@ -57,14 +57,14 @@ class RendererFrameTiming {
 	class void initializeDebug() {
 		if (RendererFrameClock.debug_initialized) { return; }
 		RendererFrameClock.debug_initialized = true;
-		RendererFrameClock.debug = getenv("SEMU_RENDER_DEBUG") != null;
+		RendererFrameClock.debug = getenv("BTREMU_RENDER_DEBUG") != null;
 	}
 
-	class void initialize(struct SemuRenderFrameGl* frame) {
+	class void initialize(struct BtrEmuRenderFrameGl* frame) {
 		RendererFrameTiming.initializeDebug();
 		if (RendererFrameClock.gpu_initialized) { return; }
 		RendererFrameClock.gpu_initialized = true;
-		char* gpu = getenv("SEMU_RENDER_GPU_TIME");
+		char* gpu = getenv("BTREMU_RENDER_GPU_TIME");
 		if (!RendererFrameClock.debug || gpu == null || strcmp(gpu, "1") != 0 || frame->get_proc == null) { return; }
 		RendererFrameTiming.bind(&RendererFrameClock.generate_queries, frame, "glGenQueries");
 		RendererFrameTiming.bind(&RendererFrameClock.begin_query, frame, "glBeginQuery");
@@ -74,7 +74,7 @@ class RendererFrameTiming {
 		RendererFrameTiming.bind(&RendererFrameClock.get_error, frame, "glGetError");
 		RendererFrameClock.gpu = RendererFrameClock.generate_queries != null && RendererFrameClock.begin_query != null && RendererFrameClock.end_query != null && RendererFrameClock.query_unsigned != null && RendererFrameClock.query_unsigned_long != null && RendererFrameClock.get_error != null;
 		if (RendererFrameClock.gpu) { RendererFrameClock.generate_queries(4, RendererFrameClock.queries); }
-		fprintf(stderr, "semu-renderer: GPU time %s\n", RendererFrameClock.gpu ? "measured" : "unavailable (no timer queries)");
+		fprintf(stderr, "btremu-renderer: GPU time %s\n", RendererFrameClock.gpu ? "measured" : "unavailable (no timer queries)");
 	}
 
 	class void collect(int slot) {  // a finished query's nanoseconds into the window; an unfinished one is dropped, never waited for
@@ -90,11 +90,11 @@ class RendererFrameTiming {
 		RendererFrameClock.gpu_samples = RendererFrameClock.gpu_samples + 1;
 	}
 
-	class long long noteFrame(struct SemuRenderFrameGl* frame) {  // size line and inter-frame gap; returns monotonic ns
+	class long long noteFrame(struct BtrEmuRenderFrameGl* frame) {  // size line and inter-frame gap; returns monotonic ns
 		long long now = RendererFrameTiming.nanoseconds();
 		RendererFrameClock.frames = RendererFrameClock.frames + 1ULL;
 		if (frame->framebuffer_width != RendererFrameClock.last_width || frame->framebuffer_height != RendererFrameClock.last_height) {
-			fprintf(stderr, "semu-renderer: framebuffer %dx%d (was %dx%d) at frame %llu ms=%lld\n", frame->framebuffer_width, frame->framebuffer_height, RendererFrameClock.last_width, RendererFrameClock.last_height, RendererFrameClock.frames, RendererClock.epochMilliseconds());
+			fprintf(stderr, "btremu-renderer: framebuffer %dx%d (was %dx%d) at frame %llu ms=%lld\n", frame->framebuffer_width, frame->framebuffer_height, RendererFrameClock.last_width, RendererFrameClock.last_height, RendererFrameClock.frames, RendererClock.epochMilliseconds());
 			RendererFrameClock.last_width = frame->framebuffer_width;
 			RendererFrameClock.last_height = frame->framebuffer_height;
 		}
@@ -123,8 +123,8 @@ class RendererFrameTiming {
 		RendererFrameClock.gpu_samples = 0;
 	}
 
-	// A frame handed straight to present without GL: keep size changes and frame rate in SEMU_RENDER_DEBUG.
-	class void bypass(struct SemuRenderFrameGl* frame) {
+	// A frame handed straight to present without GL: keep size changes and frame rate in BTREMU_RENDER_DEBUG.
+	class void bypass(struct BtrEmuRenderFrameGl* frame) {
 		RendererFrameTiming.initializeDebug();
 		if (!RendererFrameClock.debug) { return; }
 		long long now = RendererFrameTiming.noteFrame(frame);
@@ -132,7 +132,7 @@ class RendererFrameTiming {
 	}
 
 	// Before the game phase draws: the size line, the gap since the last frame, and the GPU query opened.
-	class void begin(struct SemuRenderFrameGl* frame) {
+	class void begin(struct BtrEmuRenderFrameGl* frame) {
 		RendererFrameTiming.initialize(frame);
 		if (!RendererFrameClock.debug) { return; }
 		RendererFrameClock.compose_started_ns = RendererFrameTiming.noteFrame(frame);
@@ -163,6 +163,6 @@ class RendererFrameTiming {
 		if (RendererFrameClock.gpu_samples > 0) {
 			snprintf(gpu, sizeof(gpu), ", GPU %.2f ms mean %.2f max", (double)RendererFrameClock.gpu_total_ns / (double)RendererFrameClock.gpu_samples / 1000000.0, (double)RendererFrameClock.gpu_longest_ns / 1000000.0);
 		}
-		fprintf(stderr, "semu-renderer: %d frames in %lld ms (%.1f per second), longest gap %.1f ms, composing %.2f ms mean %.2f max%s ms=%lld\n", frames, window / 1000000LL, (double)frames * 1000000000.0 / (double)window, (double)RendererFrameClock.longest_gap_ns / 1000000.0, (double)RendererFrameClock.compose_total_ns / (double)frames / 1000000.0, (double)RendererFrameClock.compose_longest_ns / 1000000.0, gpu, RendererClock.epochMilliseconds());
+		fprintf(stderr, "btremu-renderer: %d frames in %lld ms (%.1f per second), longest gap %.1f ms, composing %.2f ms mean %.2f max%s ms=%lld\n", frames, window / 1000000LL, (double)frames * 1000000000.0 / (double)window, (double)RendererFrameClock.longest_gap_ns / 1000000.0, (double)RendererFrameClock.compose_total_ns / (double)frames / 1000000.0, (double)RendererFrameClock.compose_longest_ns / 1000000.0, gpu, RendererClock.epochMilliseconds());
 	}
 }

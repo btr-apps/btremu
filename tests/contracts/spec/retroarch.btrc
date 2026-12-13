@@ -55,7 +55,7 @@ class RetroArchSpecProfile {  // retroarch.cfg per target: fullscreen, shader ow
 		string cfg = fixture.profile("retroarch", "retroarch.cfg");
 		contract.expect(!cfg.isEmpty(), label + " renders");
 		contract.contains(cfg, "video_fullscreen = \"true\"", label + ": fullscreen");
-		contract.contains(cfg, "video_shader_enable = \"false\"", label + ": Semu is the only shader owner");
+		contract.contains(cfg, "video_shader_enable = \"false\"", label + ": BTREmu is the only shader owner");
 		contract.contains(cfg, "input_overlay_enable = \"false\"", label + ": no native overlay");
 		contract.contains(cfg, "input_overlay_enable_autopreferred = \"false\"", label + ": no auto-preferred overlay");
 		contract.contains(cfg, "input_quit_gamepad_combo = \"0\"", label + ": the supervisor owns the quit chord");
@@ -69,21 +69,21 @@ class RetroArchSpecProfile {  // retroarch.cfg per target: fullscreen, shader ow
 		contract.contains(cfg, "input_load_state = \"nul\"", label + ": Ctrl+A reaches RetroArch through the supervisor, never its own key");
 		RetroArchSpecText.fixtureLines(contract, fixture, "interaction.cfg", cfg, "\"/output", "\"" + fixture.plan.path("content_root"), label);
 		RetroArchSpecText.fixtureLines(contract, fixture, "system-directory.cfg", cfg, "\"/system", "\"" + PathTools.join(fixture.plan.stateRoot(), "retroarch/system"), label);
-		SemuEmulator emulator = fixture.emulatorOf("retroarch");
-		JSONValue keymap = SemuJson.get(emulator.profile, "hotkeys.keymap");
+		BtrEmuEmulator emulator = fixture.emulatorOf("retroarch");
+		JSONValue keymap = BtrEmuJson.get(emulator.profile, "hotkeys.keymap");
 		bool saveRow = false;
 		bool loadRow = false;
 		for (int index = 0; keymap.isArray() && index < keymap.length; index++) {
-			string setting = SemuJson.textAt(keymap.at(index), "setting");
-			string action = SemuJson.textAt(keymap.at(index), "action");
+			string setting = BtrEmuJson.textAt(keymap.at(index), "setting");
+			string action = BtrEmuJson.textAt(keymap.at(index), "action");
 			if (setting == "input_save_state" && action == "state.save") { saveRow = true; }
 			if (setting == "input_load_state" && action == "state.load") { loadRow = true; }
 		}
 		contract.expect(saveRow && loadRow, label + ": the profile keymap consumes state.save and state.load");
 		JSONValue linux = emulator.platform("linux");
-		string mupen = SemuLauncher.coreOptions(fixture.plan, linux, "mupen64plus_next", fixture.systemOf("n64"));
+		string mupen = BtrEmuLauncher.coreOptions(fixture.plan, linux, "mupen64plus_next", fixture.systemOf("n64"));
 		RetroArchSpecText.fixtureLines(contract, fixture, "n64-core-options.cfg", mupen, "", "", "mupen64plus_next core options on " + target);
-		string macos = SemuLauncher.coreOptions(fixture.plan, emulator.platform("macos"), "mupen64plus_next", fixture.systemOf("n64"));  // the Mac's slice repeats the list: GLideN64 at 1x native there too
+		string macos = BtrEmuLauncher.coreOptions(fixture.plan, emulator.platform("macos"), "mupen64plus_next", fixture.systemOf("n64"));  // the Mac's slice repeats the list: GLideN64 at 1x native there too
 		RetroArchSpecText.fixtureLines(contract, fixture, "n64-core-options.cfg", macos, "", "", "mupen64plus_next core options in the macos slice, rendered on " + target);
 		for options in [mupen, macos] {  // angrylion and the cxd4 LLE RSP ran the Deck's CPU out of frames (M14 item 1)
 			contract.lacks(options, "angrylion", target + ": the N64 never selects the angrylion software RDP");
@@ -96,48 +96,48 @@ class RetroArchSpecProfile {  // retroarch.cfg per target: fullscreen, shader ow
 class RetroArchSpecPlatforms {  // emulator.json slices: Linux frame ownership, macOS dylib cores on glcore
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
-		SemuEmulator emulator = fixture.emulatorOf("retroarch");
+		BtrEmuEmulator emulator = fixture.emulatorOf("retroarch");
 		JSONValue linux = emulator.platform("linux");
-		JSONValue frame = SemuJson.get(linux, "retroarch.frame_output");
-		Vector<string> arguments = SemuJson.strings(linux.get("args"));
+		JSONValue frame = BtrEmuJson.get(linux, "retroarch.frame_output");
+		Vector<string> arguments = BtrEmuJson.strings(linux.get("args"));
 		contract.expect(arguments.length > 0 && arguments.get(0) == "-f", "RetroArch starts with -f");
-		contract.expect(SemuJson.boolAt(frame, "fullscreen", false) && !SemuJson.boolAt(frame, "native_shader", true) && !SemuJson.boolAt(frame, "native_bezel", true), "Linux frame output is fullscreen with no native shader or bezel");
-		contract.expect(SemuJson.textAt(frame, "origin") == "bottom_left" && SemuJson.textAt(frame, "orientation") == "upright", "Linux frame is upright, bottom-left origin in GL space");
-		contract.expect(SemuJson.textAt(linux, "retroarch.video_driver") == "glcore", "Linux forces the glcore driver the tap lives in");
+		contract.expect(BtrEmuJson.boolAt(frame, "fullscreen", false) && !BtrEmuJson.boolAt(frame, "native_shader", true) && !BtrEmuJson.boolAt(frame, "native_bezel", true), "Linux frame output is fullscreen with no native shader or bezel");
+		contract.expect(BtrEmuJson.textAt(frame, "origin") == "bottom_left" && BtrEmuJson.textAt(frame, "orientation") == "upright", "Linux frame is upright, bottom-left origin in GL space");
+		contract.expect(BtrEmuJson.textAt(linux, "retroarch.video_driver") == "glcore", "Linux forces the glcore driver the tap lives in");
 		for platformId in ["linux", "macos"] {  // only glcore carries the tap: a core on another driver shows a raw picture on black
-			JSONValue overrides = SemuJson.get(emulator.platform(platformId), "retroarch.core_overrides");
+			JSONValue overrides = BtrEmuJson.get(emulator.platform(platformId), "retroarch.core_overrides");
 			if (overrides == null || !overrides.isObject()) { continue; }
 			for core in overrides.keys() {
 				contract.expect(!overrides.get(core).has("video_driver"), f"{platformId} {core}: a per-core override never leaves the glcore driver the tap lives in");
 			}
 		}
-		Vector<string> directories = SemuJson.strings(SemuJson.get(linux, "core_loader.directories"));
+		Vector<string> directories = BtrEmuJson.strings(BtrEmuJson.get(linux, "core_loader.directories"));
 		contract.expect(directories.length == 1 && directories.get(0) == "${asset_root}/lib/retroarch/cores", "cores load only from the bundled core directory");
-		contract.expect(!SemuJson.get(linux, "retroarch").has("settings_overrides"), "retroarch.cfg keys live only in profile.json, not in an unread settings_overrides copy");
-		string emulatorText = RetroArchSpecText.read(fixture, "config/emulators/retroarch/emulator.json");
+		contract.expect(!BtrEmuJson.get(linux, "retroarch").has("settings_overrides"), "retroarch.cfg keys live only in profile.json, not in an unread settings_overrides copy");
+		string emulatorText = RetroArchSpecText.read(fixture, "resources/emulators/retroarch/emulator.json");
 		contract.lacks(emulatorText, "${paths.project_bios}", "emulator.json never points at a project BIOS path");
-		contract.expect(emulator.supports("macos") && SemuJson.textAt(emulator.platform("macos"), "core_loader.filename") == "${core}_libretro.dylib" && SemuJson.textAt(emulator.platform("macos"), "retroarch.video_driver") == "glcore", "RetroArch runs on macOS: dylib cores and the hooked glcore driver");
+		contract.expect(emulator.supports("macos") && BtrEmuJson.textAt(emulator.platform("macos"), "core_loader.filename") == "${core}_libretro.dylib" && BtrEmuJson.textAt(emulator.platform("macos"), "retroarch.video_driver") == "glcore", "RetroArch runs on macOS: dylib cores and the hooked glcore driver");
 	}
 }
 
 class RetroArchSpecPackage {  // source-built package, essential patches, every selected core flake
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
-		string directory = "config/emulators/retroarch/";
-		JSONValue package = SemuJson.readFile(PathTools.join(fixture.project, directory + "package.json"));
-		JSONValue cores = SemuJson.readFile(PathTools.join(fixture.project, directory + "cores.json"));
+		string directory = "resources/emulators/retroarch/";
+		JSONValue package = BtrEmuJson.readFile(PathTools.join(fixture.project, directory + "package.json"));
+		JSONValue cores = BtrEmuJson.readFile(PathTools.join(fixture.project, directory + "cores.json"));
 		string packageNix = RetroArchSpecText.read(fixture, directory + "package.nix");
 		JSONValue linux = fixture.emulatorOf("retroarch").platform("linux");
-		contract.expect(SemuJson.textAt(package, "build_kind") == "source" && SemuJson.textAt(package, "source.sha256").startsWith("sha256-"), "RetroArch is a pinned source build");
+		contract.expect(BtrEmuJson.textAt(package, "build_kind") == "source" && BtrEmuJson.textAt(package, "source.sha256").startsWith("sha256-"), "RetroArch is a pinned source build");
 		contract.expect(!package.has("fallbacks") && !package.has("macos_prebuilt"), "no fallback or macOS prebuilt escape hatch is declared");
-		contract.expect(SemuJson.textAt(linux, "executable") == "${asset_root}/" + SemuJson.textAt(package, "outputs.linux_main_program"), "Linux launches the package's main program from the asset root");
-		contract.expect(SemuJson.textAt(package, "core_runtime.directory") == "lib/retroarch/cores" && SemuJson.boolAt(package, "core_runtime.exact_selection", false) && !SemuJson.boolAt(package, "core_runtime.environment_search", true) && !SemuJson.boolAt(package, "core_runtime.host_search", true), "cores come from the exact bundled selection only");
+		contract.expect(BtrEmuJson.textAt(linux, "executable") == "${asset_root}/" + BtrEmuJson.textAt(package, "outputs.linux_main_program"), "Linux launches the package's main program from the asset root");
+		contract.expect(BtrEmuJson.textAt(package, "core_runtime.directory") == "lib/retroarch/cores" && BtrEmuJson.boolAt(package, "core_runtime.exact_selection", false) && !BtrEmuJson.boolAt(package, "core_runtime.environment_search", true) && !BtrEmuJson.boolAt(package, "core_runtime.host_search", true), "cores come from the exact bundled selection only");
 		Vector<string> patchKeys = ["network_commands", "status_null_safety"];
 		Vector<string> patchFiles = ["retroarch_commands.patch", "retroarch_get_status_null_safety.patch"];
 		Vector<string> patchHashes = ["sha256-T6Q12aEYcrYuz2tbRGU8r5kDjYmmpZYM5KhYoqTSp1g=", "sha256-VFwauov45Fd/HGiJfdFdp2XyWiE4FN4xQPerrMOZ31A="];
 		for (int index = 0; index < patchKeys.length; index++) {
-			JSONValue patch = SemuJson.get(package, "auxiliary_patches." + patchKeys.get(index));
-			contract.expect(SemuJson.textAt(patch, "kind") == "local_exact" && SemuJson.textAt(patch, "file") == patchFiles.get(index) && SemuJson.textAt(patch, "sha256") == patchHashes.get(index), "package pins " + patchFiles.get(index) + " by hash");
+			JSONValue patch = BtrEmuJson.get(package, "auxiliary_patches." + patchKeys.get(index));
+			contract.expect(BtrEmuJson.textAt(patch, "kind") == "local_exact" && BtrEmuJson.textAt(patch, "file") == patchFiles.get(index) && BtrEmuJson.textAt(patch, "sha256") == patchHashes.get(index), "package pins " + patchFiles.get(index) + " by hash");
 			contract.contains(packageNix, "./" + patchFiles.get(index), "package.nix applies the local " + patchFiles.get(index));
 		}
 		contract.lacks(packageNix, "5ff33af", "no upstream commit patch in place of the local command patch");
@@ -145,7 +145,7 @@ class RetroArchSpecPackage {  // source-built package, essential patches, every 
 		contract.contains(RetroArchSpecText.read(fixture, "src/renderer/generated.nix"), "--strict-imports --no-cache --no-stdlib --no-dce", "the runtime bridge is transpiled strictly");
 		contract.lacks(packageNix, "btrcpy", "the emulator's build does not run the compiler");
 		contract.contains(packageNix, "minor = 3;", "the gl3 context is raised to OpenGL 3.3 for GLSL 330");
-		string manifest = SemuJson.textAt(package, "runtime_extras.input_autoconfig.manifest");
+		string manifest = BtrEmuJson.textAt(package, "runtime_extras.input_autoconfig.manifest");
 		contract.expect(manifest == "../../input/steam-deck/retroarch_autoconfig.json" && FileSystem.isFile(PathTools.join(fixture.project, directory + manifest)), "the Deck autoconfig manifest ships with the package");
 		Vector<string> selected = [];
 		for systemId in fixture.model.systemIds() {
@@ -157,12 +157,12 @@ class RetroArchSpecPackage {  // source-built package, essential patches, every 
 			contract.expect(selected.contains(core), "Linux systems still select the " + core + " core");
 		}
 		for core in selected {
-			JSONValue implementation = SemuJson.get(cores, "implementations." + core + ".linux");
-			string flake = SemuJson.textAt(implementation, "flake");
-			contract.expect(SemuJson.textAt(implementation, "kind") == "flake" && flake == "cores/" + core && FileSystem.isFile(PathTools.join(fixture.project, directory + flake + "/flake.nix")), "selected core " + core + " has a pinned Linux core flake");
+			JSONValue implementation = BtrEmuJson.get(cores, "implementations." + core + ".linux");
+			string flake = BtrEmuJson.textAt(implementation, "flake");
+			contract.expect(BtrEmuJson.textAt(implementation, "kind") == "flake" && flake == "cores/" + core && FileSystem.isFile(PathTools.join(fixture.project, directory + flake + "/flake.nix")), "selected core " + core + " has a pinned Linux core flake");
 		}
-		string stateSize = RetroArchSpecText.read(fixture, directory + "cores/flycast/semu-state-size.patch");
-		contract.contains(RetroArchSpecText.read(fixture, directory + "cores/flycast/flake.nix"), "patches = (previous.patches or [ ]) ++ [ ./semu-state-size.patch ];", "the Flycast core is built with the state-size patch");
+		string stateSize = RetroArchSpecText.read(fixture, directory + "cores/flycast/btremu-state-size.patch");
+		contract.contains(RetroArchSpecText.read(fixture, directory + "cores/flycast/flake.nix"), "patches = (previous.patches or [ ]) ++ [ ./btremu-state-size.patch ];", "the Flycast core is built with the state-size patch");
 		contract.expect(stateSize.contains("-\tif (!first_run)\n-\t\temu.start();\n+") && stateSize.contains("+\tresume_on_run = !first_run;\n") && stateSize.contains("+\tif (first_run || resume_on_run)\n"), "a size query leaves Flycast's emulator stopped until the write or the next frame, so RetroArch's buffer holds the state it measured (real-cores lost the Dreamcast save to a buffer overflow)");
 	}
 }
@@ -178,36 +178,36 @@ class RetroArchSpecPatches {  // command patch, gl3 tap order, minimal tap surfa
 
 	class void tapOrder(Contract contract, string gl3) {
 		int draw = gl3.indexOf("#endif /* HAVE_SLANG */");
-		int build = gl3.indexOf("video_driver_semu_build_frame_gl(&semu_frame");
-		int game = gl3.indexOf("semu_render_game_gl(&semu_frame);");
+		int build = gl3.indexOf("video_driver_btremu_build_frame_gl(&btremu_frame");
+		int game = gl3.indexOf("btremu_render_game_gl(&btremu_frame);");
 		int overlay = gl3.indexOf("overlay_behind_menu");
-		int postUi = gl3.indexOf("semu_render_post_ui_gl(&semu_frame);");
-		int publish = gl3.indexOf("video_driver_semu_publish_pointer(");
+		int postUi = gl3.indexOf("btremu_render_post_ui_gl(&btremu_frame);");
+		int publish = gl3.indexOf("video_driver_btremu_publish_pointer(");
 		int present = gl3.indexOf("ctx_driver->swap_buffers");
 		contract.expect(draw >= 0 && build > draw && game > build && overlay > game && postUi > overlay && publish > postUi && present > publish, f"gl3 tap order: game draw, build, game, overlay, post-UI, publish, present ({draw} {build} {game} {overlay} {postUi} {publish} {present})");
-		for needle in ["video_driver_semu_build_frame_gl(&semu_frame", "semu_render_game_gl(&semu_frame);", "semu_render_post_ui_gl(&semu_frame);", "video_driver_semu_publish_pointer("] {
+		for needle in ["video_driver_btremu_build_frame_gl(&btremu_frame", "btremu_render_game_gl(&btremu_frame);", "btremu_render_post_ui_gl(&btremu_frame);", "video_driver_btremu_publish_pointer("] {
 			contract.expect(RetroArchSpecText.occurrences(gl3, needle) == 1, "gl3 calls " + needle + " exactly once");
 		}
-		contract.lacks(gl3, "semu_frame.surface", "gl3 never selects surfaces itself");
-		int destroying = gl3.indexOf("video_driver_semu_context_destroying(");
+		contract.lacks(gl3, "btremu_frame.surface", "gl3 never selects surfaces itself");
+		int destroying = gl3.indexOf("video_driver_btremu_context_destroying(");
 		contract.expect(destroying >= 0 && destroying < gl3.indexOf("gl->ctx_driver->destroy(gl->ctx_data)"), "the renderer lets go of the context before gl3 destroys it");
 	}
 
 	class void tapSurface(Contract contract, string patch) {
-		contract.expect(RetroArchSpecText.occurrences(patch, "video_driver_semu_context_created()") == 1, "one context-created call");
-		contract.expect(RetroArchSpecText.occurrences(patch, "video_driver_semu_context_destroying(gl->semu_context_generation);") == 1, "one context-destroying call");
-		contract.expect(RetroArchSpecText.occurrences(patch, "video_driver_semu_pointer_clear(true);") == 2, "the pointer map clears in both places");
-		for needle in ["input_driver_semu_poll_pointer(", "video_driver_semu_pointer_snapshot(", "RARCH_DEVICE_MOUSE_SCREEN", "RETRO_DEVICE_ID_MOUSE_X", "RETRO_DEVICE_ID_MOUSE_Y", "RETRO_DEVICE_ID_MOUSE_LEFT", "int semu_game_status = SEMU_RENDER_PASSTHROUGH", "(void)semu_render_post_ui_gl(&semu_frame)", "semu_game_status == SEMU_RENDER_APPLIED", "&& !menu_is_alive"] {
+		contract.expect(RetroArchSpecText.occurrences(patch, "video_driver_btremu_context_created()") == 1, "one context-created call");
+		contract.expect(RetroArchSpecText.occurrences(patch, "video_driver_btremu_context_destroying(gl->btremu_context_generation);") == 1, "one context-destroying call");
+		contract.expect(RetroArchSpecText.occurrences(patch, "video_driver_btremu_pointer_clear(true);") == 2, "the pointer map clears in both places");
+		for needle in ["input_driver_btremu_poll_pointer(", "video_driver_btremu_pointer_snapshot(", "RARCH_DEVICE_MOUSE_SCREEN", "RETRO_DEVICE_ID_MOUSE_X", "RETRO_DEVICE_ID_MOUSE_Y", "RETRO_DEVICE_ID_MOUSE_LEFT", "int btremu_game_status = BTREMU_RENDER_PASSTHROUGH", "(void)btremu_render_post_ui_gl(&btremu_frame)", "btremu_game_status == BTREMU_RENDER_APPLIED", "&& !menu_is_alive"] {
 			contract.contains(patch, needle, "tap patch");
 		}
-		for needle in ["RARCH_DEVICE_POINTER_SCREEN", "semu_post_ui_status", "current_context", "frame->surface_count", "getenv(", "256", "192", "DeSmuME", "gamescope", "LD_PRELOAD", "glXSwapBuffers", "eglSwapBuffers", "gfx/drivers/gl2.c", "gfx/common/gl2_common.h"] {
+		for needle in ["RARCH_DEVICE_POINTER_SCREEN", "btremu_post_ui_status", "current_context", "frame->surface_count", "getenv(", "256", "192", "DeSmuME", "gamescope", "LD_PRELOAD", "glXSwapBuffers", "eglSwapBuffers", "gfx/drivers/gl2.c", "gfx/common/gl2_common.h"] {
 			contract.lacks(patch, needle, "tap patch stays minimal and system-agnostic");
 		}
 	}
 
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
-		string directory = "config/emulators/retroarch/";
+		string directory = "resources/emulators/retroarch/";
 		RetroArchSpecPatches.commands(contract, RetroArchSpecText.read(fixture, directory + "retroarch_commands.patch"));
 		string patch = RetroArchSpecText.read(fixture, directory + "retroarch.patch");
 		string gl3 = RetroArchSpecText.between(patch, "--- a/gfx/drivers/gl3.c", "--- a/gfx/video_driver.h");
@@ -223,39 +223,39 @@ class RetroArchSpecHooks {  // gl3 bridge: surfaces from environment, lock-safe 
 		string surface = RetroArchSpecText.read(fixture, "src/renderer/retroarch/surface_contract.btrc");
 		string runtime = RetroArchSpecText.read(fixture, "src/renderer/retroarch/runtime_bridge.btrc");
 		string abi = RetroArchSpecText.read(fixture, "src/renderer/renderer_abi.btrc");
-		contract.contains(abi, "int SEMU_RENDER_ABI_GL = 3;", "renderer GL ABI is version 3");
-		for needle in ["getenv(\"SEMU_RENDER_SURFACE_COUNT\")", "getenv(\"SEMU_RENDER_SURFACE_LAYOUT\")", "getenv(\"SEMU_RENDER_SURFACE_NATIVE_WIDTH_POLICY\")", "getenv(\"SEMU_RENDER_SURFACE_GEOMETRY_POLICY\")", "SEMU_RENDER_TOUCH_SURFACE_INDEX", "SEMU_RETROARCH_WIDTHS_INDEPENDENT", "SEMU_RETROARCH_WIDTHS_EQUAL", "SEMU_RETROARCH_GEOMETRY_POSITIVE", "SEMU_RETROARCH_GEOMETRY_UNIFORM_INTEGER_SCALE", "SEMU_RETROARCH_GEOMETRY_EXACT_NATIVE", "frameWidth != contract->surfaces[0].native_width", "contract->count == 1", "validatesDual("] {
+		contract.contains(abi, "int BTREMU_RENDER_ABI_GL = 3;", "renderer GL ABI is version 3");
+		for needle in ["getenv(\"BTREMU_RENDER_SURFACE_COUNT\")", "getenv(\"BTREMU_RENDER_SURFACE_LAYOUT\")", "getenv(\"BTREMU_RENDER_SURFACE_NATIVE_WIDTH_POLICY\")", "getenv(\"BTREMU_RENDER_SURFACE_GEOMETRY_POLICY\")", "BTREMU_RENDER_TOUCH_SURFACE_INDEX", "BTREMU_RETROARCH_WIDTHS_INDEPENDENT", "BTREMU_RETROARCH_WIDTHS_EQUAL", "BTREMU_RETROARCH_GEOMETRY_POSITIVE", "BTREMU_RETROARCH_GEOMETRY_UNIFORM_INTEGER_SCALE", "BTREMU_RETROARCH_GEOMETRY_EXACT_NATIVE", "frameWidth != contract->surfaces[0].native_width", "contract->count == 1", "validatesDual("] {
 			contract.contains(surface, needle, "surface hook reads the declared surfaces");
 		}
 		for needle in ["DeSmuME", "256", "192"] { contract.lacks(surface, needle, "surface hook knows no system"); }
 		contract.lacks(surface.toLower(), "nds", "surface hook never names a system");
-		for needle in ["frame->context_generation = contextGeneration", "semu_render_context_invalidate_gl(contextGeneration)", "SemuRetroArchGeneration.retire(contextGeneration)", "SemuRetroArchPointer.map_generation == mapGeneration", "SemuRetroArchGeneration.lockActive(contextGeneration)", "slock_lock(video->display_lock)", "slock_lock(video->context_lock)"] {
+		for needle in ["frame->context_generation = contextGeneration", "btremu_render_context_invalidate_gl(contextGeneration)", "BtrEmuRetroArchGeneration.retire(contextGeneration)", "BtrEmuRetroArchPointer.map_generation == mapGeneration", "BtrEmuRetroArchGeneration.lockActive(contextGeneration)", "slock_lock(video->display_lock)", "slock_lock(video->context_lock)"] {
 			contract.contains(runtime, needle, "runtime bridge context lifecycle");
 		}
 		for needle in ["|| menuAlive", "VIDEO_DRIVER_LOCK(", "VIDEO_DRIVER_CONTEXT_LOCK("] { contract.lacks(runtime, needle, "runtime bridge context lifecycle"); }
 		string sameMap = RetroArchSpecText.between(runtime, "class bool sameMap(", "class void clear(");
 		contract.expect(!sameMap.isEmpty() && !sameMap.contains("frame_id"), "pointer-map identity does not depend on the frame sequence");
 		string sample = RetroArchSpecText.between(runtime, "class void sample(", "class bool snapshot(");
-		int unlock = sample.indexOf("semuRetroArchDisplayUnlock(");
+		int unlock = sample.indexOf("btremuRetroArchDisplayUnlock(");
 		int callback = sample.indexOf("mapPointer(&map, &query, &result)");
 		string afterCallback = callback < 0 ? "" : sample.substring(callback, sample.length - callback);
-		contract.expect(unlock >= 0 && callback > unlock && afterCallback.contains("semuRetroArchDisplayLock(") && RetroArchSpecText.occurrences(sample, "mapPointer(&map, &query, &result)") == 1, "the pointer callback runs once with the display lock released");
+		contract.expect(unlock >= 0 && callback > unlock && afterCallback.contains("btremuRetroArchDisplayLock(") && RetroArchSpecText.occurrences(sample, "mapPointer(&map, &query, &result)") == 1, "the pointer callback runs once with the display lock released");
 	}
 }
 
 class RetroArchSpecSurfaces {  // system declarations drive the surface modes the hook validates
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
-		SemuSystem nes = fixture.systemOf("nes");
-		Vector<string> single = SemuRenderEnvironment.compile(fixture.plan, nes, "retroarch", "/state/retroarch", fixture.diagnostics);
-		contract.expect(single.contains("SEMU_RENDER_SURFACE_COUNT=1") && single.contains("SEMU_RENDER_SURFACE_LAYOUT=single"), "a one-screen system (NES) is the single mode");
-		contract.expect(single.contains("SEMU_RENDER_SURFACE_NATIVE_WIDTH_POLICY=independent") && single.contains("SEMU_RENDER_SURFACE_GEOMETRY_POLICY=positive"), "single mode: independent widths, positive live geometry");
-		SemuSystem nds = fixture.systemOf("nds");
-		Vector<string> dual = SemuRenderEnvironment.compile(fixture.plan, nds, "retroarch", "/state/retroarch", fixture.diagnostics);
-		contract.expect(dual.contains("SEMU_RENDER_SURFACE_COUNT=2") && dual.contains("SEMU_RENDER_SURFACE_LAYOUT=vertical"), "the DS is the dual vertical mode");
-		contract.expect(dual.contains("SEMU_RENDER_SURFACE_NATIVE_WIDTH_POLICY=equal") && dual.contains("SEMU_RENDER_SURFACE_GEOMETRY_POLICY=uniform_integer_scale"), "dual vertical: equal widths, uniform integer scale");
-		contract.expect(dual.contains("SEMU_RENDER_SURFACE_0_ID=top") && dual.contains("SEMU_RENDER_SURFACE_1_ID=bottom"), "DS surfaces are top then bottom, distinct");
-		contract.expect(dual.contains("SEMU_RENDER_TOUCH_SURFACE_ID=bottom") && dual.contains("SEMU_RENDER_TOUCH_SURFACE_INDEX=1"), "DS touch maps to the bottom surface");
+		BtrEmuSystem nes = fixture.systemOf("nes");
+		Vector<string> single = BtrEmuRenderEnvironment.compile(fixture.plan, nes, "retroarch", "/state/retroarch", fixture.diagnostics);
+		contract.expect(single.contains("BTREMU_RENDER_SURFACE_COUNT=1") && single.contains("BTREMU_RENDER_SURFACE_LAYOUT=single"), "a one-screen system (NES) is the single mode");
+		contract.expect(single.contains("BTREMU_RENDER_SURFACE_NATIVE_WIDTH_POLICY=independent") && single.contains("BTREMU_RENDER_SURFACE_GEOMETRY_POLICY=positive"), "single mode: independent widths, positive live geometry");
+		BtrEmuSystem nds = fixture.systemOf("nds");
+		Vector<string> dual = BtrEmuRenderEnvironment.compile(fixture.plan, nds, "retroarch", "/state/retroarch", fixture.diagnostics);
+		contract.expect(dual.contains("BTREMU_RENDER_SURFACE_COUNT=2") && dual.contains("BTREMU_RENDER_SURFACE_LAYOUT=vertical"), "the DS is the dual vertical mode");
+		contract.expect(dual.contains("BTREMU_RENDER_SURFACE_NATIVE_WIDTH_POLICY=equal") && dual.contains("BTREMU_RENDER_SURFACE_GEOMETRY_POLICY=uniform_integer_scale"), "dual vertical: equal widths, uniform integer scale");
+		contract.expect(dual.contains("BTREMU_RENDER_SURFACE_0_ID=top") && dual.contains("BTREMU_RENDER_SURFACE_1_ID=bottom"), "DS surfaces are top then bottom, distinct");
+		contract.expect(dual.contains("BTREMU_RENDER_TOUCH_SURFACE_ID=bottom") && dual.contains("BTREMU_RENDER_TOUCH_SURFACE_INDEX=1"), "DS touch maps to the bottom surface");
 		contract.expect(fixture.diagnostics.ok(), "surface environments have no diagnostics: " + fixture.diagnostics.render());
 	}
 }
@@ -263,46 +263,46 @@ class RetroArchSpecSurfaces {  // system declarations drive the surface modes th
 class RetroArchSpecSystems {  // N64 and DS RetroArch bindings and DS core options
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
-		SemuSystem n64 = fixture.systemOf("n64");
+		BtrEmuSystem n64 = fixture.systemOf("n64");
 		contract.expect(n64.bindingFor("linux", "retroarch", "mupen64plus_next") != null, "N64 binds RetroArch mupen64plus_next on Linux");
-		string orientation = SemuJson.textAt(n64.definition, "doc.orientation");
+		string orientation = BtrEmuJson.textAt(n64.definition, "doc.orientation");
 		contract.expect(orientation.contains("upright bottom-left-origin game frame in GL space") && !orientation.contains("top-left"), "N64 composes with the upright bottom-left frame contract");
-		SemuSystem nds = fixture.systemOf("nds");
-		JSONValue screens = SemuJson.get(nds.definition, "display.screens");
-		contract.expect(screens.isArray() && screens.length == 2 && SemuJson.textAt(screens.at(0), "id") == "top" && SemuJson.textAt(screens.at(1), "id") == "bottom", "DS declares top then bottom screens");
+		BtrEmuSystem nds = fixture.systemOf("nds");
+		JSONValue screens = BtrEmuJson.get(nds.definition, "display.screens");
+		contract.expect(screens.isArray() && screens.length == 2 && BtrEmuJson.textAt(screens.at(0), "id") == "top" && BtrEmuJson.textAt(screens.at(1), "id") == "bottom", "DS declares top then bottom screens");
 		contract.expect(nds.bindingFor("linux", "retroarch", "desmume") != null, "DS binds RetroArch desmume on Linux");
-		JSONValue desmume = SemuJson.get(fixture.emulatorOf("retroarch").platform("linux"), "retroarch.core_options.desmume");
-		contract.expect(desmume.isArray() && desmume.length == 5 && SemuJson.textAt(desmume.at(0), "source.value") == "top/bottom" && SemuJson.textAt(desmume.at(1), "source.value") == "0", "desmume stacks top/bottom with no gap (and reads the pointer as touch, right_trackpad.btrc)");
+		JSONValue desmume = BtrEmuJson.get(fixture.emulatorOf("retroarch").platform("linux"), "retroarch.core_options.desmume");
+		contract.expect(desmume.isArray() && desmume.length == 5 && BtrEmuJson.textAt(desmume.at(0), "source.value") == "top/bottom" && BtrEmuJson.textAt(desmume.at(1), "source.value") == "0", "desmume stacks top/bottom with no gap (and reads the pointer as touch, right_trackpad.btrc)");
 	}
 }
 
 class RetroArchSpecDeckInput {  // Steam Virtual Gamepad autoconfig, native VDF gamepad, quit chord
 	class void autoconfig(Contract contract, Fixture fixture) {
-		JSONValue document = SemuJson.readFile(PathTools.join(fixture.project, "config/input/steam-deck/retroarch_autoconfig.json"));
-		JSONValue mapping = SemuJson.get(document, "contract.gameplay_mapping");
+		JSONValue document = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/input/steam-deck/retroarch_autoconfig.json"));
+		JSONValue mapping = BtrEmuJson.get(document, "contract.gameplay_mapping");
 		JSONValue profiles = document.get("profiles");
 		contract.expect(profiles != null && profiles.isArray() && profiles.length == 2, "two autoconfig profiles cover both SDL names");
 		for (int index = 0; profiles != null && profiles.isArray() && index < profiles.length; index++) {
 			JSONValue profile = profiles.at(index);
-			Vector<string> lines = SemuJson.strings(profile.get("lines"));
-			string device = SemuJson.textAt(profile, "device_name");
+			Vector<string> lines = BtrEmuJson.strings(profile.get("lines"));
+			string device = BtrEmuJson.textAt(profile, "device_name");
 			contract.expect(!device.isEmpty(), "autoconfig profile names its device");
 			contract.expect(lines.contains("input_device_display_name = \"Steam Virtual Gamepad\""), device + " displays as Steam Virtual Gamepad");
 			contract.expect(lines.contains("input_enable_hotkey_btn = \"nul\""), device + " binds no hotkey enable button");
 			for key in mapping.keys() {
-				string line = key + " = \"" + SemuJson.text(mapping.get(key)) + "\"";
+				string line = key + " = \"" + BtrEmuJson.text(mapping.get(key)) + "\"";
 				contract.expect(lines.contains(line), device + " maps " + line);
 			}
 		}
 	}
 
 	class void gamepad(Contract contract, Fixture fixture) {
-		JSONValue root = SemuJson.readFile(SteamInputTemplates.source(fixture.plan));
+		JSONValue root = BtrEmuJson.readFile(SteamInputTemplates.source(fixture.plan));
 		SteamInputDocument document = SteamInputDocument(root);
 		string vdf = "";
 		JSONValue templates = root.get("templates");
 		for (int index = 0; templates != null && templates.isArray() && index < templates.length; index++) {
-			if (SemuJson.boolAt(templates.at(index), "default", false)) { vdf = SteamInputVdf.render(document, templates.at(index)); }
+			if (BtrEmuJson.boolAt(templates.at(index), "default", false)) { vdf = SteamInputVdf.render(document, templates.at(index)); }
 		}
 		contract.expect(!vdf.isEmpty(), "the default Deck template renders");
 		for button in ["A", "B", "X", "Y", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT", "SHOULDER_LEFT", "SHOULDER_RIGHT", "TRIGGER_LEFT", "TRIGGER_RIGHT", "SELECT", "START"] {

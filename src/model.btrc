@@ -2,10 +2,10 @@ import Library.System.FileSystem;
 
 import ./lib/json.btrc;
 
-class SemuDiagnostics {
+class BtrEmuDiagnostics {
 	public Vector<string> errors;
 
-	public SemuDiagnostics() { self.errors = []; }
+	public BtrEmuDiagnostics() { self.errors = []; }
 
 	public void add(string file, string field, string message) {
 		string line = f"{file}: {field}: {message}";
@@ -17,7 +17,7 @@ class SemuDiagnostics {
 	public string render() { return self.errors.join("\n"); }
 }
 
-class SemuTarget {
+class BtrEmuTarget {
 	public string id;
 	public string platform;
 	public string inherits;
@@ -26,19 +26,19 @@ class SemuTarget {
 	public JSONValue settings;
 	public JSONValue definition;
 
-	public SemuTarget(string identifier, JSONValue definition) {
+	public BtrEmuTarget(string identifier, JSONValue definition) {
 		self.id = identifier;
 		self.definition = definition;
-		self.platform = SemuJson.textAt(definition, "platform");
-		self.inherits = SemuJson.textAt(definition, "inherits");
-		self.backend = SemuJson.textAt(definition, "backend");
-		self.input = SemuJson.textAt(definition, "input");
+		self.platform = BtrEmuJson.textAt(definition, "platform");
+		self.inherits = BtrEmuJson.textAt(definition, "inherits");
+		self.backend = BtrEmuJson.textAt(definition, "backend");
+		self.input = BtrEmuJson.textAt(definition, "input");
 		JSONValue settings = definition.get("settings");
 		self.settings = settings == null || !settings.isObject() ? JSONValue.makeObject() : settings;
 	}
 }
 
-class SemuSystemBinding {
+class BtrEmuSystemBinding {
 	public string emulator;
 	public string label;
 	public string core;
@@ -46,56 +46,56 @@ class SemuSystemBinding {
 	public Vector<string> arguments;
 	public Vector<string> labelAliases;
 
-	public SemuSystemBinding(JSONValue definition) {
-		self.emulator = SemuJson.textAt(definition, "emulator");
-		self.label = SemuJson.textAt(definition, "label");
-		self.labelAliases = SemuJson.strings(definition.get("label_aliases"));
-		self.core = SemuJson.textAt(definition, "core");
-		self.platforms = SemuJson.strings(definition.get("platforms"));
-		self.arguments = SemuJson.strings(definition.get("args"));
+	public BtrEmuSystemBinding(JSONValue definition) {
+		self.emulator = BtrEmuJson.textAt(definition, "emulator");
+		self.label = BtrEmuJson.textAt(definition, "label");
+		self.labelAliases = BtrEmuJson.strings(definition.get("label_aliases"));
+		self.core = BtrEmuJson.textAt(definition, "core");
+		self.platforms = BtrEmuJson.strings(definition.get("platforms"));
+		self.arguments = BtrEmuJson.strings(definition.get("args"));
 	}
 
 	public bool supports(string platform) { return self.platforms.isEmpty() || self.platforms.contains(platform); }
 }
 
-class SemuSystem {
+class BtrEmuSystem {
 	public string id;
 	public string name;
 	public string theme;
 	public string romDir;
 	public Vector<string> esPlatforms;
 	public Vector<string> extensions;
-	public Vector<SemuSystemBinding> bindings;
+	public Vector<BtrEmuSystemBinding> bindings;
 	public JSONValue definition;
 	public JSONValue shaders;
 	public JSONValue bezels;
 	public string file;
 
-	public SemuSystem(string identifier, string file, JSONValue definition) {
+	public BtrEmuSystem(string identifier, string file, JSONValue definition) {
 		self.id = identifier;
 		self.file = file;
 		self.definition = definition;
 		self.shaders = JSONValue.makeObject();
 		self.bezels = JSONValue.makeObject();
-		self.name = SemuJson.textAt(definition, "name");
-		self.theme = SemuJson.textAt(definition, "es_de.theme");
-		self.romDir = SemuJson.textAt(definition, "rom.dir");
-		self.esPlatforms = SemuJson.strings(SemuJson.get(definition, "es_de.platforms"));
-		self.extensions = SemuJson.strings(SemuJson.get(definition, "rom.extensions"));
+		self.name = BtrEmuJson.textAt(definition, "name");
+		self.theme = BtrEmuJson.textAt(definition, "es_de.theme");
+		self.romDir = BtrEmuJson.textAt(definition, "rom.dir");
+		self.esPlatforms = BtrEmuJson.strings(BtrEmuJson.get(definition, "es_de.platforms"));
+		self.extensions = BtrEmuJson.strings(BtrEmuJson.get(definition, "rom.extensions"));
 		self.bindings = [];
 		JSONValue emulators = definition.get("emulators");
 		if (emulators != null && emulators.isArray()) {
-			for (int index = 0; index < emulators.length; index++) { self.bindings.push(SemuSystemBinding(emulators.at(index))); }
+			for (int index = 0; index < emulators.length; index++) { self.bindings.push(BtrEmuSystemBinding(emulators.at(index))); }
 		}
 	}
 
-	public Vector<SemuSystemBinding> bindingsFor(string platform) {
-		Vector<SemuSystemBinding> result = [];
+	public Vector<BtrEmuSystemBinding> bindingsFor(string platform) {
+		Vector<BtrEmuSystemBinding> result = [];
 		for binding in self.bindings { if (binding.supports(platform)) { result.push(binding); } }
 		return result;
 	}
 
-	public SemuSystemBinding? bindingFor(string platform, string emulator, string core) {
+	public BtrEmuSystemBinding? bindingFor(string platform, string emulator, string core) {
 		for binding in self.bindingsFor(platform) {
 			if (binding.emulator == emulator && (core.isEmpty() || binding.core == core)) { return binding; }
 		}
@@ -103,7 +103,7 @@ class SemuSystem {
 	}
 }
 
-class SemuEmulator {
+class BtrEmuEmulator {
 	public string id;
 	public string name;
 	public JSONValue definition;
@@ -112,26 +112,26 @@ class SemuEmulator {
 	public string directory;
 	public string profileFile;
 
-	public SemuEmulator(string identifier, string directory, JSONValue definition, JSONValue profile) {
+	public BtrEmuEmulator(string identifier, string directory, JSONValue definition, JSONValue profile) {
 		self.id = identifier;
 		self.directory = directory;
 		self.definition = definition;
 		self.profile = profile;
 		self.profileFile = PathTools.join(directory, "profile.json");
-		self.name = SemuJson.textAt(definition, "name");
-		self.actions = SemuJson.strings(SemuJson.get(definition, "input.actions"));
+		self.name = BtrEmuJson.textAt(definition, "name");
+		self.actions = BtrEmuJson.strings(BtrEmuJson.get(definition, "input.actions"));
 	}
 
-	public JSONValue platform(string platform) { return SemuJson.get(self.definition, "platforms." + platform); }
+	public JSONValue platform(string platform) { return BtrEmuJson.get(self.definition, "platforms." + platform); }
 
 	public bool supports(string platform) { return self.platform(platform).isObject(); }
 }
 
-class SemuInput {
+class BtrEmuInput {
 	public string id;
 	public JSONValue definition;
 
-	public SemuInput(string identifier, JSONValue definition) {
+	public BtrEmuInput(string identifier, JSONValue definition) {
 		self.id = identifier;
 		self.definition = definition;
 	}
@@ -139,26 +139,26 @@ class SemuInput {
 	public string chord(string action) {  // action ids contain dots, so index directly
 		JSONValue actions = self.definition.get("actions");
 		if (actions == null || !actions.isObject() || !actions.has(action)) { return ""; }
-		return SemuJson.textAt(actions.get(action), "chord");
+		return BtrEmuJson.textAt(actions.get(action), "chord");
 	}
 
-	public Vector<string> quitChord() { return SemuJson.strings(SemuJson.get(self.definition, "quit_chord.buttons")); }
+	public Vector<string> quitChord() { return BtrEmuJson.strings(BtrEmuJson.get(self.definition, "quit_chord.buttons")); }
 
-	public int chordWindowMs() { return SemuJson.intAt(self.definition, "quit_chord.window_ms", 250); }
+	public int chordWindowMs() { return BtrEmuJson.intAt(self.definition, "quit_chord.window_ms", 250); }
 
 	public Vector<string> menuItems(string field) {  // one field of every menu.items row, in menu order
 		Vector<string> every = [];
-		JSONValue items = SemuJson.get(self.definition, "menu.items");
-		for (int index = 0; items != null && items.isArray() && index < items.length; index++) { every.push(SemuJson.textAt(items.at(index), "when")); }
+		JSONValue items = BtrEmuJson.get(self.definition, "menu.items");
+		for (int index = 0; items != null && items.isArray() && index < items.length; index++) { every.push(BtrEmuJson.textAt(items.at(index), "when")); }
 		return self.menuItemsShown(field, every);
 	}
 
 	public Vector<string> menuItemsShown(string field, Vector<string> shown) {  // the rows this launch shows: a row with `when` only where that choice offers two or more
 		Vector<string> result = [];
-		JSONValue items = SemuJson.get(self.definition, "menu.items");
+		JSONValue items = BtrEmuJson.get(self.definition, "menu.items");
 		for (int index = 0; items != null && items.isArray() && index < items.length; index++) {
-			string when = SemuJson.textAt(items.at(index), "when");
-			if (when.isEmpty() || shown.contains(when)) { result.push(SemuJson.textAt(items.at(index), field)); }
+			string when = BtrEmuJson.textAt(items.at(index), "when");
+			if (when.isEmpty() || shown.contains(when)) { result.push(BtrEmuJson.textAt(items.at(index), field)); }
 		}
 		return result;
 	}
@@ -169,11 +169,11 @@ class SemuInput {
 		if (actions == null || !actions.isObject()) { return ""; }
 		for action in actions.keys().sorted() {
 			JSONValue definition = actions.get(action);
-			string toast = SemuJson.textAt(definition, "toast");
+			string toast = BtrEmuJson.textAt(definition, "toast");
 			if (!toast.isEmpty()) { entries.push(action + "=" + toast); }
 			for key in definition.keys().sorted() {  // loading_toast while a shader chain compiles, confirm_toast, unavailable_toast, done_toast
-				if (!key.endsWith("_toast") || SemuJson.textAt(definition, key).isEmpty()) { continue; }
-				entries.push(action + ":" + key.substring(0, key.length - 6) + "=" + SemuJson.textAt(definition, key));
+				if (!key.endsWith("_toast") || BtrEmuJson.textAt(definition, key).isEmpty()) { continue; }
+				entries.push(action + ":" + key.substring(0, key.length - 6) + "=" + BtrEmuJson.textAt(definition, key));
 			}
 		}
 		return entries.join("|");
@@ -183,24 +183,24 @@ class SemuInput {
 		Vector<string> result = [];
 		Vector<string> labels = self.menuItemsShown("label", shown);
 		if (!labels.isEmpty()) {
-			result.push("SEMU_MENU_ITEMS=" + labels.join("|"));
-			result.push("SEMU_MENU_ACTIONS=" + self.menuItemsShown("action", shown).join("|"));  // a value row draws its current value
+			result.push("BTREMU_MENU_ITEMS=" + labels.join("|"));
+			result.push("BTREMU_MENU_ACTIONS=" + self.menuItemsShown("action", shown).join("|"));  // a value row draws its current value
 		}
 		string toasts = self.toasts();
-		if (!toasts.isEmpty()) { result.push("SEMU_MENU_TOASTS=" + toasts); }
+		if (!toasts.isEmpty()) { result.push("BTREMU_MENU_TOASTS=" + toasts); }
 		return result;
 	}
 }
 
-class SemuModel {
+class BtrEmuModel {
 	public string configRoot;
-	public Map<string, SemuTarget> targets;
-	public Map<string, SemuSystem> systems;
-	public Map<string, SemuEmulator> emulators;
-	public Map<string, SemuInput> inputs;
+	public Map<string, BtrEmuTarget> targets;
+	public Map<string, BtrEmuSystem> systems;
+	public Map<string, BtrEmuEmulator> emulators;
+	public Map<string, BtrEmuInput> inputs;
 	public JSONValue defaults;
 
-	public SemuModel(string configRoot) {
+	public BtrEmuModel(string configRoot) {
 		self.configRoot = configRoot;
 		self.targets = {};
 		self.systems = {};
@@ -217,17 +217,17 @@ class SemuModel {
 		return result;
 	}
 
-	class JSONValue readObject(string path, SemuDiagnostics diagnostics) { return SemuModel.readInherited(path, diagnostics, 0); }
+	class JSONValue readObject(string path, BtrEmuDiagnostics diagnostics) { return BtrEmuModel.readInherited(path, diagnostics, 0); }
 
 	// A definition may name the one it refines ("extends", relative to its own file): its keys are
 	// laid over that base, objects key by key and everything else whole, and a null removes an
 	// inherited key. Targets and input files share their common parts this way.
-	class JSONValue readInherited(string path, SemuDiagnostics diagnostics, int depth) {
+	class JSONValue readInherited(string path, BtrEmuDiagnostics diagnostics, int depth) {
 		if (!FileSystem.isFile(path)) {
 			diagnostics.add(path, "file", "definition is missing");
 			return JSONValue.makeObject();
 		}
-		JSONValue value = SemuJson.readFile(path);
+		JSONValue value = BtrEmuJson.readFile(path);
 		if (value.isError() || !value.isObject()) {
 			diagnostics.add(path, "json", "definition is not a JSON object");
 			return JSONValue.makeObject();
@@ -237,8 +237,8 @@ class SemuModel {
 			diagnostics.add(path, "extends", "definitions extend each other more than four deep");
 			return value;
 		}
-		JSONValue base = SemuModel.readInherited(PathTools.join(PathTools.dirname(path), SemuJson.textAt(value, "extends")), diagnostics, depth + 1);
-		return SemuModel.overlay(base, value);
+		JSONValue base = BtrEmuModel.readInherited(PathTools.join(PathTools.dirname(path), BtrEmuJson.textAt(value, "extends")), diagnostics, depth + 1);
+		return BtrEmuModel.overlay(base, value);
 	}
 
 	class JSONValue overlay(JSONValue base, JSONValue refinement) {
@@ -250,7 +250,7 @@ class SemuModel {
 			}
 			JSONValue replacement = refinement.get(key);
 			if (replacement.isNull()) { continue; }
-			result.set(key, base.get(key).isObject() && replacement.isObject() ? SemuModel.overlay(base.get(key), replacement) : replacement);
+			result.set(key, base.get(key).isObject() && replacement.isObject() ? BtrEmuModel.overlay(base.get(key), replacement) : replacement);
 		}
 		for key in refinement.keys() {
 			if (key == "extends" || base.has(key) || refinement.get(key).isNull()) { continue; }
@@ -259,59 +259,59 @@ class SemuModel {
 		return result;
 	}
 
-	class SemuModel load(string configRoot, SemuDiagnostics diagnostics) { return SemuModel.loadWith(configRoot, "", diagnostics); }
+	class BtrEmuModel load(string configRoot, BtrEmuDiagnostics diagnostics) { return BtrEmuModel.loadWith(configRoot, "", diagnostics); }
 
-	class SemuModel loadWith(string configRoot, string onlyEmulator, SemuDiagnostics diagnostics) {  // ONLY_EMULATOR: a launch's own, the rest unread
-		SemuModel model = SemuModel(configRoot);
+	class BtrEmuModel loadWith(string configRoot, string onlyEmulator, BtrEmuDiagnostics diagnostics) {  // ONLY_EMULATOR: a launch's own, the rest unread
+		BtrEmuModel model = BtrEmuModel(configRoot);
 		if (!FileSystem.isDir(configRoot)) {
 			diagnostics.add(configRoot, "config", "config root is not a directory");
 			return model;
 		}
 		string targetsDir = PathTools.join(configRoot, "targets");
-		for name in SemuModel.sortedEntries(targetsDir) {
+		for name in BtrEmuModel.sortedEntries(targetsDir) {
 			if (!name.endsWith(".json")) { continue; }
 			string identifier = name.substring(0, name.length - 5);
-			model.targets.put(identifier, SemuTarget(identifier, SemuModel.readObject(PathTools.join(targetsDir, name), diagnostics)));
+			model.targets.put(identifier, BtrEmuTarget(identifier, BtrEmuModel.readObject(PathTools.join(targetsDir, name), diagnostics)));
 		}
 		string systemsDir = PathTools.join(configRoot, "systems");
-		for identifier in SemuModel.sortedEntries(systemsDir) {
+		for identifier in BtrEmuModel.sortedEntries(systemsDir) {
 			string directory = PathTools.join(systemsDir, identifier);
 			string file = PathTools.join(directory, "system.json");
 			if (!FileSystem.isFile(file)) { continue; }
-			SemuSystem system = SemuSystem(identifier, file, SemuModel.readObject(file, diagnostics));
+			BtrEmuSystem system = BtrEmuSystem(identifier, file, BtrEmuModel.readObject(file, diagnostics));
 			for name in ["shaders", "bezels"] {  // optional rendering declarations beside system.json
 				string manifest = PathTools.join(directory, name + ".json");
 				if (!FileSystem.isFile(manifest)) { continue; }
-				JSONValue value = SemuModel.readObject(manifest, diagnostics);
+				JSONValue value = BtrEmuModel.readObject(manifest, diagnostics);
 				if (name == "shaders") { system.shaders = value; } else { system.bezels = value; }
 			}
 			model.systems.put(identifier, system);
 		}
 		string emulatorsDir = PathTools.join(configRoot, "emulators");
-		for identifier in SemuModel.sortedEntries(emulatorsDir) {
+		for identifier in BtrEmuModel.sortedEntries(emulatorsDir) {
 			if (!onlyEmulator.isEmpty() && identifier != onlyEmulator) { continue; }
 			string directory = PathTools.join(emulatorsDir, identifier);
 			string file = PathTools.join(directory, "emulator.json");
 			if (!FileSystem.isFile(file)) { continue; }
-			JSONValue profile = SemuModel.readObject(PathTools.join(directory, "profile.json"), diagnostics);
-			model.emulators.put(identifier, SemuEmulator(identifier, directory, SemuModel.readObject(file, diagnostics), profile));
+			JSONValue profile = BtrEmuModel.readObject(PathTools.join(directory, "profile.json"), diagnostics);
+			model.emulators.put(identifier, BtrEmuEmulator(identifier, directory, BtrEmuModel.readObject(file, diagnostics), profile));
 		}
 		string inputsDir = PathTools.join(configRoot, "input");
-		for identifier in SemuModel.sortedEntries(inputsDir) {
+		for identifier in BtrEmuModel.sortedEntries(inputsDir) {
 			string file = PathTools.join(PathTools.join(inputsDir, identifier), "input.json");
-			if (FileSystem.isFile(file)) { model.inputs.put(identifier, SemuInput(identifier, SemuModel.readObject(file, diagnostics))); }
+			if (FileSystem.isFile(file)) { model.inputs.put(identifier, BtrEmuInput(identifier, BtrEmuModel.readObject(file, diagnostics))); }
 		}
-		model.defaults = SemuModel.readObject(PathTools.join(configRoot, "settings/defaults.json"), diagnostics);
+		model.defaults = BtrEmuModel.readObject(PathTools.join(configRoot, "settings/defaults.json"), diagnostics);
 		return model;
 	}
 
-	public SemuTarget? target(string identifier) { return self.targets.has(identifier) ? self.targets.get(identifier) : null; }
+	public BtrEmuTarget? target(string identifier) { return self.targets.has(identifier) ? self.targets.get(identifier) : null; }
 
-	public SemuSystem? system(string identifier) { return self.systems.has(identifier) ? self.systems.get(identifier) : null; }
+	public BtrEmuSystem? system(string identifier) { return self.systems.has(identifier) ? self.systems.get(identifier) : null; }
 
-	public SemuEmulator? emulator(string identifier) { return self.emulators.has(identifier) ? self.emulators.get(identifier) : null; }
+	public BtrEmuEmulator? emulator(string identifier) { return self.emulators.has(identifier) ? self.emulators.get(identifier) : null; }
 
-	public SemuInput? input(string identifier) { return self.inputs.has(identifier) ? self.inputs.get(identifier) : null; }
+	public BtrEmuInput? input(string identifier) { return self.inputs.has(identifier) ? self.inputs.get(identifier) : null; }
 
 	public Vector<string> systemIds() { return self.systems.keys().sorted(); }
 

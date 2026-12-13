@@ -1,7 +1,7 @@
 // The renderer's side of the players page and the layouts: the page's rows are the file the
-// supervisor writes beside the journal (semu-render-players.txt, one row per line) before each
+// supervisor writes beside the journal (btremu-render-players.txt, one row per line) before each
 // record that changes them, so the renderer draws exactly what the supervisor mirrors; a layout
-// record names its player ("P2") and the layout from SEMU_MENU_LAYOUTS.
+// record names its player ("P2") and the layout from BTREMU_MENU_LAYOUTS.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,7 +9,7 @@
 import ./renderer_variants.btrc;
 
 class RendererPlayersPage {
-	class string fileName() { return "semu-render-players.txt"; }
+	class string fileName() { return "btremu-render-players.txt"; }
 
 	class int load(char* labels, int width, int capacity) {  // the rows into WIDTH-byte slots; 0 when the file is missing
 		char path[8192];

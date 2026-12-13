@@ -2,8 +2,8 @@ name: cache
 
 # Keeps a Nix binary cache of the cleared code attributes in .github/ci/targets.nix (`systems`)
 # fresh: one job per system and attribute, so a runner's disk holds one closure. Personal-installation
-# outputs (`bezel-layers`, `visual-assets`, `semu`, `release`, `release-tree`) are never built or
-# published here (see packaging/LICENSES.md and config/assets/NOTICE.md).
+# outputs (`bezel-layers`, `visual-assets`, `btremu`, `release`, `release-tree`) are never built or
+# published here (see resources/LICENSES.md and resources/assets/NOTICE.md).
 on:
   push:
     branches: [ main ]
@@ -28,7 +28,7 @@ jobs:
         run: |
           matrix=$(nix eval --json --file .github/ci/targets.nix --apply 'c:
             let
-              personal = [ "bezel-layers" "visual-assets" "asset-root" "semu" "default" "release" "release-tree" ];
+              personal = [ "bezel-layers" "visual-assets" "asset-root" "btremu" "default" "release" "release-tree" ];
               entries = builtins.concatMap (s: builtins.map (a: { inherit (s) system runner; attr = a; }) s.attrs) c.systems;
               forbidden = builtins.filter (e: builtins.elem e.attr personal) entries;
             in
@@ -52,8 +52,8 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@v16
         with:
           extra-conf: |
-            extra-substituters = ${{ vars.SEMU_CACHE_URL }}
-            extra-trusted-public-keys = ${{ vars.SEMU_CACHE_PUBLIC_KEY }}
+            extra-substituters = ${{ vars.BTREMU_CACHE_URL }}
+            extra-trusted-public-keys = ${{ vars.BTREMU_CACHE_PUBLIC_KEY }}
       - uses: cachix/cachix-action@v15
         if: needs.plan.outputs.cachix != ''
         with:
@@ -70,7 +70,7 @@ jobs:
           fi
           umask 077
           printf '%s' "$NIX_CACHE_SECRET_KEY" > "$RUNNER_TEMP/cache.key"
-          packaging/cache/publish.sh --dir "$PWD/cache" --key "$RUNNER_TEMP/cache.key" "${{ matrix.attr }}"
+          src/tools/publish-cache.sh --dir "$PWD/cache" --key "$RUNNER_TEMP/cache.key" "${{ matrix.attr }}"
           rm -f "$RUNNER_TEMP/cache.key"
       - uses: actions/upload-artifact@v4
         if: hashFiles('cache/nix-cache-info') != ''

@@ -45,7 +45,7 @@ class RendererScaledLane {
 		if (resize) { gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, width, height, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, null); }
 	}
 
-	class bool capture(struct RendererGlApi* gl, struct RendererScaledTextures* scaled, unsigned int drawFramebuffer, struct SemuRenderFrameGl* frame, struct RendererLaneGeometry* lane, int index) {  // the source rectangle at the scaled size, then its mips
+	class bool capture(struct RendererGlApi* gl, struct RendererScaledTextures* scaled, unsigned int drawFramebuffer, struct BtrEmuRenderFrameGl* frame, struct RendererLaneGeometry* lane, int index) {  // the source rectangle at the scaled size, then its mips
 		if (!RendererScaledLane.allocated(gl, scaled)) { return false; }
 		unsigned int texture = scaled->textures[index];
 		bool resize = scaled->width[index] != lane->scaled_width || scaled->height[index] != lane->scaled_height;

@@ -2,36 +2,36 @@
 
 #include <stddef.h>
 
-int SEMU_RENDER_ABI_GL = 3;
-int SEMU_RENDER_MAX_SURFACES = 2;
-int SEMU_RENDER_ORIGIN_BOTTOM_LEFT = 0;
-int SEMU_RENDER_ORIGIN_TOP_LEFT = 1;
-int SEMU_RENDER_LAYOUT_AUTO = 0;
-int SEMU_RENDER_LAYOUT_DEFAULT = 1;
-int SEMU_RENDER_LAYOUT_VARIANT_B = 2;
-int SEMU_RENDER_LAYOUT_VARIANT_C = 3;
-int SEMU_RENDER_LAYOUT_VARIANT_D = 4;
+int BTREMU_RENDER_ABI_GL = 3;
+int BTREMU_RENDER_MAX_SURFACES = 2;
+int BTREMU_RENDER_ORIGIN_BOTTOM_LEFT = 0;
+int BTREMU_RENDER_ORIGIN_TOP_LEFT = 1;
+int BTREMU_RENDER_LAYOUT_AUTO = 0;
+int BTREMU_RENDER_LAYOUT_DEFAULT = 1;
+int BTREMU_RENDER_LAYOUT_VARIANT_B = 2;
+int BTREMU_RENDER_LAYOUT_VARIANT_C = 3;
+int BTREMU_RENDER_LAYOUT_VARIANT_D = 4;
 
-int SEMU_RENDER_PASSTHROUGH = 0;
-int SEMU_RENDER_APPLIED = 1;
-int SEMU_RENDER_INVALID_FRAME = -1;
-int SEMU_RENDER_NO_CONTEXT = -2;
-int SEMU_RENDER_GL_UNAVAILABLE = -3;
-int SEMU_RENDER_PIPELINE_FAILED = -4;
-int SEMU_RENDER_ASSET_MISSING = -5;
+int BTREMU_RENDER_PASSTHROUGH = 0;
+int BTREMU_RENDER_APPLIED = 1;
+int BTREMU_RENDER_INVALID_FRAME = -1;
+int BTREMU_RENDER_NO_CONTEXT = -2;
+int BTREMU_RENDER_GL_UNAVAILABLE = -3;
+int BTREMU_RENDER_PIPELINE_FAILED = -4;
+int BTREMU_RENDER_ASSET_MISSING = -5;
 
-int SEMU_RENDER_POINTER_OUTSIDE = 0;
-int SEMU_RENDER_POINTER_MAPPED = 1;
-int SEMU_RENDER_POINTER_INVALID = -1;
-int SEMU_RENDER_POINTER_UNAVAILABLE = -2;
-int SEMU_RENDER_POINTER_STALE = -3;
+int BTREMU_RENDER_POINTER_OUTSIDE = 0;
+int BTREMU_RENDER_POINTER_MAPPED = 1;
+int BTREMU_RENDER_POINTER_INVALID = -1;
+int BTREMU_RENDER_POINTER_UNAVAILABLE = -2;
+int BTREMU_RENDER_POINTER_STALE = -3;
 
-int SEMU_RENDER_PASS_BACKGROUND = 0;
-int SEMU_RENDER_PASS_GAME = 1;
-int SEMU_RENDER_PASS_CHROME = 2;
-int SEMU_RENDER_PASS_MENU = 3;
-int SEMU_RENDER_PASS_LAYER = 4;
-int SEMU_RENDER_PASS_LENS = 5;  // the mirror screened onto a painted lens
+int BTREMU_RENDER_PASS_BACKGROUND = 0;
+int BTREMU_RENDER_PASS_GAME = 1;
+int BTREMU_RENDER_PASS_CHROME = 2;
+int BTREMU_RENDER_PASS_MENU = 3;
+int BTREMU_RENDER_PASS_LAYER = 4;
+int BTREMU_RENDER_PASS_LENS = 5;  // the mirror screened onto a painted lens
 
 struct RendererCanvasRect {
 	float x;
@@ -47,7 +47,7 @@ struct RendererPixelRect {
 	int height;
 };
 
-struct SemuRenderSurfaceGl {
+struct BtrEmuRenderSurfaceGl {
 	int x;
 	int y;
 	int width;
@@ -58,7 +58,7 @@ struct SemuRenderSurfaceGl {
 	int origin;
 };
 
-struct SemuRenderPointerSurface {
+struct BtrEmuRenderPointerSurface {
 	int x;
 	int y;
 	int width;
@@ -69,17 +69,17 @@ struct SemuRenderPointerSurface {
 	int origin;
 };
 
-struct SemuRenderPointerMap {
+struct BtrEmuRenderPointerMap {
 	unsigned int abi;
 	unsigned int struct_size;
 	unsigned long long frame_id;
 	int framebuffer_width;
 	int framebuffer_height;
 	int surface_count;
-	struct SemuRenderPointerSurface surfaces[2];
+	struct BtrEmuRenderPointerSurface surfaces[2];
 };
 
-struct SemuRenderPointerQuery {
+struct BtrEmuRenderPointerQuery {
 	unsigned int abi;
 	unsigned int struct_size;
 	unsigned long long frame_id;
@@ -92,7 +92,7 @@ struct SemuRenderPointerQuery {
 	int clamp;
 };
 
-struct SemuRenderPointerResult {
+struct BtrEmuRenderPointerResult {
 	unsigned int abi;
 	unsigned int struct_size;
 	unsigned long long frame_id;
@@ -108,14 +108,14 @@ struct SemuRenderPointerResult {
 	float native_y;
 };
 
-struct SemuRenderCursorGl {  // appended to ABI 3, read only when struct_size covers it
+struct BtrEmuRenderCursorGl {  // appended to ABI 3, read only when struct_size covers it
 	int visible;  // 0 none, 1 a polled pointer, 2 a pointer event reported since the last frame
 	int x;  // framebuffer pixels from the top-left
 	int y;
 	int pressed;
 };
 
-struct SemuRenderFrameGl {
+struct BtrEmuRenderFrameGl {
 	unsigned int abi;
 	unsigned int struct_size;
 	unsigned long long frame_id;
@@ -126,12 +126,12 @@ struct SemuRenderFrameGl {
 	float presentation_aspect;
 	unsigned int layout_variant;
 	int surface_count;
-	struct SemuRenderSurfaceGl surfaces[2];
+	struct BtrEmuRenderSurfaceGl surfaces[2];
 	__fn_ptr<void*, const char*> get_proc;
 	unsigned long long context_generation;
-	struct SemuRenderPointerMap pointer_map;
-	__fn_ptr<int, struct SemuRenderPointerMap*, struct SemuRenderPointerQuery*, struct SemuRenderPointerResult*> map_pointer;
-	struct SemuRenderCursorGl cursor;
+	struct BtrEmuRenderPointerMap pointer_map;
+	__fn_ptr<int, struct BtrEmuRenderPointerMap*, struct BtrEmuRenderPointerQuery*, struct BtrEmuRenderPointerResult*> map_pointer;
+	struct BtrEmuRenderCursorGl cursor;
 };
 
 struct RendererLaneGeometry {
@@ -170,7 +170,7 @@ struct RendererCompositionGeometry {
 	int framed;
 };
 
-struct SemuRenderPendingFrame {
+struct BtrEmuRenderPendingFrame {
 	int valid;
 	unsigned long long frame_id;
 	unsigned long long context_generation;
@@ -184,31 +184,31 @@ struct SemuRenderPendingFrame {
 
 class RendererFrameContract {
 	class unsigned int baseSize() {  // ABI 3 before the cursor: emulators built earlier still compose
-		return (unsigned int)(sizeof(struct SemuRenderFrameGl) - sizeof(struct SemuRenderCursorGl));
+		return (unsigned int)(sizeof(struct BtrEmuRenderFrameGl) - sizeof(struct BtrEmuRenderCursorGl));
 	}
 
-	class bool compatible(struct SemuRenderFrameGl* frame) { return frame != null && frame->abi == (unsigned int)SEMU_RENDER_ABI_GL && frame->struct_size >= RendererFrameContract.baseSize(); }
+	class bool compatible(struct BtrEmuRenderFrameGl* frame) { return frame != null && frame->abi == (unsigned int)BTREMU_RENDER_ABI_GL && frame->struct_size >= RendererFrameContract.baseSize(); }
 
-	class struct SemuRenderCursorGl* cursor(struct SemuRenderFrameGl* frame) {  // null unless the emulator's frame carries one
-		if (!RendererFrameContract.compatible(frame) || frame->struct_size < (unsigned int)sizeof(struct SemuRenderFrameGl)) {
+	class struct BtrEmuRenderCursorGl* cursor(struct BtrEmuRenderFrameGl* frame) {  // null unless the emulator's frame carries one
+		if (!RendererFrameContract.compatible(frame) || frame->struct_size < (unsigned int)sizeof(struct BtrEmuRenderFrameGl)) {
 			return null;
 		}
 		return &frame->cursor;
 	}
 
-	class bool validLayout(unsigned int layout) { return layout == (unsigned int)SEMU_RENDER_LAYOUT_AUTO || layout == (unsigned int)SEMU_RENDER_LAYOUT_DEFAULT || layout == (unsigned int)SEMU_RENDER_LAYOUT_VARIANT_B || layout == (unsigned int)SEMU_RENDER_LAYOUT_VARIANT_C || layout == (unsigned int)SEMU_RENDER_LAYOUT_VARIANT_D; }
+	class bool validLayout(unsigned int layout) { return layout == (unsigned int)BTREMU_RENDER_LAYOUT_AUTO || layout == (unsigned int)BTREMU_RENDER_LAYOUT_DEFAULT || layout == (unsigned int)BTREMU_RENDER_LAYOUT_VARIANT_B || layout == (unsigned int)BTREMU_RENDER_LAYOUT_VARIANT_C || layout == (unsigned int)BTREMU_RENDER_LAYOUT_VARIANT_D; }
 
 	class bool validRotation(int rotation) { return rotation == 0 || rotation == 90 || rotation == 180 || rotation == 270; }
 
-	class bool validSurface(struct SemuRenderFrameGl* frame, struct SemuRenderSurfaceGl* surface) {
+	class bool validSurface(struct BtrEmuRenderFrameGl* frame, struct BtrEmuRenderSurfaceGl* surface) {
 		if (frame == null || surface == null || surface->x < 0 || surface->y < 0 || surface->width < 1 || surface->height < 1 || surface->native_width < 1 || surface->native_height < 1 || surface->x + surface->width > frame->framebuffer_width || surface->y + surface->height > frame->framebuffer_height || !RendererFrameContract.validRotation(surface->rotation)) {
 			return false;
 		}
-		return surface->origin == SEMU_RENDER_ORIGIN_BOTTOM_LEFT || surface->origin == SEMU_RENDER_ORIGIN_TOP_LEFT;
+		return surface->origin == BTREMU_RENDER_ORIGIN_BOTTOM_LEFT || surface->origin == BTREMU_RENDER_ORIGIN_TOP_LEFT;
 	}
 
-	class bool valid(struct SemuRenderFrameGl* frame) {
-		if (!RendererFrameContract.compatible(frame) || frame->frame_id == 0 || frame->framebuffer_width < 1 || frame->framebuffer_height < 1 || frame->surface_count < 1 || frame->surface_count > SEMU_RENDER_MAX_SURFACES || frame->presentation_aspect < 0.0f || frame->presentation_aspect > 10.0f || !RendererFrameContract.validLayout(frame->layout_variant) || frame->get_proc == null) {
+	class bool valid(struct BtrEmuRenderFrameGl* frame) {
+		if (!RendererFrameContract.compatible(frame) || frame->frame_id == 0 || frame->framebuffer_width < 1 || frame->framebuffer_height < 1 || frame->surface_count < 1 || frame->surface_count > BTREMU_RENDER_MAX_SURFACES || frame->presentation_aspect < 0.0f || frame->presentation_aspect > 10.0f || !RendererFrameContract.validLayout(frame->layout_variant) || frame->get_proc == null) {
 			return false;
 		}
 		for (int index = 0; index < frame->surface_count; index++) {
@@ -219,9 +219,9 @@ class RendererFrameContract {
 		return true;
 	}
 
-	class int sourceY(struct SemuRenderFrameGl* frame, struct SemuRenderSurfaceGl* surface) {
+	class int sourceY(struct BtrEmuRenderFrameGl* frame, struct BtrEmuRenderSurfaceGl* surface) {
 		if (frame == null || surface == null) { return -1; }
-		return surface->origin == SEMU_RENDER_ORIGIN_TOP_LEFT ? frame->framebuffer_height - surface->y - surface->height : surface->y;
+		return surface->origin == BTREMU_RENDER_ORIGIN_TOP_LEFT ? frame->framebuffer_height - surface->y - surface->height : surface->y;
 	}
 }
 
@@ -386,15 +386,15 @@ class RendererPointerContract {
 		return value > 1.0f ? 1.0f : value;
 	}
 
-	class void clearMap(struct SemuRenderPointerMap* map) {
+	class void clearMap(struct BtrEmuRenderPointerMap* map) {
 		if (map == null) { return; }
-		map->abi = (unsigned int)SEMU_RENDER_ABI_GL;
-		map->struct_size = (unsigned int)sizeof(struct SemuRenderPointerMap);
+		map->abi = (unsigned int)BTREMU_RENDER_ABI_GL;
+		map->struct_size = (unsigned int)sizeof(struct BtrEmuRenderPointerMap);
 		map->frame_id = 0ULL;
 		map->framebuffer_width = 0;
 		map->framebuffer_height = 0;
 		map->surface_count = 0;
-		for (int index = 0; index < SEMU_RENDER_MAX_SURFACES; index++) {
+		for (int index = 0; index < BTREMU_RENDER_MAX_SURFACES; index++) {
 			map->surfaces[index].x = 0;
 			map->surfaces[index].y = 0;
 			map->surfaces[index].width = 0;
@@ -402,20 +402,20 @@ class RendererPointerContract {
 			map->surfaces[index].native_width = 0;
 			map->surfaces[index].native_height = 0;
 			map->surfaces[index].rotation = 0;
-			map->surfaces[index].origin = SEMU_RENDER_ORIGIN_TOP_LEFT;
+			map->surfaces[index].origin = BTREMU_RENDER_ORIGIN_TOP_LEFT;
 		}
 	}
 
-	class void clearResult(struct SemuRenderPointerResult* result) {
+	class void clearResult(struct BtrEmuRenderPointerResult* result) {
 		if (result == null) { return; }
-		result->abi = (unsigned int)SEMU_RENDER_ABI_GL;
-		result->struct_size = (unsigned int)sizeof(struct SemuRenderPointerResult);
+		result->abi = (unsigned int)BTREMU_RENDER_ABI_GL;
+		result->struct_size = (unsigned int)sizeof(struct BtrEmuRenderPointerResult);
 		result->frame_id = 0ULL;
 		result->surface_index = -1;
 		result->native_width = 0;
 		result->native_height = 0;
 		result->rotation = 0;
-		result->origin = SEMU_RENDER_ORIGIN_TOP_LEFT;
+		result->origin = BTREMU_RENDER_ORIGIN_TOP_LEFT;
 		result->clamped = 0;
 		result->normalized_x = 0.0f;
 		result->normalized_y = 0.0f;
@@ -423,16 +423,16 @@ class RendererPointerContract {
 		result->native_y = 0.0f;
 	}
 
-	class void publish(struct SemuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, struct SemuRenderPointerMap* map) {
+	class void publish(struct BtrEmuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, struct BtrEmuRenderPointerMap* map) {
 		RendererPointerContract.clearMap(map);
-		if (frame == null || geometry == null || map == null || geometry->lane_count < 1 || geometry->lane_count > SEMU_RENDER_MAX_SURFACES) { return; }
+		if (frame == null || geometry == null || map == null || geometry->lane_count < 1 || geometry->lane_count > BTREMU_RENDER_MAX_SURFACES) { return; }
 		map->frame_id = frame->frame_id;
 		map->framebuffer_width = frame->framebuffer_width;
 		map->framebuffer_height = frame->framebuffer_height;
 		map->surface_count = geometry->lane_count;
 		for (int index = 0; index < geometry->lane_count; index++) {
 			struct RendererLaneGeometry* lane = &geometry->lanes[index];
-			struct SemuRenderPointerSurface* surface = &map->surfaces[index];
+			struct BtrEmuRenderPointerSurface* surface = &map->surfaces[index];
 			surface->x = lane->output_x;
 			surface->y = lane->output_y;
 			surface->width = lane->output_width;
@@ -444,45 +444,45 @@ class RendererPointerContract {
 		}
 	}
 
-	class bool validMap(struct SemuRenderPointerMap* map) {
-		if (map == null || map->abi != (unsigned int)SEMU_RENDER_ABI_GL || map->struct_size < (unsigned int)sizeof(struct SemuRenderPointerMap) || map->frame_id == 0ULL || map->framebuffer_width < 1 || map->framebuffer_height < 1 || map->surface_count < 1 || map->surface_count > SEMU_RENDER_MAX_SURFACES) {
+	class bool validMap(struct BtrEmuRenderPointerMap* map) {
+		if (map == null || map->abi != (unsigned int)BTREMU_RENDER_ABI_GL || map->struct_size < (unsigned int)sizeof(struct BtrEmuRenderPointerMap) || map->frame_id == 0ULL || map->framebuffer_width < 1 || map->framebuffer_height < 1 || map->surface_count < 1 || map->surface_count > BTREMU_RENDER_MAX_SURFACES) {
 			return false;
 		}
 		for (int index = 0; index < map->surface_count; index++) {
-			struct SemuRenderPointerSurface* surface = &map->surfaces[index];
-			if (surface->x < 0 || surface->y < 0 || surface->width < 1 || surface->height < 1 || surface->native_width < 1 || surface->native_height < 1 || surface->x + surface->width > map->framebuffer_width || surface->y + surface->height > map->framebuffer_height || !RendererFrameContract.validRotation(surface->rotation) || (surface->origin != SEMU_RENDER_ORIGIN_BOTTOM_LEFT && surface->origin != SEMU_RENDER_ORIGIN_TOP_LEFT)) {
+			struct BtrEmuRenderPointerSurface* surface = &map->surfaces[index];
+			if (surface->x < 0 || surface->y < 0 || surface->width < 1 || surface->height < 1 || surface->native_width < 1 || surface->native_height < 1 || surface->x + surface->width > map->framebuffer_width || surface->y + surface->height > map->framebuffer_height || !RendererFrameContract.validRotation(surface->rotation) || (surface->origin != BTREMU_RENDER_ORIGIN_BOTTOM_LEFT && surface->origin != BTREMU_RENDER_ORIGIN_TOP_LEFT)) {
 				return false;
 			}
 		}
 		return true;
 	}
 
-	class bool validQuery(struct SemuRenderPointerQuery* query) { return query != null && query->abi == (unsigned int)SEMU_RENDER_ABI_GL && query->struct_size >= (unsigned int)sizeof(struct SemuRenderPointerQuery) && query->viewport_width > 0 && query->viewport_height > 0 && query->x >= 0.0f && query->y >= 0.0f && query->x <= (float)query->viewport_width && query->y <= (float)query->viewport_height && query->surface_index >= -1 && query->surface_index < SEMU_RENDER_MAX_SURFACES && (query->clamp == 0 || query->clamp == 1) && (query->clamp == 0 || query->surface_index >= 0) && (query->origin == SEMU_RENDER_ORIGIN_BOTTOM_LEFT || query->origin == SEMU_RENDER_ORIGIN_TOP_LEFT); }
+	class bool validQuery(struct BtrEmuRenderPointerQuery* query) { return query != null && query->abi == (unsigned int)BTREMU_RENDER_ABI_GL && query->struct_size >= (unsigned int)sizeof(struct BtrEmuRenderPointerQuery) && query->viewport_width > 0 && query->viewport_height > 0 && query->x >= 0.0f && query->y >= 0.0f && query->x <= (float)query->viewport_width && query->y <= (float)query->viewport_height && query->surface_index >= -1 && query->surface_index < BTREMU_RENDER_MAX_SURFACES && (query->clamp == 0 || query->clamp == 1) && (query->clamp == 0 || query->surface_index >= 0) && (query->origin == BTREMU_RENDER_ORIGIN_BOTTOM_LEFT || query->origin == BTREMU_RENDER_ORIGIN_TOP_LEFT); }
 
-	class bool inside(struct SemuRenderPointerSurface* surface, float x, float y) { return surface != null && x >= (float)surface->x && y >= (float)surface->y && x <= (float)(surface->x + surface->width) && y <= (float)(surface->y + surface->height); }
+	class bool inside(struct BtrEmuRenderPointerSurface* surface, float x, float y) { return surface != null && x >= (float)surface->x && y >= (float)surface->y && x <= (float)(surface->x + surface->width) && y <= (float)(surface->y + surface->height); }
 
-	class int map(struct SemuRenderPointerMap* map, struct SemuRenderPointerQuery* query, struct SemuRenderPointerResult* result) {
+	class int map(struct BtrEmuRenderPointerMap* map, struct BtrEmuRenderPointerQuery* query, struct BtrEmuRenderPointerResult* result) {
 		RendererPointerContract.clearResult(result);
 		if (result == null || !RendererPointerContract.validQuery(query)) {
-			return SEMU_RENDER_POINTER_INVALID;
+			return BTREMU_RENDER_POINTER_INVALID;
 		}
 		if (!RendererPointerContract.validMap(map)) {
-			return SEMU_RENDER_POINTER_UNAVAILABLE;
+			return BTREMU_RENDER_POINTER_UNAVAILABLE;
 		}
 		if (query->frame_id != 0ULL && query->frame_id != map->frame_id) {
-			return SEMU_RENDER_POINTER_STALE;
+			return BTREMU_RENDER_POINTER_STALE;
 		}
 		if (query->surface_index >= map->surface_count) {
-			return SEMU_RENDER_POINTER_INVALID;
+			return BTREMU_RENDER_POINTER_INVALID;
 		}
 
 		float framebufferX = query->x * (float)map->framebuffer_width / (float)query->viewport_width;
 		float vertical = query->y * (float)map->framebuffer_height / (float)query->viewport_height;
-		float framebufferY = query->origin == SEMU_RENDER_ORIGIN_TOP_LEFT ? (float)map->framebuffer_height - vertical : vertical;
+		float framebufferY = query->origin == BTREMU_RENDER_ORIGIN_TOP_LEFT ? (float)map->framebuffer_height - vertical : vertical;
 		int first = query->surface_index >= 0 ? query->surface_index : 0;
 		int last = query->surface_index >= 0 ? query->surface_index + 1 : map->surface_count;
 		for (int index = first; index < last; index++) {
-			struct SemuRenderPointerSurface* surface = &map->surfaces[index];
+			struct BtrEmuRenderPointerSurface* surface = &map->surfaces[index];
 			bool contained = RendererPointerContract.inside(surface, framebufferX, framebufferY);
 			if (!contained && query->clamp == 0) { continue; }
 			float mappedX = framebufferX;
@@ -513,7 +513,7 @@ class RendererPointerContract {
 				semanticX = 1.0f - displayY;
 				semanticY = displayX;
 			}
-			float nativeY = surface->origin == SEMU_RENDER_ORIGIN_TOP_LEFT ? semanticY : 1.0f - semanticY;
+			float nativeY = surface->origin == BTREMU_RENDER_ORIGIN_TOP_LEFT ? semanticY : 1.0f - semanticY;
 			result->frame_id = map->frame_id;
 			result->surface_index = index;
 			result->native_width = surface->native_width;
@@ -525,15 +525,15 @@ class RendererPointerContract {
 			result->normalized_y = RendererPointerContract.unit(nativeY);
 			result->native_x = result->normalized_x * (float)(surface->native_width - 1);
 			result->native_y = result->normalized_y * (float)(surface->native_height - 1);
-			return SEMU_RENDER_POINTER_MAPPED;
+			return BTREMU_RENDER_POINTER_MAPPED;
 		}
 		result->frame_id = map->frame_id;
-		return SEMU_RENDER_POINTER_OUTSIDE;
+		return BTREMU_RENDER_POINTER_OUTSIDE;
 	}
 }
 
 class RendererPhaseOwnership {
-	class void clear(struct SemuRenderPendingFrame* pending) {
+	class void clear(struct BtrEmuRenderPendingFrame* pending) {
 		if (pending == null) { return; }
 		pending->valid = 0;
 		pending->frame_id = 0;
@@ -546,7 +546,7 @@ class RendererPhaseOwnership {
 		pending->layout_variant = 0;
 	}
 
-	class void acceptGame(struct SemuRenderPendingFrame* pending, struct SemuRenderFrameGl* frame, unsigned long long contextGeneration) {
+	class void acceptGame(struct BtrEmuRenderPendingFrame* pending, struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration) {
 		if (pending == null || frame == null || contextGeneration == 0ULL) {
 			RendererPhaseOwnership.clear(pending);
 			return;
@@ -562,5 +562,5 @@ class RendererPhaseOwnership {
 		pending->layout_variant = frame->layout_variant;
 	}
 
-	class bool matchesPost(struct SemuRenderPendingFrame* pending, struct SemuRenderFrameGl* frame, unsigned long long contextGeneration) { return pending != null && frame != null && pending->valid != 0 && contextGeneration != 0ULL && pending->context_generation == contextGeneration && pending->frame_id == frame->frame_id && pending->framebuffer == frame->framebuffer && pending->color_buffer == frame->color_buffer && pending->framebuffer_width == frame->framebuffer_width && pending->framebuffer_height == frame->framebuffer_height && pending->presentation_aspect == frame->presentation_aspect && pending->layout_variant == frame->layout_variant; }
+	class bool matchesPost(struct BtrEmuRenderPendingFrame* pending, struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration) { return pending != null && frame != null && pending->valid != 0 && contextGeneration != 0ULL && pending->context_generation == contextGeneration && pending->frame_id == frame->frame_id && pending->framebuffer == frame->framebuffer && pending->color_buffer == frame->color_buffer && pending->framebuffer_width == frame->framebuffer_width && pending->framebuffer_height == frame->framebuffer_height && pending->presentation_aspect == frame->presentation_aspect && pending->layout_variant == frame->layout_variant; }
 }

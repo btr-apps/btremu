@@ -9,7 +9,7 @@
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include "semu_pine.h"
+#include "btremu_pine.h"
 import ../support.btrc;
 import ../../../src/launch/actions.btrc;
 
@@ -56,7 +56,7 @@ class PineSpecServer {  // a PCSX2 stand-in in a child process: one client, one 
 		if (child > 0) { waitpid(child, &status, 0); }
 	}
 
-	class void disconnect() { semu_pine_close(); }
+	class void disconnect() { btremu_pine_close(); }
 
 	class bool recorded(char* record, int opcode, int slot) {  // the request PCSX2 would have read: length 6, opcode, slot
 		unsigned char request[8];
@@ -72,7 +72,7 @@ class PineSpecServer {  // a PCSX2 stand-in in a child process: one client, one 
 class PineSpecContract {
 	class void run(Contract contract) {
 		char directory[64];
-		snprintf(directory, sizeof(directory), "/tmp/semu-pine-XXXXXX");
+		snprintf(directory, sizeof(directory), "/tmp/btremu-pine-XXXXXX");
 		if (mkdtemp(directory) == null) {
 			contract.expect(false, "pine: a short socket directory under /tmp");
 			return;
@@ -91,18 +91,18 @@ class PineSpecContract {
 		snprintf(record, sizeof(record), "%s/request", directory);
 
 		int child = PineSpecServer.serve(socketPath, record, 0);
-		int saved = SemuPine.state(28099, true, 3);
+		int saved = BtrEmuPine.state(28099, true, 3);
 		PineSpecServer.reap(child);
 		contract.expect(child > 0 && saved == 1 && PineSpecServer.recorded(record, 9, 3), "pine: a save sends MsgSaveState for the slot and counts PCSX2's done");
 
 		child = PineSpecServer.serve(socketPath, record, 255);
-		int loaded = SemuPine.state(28099, false, 4);
+		int loaded = BtrEmuPine.state(28099, false, 4);
 		PineSpecServer.reap(child);
 		contract.expect(child > 0 && loaded == 0 && PineSpecServer.recorded(record, 10, 4), "pine: a refused load is reported as refused, over a fresh connection once PCSX2 dropped the last");
 
 		unlink(socketPath);
 		PineSpecServer.disconnect();
-		contract.expect(SemuPine.state(28099, true, 1) == -1, "pine: with no PCSX2 listening nothing answers, so the typed keys stand in");
+		contract.expect(BtrEmuPine.state(28099, true, 1) == -1, "pine: with no PCSX2 listening nothing answers, so the typed keys stand in");
 
 		unlink(record);
 		rmdir(directory);

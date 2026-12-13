@@ -1,0 +1,27 @@
+{
+  "schema_version": 3,
+  "enabled": true,
+  "doc": {
+    "note": "Standalone PCSX2 reports game-only geometry to the shared BTREmu CRT pipeline; bezels.json resolves 4:3 or 16:9 art independently.",
+    "default": "M16 rule (2026-10-06): a console played on a CRT television defaults to Retro Crisis's GDV-NTSC (crt-guest-advanced-ntsc) with his Steam Deck values for its cleanest stock signal, here PS2 - Clean, for its RGB and component video, scanlines on whole output rows at every size (one scanline per line at integer bezel, 400 of 2 rows in non-integer game on 800 rows). The 480-line consoles moved to it once the Deck measured it (PLAN M16 item 9): the same frame rates as Sharp CRT in the same scenes, at 1280x800 and 90 Hz and docked at 1920x1080 and 60 Hz, with the GPU never at its top clock.",
+    "variants": "Sharp CRT (easymode with halation), the default until M16 item 9, stays one step away as sharp; CRT Royale after it. A saved shader_variant default follows the rule, a saved royale keeps CRT Royale, and a gdv saved while his preset was one step away is stale and falls back to the default, the same preset."
+  },
+  "variants": [
+    {
+      "id": "default",
+      "label": "GDV-NTSC (PS2)",
+      "screen": "assets/shaders/ps2/gdv-ntsc.slangp"
+    },
+    {
+      "id": "sharp",
+      "label": "Sharp CRT (easymode)",
+      "screen": "assets/shaders/ps2/sharp.slangp"
+    },
+    {
+      "id": "royale",
+      "label": "CRT Royale",
+      "screen": "assets/shaders/ps2/screen.slangp"
+    }
+  ],
+  "default_variant": "default"
+}

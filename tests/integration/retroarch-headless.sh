@@ -1,18 +1,18 @@
 #!/bin/sh
 # Runs real RetroArch under Xvfb with the generated linux-desktop profile and a
 # content-free core: it must reach PLAYING, answer network commands, take a
-# non-blank screenshot, and exit on QUIT. Inputs: SEMU_CLI, RETROARCH, CORE.
+# non-blank screenshot, and exit on QUIT. Inputs: BTREMU_CLI, RETROARCH, CORE.
 set -eu
-work="${TMPDIR:-/tmp}/semu-headless"
+work="${TMPDIR:-/tmp}/btremu-headless"
 command_port() {  # send one RetroArch network command and print the reply, if any
   printf '%s' "$1" | socat -t 1 - UDP:127.0.0.1:55355 2>/dev/null | tr -d '\n'
 }
 rm -rf "$work"
 mkdir -p "$work/home" "$work/assets/bin" "$work/roms/gb" "$work/screenshots" "$work/content/saves" "$work/content/states" "$work/content/screenshots"
 export HOME="$work/home"
-printf 'semu synthetic content\n' > "$work/roms/gb/pattern.semu"
+printf 'btremu synthetic content\n' > "$work/roms/gb/pattern.btremu"
 
-"$SEMU_CLI" build configs --target linux-desktop --asset-root "$work/assets" \
+"$BTREMU_CLI" build configs --target linux-desktop --asset-root "$work/assets" \
   --settings-json "{\"paths\":{\"roms\":\"$work/roms\",\"state_root\":\"$work/state\",\"content_root\":\"$work/content\"}}" \
   --output "$work/out" > "$work/configs.log"
 config="$work/out/profiles/retroarch/retroarch.cfg"
@@ -32,7 +32,7 @@ CFG
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 unset WAYLAND_DISPLAY  # the check must run on the Xvfb display, like the sandbox does
-"$RETROARCH" -v --config "$config" --appendconfig "$work/headless.cfg" -L "$CORE" "$work/roms/gb/pattern.semu" > "$work/retroarch.log" 2>&1 &
+"$RETROARCH" -v --config "$config" --appendconfig "$work/headless.cfg" -L "$CORE" "$work/roms/gb/pattern.btremu" > "$work/retroarch.log" 2>&1 &
 pid=$!
 
 # A command that lands during startup segfaults RetroArch 1.22, so wait for its

@@ -1,5 +1,5 @@
 // Reflection audit spec (M15 item 8): every bezel that declares a mirror draws it, on every system, variant,
-// placement and the two screens Semu targets (the Deck's 1280x800 and 1920x1080). The compositor's lane
+// placement and the two screens BTREmu targets (the Deck's 1280x800 and 1920x1080). The compositor's lane
 // strength (RendererMirror, the value reflectAt receives) must be the package's own wherever the package's
 // shell is shown, its ring band (as RendererMirror.ring sends it) must stand round the picture the compositor draws,
 // at least half the package's own lip width on every side whose picture edge is on screen (a two-screen shell's
@@ -45,7 +45,7 @@ class ReflectionAuditChecks {
 	class Vector<string> variantIds(Fixture fixture, string systemId) {
 		Vector<string> ids = [];
 		JSONValue declared = fixture.systemOf(systemId).bezels.get("variants");
-		for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { ids.push(SemuJson.textAt(declared.at(index), "id")); }
+		for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { ids.push(BtrEmuJson.textAt(declared.at(index), "id")); }
 		return ids;
 	}
 
@@ -53,14 +53,14 @@ class ReflectionAuditChecks {
 		Vector<string> environment = PlacementSpecEnvironment.compile(fixture, systemId, variantId);
 		struct RendererVariantConfig variant;
 		PlacementSpecGeometry.load(environment, &variant);
-		JSONValue screens = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens");
+		JSONValue screens = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens");
 		int count = screens != null && screens.isArray() ? screens.length : 1;
-		struct SemuRenderFrameGl frame;
-		memset(&frame, 0, sizeof(struct SemuRenderFrameGl));
+		struct BtrEmuRenderFrameGl frame;
+		memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		frame.surface_count = count;
 		for (int index = 0; index < count && index < 2; index++) {
-			frame.surfaces[index].native_width = SemuJson.intAt(screens.at(index), "native.w", 0);
-			frame.surfaces[index].native_height = SemuJson.intAt(screens.at(index), "native.h", 0);
+			frame.surfaces[index].native_width = BtrEmuJson.intAt(screens.at(index), "native.w", 0);
+			frame.surfaces[index].native_height = BtrEmuJson.intAt(screens.at(index), "native.h", 0);
 			frame.surfaces[index].width = frame.surfaces[index].native_width;
 			frame.surfaces[index].height = frame.surfaces[index].native_height;
 		}
@@ -69,7 +69,7 @@ class ReflectionAuditChecks {
 		PlacementSpecGeometry.crops(environment, crops);
 		frame.presentation_aspect = PlacementSpecGeometry.aspect(environment, frame.surfaces[0].native_width, frame.surfaces[0].native_height);
 		RendererSurfaceCropping.apply(&frame, crops, frame.presentation_aspect);
-		bool fixed = variant.layout == SEMU_LAYOUT_FIXED && variant.canvas_width > 0;
+		bool fixed = variant.layout == BTREMU_LAYOUT_FIXED && variant.canvas_width > 0;
 		bool dressed = fixed;  // no placement drops a shell (dual_fit.btrc)
 		struct RendererCanvasRect canvas;
 		memset(&canvas, 0, sizeof(struct RendererCanvasRect));
@@ -83,7 +83,7 @@ class ReflectionAuditChecks {
 		for (int index = 0; index < count && index < 2; index++) {
 			struct RendererScreenConfig* screen = &variant.screens[index];
 			float declared = screen->look_set != 0 && screen->ring_set != 0 ? screen->ring_reflect : 0.0f;
-			if (declared > 0.0f && (declared - 0.4f > 0.0001f || 0.4f - declared > 0.0001f) && placement == SEMU_PLACEMENT_BEZEL && areaWidth == 1280) { uneven.push(f"{systemId}:{variantId} screen{index} {declared}"); }
+			if (declared > 0.0f && (declared - 0.4f > 0.0001f || 0.4f - declared > 0.0001f) && placement == BTREMU_PLACEMENT_BEZEL && areaWidth == 1280) { uneven.push(f"{systemId}:{variantId} screen{index} {declared}"); }
 			struct RendererPixelRect inner;
 			struct RendererPixelRect outer;
 			struct RendererPixelRect picture;
@@ -124,7 +124,7 @@ class ReflectionAuditChecks {
 		int heights[2] = {800, 1080};
 		for systemId in fixture.model.systemIds() {
 			for variantId in ReflectionAuditChecks.variantIds(fixture, systemId) {
-				for (int placement = SEMU_PLACEMENT_GAME; placement <= SEMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {  // the four Fit states
+				for (int placement = BTREMU_PLACEMENT_GAME; placement <= BTREMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {  // the four Fit states
 					for (int size = 0; size < 2; size++) {
 						string row = ReflectionAuditChecks.cell(fixture, systemId, variantId, placement, widths[size], heights[size], failures, uneven);
 						cells++;

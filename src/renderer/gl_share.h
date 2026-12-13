@@ -3,20 +3,20 @@
  * current (EGL, GLX or CGL, whichever that context is), then bound on the worker with no surface.
  * Every window-system call is looked up at run time, so the renderer links none of them, and the
  * worker makes no window-system protocol request: GLX binds a direct context with no drawable.
- * semu_gl_share_create returns 0 when the current context is none of the three or cannot share; the
+ * btremu_gl_share_create returns 0 when the current context is none of the three or cannot share; the
  * caller then builds on its own thread as before. */
-#ifndef SEMU_GL_SHARE_H
-#define SEMU_GL_SHARE_H
+#ifndef BTREMU_GL_SHARE_H
+#define BTREMU_GL_SHARE_H
 
 #include <dlfcn.h>
 #include <string.h>
 
-#define SEMU_GL_SHARE_NONE 0
-#define SEMU_GL_SHARE_EGL 1
-#define SEMU_GL_SHARE_GLX 2
-#define SEMU_GL_SHARE_CGL 3
+#define BTREMU_GL_SHARE_NONE 0
+#define BTREMU_GL_SHARE_EGL 1
+#define BTREMU_GL_SHARE_GLX 2
+#define BTREMU_GL_SHARE_CGL 3
 
-struct SemuGlShare {
+struct BtrEmuGlShare {
     int kind;
     void *display;
     void *context;
@@ -25,9 +25,9 @@ struct SemuGlShare {
     void *bindApi; /* eglBindAPI: the worker's thread binds desktop GL before it binds the context */
 };
 
-static inline void *semu_gl_share_symbol(const char *name) { return dlsym(RTLD_DEFAULT, name); }
+static inline void *btremu_gl_share_symbol(const char *name) { return dlsym(RTLD_DEFAULT, name); }
 
-static inline int semu_gl_share_egl(struct SemuGlShare *share) {
+static inline int btremu_gl_share_egl(struct BtrEmuGlShare *share) {
     typedef void *(*Current)(void);
     typedef void *(*CurrentDisplay)(void);
     typedef unsigned int (*QueryContext)(void *, void *, int, int *);
@@ -36,16 +36,16 @@ static inline int semu_gl_share_egl(struct SemuGlShare *share) {
     typedef unsigned int (*BindApi)(unsigned int);
     typedef unsigned int (*QueryApi)(void);
     typedef const char *(*QueryString)(void *, int);
-    Current current = (Current)semu_gl_share_symbol("eglGetCurrentContext");
-    CurrentDisplay currentDisplay = (CurrentDisplay)semu_gl_share_symbol("eglGetCurrentDisplay");
-    QueryContext queryContext = (QueryContext)semu_gl_share_symbol("eglQueryContext");
-    ChooseConfig chooseConfig = (ChooseConfig)semu_gl_share_symbol("eglChooseConfig");
-    CreateContext createContext = (CreateContext)semu_gl_share_symbol("eglCreateContext");
-    BindApi bindApi = (BindApi)semu_gl_share_symbol("eglBindAPI");
-    QueryApi queryApi = (QueryApi)semu_gl_share_symbol("eglQueryAPI");
-    QueryString queryString = (QueryString)semu_gl_share_symbol("eglQueryString");
-    void *makeCurrent = semu_gl_share_symbol("eglMakeCurrent");
-    void *destroy = semu_gl_share_symbol("eglDestroyContext");
+    Current current = (Current)btremu_gl_share_symbol("eglGetCurrentContext");
+    CurrentDisplay currentDisplay = (CurrentDisplay)btremu_gl_share_symbol("eglGetCurrentDisplay");
+    QueryContext queryContext = (QueryContext)btremu_gl_share_symbol("eglQueryContext");
+    ChooseConfig chooseConfig = (ChooseConfig)btremu_gl_share_symbol("eglChooseConfig");
+    CreateContext createContext = (CreateContext)btremu_gl_share_symbol("eglCreateContext");
+    BindApi bindApi = (BindApi)btremu_gl_share_symbol("eglBindAPI");
+    QueryApi queryApi = (QueryApi)btremu_gl_share_symbol("eglQueryAPI");
+    QueryString queryString = (QueryString)btremu_gl_share_symbol("eglQueryString");
+    void *makeCurrent = btremu_gl_share_symbol("eglMakeCurrent");
+    void *destroy = btremu_gl_share_symbol("eglDestroyContext");
     if (!current || !currentDisplay || !queryContext || !chooseConfig || !createContext || !bindApi || !queryApi || !queryString || !makeCurrent || !destroy) return 0;
     void *context = current();
     void *display = currentDisplay();
@@ -67,7 +67,7 @@ static inline int semu_gl_share_egl(struct SemuGlShare *share) {
     void *made = createContext(display, config, context, core);
     if (!made) made = createContext(display, config, context, (const int *)0);
     if (!made) return 0;
-    share->kind = SEMU_GL_SHARE_EGL;
+    share->kind = BTREMU_GL_SHARE_EGL;
     share->display = display;
     share->context = made;
     share->bind = makeCurrent;
@@ -76,7 +76,7 @@ static inline int semu_gl_share_egl(struct SemuGlShare *share) {
     return 1;
 }
 
-static inline int semu_gl_share_glx(struct SemuGlShare *share) {
+static inline int btremu_gl_share_glx(struct BtrEmuGlShare *share) {
     typedef void *(*Current)(void);
     typedef void *(*CurrentDisplay)(void);
     typedef int (*QueryContext)(void *, void *, int, int *);
@@ -85,15 +85,15 @@ static inline int semu_gl_share_glx(struct SemuGlShare *share) {
     typedef void *(*ProcAddress)(const unsigned char *);
     typedef void *(*CreateAttribs)(void *, void *, void *, int, const int *);
     typedef int (*Free)(void *);
-    Current current = (Current)semu_gl_share_symbol("glXGetCurrentContext");
-    CurrentDisplay currentDisplay = (CurrentDisplay)semu_gl_share_symbol("glXGetCurrentDisplay");
-    QueryContext queryContext = (QueryContext)semu_gl_share_symbol("glXQueryContext");
-    ChooseConfig chooseConfig = (ChooseConfig)semu_gl_share_symbol("glXChooseFBConfig");
-    IsDirect isDirect = (IsDirect)semu_gl_share_symbol("glXIsDirect");
-    ProcAddress procAddress = (ProcAddress)semu_gl_share_symbol("glXGetProcAddressARB");
-    Free xFree = (Free)semu_gl_share_symbol("XFree");
-    void *makeCurrent = semu_gl_share_symbol("glXMakeContextCurrent");
-    void *destroy = semu_gl_share_symbol("glXDestroyContext");
+    Current current = (Current)btremu_gl_share_symbol("glXGetCurrentContext");
+    CurrentDisplay currentDisplay = (CurrentDisplay)btremu_gl_share_symbol("glXGetCurrentDisplay");
+    QueryContext queryContext = (QueryContext)btremu_gl_share_symbol("glXQueryContext");
+    ChooseConfig chooseConfig = (ChooseConfig)btremu_gl_share_symbol("glXChooseFBConfig");
+    IsDirect isDirect = (IsDirect)btremu_gl_share_symbol("glXIsDirect");
+    ProcAddress procAddress = (ProcAddress)btremu_gl_share_symbol("glXGetProcAddressARB");
+    Free xFree = (Free)btremu_gl_share_symbol("XFree");
+    void *makeCurrent = btremu_gl_share_symbol("glXMakeContextCurrent");
+    void *destroy = btremu_gl_share_symbol("glXDestroyContext");
     if (!current || !currentDisplay || !queryContext || !chooseConfig || !isDirect || !procAddress || !xFree || !makeCurrent || !destroy) return 0;
     void *context = current();
     void *display = currentDisplay();
@@ -111,7 +111,7 @@ static inline int semu_gl_share_glx(struct SemuGlShare *share) {
     void *made = createAttribs(display, configs[0], context, 1, core);
     xFree(configs);
     if (!made) return 0;
-    share->kind = SEMU_GL_SHARE_GLX;
+    share->kind = BTREMU_GL_SHARE_GLX;
     share->display = display;
     share->context = made;
     share->bind = makeCurrent;
@@ -119,22 +119,22 @@ static inline int semu_gl_share_glx(struct SemuGlShare *share) {
     return 1;
 }
 
-static inline int semu_gl_share_cgl(struct SemuGlShare *share) {
+static inline int btremu_gl_share_cgl(struct BtrEmuGlShare *share) {
     typedef void *(*Current)(void);
     typedef void *(*PixelFormat)(void *);
     typedef int (*Create)(void *, void *, void **);
-    Current current = (Current)semu_gl_share_symbol("CGLGetCurrentContext");
-    PixelFormat pixelFormat = (PixelFormat)semu_gl_share_symbol("CGLGetPixelFormat");
-    Create create = (Create)semu_gl_share_symbol("CGLCreateContext");
-    void *setCurrent = semu_gl_share_symbol("CGLSetCurrentContext");
-    void *destroy = semu_gl_share_symbol("CGLDestroyContext");
+    Current current = (Current)btremu_gl_share_symbol("CGLGetCurrentContext");
+    PixelFormat pixelFormat = (PixelFormat)btremu_gl_share_symbol("CGLGetPixelFormat");
+    Create create = (Create)btremu_gl_share_symbol("CGLCreateContext");
+    void *setCurrent = btremu_gl_share_symbol("CGLSetCurrentContext");
+    void *destroy = btremu_gl_share_symbol("CGLDestroyContext");
     if (!current || !pixelFormat || !create || !setCurrent || !destroy) return 0;
     void *context = current();
     if (!context) return 0;
     void *format = pixelFormat(context);
     void *made = 0;
     if (!format || create(format, context, &made) != 0 || !made) return 0;
-    share->kind = SEMU_GL_SHARE_CGL;
+    share->kind = BTREMU_GL_SHARE_CGL;
     share->context = made;
     share->bind = setCurrent;
     share->destroy = destroy;
@@ -142,38 +142,38 @@ static inline int semu_gl_share_cgl(struct SemuGlShare *share) {
 }
 
 /* On the render thread, with the emulator's context current. */
-static inline int semu_gl_share_create(struct SemuGlShare *share) {
+static inline int btremu_gl_share_create(struct BtrEmuGlShare *share) {
     memset(share, 0, sizeof(*share));
 #if defined(__APPLE__)
-    return semu_gl_share_cgl(share);
+    return btremu_gl_share_cgl(share);
 #else
-    return semu_gl_share_egl(share) || semu_gl_share_glx(share);
+    return btremu_gl_share_egl(share) || btremu_gl_share_glx(share);
 #endif
 }
 
 /* On the worker: 1 when the shared context is current there. */
-static inline int semu_gl_share_bind(struct SemuGlShare *share) {
-    if (share->kind == SEMU_GL_SHARE_EGL) {
+static inline int btremu_gl_share_bind(struct BtrEmuGlShare *share) {
+    if (share->kind == BTREMU_GL_SHARE_EGL) {
         ((unsigned int (*)(unsigned int))share->bindApi)(0x30A2 /* EGL_OPENGL_API */);
         return ((unsigned int (*)(void *, void *, void *, void *))share->bind)(share->display, (void *)0, (void *)0, share->context) != 0;
     }
-    if (share->kind == SEMU_GL_SHARE_GLX) return ((int (*)(void *, unsigned long, unsigned long, void *))share->bind)(share->display, 0ul, 0ul, share->context) != 0;
-    if (share->kind == SEMU_GL_SHARE_CGL) return ((int (*)(void *))share->bind)(share->context) == 0;
+    if (share->kind == BTREMU_GL_SHARE_GLX) return ((int (*)(void *, unsigned long, unsigned long, void *))share->bind)(share->display, 0ul, 0ul, share->context) != 0;
+    if (share->kind == BTREMU_GL_SHARE_CGL) return ((int (*)(void *))share->bind)(share->context) == 0;
     return 0;
 }
 
 /* On the worker, after its work: nothing current there. */
-static inline void semu_gl_share_unbind(struct SemuGlShare *share) {
-    if (share->kind == SEMU_GL_SHARE_EGL) ((unsigned int (*)(void *, void *, void *, void *))share->bind)(share->display, (void *)0, (void *)0, (void *)0);
-    else if (share->kind == SEMU_GL_SHARE_GLX) ((int (*)(void *, unsigned long, unsigned long, void *))share->bind)(share->display, 0ul, 0ul, (void *)0);
-    else if (share->kind == SEMU_GL_SHARE_CGL) ((int (*)(void *))share->bind)((void *)0);
+static inline void btremu_gl_share_unbind(struct BtrEmuGlShare *share) {
+    if (share->kind == BTREMU_GL_SHARE_EGL) ((unsigned int (*)(void *, void *, void *, void *))share->bind)(share->display, (void *)0, (void *)0, (void *)0);
+    else if (share->kind == BTREMU_GL_SHARE_GLX) ((int (*)(void *, unsigned long, unsigned long, void *))share->bind)(share->display, 0ul, 0ul, (void *)0);
+    else if (share->kind == BTREMU_GL_SHARE_CGL) ((int (*)(void *))share->bind)((void *)0);
 }
 
 /* On the render thread, once the worker holds it no longer. */
-static inline void semu_gl_share_destroy(struct SemuGlShare *share) {
-    if (share->kind == SEMU_GL_SHARE_EGL) ((unsigned int (*)(void *, void *))share->destroy)(share->display, share->context);
-    else if (share->kind == SEMU_GL_SHARE_GLX) ((void (*)(void *, void *))share->destroy)(share->display, share->context);
-    else if (share->kind == SEMU_GL_SHARE_CGL) ((int (*)(void *))share->destroy)(share->context);
+static inline void btremu_gl_share_destroy(struct BtrEmuGlShare *share) {
+    if (share->kind == BTREMU_GL_SHARE_EGL) ((unsigned int (*)(void *, void *))share->destroy)(share->display, share->context);
+    else if (share->kind == BTREMU_GL_SHARE_GLX) ((void (*)(void *, void *))share->destroy)(share->display, share->context);
+    else if (share->kind == BTREMU_GL_SHARE_CGL) ((int (*)(void *))share->destroy)(share->context);
     memset(share, 0, sizeof(*share));
 }
 

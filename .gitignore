@@ -58,7 +58,7 @@ build/
 *.flac
 *.ttf
 *.otf
-!config/input/steam/icons/*.png
+!resources/input/steam/icons/*.png
 /deck-shots/
 /zoom/
 /garbage/

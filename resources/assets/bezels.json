@@ -1,0 +1,449 @@
+{
+  "schema_version": 1,
+  "doc": {
+    "purpose": "Global bezel manifest: upstream pins and deterministic bezel-art recipes.",
+    "provenance": "BTREmu-owned originals carry exact output metadata. Everything else comes from the pinned upstreams: verbatim copies carry their file hash, rendered plates their output size and PNG type.",
+    "shared_pins": "Upstreams named in both this file and shaders.json must carry identical rev/nar_hash pins; NixPackageContract enforces agreement.",
+    "scenes": "scene recipes flatten pinned upstream layers, multiply an ambient lighting plate over them (the late-night room), and downscale; bezel packages under resources/bezels measure their screens on the upstream canvas."
+  },
+  "upstreams": {
+    "duimon_mega_bezel": {
+      "kind": "github",
+      "owner": "Duimon",
+      "repo": "Duimon-Mega-Bezel",
+      "rev": "d03dabf6e6b190dbf9b692efd492d8edd21abbb9",
+      "nar_hash": "sha256-EvWkMiw5ne0Im43404NVTJiQO5mWhMVNEk7fdpgb5rY=",
+      "pack": "Duimon-Mega-Bezel"
+    },
+    "soqueroeu_tv": {
+      "kind": "github",
+      "owner": "soqueroeu",
+      "repo": "Soqueroeu-TV-Backgrounds_V2.0",
+      "rev": "52bc4588d88c7bd319f922659d3ba74ed81ce959",
+      "nar_hash": "sha256-8IoaMLw7i4TttFR08Ycji6COuaxaeNeBwPCLyfyTD90=",
+      "pack": "Soqueroeu-TV-Backgrounds_V2.0"
+    }
+  },
+  "assets": {
+    "assets/bezels/psp/classic.png": {
+      "type": "copy",
+      "from": "duimon_mega_bezel",
+      "path": "Graphics/SONY_PSP/PSP_Wide.png",
+      "file_sha256": "f9aabf8bf6a8eb9032a85da4e7fe25cc1087de108913e9afbc9818a61c57cbdf",
+      "output": {
+        "width": 5335,
+        "height": 2160,
+        "bit_depth": 8,
+        "color_type": 6,
+        "sha256": "f9aabf8bf6a8eb9032a85da4e7fe25cc1087de108913e9afbc9818a61c57cbdf"
+      },
+      "doc": {
+        "provenance": "Duimon PSP_Wide.png is the full-device PSP-E1000 render with both shoulder buttons, the full directional pad, and the complete face-button diamond inside the frame. PSP.png is the clipped 16:9 variant that cuts off the controls."
+      }
+    },
+    "assets/bezels/nds/vertical.png": {
+      "type": "flatten",
+      "from": "duimon_mega_bezel",
+      "layers": [
+        "Graphics/Nintendo_NDS/NDS_Vertical.png",
+        "Graphics/Nintendo_NDS/NDS_Vertical_Decal.png"
+      ],
+      "doc": {
+        "why": "Duimon vertical DS clamshell: device and decal plates flattened"
+      }
+    },
+    "assets/bezels/n3ds/vertical.png": {
+      "type": "flatten",
+      "from": "duimon_mega_bezel",
+      "layers": [
+        "Graphics/Nintendo_3DS/3DS_Vertical.png",
+        "Graphics/Nintendo_3DS/3DS_Vertical_Decal.png"
+      ],
+      "doc": {
+        "why": "Duimon vertical 3DS clamshell: device and decal plates flattened"
+      }
+    },
+    "assets/bezels/gbc/berry.png": {
+      "type": "recolor",
+      "base": "assets/bezels/gbc/shell.png",
+      "color": "#e0457b",
+      "brightness": 125,
+      "overlay_asset": "assets/bezels/gbc/glass.png",
+      "output": {
+        "width": 1152,
+        "height": 2048,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/gba/arctic.png": {
+      "type": "recolor",
+      "base": "assets/bezels/gba/shell.png",
+      "color": "#eef1f4",
+      "brightness": 190,
+      "output": {
+        "width": 2048,
+        "height": 1182,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/psp/red.png": {
+      "type": "recolor",
+      "base": "assets/bezels/psp/classic.png",
+      "color": "#a3161c",
+      "brightness": 210,
+      "output": {
+        "width": 5335,
+        "height": 2160,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/n64.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Nintendo_N64/N64.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/nes.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Nintendo_NES/NES.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/snes.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Nintendo_SuperNintendo/SuperNES_V2_Solid_A.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/genesis.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Sega_Genesis/Sega_Genesis_Solid_A.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/psx.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Sony_Playstation/PSX.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/ps2.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Sony_Playstation2/PS2_Solid.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/gc.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Nintendo_GameCube/GameCube_Solid.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/wii.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Nintendo_Wii/Wii_4x3.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/wii-16x9.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Nintendo_Wii/Wii_16x9.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/tv/soqueroeu/dreamcast.png": {
+      "type": "scene",
+      "from": "soqueroeu_tv",
+      "layers": [
+        "img/Sega_Dreamcast/Dreamcast.png"
+      ],
+      "resize": "2560x1440",
+      "ambient": {
+        "from": "duimon_mega_bezel",
+        "path": "Graphics/_Night/NightLighting_1920x1080.png",
+        "opacity": 0.8
+      },
+      "doc": {
+        "why": "Soqueroeu living-room CRT scene with the manufacturer's badge, lit for late night"
+      },
+      "output": {
+        "width": 2560,
+        "height": 1440,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/gb/dmg-shell.png": {
+      "type": "flatten",
+      "from": "duimon_mega_bezel",
+      "layers": [
+        "Graphics/Nintendo_Game_Boy/Gameboy_DMG01_Device.png",
+        "Graphics/Nintendo_Game_Boy/Gameboy_DMG01_Decal.png",
+        "Graphics/Nintendo_Game_Boy/Gameboy_DMG01_Top.png"
+      ],
+      "doc": {
+        "why": "Duimon DMG-01 device, decal and top plates flattened; the lens is left to the glass layer"
+      },
+      "output": {
+        "width": 1152,
+        "height": 2048,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/gb/dmg-glass.png": {
+      "type": "glass",
+      "from": "duimon_mega_bezel",
+      "path": "Graphics/Nintendo_Game_Boy/Gameboy_DMG01_Glass.png",
+      "output": {
+        "width": 1152,
+        "height": 2048,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/gbc/shell.png": {
+      "type": "flatten",
+      "from": "duimon_mega_bezel",
+      "layers": [
+        "Graphics/Nintendo_Game_Boy_Color/GBC_Device.png",
+        "Graphics/Nintendo_Game_Boy_Color/GBC_Device_LED.png",
+        "Graphics/Nintendo_Game_Boy_Color/GBC_Decal.png",
+        "Graphics/Nintendo_Game_Boy_Color/GBC_Top.png"
+      ],
+      "doc": {
+        "why": "Duimon Game Boy Color device, button plate, decal and top plates flattened"
+      },
+      "output": {
+        "width": 1152,
+        "height": 2048,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/gbc/glass.png": {
+      "type": "glass",
+      "from": "duimon_mega_bezel",
+      "path": "Graphics/Nintendo_Game_Boy_Color/GBC_Glass.png",
+      "output": {
+        "width": 1152,
+        "height": 2048,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/gba/shell.png": {
+      "type": "flatten",
+      "from": "duimon_mega_bezel",
+      "layers": [
+        "Graphics/Nintendo_GBA/GBA_Device.png",
+        "Graphics/Nintendo_GBA/GBA_Decal.png",
+        "Graphics/Nintendo_GBA/GBA_Top.png"
+      ],
+      "doc": {
+        "why": "Duimon AGB-001 device, decal and top plates flattened"
+      },
+      "output": {
+        "width": 2048,
+        "height": 1182,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/gba/glass.png": {
+      "type": "glass",
+      "from": "duimon_mega_bezel",
+      "path": "Graphics/Nintendo_GBA/GBA_Glass.png",
+      "output": {
+        "width": 2048,
+        "height": 1182,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    },
+    "assets/bezels/n3ds/shell.png": {
+      "type": "flatten",
+      "from": "duimon_mega_bezel",
+      "layers": [
+        "Graphics/Nintendo_3DS/3DS.png",
+        "Graphics/Nintendo_3DS/3DS_Decal.png"
+      ],
+      "doc": {
+        "why": "Duimon 3DS face: device and decal plates flattened"
+      }
+    },
+    "assets/bezels/nds/shell.png": {
+      "type": "flatten",
+      "from": "duimon_mega_bezel",
+      "layers": [
+        "Graphics/Nintendo_NDS/NDS.png",
+        "Graphics/Nintendo_NDS/NDS_Decal.png",
+        "Graphics/Nintendo_NDS/NDS_Top.png"
+      ],
+      "doc": {
+        "why": "Duimon DS face: device, decal and top plates flattened; the two screen windows live on the decal"
+      }
+    },
+    "assets/bezels/tv/tube-reflection.png": {
+      "type": "glass",
+      "from": "duimon_mega_bezel",
+      "path": "Graphics/_Common/Tube_Reflection_01.png",
+      "doc": {
+        "why": "Duimon's static tube reflection plate, blended over every CRT tube and the PSP panel"
+      },
+      "output": {
+        "width": 1440,
+        "height": 1080,
+        "bit_depth": 8,
+        "color_type": 6
+      }
+    }
+  }
+}

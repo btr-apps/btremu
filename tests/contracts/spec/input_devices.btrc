@@ -1,6 +1,6 @@
 // Input devices spec: what a device is to the supervisor is decided from classify()'s answers, a
 // physical pad and Steam's copy of it fire one action, the X key adapter is really wired, and
-// Semu's typing is swallowed only when it comes back through X.
+// BTREmu's typing is swallowed only when it comes back through X.
 
 import Library.System.FileSystem;
 
@@ -9,7 +9,7 @@ import Library.System.FileSystem;
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#include "semu_evdev.h"
+#include "btremu_evdev.h"
 import ../support.btrc;
 import ../../../src/lib/json.btrc;
 import ../../../src/lib/paths.btrc;
@@ -39,51 +39,51 @@ class InputDevicesTools {
 
 class InputDevicesAdopt {  // the face layout, routing source and dedupe identity come from classify()'s answers
 	class void run(Contract contract, Fixture fixture) {
-		Vector<string> layouts = SemuJson.strings(SemuJson.get(fixture.input().definition, "gamepad_chords.xpad_layout_ids"));
+		Vector<string> layouts = BtrEmuJson.strings(BtrEmuJson.get(fixture.input().definition, "gamepad_chords.xpad_layout_ids"));
 		InputDeliveryTools.fresh();
-		SemuInputDevices.adopt(0, -1, 1, 0, 0x28de, 0x11ff, "/dev/input/event90", layouts);
-		SemuInputDevices.adopt(1, -1, 1, 0, 0x28de, 0x1205, "/dev/input/event91", layouts);
-		SemuInputDevices.adopt(2, -1, 0, 1, 0x28de, 0x11ff, "/dev/input/event99", layouts);
-		struct SemuInputDevice* steam = &SemuSupervisorRuntime.devices[0];
-		struct SemuInputDevice* deck = &SemuSupervisorRuntime.devices[1];
-		struct SemuInputDevice* keyboard = &SemuSupervisorRuntime.devices[2];
-		contract.expect(steam->face_swapped == 1 && steam->source == SEMU_SOURCE_GAMEPAD && steam->identity == SEMU_IDENTITY_PAD_BASE, "adopting Steam's virtual pad 28de:11ff swaps its face buttons; it routes as a pad and deduplicates as pad slot 0");
-		contract.expect(deck->face_swapped == 0 && deck->identity == SEMU_IDENTITY_PAD_BASE + 1, "the Deck's own controller 28de:1205 stays positional, with its own identity");
-		contract.expect(keyboard->face_swapped == 0 && keyboard->source == SEMU_SOURCE_KEYBOARD && keyboard->identity == SEMU_SOURCE_KEYBOARD && keyboard->keyboard == 1 && SemuSupervisorRuntime.device_count == 3, "a keyboard routes as a keyboard, whatever ids it reports, and never swaps");
+		BtrEmuInputDevices.adopt(0, -1, 1, 0, 0x28de, 0x11ff, "/dev/input/event90", layouts);
+		BtrEmuInputDevices.adopt(1, -1, 1, 0, 0x28de, 0x1205, "/dev/input/event91", layouts);
+		BtrEmuInputDevices.adopt(2, -1, 0, 1, 0x28de, 0x11ff, "/dev/input/event99", layouts);
+		struct BtrEmuInputDevice* steam = &BtrEmuSupervisorRuntime.devices[0];
+		struct BtrEmuInputDevice* deck = &BtrEmuSupervisorRuntime.devices[1];
+		struct BtrEmuInputDevice* keyboard = &BtrEmuSupervisorRuntime.devices[2];
+		contract.expect(steam->face_swapped == 1 && steam->source == BTREMU_SOURCE_GAMEPAD && steam->identity == BTREMU_IDENTITY_PAD_BASE, "adopting Steam's virtual pad 28de:11ff swaps its face buttons; it routes as a pad and deduplicates as pad slot 0");
+		contract.expect(deck->face_swapped == 0 && deck->identity == BTREMU_IDENTITY_PAD_BASE + 1, "the Deck's own controller 28de:1205 stays positional, with its own identity");
+		contract.expect(keyboard->face_swapped == 0 && keyboard->source == BTREMU_SOURCE_KEYBOARD && keyboard->identity == BTREMU_SOURCE_KEYBOARD && keyboard->keyboard == 1 && BtrEmuSupervisorRuntime.device_count == 3, "a keyboard routes as a keyboard, whatever ids it reports, and never swaps");
 		string devices = InputDevicesTools.source(fixture, "src/launch/input_devices.btrc");
 		string classify = RightTrackpadSpecText.between(devices, "class bool classify(", "class int freeSlot(");
 		contract.expect(RightTrackpadSpecText.before(classify, "ioctl(handle, identityRequest, &identity);", "*vendor = (int)identity.vendor;") && classify.contains("*product = (int)identity.product;") && classify.contains("(unsigned long)EVIOCGID"), "classify copies the vendor and product EVIOCGID reports");
 		string scan = RightTrackpadSpecText.between(devices, "class void scan(", "class void remember(");
-		contract.expect(RightTrackpadSpecText.before(scan, "SemuInputDevices.classify(handle, &gamepad, &keyboard, &vendor, &product)", "SemuInputDevices.admit(handle, gamepad, keyboard, vendor, product, path, launch)"), "scan hands classify's answers to admit");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		contract.expect(RightTrackpadSpecText.before(scan, "BtrEmuInputDevices.classify(handle, &gamepad, &keyboard, &vendor, &product)", "BtrEmuInputDevices.admit(handle, gamepad, keyboard, vendor, product, path, launch)"), "scan hands classify's answers to admit");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
-class InputDevicesIgnore {  // the pads Steam virtualises reach the game only as Steam's copy, and Semu reads them the same way
+class InputDevicesIgnore {  // the pads Steam virtualises reach the game only as Steam's copy, and BTREmu reads them the same way
 	class void run(Contract contract, Fixture fixture) {
 		string steamList = "0x28DE/0x1205,0x054C/0x0CE6,0x057e/0x2009";
-		Vector<int> parsed = SemuSdlIgnore.identities(steamList);
+		Vector<int> parsed = BtrEmuSdlIgnore.identities(steamList);
 		contract.expect(parsed.length == 3 && parsed.get(0) == 0x28de1205 && parsed.get(1) == 0x054c0ce6 && parsed.get(2) == 0x057e2009, "Steam's SDL_GAMECONTROLLER_IGNORE_DEVICES list reads as vendor/product pairs, either case");
-		contract.expect(SemuSdlIgnore.identities("0x28DE").isEmpty() && SemuSdlIgnore.identities("").isEmpty(), "a vendor without its product names nothing");
-		contract.expect(SemuSdlIgnore.ignored(0x054c, 0x0ce6, steamList, "") && !SemuSdlIgnore.ignored(0x28de, 0x11ff, steamList, ""), "the DualSense Steam virtualises is ignored; Steam's virtual pad is not");
-		contract.expect(SemuSdlIgnore.ignored(0x054c, 0x0ce6, "", "0x28DE/0x11FF") && !SemuSdlIgnore.ignored(0x28de, 0x11ff, steamList, "0x28DE/0x11FF"), "an _EXCEPT list ignores every pad it does not name, as SDL does");
-		Vector<string> layouts = SemuJson.strings(SemuJson.get(fixture.input().definition, "gamepad_chords.xpad_layout_ids"));
-		SemuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, "devices/ignore"), InputDeliveryTools.none(), InputDeliveryTools.none());
+		contract.expect(BtrEmuSdlIgnore.identities("0x28DE").isEmpty() && BtrEmuSdlIgnore.identities("").isEmpty(), "a vendor without its product names nothing");
+		contract.expect(BtrEmuSdlIgnore.ignored(0x054c, 0x0ce6, steamList, "") && !BtrEmuSdlIgnore.ignored(0x28de, 0x11ff, steamList, ""), "the DualSense Steam virtualises is ignored; Steam's virtual pad is not");
+		contract.expect(BtrEmuSdlIgnore.ignored(0x054c, 0x0ce6, "", "0x28DE/0x11FF") && !BtrEmuSdlIgnore.ignored(0x28de, 0x11ff, steamList, "0x28DE/0x11FF"), "an _EXCEPT list ignores every pad it does not name, as SDL does");
+		Vector<string> layouts = BtrEmuJson.strings(BtrEmuJson.get(fixture.input().definition, "gamepad_chords.xpad_layout_ids"));
+		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, "devices/ignore"), InputDeliveryTools.none(), InputDeliveryTools.none());
 		launch.xpadLayoutIds = layouts;
 		InputDeliveryTools.fresh();
 		setenv("SDL_GAMECONTROLLER_IGNORE_DEVICES", steamList, 1);
 		int handles[3];
 		for (int index = 0; index < 3; index++) { handles[index] = open("/dev/null", O_RDONLY); }  // distinct open descriptors, so no slot looks free
-		bool physical = SemuInputDevices.admit(handles[0], 1, 0, 0x054c, 0x0ce6, "/dev/input/event40", launch);
-		bool virtualPad = SemuInputDevices.admit(handles[1], 1, 0, 0x28de, 0x11ff, "/dev/input/event41", launch);
-		bool keyboard = SemuInputDevices.admit(handles[2], 0, 1, 0x054c, 0x0ce6, "/dev/input/event42", launch);
-		contract.expect(!physical && virtualPad && keyboard && SemuSupervisorRuntime.device_count == 2 && SemuSupervisorRuntime.devices[0].face_swapped == 1, "with Steam's list set, admit skips the physical pad and takes Steam's copy (swapped) and any keyboard");
-		SemuSupervisor.end();
+		bool physical = BtrEmuInputDevices.admit(handles[0], 1, 0, 0x054c, 0x0ce6, "/dev/input/event40", launch);
+		bool virtualPad = BtrEmuInputDevices.admit(handles[1], 1, 0, 0x28de, 0x11ff, "/dev/input/event41", launch);
+		bool keyboard = BtrEmuInputDevices.admit(handles[2], 0, 1, 0x054c, 0x0ce6, "/dev/input/event42", launch);
+		contract.expect(!physical && virtualPad && keyboard && BtrEmuSupervisorRuntime.device_count == 2 && BtrEmuSupervisorRuntime.devices[0].face_swapped == 1, "with Steam's list set, admit skips the physical pad and takes Steam's copy (swapped) and any keyboard");
+		BtrEmuSupervisor.end();
 		close(handles[0]);
 		unsetenv("SDL_GAMECONTROLLER_IGNORE_DEVICES");
 		InputDeliveryTools.fresh();
-		contract.expect(SemuInputDevices.admit(-1, 1, 0, 0x054c, 0x0ce6, "/dev/input/event40", launch) && SemuSupervisorRuntime.devices[0].face_swapped == 0, "without the list the same pad is admitted, positional");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		contract.expect(BtrEmuInputDevices.admit(-1, 1, 0, 0x054c, 0x0ce6, "/dev/input/event40", launch) && BtrEmuSupervisorRuntime.devices[0].face_swapped == 0, "without the list the same pad is admitted, positional");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
@@ -91,10 +91,10 @@ class InputDevicesTwoPads {  // a physical PlayStation pad and Steam's copy of i
 	class void press(int writer, int code) { MenuModalTools.key(writer, code, 1); }
 
 	class void run(Contract contract, Fixture fixture) {
-		Vector<string> layouts = SemuJson.strings(SemuJson.get(fixture.input().definition, "gamepad_chords.xpad_layout_ids"));
+		Vector<string> layouts = BtrEmuJson.strings(BtrEmuJson.get(fixture.input().definition, "gamepad_chords.xpad_layout_ids"));
 		string journal = PathTools.join(fixture.scratch, "devices/two-pads");
 		InputDeliveryTools.fresh();
-		SemuLaunchPlan launch = MenuModalTools.launch(journal);
+		BtrEmuLaunchPlan launch = MenuModalTools.launch(journal);
 		launch.xpadLayoutIds = layouts;
 		launch.chordButtons = ["north", "dpad_right"];
 		launch.chordActions = ["ui.menu", "state.next"];
@@ -104,78 +104,78 @@ class InputDevicesTwoPads {  // a physical PlayStation pad and Steam's copy of i
 		int steamWriter = -1;
 		int physical = InputDevicesTools.pair(&physicalWriter);
 		int steam = InputDevicesTools.pair(&steamWriter);
-		bool admitted = physical >= 0 && steam >= 0 && SemuInputDevices.admit(physical, 1, 0, 0x054c, 0x0ce6, "/dev/input/event50", launch) && SemuInputDevices.admit(steam, 1, 0, 0x28de, 0x11ff, "/dev/input/event51", launch);
+		bool admitted = physical >= 0 && steam >= 0 && BtrEmuInputDevices.admit(physical, 1, 0, 0x054c, 0x0ce6, "/dev/input/event50", launch) && BtrEmuInputDevices.admit(steam, 1, 0, 0x28de, 0x11ff, "/dev/input/event51", launch);
 		InputDevicesTwoPads.press(physicalWriter, BTN_SELECT);
 		InputDevicesTwoPads.press(physicalWriter, BTN_NORTH);
 		InputDevicesTwoPads.press(steamWriter, BTN_SELECT);
 		InputDevicesTwoPads.press(steamWriter, BTN_WEST);  // Steam's copy names the same top button BTN_WEST
-		SemuSupervisor.pollDevices(launch);
-		contract.expect(admitted && InputDeliveryTools.records(journal) == 1 && InputDeliveryTools.record(journal, 0, SemuActions.menuToggle(), 0) && SemuSupervisorRuntime.menu_visible == 1, "Select+Triangle read from both pads in one tick opens the menu once and it stays open");
+		BtrEmuSupervisor.pollDevices(launch);
+		contract.expect(admitted && InputDeliveryTools.records(journal) == 1 && InputDeliveryTools.record(journal, 0, BtrEmuActions.menuToggle(), 0) && BtrEmuSupervisorRuntime.menu_visible == 1, "Select+Triangle read from both pads in one tick opens the menu once and it stays open");
 		for (int code = 0; code < 2; code++) {  // Select and the top button come up on both pads
 			MenuModalTools.key(physicalWriter, code == 0 ? BTN_NORTH : BTN_SELECT, 0);
 			MenuModalTools.key(steamWriter, code == 0 ? BTN_WEST : BTN_SELECT, 0);
 		}
 		InputDevicesTwoPads.press(physicalWriter, BTN_DPAD_DOWN);
 		InputDevicesTwoPads.press(steamWriter, BTN_DPAD_DOWN);
-		SemuSupervisor.pollDevices(launch);
-		contract.expect(SemuSupervisorRuntime.menu_selected == 1 && InputDeliveryTools.records(journal) == 2, "the menu moves one row, not two");
-		SemuActionExecutor.closeMenu(launch);
+		BtrEmuSupervisor.pollDevices(launch);
+		contract.expect(BtrEmuSupervisorRuntime.menu_selected == 1 && InputDeliveryTools.records(journal) == 2, "the menu moves one row, not two");
+		BtrEmuActionExecutor.closeMenu(launch);
 		InputDevicesTwoPads.press(physicalWriter, BTN_SELECT);
 		InputDevicesTwoPads.press(steamWriter, BTN_SELECT);
 		InputDevicesTwoPads.press(physicalWriter, BTN_DPAD_RIGHT);
 		InputDevicesTwoPads.press(steamWriter, BTN_DPAD_RIGHT);
-		SemuSupervisor.pollDevices(launch);
-		contract.expect(SemuSupervisorRuntime.slot == 1, f"Select+Right from both pads steps one slot, not two (slot {SemuSupervisorRuntime.slot})");
-		SemuSupervisor.end();
+		BtrEmuSupervisor.pollDevices(launch);
+		contract.expect(BtrEmuSupervisorRuntime.slot == 1, f"Select+Right from both pads steps one slot, not two (slot {BtrEmuSupervisorRuntime.slot})");
+		BtrEmuSupervisor.end();
 		close(physicalWriter);
 		close(steamWriter);
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
 class InputDevicesKeys {  // the open menu's keyboard arrows, and the echo swallowed only from X
 	class void run(Contract contract, Fixture fixture) {
 		InputDeliveryTools.fresh();
-		SemuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, "devices/keys"), InputDeliveryTools.none(), InputDeliveryTools.none());
-		struct SemuInputDevice* keyboard = &SemuSupervisorRuntime.x11_keyboard;
-		SemuSupervisorRuntime.menu_visible = 1;
-		contract.expect(SemuInputEvents.keyboardAction(launch, keyboard, KEY_LEFT) == "ui.menu.left" && SemuInputEvents.keyboardAction(launch, keyboard, KEY_RIGHT) == "ui.menu.right", "with the menu open the Left and Right keys step a BEZEL or SHADER row");
-		contract.expect(SemuInputEvents.keyboardAction(launch, keyboard, KEY_UP) == "ui.menu.up" && SemuInputEvents.keyboardAction(launch, keyboard, KEY_ENTER) == "ui.menu.confirm" && SemuInputEvents.keyboardAction(launch, keyboard, KEY_BACKSPACE) == "ui.menu.back", "and Up, Enter and Backspace move, confirm and close");
-		SemuSupervisorRuntime.menu_visible = 0;
-		contract.expect(SemuInputEvents.keyboardAction(launch, keyboard, KEY_LEFT).isEmpty(), "with the menu closed a bare Left is the game's");
+		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, "devices/keys"), InputDeliveryTools.none(), InputDeliveryTools.none());
+		struct BtrEmuInputDevice* keyboard = &BtrEmuSupervisorRuntime.x11_keyboard;
+		BtrEmuSupervisorRuntime.menu_visible = 1;
+		contract.expect(BtrEmuInputEvents.keyboardAction(launch, keyboard, KEY_LEFT) == "ui.menu.left" && BtrEmuInputEvents.keyboardAction(launch, keyboard, KEY_RIGHT) == "ui.menu.right", "with the menu open the Left and Right keys step a BEZEL or SHADER row");
+		contract.expect(BtrEmuInputEvents.keyboardAction(launch, keyboard, KEY_UP) == "ui.menu.up" && BtrEmuInputEvents.keyboardAction(launch, keyboard, KEY_ENTER) == "ui.menu.confirm" && BtrEmuInputEvents.keyboardAction(launch, keyboard, KEY_BACKSPACE) == "ui.menu.back", "and Up, Enter and Backspace move, confirm and close");
+		BtrEmuSupervisorRuntime.menu_visible = 0;
+		contract.expect(BtrEmuInputEvents.keyboardAction(launch, keyboard, KEY_LEFT).isEmpty(), "with the menu closed a bare Left is the game's");
 		string echoes = PathTools.join(fixture.scratch, "devices/echo-keyboard");
 		InputDeliveryTools.fresh();
-		SemuLaunchPlan saving = InputDeliveryTools.launch(echoes, ["state.save=Ctrl+S"], ["state.save"]);
-		struct SemuInputDevice evdev;
+		BtrEmuLaunchPlan saving = InputDeliveryTools.launch(echoes, ["state.save=Ctrl+S"], ["state.save"]);
+		struct BtrEmuInputDevice evdev;
 		memset(&evdev, 0, sizeof(evdev));
 		evdev.keyboard = 1;
-		evdev.source = SEMU_SOURCE_KEYBOARD;
-		long long now = SemuClock.milliseconds();
+		evdev.source = BTREMU_SOURCE_KEYBOARD;
+		long long now = BtrEmuClock.milliseconds();
 		Vector<int> typed = [KEY_LEFTCTRL, KEY_S];
-		SemuKeyEcho.expect(typed, now + 750LL);
-		SemuInputEvents.key(saving, &evdev, KEY_LEFTCTRL, 1, now);
-		SemuInputEvents.key(saving, &evdev, KEY_S, 1, now);
-		contract.expect(InputDeliveryTools.records(echoes) == 1, "a real evdev Ctrl+S inside the echo window still saves: only X brings Semu's typing back");
+		BtrEmuKeyEcho.expect(typed, now + 750LL);
+		BtrEmuInputEvents.key(saving, &evdev, KEY_LEFTCTRL, 1, now);
+		BtrEmuInputEvents.key(saving, &evdev, KEY_S, 1, now);
+		contract.expect(InputDeliveryTools.records(echoes) == 1, "a real evdev Ctrl+S inside the echo window still saves: only X brings BTREmu's typing back");
 		string actions = InputDevicesTools.source(fixture, "src/launch/actions.btrc");
 		string paced = InputDevicesTools.source(fixture, "src/launch/paced_keys.btrc");
 		string type = RightTrackpadSpecText.between(actions, "class bool type(", "class void removeDevice(");
-		contract.expect(RightTrackpadSpecText.before(type, "bool xTestReady = SemuXTest.ready();", "if (!xTestReady && !SemuVirtualKeyboard.open()) { return false; }"), "action typing checks XTest on the game display before falling back to host uinput");
+		contract.expect(RightTrackpadSpecText.before(type, "bool xTestReady = BtrEmuXTest.ready();", "if (!xTestReady && !BtrEmuVirtualKeyboard.open()) { return false; }"), "action typing checks XTest on the game display before falling back to host uinput");
 		contract.lacks(type, "usleep(", "action typing uses non-blocking scheduled key release instead of usleep");
 		contract.lacks(paced, "usleep(", "paced key typing and uinput settle never block the supervisor with usleep");
-		contract.contains(type, "SemuKeyScheduler.enqueue(", "action typing schedules non-blocking key edges");
-		contract.contains(paced, "SemuKeyEcho.expect(typed, lastDue + (long long)SEMU_ECHO_MS);", "scheduled key injection arms echo suppression past the final scheduled release");
+		contract.contains(type, "BtrEmuKeyScheduler.enqueue(", "action typing schedules non-blocking key edges");
+		contract.contains(paced, "BtrEmuKeyEcho.expect(typed, lastDue + (long long)BTREMU_ECHO_MS);", "scheduled key injection arms echo suppression past the final scheduled release");
 		InputDeliveryTools.fresh();
-		SemuTypedSteps.recording = 1;
-		SemuTypedSteps.count = 0;
+		BtrEmuTypedSteps.recording = 1;
+		BtrEmuTypedSteps.count = 0;
 		Vector<int> pauseChord = [KEY_LEFTCTRL, KEY_P];
-		bool recorded = SemuVirtualKeyboard.type(pauseChord);
-		SemuTypedSteps.recording = 0;
-		long long afterType = SemuClock.milliseconds();
-		contract.expect(recorded && SemuTypedSteps.count == 4 && SemuTypedSteps.code[0] == KEY_LEFTCTRL && SemuTypedSteps.down[0] == 1 && SemuTypedSteps.code[1] == KEY_P && SemuTypedSteps.down[1] == 1 && SemuTypedSteps.offset_ms[1] == 15 && SemuTypedSteps.code[2] == KEY_P && SemuTypedSteps.down[2] == 0 && SemuTypedSteps.offset_ms[2] == 30 && SemuTypedSteps.code[3] == KEY_LEFTCTRL && SemuTypedSteps.down[3] == 0 && SemuTypedSteps.offset_ms[3] == 45, "SemuVirtualKeyboard.type presses chords in order and releases in reverse at 15 ms steps");
-		contract.expect(SemuKeyEcho.consume(KEY_LEFTCTRL, afterType) && SemuKeyEcho.consume(KEY_P, afterType), "SemuVirtualKeyboard.type arms echo suppression for every key in the chord");
+		bool recorded = BtrEmuVirtualKeyboard.type(pauseChord);
+		BtrEmuTypedSteps.recording = 0;
+		long long afterType = BtrEmuClock.milliseconds();
+		contract.expect(recorded && BtrEmuTypedSteps.count == 4 && BtrEmuTypedSteps.code[0] == KEY_LEFTCTRL && BtrEmuTypedSteps.down[0] == 1 && BtrEmuTypedSteps.code[1] == KEY_P && BtrEmuTypedSteps.down[1] == 1 && BtrEmuTypedSteps.offset_ms[1] == 15 && BtrEmuTypedSteps.code[2] == KEY_P && BtrEmuTypedSteps.down[2] == 0 && BtrEmuTypedSteps.offset_ms[2] == 30 && BtrEmuTypedSteps.code[3] == KEY_LEFTCTRL && BtrEmuTypedSteps.down[3] == 0 && BtrEmuTypedSteps.offset_ms[3] == 45, "BtrEmuVirtualKeyboard.type presses chords in order and releases in reverse at 15 ms steps");
+		contract.expect(BtrEmuKeyEcho.consume(KEY_LEFTCTRL, afterType) && BtrEmuKeyEcho.consume(KEY_P, afterType), "BtrEmuVirtualKeyboard.type arms echo suppression for every key in the chord");
 		string supervisor = InputDevicesTools.source(fixture, "src/launch/supervisor.btrc");
-		contract.contains(supervisor, "if (device->source == SEMU_SOURCE_X11 && SemuKeyEcho.consume(code, now)) { return false; }", "only the X pseudo-device consumes an echo");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		contract.contains(supervisor, "if (device->source == BTREMU_SOURCE_X11 && BtrEmuKeyEcho.consume(code, now)) { return false; }", "only the X pseudo-device consumes an echo");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
@@ -183,7 +183,7 @@ class InputDevicesAdapter {  // the X key adapter connects in begin and on every
 	class void run(Contract contract, Fixture fixture) {
 		unsigned char masks[8];
 		memset(masks, 255, sizeof(masks));
-		SemuX11Events.rawKeyMask(masks);
+		BtrEmuX11Events.rawKeyMask(masks);
 		unsigned short device = (unsigned short)0;
 		unsigned short words = (unsigned short)0;
 		unsigned int bits = 0u;
@@ -196,27 +196,27 @@ class InputDevicesAdapter {  // the X key adapter connects in begin and on every
 		snprintf(saved, sizeof(saved), "%s", display == null ? "" : display);
 		unsetenv("DISPLAY");
 		InputDeliveryTools.fresh();
-		bool connected = SemuX11KeyListener.connect(&SemuSupervisorRuntime.key_source);
-		contract.expect(!connected && !SemuX11KeyListener.active(&SemuSupervisorRuntime.key_source) && SemuSupervisorRuntime.key_source.descriptor == -1, "without DISPLAY the adapter connects to nothing and stays idle");
+		bool connected = BtrEmuX11KeyListener.connect(&BtrEmuSupervisorRuntime.key_source);
+		contract.expect(!connected && !BtrEmuX11KeyListener.active(&BtrEmuSupervisorRuntime.key_source) && BtrEmuSupervisorRuntime.key_source.descriptor == -1, "without DISPLAY the adapter connects to nothing and stays idle");
 		if (saved[0] != 0) { setenv("DISPLAY", saved, 1); }
-		struct SemuKeySource live;
+		struct BtrEmuKeySource live;
 		memset(&live, 0, sizeof(live));
 		live.descriptor = 7;
-		live.kind = SEMU_KEY_SOURCE_XCB;
-		contract.expect(SemuX11KeyListener.settled(&SemuSupervisorRuntime.key_source, "") && !SemuX11KeyListener.settled(&SemuSupervisorRuntime.key_source, ":1") && SemuX11KeyListener.settled(&live, ":1"), "an idle source connects only when DISPLAY names a display; a live one never reconnects");
+		live.kind = BTREMU_KEY_SOURCE_XCB;
+		contract.expect(BtrEmuX11KeyListener.settled(&BtrEmuSupervisorRuntime.key_source, "") && !BtrEmuX11KeyListener.settled(&BtrEmuSupervisorRuntime.key_source, ":1") && BtrEmuX11KeyListener.settled(&live, ":1"), "an idle source connects only when DISPLAY names a display; a live one never reconnects");
 		string supervisor = InputDevicesTools.source(fixture, "src/launch/supervisor.btrc");
-		string call = "SemuX11KeyListener.connect(&SemuSupervisorRuntime.key_source);";
+		string call = "BtrEmuX11KeyListener.connect(&BtrEmuSupervisorRuntime.key_source);";
 		string begin = RightTrackpadSpecText.between(supervisor, "class void begin(", "class void keySource(");
-		string rescan = RightTrackpadSpecText.between(supervisor, "if (loopNow - SemuSupervisorRuntime.last_rescan_ms >= (long long)SEMU_SUPERVISOR_RESCAN_MS) {", "SemuSupervisor.pollDevices(launch);");
+		string rescan = RightTrackpadSpecText.between(supervisor, "if (loopNow - BtrEmuSupervisorRuntime.last_rescan_ms >= (long long)BTREMU_SUPERVISOR_RESCAN_MS) {", "BtrEmuSupervisor.pollDevices(launch);");
 		contract.expect(InputDevicesTools.count(begin, call) == 1 && InputDevicesTools.count(rescan, call) == 1 && InputDevicesTools.count(supervisor, call) == 2, "the supervisor connects the X key source once in begin and again on each elapsed monotonic rescan interval");
 		string x11 = InputDevicesTools.source(fixture, "src/launch/x11_keys.btrc");
 		string connect = RightTrackpadSpecText.between(x11, "class bool connect(", "class void attachWire(");
-		contract.contains(connect, "if (SemuX11KeyListener.settled(source, display) || !SemuX11Library.load()) { return false; }", "connect asks settled() before it loads libxcb");
-		contract.expect(RightTrackpadSpecText.before(connect, "!SemuX11Library.supportsInputTwo(connection)", "SemuX11Library.selectRawKeys(connection, root);") && RightTrackpadSpecText.before(connect, "SemuX11Library.selectRawKeys(connection, root);", "source->kind = SEMU_KEY_SOURCE_XCB;"), "connect selects raw keys after the XInput 2 check, before the source goes live");
-		string select = RightTrackpadSpecText.between(x11, "class void selectRawKeys(", "class SemuX11KeyListener");
-		contract.expect(RightTrackpadSpecText.before(select, "SemuX11Events.rawKeyMask(masks);", "selection(connection, root, (unsigned short)1, (void*)masks);"), "the selection sends that mask for the root window");
+		contract.contains(connect, "if (BtrEmuX11KeyListener.settled(source, display) || !BtrEmuX11Library.load()) { return false; }", "connect asks settled() before it loads libxcb");
+		contract.expect(RightTrackpadSpecText.before(connect, "!BtrEmuX11Library.supportsInputTwo(connection)", "BtrEmuX11Library.selectRawKeys(connection, root);") && RightTrackpadSpecText.before(connect, "BtrEmuX11Library.selectRawKeys(connection, root);", "source->kind = BTREMU_KEY_SOURCE_XCB;"), "connect selects raw keys after the XInput 2 check, before the source goes live");
+		string select = RightTrackpadSpecText.between(x11, "class void selectRawKeys(", "class BtrEmuX11KeyListener");
+		contract.expect(RightTrackpadSpecText.before(select, "BtrEmuX11Events.rawKeyMask(masks);", "selection(connection, root, (unsigned short)1, (void*)masks);"), "the selection sends that mask for the root window");
 		string next = RightTrackpadSpecText.between(x11, "class bool nextConnection(", "class bool next(");
-		contract.expect(RightTrackpadSpecText.before(next, "bool key = SemuX11Events.decode(event, source->opcode, code, pressed);", "if (key) { return true; }"), "every xcb event is decoded as the wire seam decodes it");
+		contract.expect(RightTrackpadSpecText.before(next, "bool key = BtrEmuX11Events.decode(event, source->opcode, code, pressed);", "if (key) { return true; }"), "every xcb event is decoded as the wire seam decodes it");
 	}
 }
 
@@ -228,6 +228,6 @@ class InputDevicesSpecContract {
 		InputDevicesTwoPads.run(contract, fixture);
 		InputDevicesKeys.run(contract, fixture);
 		InputDevicesAdapter.run(contract, fixture);
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }

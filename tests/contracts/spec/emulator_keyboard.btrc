@@ -14,10 +14,10 @@ import ./emulator_hotkeys.btrc;
 
 class EmulatorKeyboardTools {
 	class Vector<string> finals(Fixture fixture, string emulatorId, string group) {  // the key each Steam-bound chord ends on, as EMULATOR_ID names keys
-		JSONValue encoding = SemuJson.get(fixture.emulatorOf(emulatorId).profile, "compiler.line_groups." + group + ".chord_encoding");
+		JSONValue encoding = BtrEmuJson.get(fixture.emulatorOf(emulatorId).profile, "compiler.line_groups." + group + ".chord_encoding");
 		Vector<string> result = [];
 		for chord in EmulatorHotkeyTools.steamChords(fixture) {
-			string key = SemuChords.finalKey(encoding, chord);
+			string key = BtrEmuChords.finalKey(encoding, chord);
 			if (!chord.isEmpty() && !result.contains(key)) { result.push(key); }
 		}
 		return result;
@@ -38,7 +38,7 @@ class EmulatorKeyboardPcsx2 {  // a pad button's Keyboard/<key> alternate never 
 	class void run(Contract contract, Fixture fixture, string target) {
 		Vector<string> finals = EmulatorKeyboardTools.finals(fixture, "pcsx2", "keymap_hotkeys");
 		JSONValue input = fixture.input().definition;
-		contract.expect(SemuChords.taken(input, "A") && SemuChords.taken(input, "Return") && SemuChords.taken(input, "backspace") && !SemuChords.taken(input, "KP_Enter") && !SemuChords.taken(input, "I"), target + ": a key is taken when a config/input chord ends on it, Return being Enter; keypad Enter and I are free");
+		contract.expect(BtrEmuChords.taken(input, "A") && BtrEmuChords.taken(input, "Return") && BtrEmuChords.taken(input, "backspace") && !BtrEmuChords.taken(input, "KP_Enter") && !BtrEmuChords.taken(input, "I"), target + ": a key is taken when a resources/input chord ends on it, Return being Enter; keypad Enter and I are free");
 		contract.expect(finals.contains("Keyboard/A") && finals.contains("Keyboard/X") && finals.contains("Keyboard/Up") && finals.contains("Keyboard/Return"), target + ": pcsx2 spells the Steam chords' keys Keyboard/A, Keyboard/X, Keyboard/Up, Keyboard/Return");
 		for file in ["config/PCSX2/inis/PCSX2.ini", "config/PCSX2/inputprofiles/Steam Deck.ini"] {
 			string section = "";
@@ -85,7 +85,7 @@ class EmulatorKeyboardDolphin {  // every control resolves on its device; a keyb
 	}
 
 	class bool known(JSONValue controls, string backend, string control) {  // in the vendored list, or one of the patterns it names
-		if (SemuJson.strings(controls.get(backend)).contains(control)) { return true; }
+		if (BtrEmuJson.strings(controls.get(backend)).contains(control)) { return true; }
 		Vector<string> words = Strings.split(control, " ");
 		bool numbered = words.length >= 2 && words.get(1).length > 0 && words.get(1).charAt(0) >= '0' && words.get(1).charAt(0) <= '9';
 		if (backend == "SDL") { return numbered && (words.get(0) == "Axis" || words.get(0) == "Button" || words.get(0) == "Hat"); }
@@ -103,7 +103,7 @@ class EmulatorKeyboardDolphin {  // every control resolves on its device; a keyb
 	}
 
 	class void file(Contract contract, Fixture fixture, string target, string relative, bool game, Vector<string> finals) {
-		JSONValue controls = SemuJson.get(fixture.emulatorOf("dolphin").profile, "native_controls");
+		JSONValue controls = BtrEmuJson.get(fixture.emulatorOf("dolphin").profile, "native_controls");
 		string device = "";
 		for line in Strings.split(fixture.profile("dolphin", relative), "\n") {
 			string name = EmulatorKeyboardTools.name(line);
@@ -132,7 +132,7 @@ class EmulatorKeyboardDolphin {  // every control resolves on its device; a keyb
 		contract.expect(finals.contains("Return") && finals.contains("B") && finals.contains("BackSpace") && finals.contains("Up"), target + ": dolphin spells the Steam chords' keys as XInput2 does (Return, B, BackSpace, Up)");
 		string config = "dolphin-user/Config/";
 		fixture.plan.tokens.put("system", "wii");  // a Wii launch: player 1's stored layouts
-		for relative in ["WiimoteNew.ini", "GCPadNew.ini", "Semu Layouts/P1 Wiimote.ini", "Semu Layouts/P1 Nunchuk.ini", "Semu Layouts/P1 Classic.ini"] {
+		for relative in ["WiimoteNew.ini", "GCPadNew.ini", "BTREmu Layouts/P1 Wiimote.ini", "BTREmu Layouts/P1 Nunchuk.ini", "BTREmu Layouts/P1 Classic.ini"] {
 			contract.expect(!fixture.profile("dolphin", config + relative).isEmpty(), target + " dolphin writes " + relative);
 			EmulatorKeyboardDolphin.file(contract, fixture, target, config + relative, true, finals);
 		}
@@ -144,30 +144,30 @@ class EmulatorKeyboardDolphin {  // every control resolves on its device; a keyb
 
 class EmulatorKeyboardGrips {  // the Deck's grips switch Steam presets; no emulator reads them as a game control
 	class void run(Contract contract, Fixture fixture) {
-		JSONValue root = SemuJson.readFile(PathTools.join(fixture.project, "config/input/steam/steam_input.json"));
-		JSONValue presets = SemuJson.get(root, "layouts.deck.presets");
+		JSONValue root = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/input/steam/steam_input.json"));
+		JSONValue presets = BtrEmuJson.get(root, "layouts.deck.presets");
 		Vector<string> sources = ["button_back_left_upper", "button_back_right_upper", "button_back_left", "button_back_right"];
 		Vector<string> deckNames = ["L4", "R4", "L5", "R5"];
 		Vector<string> held = [];
 		for (int index = 0; presets.isArray() && index < presets.length; index++) {
 			JSONValue holders = presets.at(index).get("held_by");
 			for (int holder = 0; holders != null && holders.isArray() && holder < holders.length; holder++) {
-				int grip = sources.indexOf(SemuJson.textAt(holders.at(holder), "input"));
+				int grip = sources.indexOf(BtrEmuJson.textAt(holders.at(holder), "input"));
 				if (grip >= 0 && !held.contains(deckNames.get(grip))) { held.push(deckNames.get(grip)); }
 			}
 		}
-		JSONValue grips = SemuJson.get(root, "layouts.deck.grips");
-		JSONValue layers = SemuJson.get(root, "radial.system_layers");
+		JSONValue grips = BtrEmuJson.get(root, "layouts.deck.grips");
+		JSONValue layers = BtrEmuJson.get(root, "radial.system_layers");
 		for (int index = 0; layers.isArray() && index < layers.length; index++) {  // a system layer is held on the grips its activators name
-			for activator in SemuJson.strings(layers.at(index).get("activators")) {
-				int grip = sources.indexOf(SemuJson.textAt(grips, activator));
+			for activator in BtrEmuJson.strings(layers.at(index).get("activators")) {
+				int grip = sources.indexOf(BtrEmuJson.textAt(grips, activator));
 				if (grip >= 0 && !held.contains(deckNames.get(grip))) { held.push(deckNames.get(grip)); }
 			}
 		}
 		contract.expect(held.length == 4, "the default Deck template holds a preset on all four grips: " + held.join(" "));
 		for emulatorId in EmulatorHotkeyTools.emulators() {
-			SemuEmulator emulator = fixture.emulatorOf(emulatorId);
-			for file in SemuProfiles.render(fixture.model, fixture.plan, emulator, fixture.diagnostics) {
+			BtrEmuEmulator emulator = fixture.emulatorOf(emulatorId);
+			for file in BtrEmuProfiles.render(fixture.model, fixture.plan, emulator, fixture.diagnostics) {
 				for name in held {
 					contract.expect(!file.content.contains("`" + name + "`") && !file.content.contains(":" + name + "`"), "steam-deck " + emulatorId + " " + file.path + " reads the grip " + name + ", which Steam keeps for a preset");
 				}

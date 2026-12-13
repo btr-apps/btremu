@@ -1,8 +1,8 @@
 # M16 on the Deck, off-screen: the owner's round 4 (PLAN.md M16), with the owner's own games.
 #   input-check.sh PAD m16-check.cases OUT     (input-check.sh --plan m16-check.cases shows every timeline)
 # SYSTEM EMULATOR CORE|- FIRST TOKEN... -- ROM-GLOB; see input-check.sh. The run's choices land in
-# OUT/home/semu.json and later cases start from them, so keep the order. Numbers are at 1280x800; the docked
-# 1920x1080 cases are m16-docked.cases (SEMU_CHECK_SIZE=1920x1080 input-check.sh PAD m16-docked.cases OUT).
+# OUT/home/btremu.json and later cases start from them, so keep the order. Numbers are at 1280x800; the docked
+# 1920x1080 cases are m16-docked.cases (BTREMU_CHECK_SIZE=1920x1080 input-check.sh PAD m16-docked.cases OUT).
 #
 # Items 5 and 7, Fit's four states (the placement track). key:ctrl+shift+f is the radial's Fit
 # (visual.placement.next) and key:ctrl+b its Bezel On/Off. Fit steps the four states in the owner's order,
@@ -54,7 +54,7 @@ nds retroarch melonds 40 key:ctrl+shift+f tap:0.5,0.5 key:ctrl+shift+f tap:0.5,0
 #     at 1280x800 (x,y from the bottom left; top screen, then touch screen). before: integer bezel, 800x480 at
 #     50,122 and 320x240 at 933,151, the whole shell. after-1 (81/2, FIT: NON-INTEGER GAME): about 858x515 at
 #     0,142 and 324x243 at 956,181, the pair spanning the width, the shell cut at the sides. after-2 (tap): the
-#     touch screen's middle as drawn: run.log "semu-vulkan: touch X,Y -> 1 160,120" (within a pixel or two).
+#     touch screen's middle as drawn: run.log "btremu-vulkan: touch X,Y -> 1 160,120" (within a pixel or two).
 #     after-3 (81/3, FIT: NON-INTEGER BEZEL): the whole shell as large as the screen holds, about 809x486 at 43,118
 #     and 306x229 at 946,156. after-4 (tap): again "-> 1 160,120". after-5 (81/0, FIT: INTEGER GAME): 800x480 and
 #     320x240 as in before. after-6 (81/1, FIT: INTEGER BEZEL (SAME)): nothing moves. No screen is cut in any
@@ -63,7 +63,7 @@ nds retroarch melonds 40 key:ctrl+shift+f tap:0.5,0.5 key:ctrl+shift+f tap:0.5,0
 n3ds azahar - 50 key:ctrl+shift+f tap:0.5,0.5 key:ctrl+shift+f tap:0.5,0.5 key:ctrl+shift+f key:ctrl+shift+f -- Legend of Zelda, The - Ocarina of Time 3D*.3ds
 #
 # Item 2, the render scale (the render-scale track). key:ctrl+shift+n is the settings radial's Render Scale
-# (visual.scale.next), key:ctrl+shift+d its Restart Game and key:ctrl+m the Semu menu. Scale steps the system's
+# (visual.scale.next), key:ctrl+shift+d its Restart Game and key:ctrl+m the BTREmu menu. Scale steps the system's
 # declared render scales (journal 88/<index>/<reserved>: reserved 1 while the choice waits for Restart Game, 0
 # once the emulator draws at it) and saves visual.systems.<id>.render_scale; Restart Game (87/1, RESTARTING
 # GAME) relaunches once (restarts=1), and the menu opened after it reads the SCALE row's new value. The
@@ -82,11 +82,11 @@ n3ds azahar - 50 key:ctrl+shift+f tap:0.5,0.5 key:ctrl+shift+f tap:0.5,0.5 key:c
 #     render_scale=2 frames_scaled=1 surface0_native=313x237 surface0_scaled=626x474;
 #     retroarch-core-options.cfg mupen64plus-43screensize "640x480" and mupen64plus-EnableNativeResFactor "2";
 #     rate lines at 60 per second. choices n64 {"render_scale":"2x"}.
-# OSD check: no RetroArch paused indicator under Semu’s menu or banner during restart.
+# OSD check: no RetroArch paused indicator under BTREmu’s menu or banner during restart.
 n64 retroarch mupen64plus_next 40 key:ctrl+shift+n key:ctrl+shift+d key:ctrl+m key:ctrl+m -- Super Mario 64 (USA).zip
 # S2. The GameCube on Dolphin, live. before: native, receipts surface0_native=640x480 surface0_scaled=0x0 (the
 #     case's one receipt is frame 60's, before the first press). after-1 (88/1/0, SCALE: 2X): the game keeps
-#     running (restarts=0) and its picture turns sharper in place; the launch log reads "semu: render scale 2x: 1
+#     running (restarts=0) and its picture turns sharper in place; the launch log reads "btremu: render scale 2x: 1
 #     press(es) of Alt+Prior via X"; no Dolphin text over the picture (its Internal Resolution: 2x stays hidden);
 #     the renderer's frame lines after the press read "native 640x480 scaled 1066x800 source 1066x800" (Dolphin's
 #     window kept whole: its 4:3 picture is 1066 wide on 800 rows). Rate: The Wind Waker draws its title at 30
@@ -125,7 +125,7 @@ nds retroarch melonds 40 key:ctrl+shift+n key:ctrl+shift+d tap:0.5,0.5 -- Legend
 # S6. The 3DS on Azahar at 2x. after-1 (88/1/1, SCALE 2X: RESTART TO APPLY). after-2 (87/1): the game boots again;
 #     qt-config.ini resolution_factor=2. after-3 (tap): both screens the size and place F5 left (800x480 and
 #     320x240, integer bezel), smoother edges (Azahar's integer window shows the 2x render at 1x on 800 rows);
-#     run.log "semu-vulkan: touch X,Y -> 1 160,120". choices n3ds {"render_scale":"2x"}.
+#     run.log "btremu-vulkan: touch X,Y -> 1 160,120". choices n3ds {"render_scale":"2x"}.
 n3ds azahar - 50 key:ctrl+shift+n key:ctrl+shift+d tap:0.5,0.5 -- Legend of Zelda, The - Ocarina of Time 3D*.3ds
 # S7. Reset to Default brings the render scale back, live on Dolphin (S2 left the GameCube native). after-1
 #     (88/1/0, SCALE: 2X; run.log "render scale 2x: 1 press(es) of Alt+Prior via X"). after-2: the first Reset
@@ -138,19 +138,19 @@ gc dolphin - 50 key:ctrl+shift+n key:ctrl+shift+r,ctrl+shift+r -- Legend of Zeld
 # touch screen as drawn, then a click for tap:); key:ctrl+shift+c is the radial's Controller Layout; bare names are
 # Steam's virtual pad (the replica). Each move or tap leaves cursor-N (1.5 s after it, gamescope type 3, its cursor
 # plane included) and idle-N (5 s after it), and the result line crosshair-N: ok when cursor-crosshair.sh finds
-# Semu's whole crosshair centred where inject.sh put the pointer in cursor-N and not in idle-N (unchecked without
+# BTREmu's whole crosshair centred where inject.sh put the pointer in cursor-N and not in idle-N (unchecked without
 # ImageMagick on the Deck: run it on the fetched shots). Journal 83 is a layout (slot 0 Wii Remote, 1 Nunchuk, 2
 # Classic, 3 GameCube; the reserved field the player minus one, plus 16 only while a layout waits for Restart Game).
 #
-# C1. Item 1, the crosshair on the DS (RetroArch melonDS). cursor-1, -2 and -3: Semu's crosshair, four thin white
+# C1. Item 1, the crosshair on the DS (RetroArch melonDS). cursor-1, -2 and -3: BTREmu's crosshair, four thin white
 #    arms with a black outline round a clear centre, 30x30 at 1280x800, its centre on the pointer, readable on
 #    the light and the dark parts of the screen; crosshair-1, -2 and -3 ok; nothing else at the pointer (no arrow:
 #    RetroArch's X cursor is blank). idle-N: no crosshair 5 s later. The centre tap still lands: touch.log
 #    "-> surface 1 native" about 128,96.
 nds retroarch melonds 40 move:0.5,0.5 tap:0.5,0.5 move:0.1,0.9 -- Legend of Zelda, The - Phantom Hourglass*.zip
 # C2. Item 1, the crosshair on the 3DS (standalone Azahar through the Vulkan layer), as C1: crosshair-1, -2
-#    and -3 ok, and cursor-N holds exactly one pointer, Semu's crosshair, with no Qt arrow beside it (Azahar's own
-#    cursor is blank on its render widget while Semu draws). The centre tap: "semu-vulkan: touch X,Y -> 1
+#    and -3 ok, and cursor-N holds exactly one pointer, BTREmu's crosshair, with no Qt arrow beside it (Azahar's own
+#    cursor is blank on its render widget while BTREmu draws). The centre tap: "btremu-vulkan: touch X,Y -> 1
 #    160,120".
 n3ds azahar - 50 move:0.5,0.5 tap:0.5,0.5 move:0.9,0.1 -- Legend of Zelda, The - Ocarina of Time 3D*.3ds
 # C3. Item 6, every Wii controller layout live (Dolphin), on Mario Kart Wii, which takes the Wii Remote and the
@@ -170,30 +170,30 @@ n3ds azahar - 50 move:0.5,0.5 tap:0.5,0.5 move:0.9,0.1 -- Legend of Zelda, The -
 #    during a demo race slowed nothing), so two fillers wait that out; the last two souths are
 #    the Wii Remote's A (and the pad's): after-8 and after-9 each show the game answering A, a screen after the
 #    one before it (the next prompt or menu), never the title loop again. One Dolphin process throughout (no
-#    "semu: restarting" in run.log), and no Dolphin message over the picture in any shot ("Wii Remote 1
-#    disconnected", "Loading input profile"), only Semu's toasts. choices: input.systems.wii.players.1.layout
-#    "wiimote" in OUT/home/semu.json. (In the VM, at a fraction of full speed, the GameCube pad's X+Y+Start held
+#    "btremu: restarting" in run.log), and no Dolphin message over the picture in any shot ("Wii Remote 1
+#    disconnected", "Loading input profile"), only BTREmu's toasts. choices: input.systems.wii.players.1.layout
+#    "wiimote" in OUT/home/btremu.json. (In the VM, at a fraction of full speed, the GameCube pad's X+Y+Start held
 #    with the remote away logged Dolphin's own PAD - COMBO_ORIGIN three times, and the game relinked the remote.)
 wii dolphin - 90 key:ctrl+shift+c key:ctrl+shift+c south south key:ctrl+shift+c key:shift key:shift south south -- Mario Kart Wii*.wbfs
-# C4. Item 1 on the Wii: one pointer, the game's own (M16's ruling: Semu draws no crosshair there, since the game's
+# C4. Item 1 on the Wii: one pointer, the game's own (M16's ruling: BTREmu draws no crosshair there, since the game's
 #    IR pointer sits about 48 px above the finger and moves about 1.34 times as far). C3 left P1 on Wii Remote. At
 #    60 s Mario Kart Wii plays its title loop (its intro movie draws no pointer), so the Wii Remote's A goes first:
 #    the first south brings the loop back to the title (or leaves it), the second leaves the title for a screen that
 #    takes the pointer (a save-data prompt, the license or main menu: after-2 is not the title loop). Then the moves:
 #    cursor-3 and cursor-4 (gamescope type 3, its cursor plane included): Mario Kart Wii's own hand pointer where the
-#    IR aims, no Semu crosshair and no X arrow (Dolphin's CursorVisibility 0); so crosshair-3 and crosshair-4 read
+#    IR aims, no BTREmu crosshair and no X arrow (Dolphin's CursorVisibility 0); so crosshair-3 and crosshair-4 read
 #    FAIL here (cursor-crosshair.sh finds no crosshair), which is this case's pass. idle-N: the hand pointer as the
 #    game keeps it (or hidden, if the game hides an idle pointer: say which).
 wii dolphin - 60 south south move:0.5,0.5 move:0.2,0.8 -- Mario Kart Wii*.wbfs
-# C5. Item 1 on standalone melonDS (ES-DE's melonDS (Standalone) for the DS on Linux), which Semu does not compose:
+# C5. Item 1 on standalone melonDS (ES-DE's melonDS (Standalone) for the DS on Linux), which BTREmu does not compose:
 #    no receipt, so inject.sh moves to fractions of the whole screen (its note reads "surface screen at 0,0
-#    1280x800"). Semu's melonDS profile lays the screens side by side (ScreenLayout = 2, IntegerScaling: 2x, the top
+#    1280x800"). BTREmu's melonDS profile lays the screens side by side (ScreenLayout = 2, IntegerScaling: 2x, the top
 #    screen at x 128-639 and the touch screen at x 640-1151, both y 208-591 on the Deck), so 0.70,0.50 (896,400) is
-#    the middle of the touch screen. cursor-1 and cursor-2: Semu's crosshair from the bundled Xcursor theme
-#    (XCURSOR_PATH/XCURSOR_THEME=semu/XCURSOR_SIZE=30), four thin white arms with a black outline round a clear
+#    the middle of the touch screen. cursor-1 and cursor-2: BTREmu's crosshair from the bundled Xcursor theme
+#    (XCURSOR_PATH/XCURSOR_THEME=btremu/XCURSOR_SIZE=30), four thin white arms with a black outline round a clear
 #    centre, 30x30 at 1280x800, its centre on the pointer; crosshair-1 and -2 ok, and no emulator arrow beside it.
 #    idle-1 and idle-2: no crosshair 5 s later (Mouse.Hide = true, HideSeconds = 3 in melonDS.toml and gamescope's
-#    --hide-cursor-delay 3000). The tap lands on the touch screen in melonDS's own picture (no Semu touch.log line):
+#    --hide-cursor-delay 3000). The tap lands on the touch screen in melonDS's own picture (no BTREmu touch.log line):
 #    the game answers it (the opening moves on to the title, or the title to the file menu). S5 left the DS at 2x, so
 #    melonDS.toml has [3D] Renderer = 1 (its OpenGL renderer, the only one that reads ScaleFactor) and [3D.GL]
 #    ScaleFactor = 2, run.log "Created a OpenGL context": the 3D at twice the DS's lines, its edges stepping one
@@ -204,7 +204,7 @@ nds melonds - 40 move:0.70,0.50 tap:0.70,0.50 -- Legend of Zelda, The - Phantom 
 # Items 10 and 3, the TV cutout and the GB studio bezel (the picture track). key:ctrl+shift+b is the radial's
 # Next Bezel (79/<index into the system's bezel variants>). Judge the shots at 1:1 and with crops zoomed 4x
 # (magick SHOT -crop ... -filter point -resize 400%); the frame-60 capture of each launch is the emulator's state
-# root's semu-render-final.ppm.
+# root's btremu-render-final.ppm.
 #
 # Item 10. In every shot of T1 to T5: (a) no light line round the TV's opening: the lip (the band between the
 # curved picture and the opening) is as dark as the TV's own plastic beside it, under the same night light (on the
@@ -238,11 +238,11 @@ gb retroarch gambatte 25 key:ctrl+shift+b -- Tetris (World) (Rev 1).zip
 # last eight seconds) and, for a CRT shader, how many rows each scanline spans ("pitch: scanlines R rows each,
 # intres D (L lines drawn H tall)"). boot-capture.sh films the same boots every 0.25 s (boot-capture.cases), and
 # its --analyse marks any shot SHRUNK into the top left.
-# Earlier cases leave their Fit and bezel choices in OUT/home/semu.json; these cases judge sizes, rates and
+# Earlier cases leave their Fit and bezel choices in OUT/home/btremu.json; these cases judge sizes, rates and
 # scanlines that hold in every Fit state.
 #
 # D1. Item 4, the GameCube (Dolphin, the owner's example). size: one line only, "framebuffer 1280x800 (was 0x0) at
-#     frame 1": Dolphin's render window is full screen before its core boots, so the first frame Semu composes is
+#     frame 1": Dolphin's render window is full screen before its core boots, so the first frame BTREmu composes is
 #     already the screen's size and no later frame is smaller. before: Wind Waker's boot (the Nintendo logo or
 #     its opening) inside the TV at full size, nothing drawn in a block in the top left with black to its right
 #     and below. rate, read line by line in run.log against the shots (the bar is the game's own frame rate):
@@ -312,7 +312,7 @@ gc dolphin - 60 key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shif
 #     integer game; after-1 (81/1) integer bezel; after-2 (81/2) non-integer game; after-3 (81/3); after-4 (81/0);
 #     after-5 (80/1) Sharp CRT at integer game.
 wii dolphin - 60 key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+v -- New Super Mario Bros. Wii*.wbfs
-# D11. Item 8 in play, on the owner's own Dreamcast shader (CRT Royale, the owner's semu.json): Sonic Adventure at the
+# D11. Item 8 in play, on the owner's own Dreamcast shader (CRT Royale, the owner's btremu.json): Sonic Adventure at the
 #     Deck screen's own refresh (90 Hz on the OLED). D7 left Sharp CRT and integer bezel, so key:ctrl+shift+v
 #     journals 80/2 (SHADER: CRT ROYALE). start at 30 s skips the opening movie to the title (after-1, at least 59.8
 #     per second with the longest gap under 25 ms), whose attract mode then plays Sonic's story scene against E-101
@@ -320,7 +320,7 @@ wii dolphin - 60 key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shi
 #     every line inside a scene at least 29.8 per second with the longest gap under 50 ms (a load between scenes
 #     reads lower). The game at full speed, not 75%: in the Speed Highway shots (about after-17 to after-22) the
 #     HUD's TIME gains 6.00 s from one shot to the next, 6 s apart (crop the picture's top left at 4x). key:shift is a
-#     lone Shift, which neither Semu nor Flycast binds: a filler that keeps the case running with a shot every 6 s.
+#     lone Shift, which neither BTREmu nor Flycast binds: a filler that keeps the case running with a shot every 6 s.
 #     Before the swap-interval patch (90 Hz, 2026-10-06): the scenes at 22.5 per second and the HUD gaining 1.87 s in
 #     2.5 s. choices dreamcast {"shader_variant":"royale","placement":"bezel"}.
 dreamcast flycast - 30 start key:ctrl+shift+v key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift -- Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd
@@ -351,12 +351,12 @@ wii dolphin - 40 key:ctrl+shift+r,ctrl+shift+r key:shift key:shift key:shift key
 # R1. RetroArch's pace at Game Mode's refresh (M16's Deck probe; Super Mario World's title and its attract demo, no
 #     input). result: "sound: into the null sink" (input-check.sh's default since the probe: with the sound cut
 #     RetroArch had no audio device to wait on and drew 180 frames in 2 s, 90 a second, the game at 1.5 times its speed;
-#     every RetroArch case of the M16 final run read that). run.log: "semu-retroarch: screen 90.00 Hz, content 60.10
+#     every RetroArch case of the M16 final run read that). run.log: "btremu-retroarch: screen 90.00 Hz, content 60.10
 #     fps, 1.50 refreshes a frame: frames timed at the content's own rate (Sync to Exact Content Framerate)" (any
 #     screen reading within a hertz of 90; no line at all: the video context reports no rate and RetroArch's own sync
 #     stays, the release before the patch). rate: every line from the title on 60.0 to 60.2 per second with the
 #     longest gap under 26 ms (measured with the setting in a trial tree: 121 frames in 2013 ms on every line, gaps
 #     17.5-25.6 ms; RetroArch's own sync read 59.8 to 60.4 with gaps to 29 ms, its frames in bursts of PipeWire's
-#     period). key:shift is a lone Shift, which neither Semu nor RetroArch binds (Select is the right Shift): a filler
+#     period). key:shift is a lone Shift, which neither BTREmu nor RetroArch binds (Select is the right Shift): a filler
 #     that keeps the case running with a shot every 6 s. Shots: the title, then Mario's attract demo, no RetroArch text.
 snes retroarch snes9x 30 key:shift key:shift key:shift key:shift key:shift key:shift key:shift key:shift -- Super Mario World (USA).zip

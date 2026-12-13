@@ -43,7 +43,7 @@ class SteamControllerSpecText {  // pieces of a rendered template
 
 	class JSONValue template(SteamInputDocument document, string identifier) {
 		JSONValue templates = document.templates();
-		for (int index = 0; index < templates.length; index++) { if (SemuJson.textAt(templates.at(index), "id") == identifier) { return templates.at(index); } }
+		for (int index = 0; index < templates.length; index++) { if (BtrEmuJson.textAt(templates.at(index), "id") == identifier) { return templates.at(index); } }
 		return JSONValue.makeObject();
 	}
 }
@@ -65,11 +65,11 @@ class SteamControllerSpecRadial {  // the quick ring, the menu radial and how a 
 		string quick = SteamControllerSpecText.group(vdf, "20");
 		SteamControllerSpecRadial.ring(contract, document, quick, ["state.save", "state.load", "state.prev", "state.next", "visual.bezel.next", "visual.shader.next"], 1);
 		SteamControllerSpecRadial.ring(contract, document, quick, ["ui.menu", "ui.screenshot", "app.quit"], 8);
-		contract.contains(quick, SteamControllerSpecRadial.head(7) + "controller_action CHANGE_PRESET 3 0 0, Settings, semu-settings.png, #232323 #FFFFFF\" } \"settings\"", "slot 7 switches to the settings preset (preset 2) and types nothing");
+		contract.contains(quick, SteamControllerSpecRadial.head(7) + "controller_action CHANGE_PRESET 3 0 0, Settings, btremu-settings.png, #232323 #FFFFFF\" } \"settings\"", "slot 7 switches to the settings preset (preset 2) and types nothing");
 		contract.lacks(quick, "touch_menu_button_0", "the quick radial's centre is empty, so a click released there fires nothing");
 		contract.lacks(quick, "touch_menu_button_11", "the quick ring has exactly ten slots");
 		string menu = SteamControllerSpecText.group(vdf, "21");
-		contract.contains(menu, SteamControllerSpecRadial.head(0) + "key_press LEFT_CONTROL, Open Menu, semu-menu.png", "the menu radial's centre opens and closes the menu");
+		contract.contains(menu, SteamControllerSpecRadial.head(0) + "key_press LEFT_CONTROL, Open Menu, btremu-menu.png", "the menu radial's centre opens and closes the menu");
 		SteamControllerSpecRadial.ring(contract, document, menu, ["ui.menu.up", "ui.menu.down", "ui.menu.confirm", "ui.menu.back", "visual.bezels.toggle", "visual.shaders.toggle", "system.reset", "ui.players"], 1);
 		contract.lacks(menu, "touch_menu_button_9", "the held menu ring has exactly eight slots");
 		for identifier in ["20", "21", "22", "40"] {
@@ -78,8 +78,8 @@ class SteamControllerSpecRadial {  // the quick ring, the menu radial and how a 
 			contract.contains(radial, "\"settings\" { \"haptic_intensity\" \"2\" }", "each radial button ticks as Steam's own radials do");
 			contract.expect(SteamControllerSpecText.icons(radial).length >= 4 && SteamControllerSpecText.distinct(SteamControllerSpecText.icons(radial)), "radial " + identifier + " shows a different icon on every button: " + SteamControllerSpecText.icons(radial).join(" "));
 		}
-		for needle in ["key_press LEFT_SHIFT, Next Bezel, semu-bezel.png", "key_press B, Next Bezel, semu-bezel.png", "key_press LEFT_SHIFT, Next Shader, semu-shader.png", "key_press V, Next Shader, semu-shader.png"] { contract.contains(quick, needle, "Next Bezel and Next Shader press Ctrl+Shift+B and Ctrl+Shift+V"); }
-		contract.contains(menu, "key_press R, Reset to Default, semu-reset.png", "Reset to Default presses Ctrl+Shift+R");
+		for needle in ["key_press LEFT_SHIFT, Next Bezel, btremu-bezel.png", "key_press B, Next Bezel, btremu-bezel.png", "key_press LEFT_SHIFT, Next Shader, btremu-shader.png", "key_press V, Next Shader, btremu-shader.png"] { contract.contains(quick, needle, "Next Bezel and Next Shader press Ctrl+Shift+B and Ctrl+Shift+V"); }
+		contract.contains(menu, "key_press R, Reset to Default, btremu-reset.png", "Reset to Default presses Ctrl+Shift+R");
 		JSONValue templates = document.templates();
 		for (int index = 0; index < templates.length; index++) { contract.lacks(SteamInputVdf.render(document, templates.at(index)), "key_press ESCAPE", "no template presses Esc, which exits RetroArch"); }
 	}
@@ -91,16 +91,16 @@ class SteamControllerSpecSettings {  // the settings radial: a page the quick ri
 		Vector<string> slots = ["visual.bezel.next", "visual.bezels.toggle", "visual.shader.next", "visual.shaders.toggle", "visual.placement.next", "visual.output.next", "visual.scale.next", "controller.layout.next", "system.restart", "ui.players", "system.reset"];
 		contract.expect(document.slots("settings_slots").join(",") == slots.join(","), "the settings ring is next bezel, bezel on/off, next shader, shader on/off, fit, aspect, render scale, controller layout, restart, players, reset");
 		string settings = SteamControllerSpecText.group(vdf, "40");
-		contract.contains(settings, "\"name\" \"Semu Settings\"", "the settings radial carries its template name");
+		contract.contains(settings, "\"name\" \"BTREmu Settings\"", "the settings radial carries its template name");
 		SteamControllerSpecRadial.ring(contract, document, settings, slots, 1);
 		contract.lacks(settings, "touch_menu_button_12", "the settings ring has exactly eleven slots");
-		contract.contains(settings, SteamControllerSpecRadial.head(0) + "controller_action CHANGE_PRESET 1 0 0, Close Settings, semu-close.png, #232323 #FFFFFF\" } \"settings\"", "its centre returns to the gamepad preset and the quick radial");
-		for needle in ["key_press F, Fit, semu-fit.png", "key_press G, Aspect (4:3/16:9), semu-aspect.png", "key_press N, Render Scale, semu-scale.png", "key_press C, Controller Layout, semu-controller.png", "key_press U, Players, semu-players.png", "key_press R, Reset to Default, semu-reset.png", "key_press D, Restart Game, semu-restart.png", "key_press B, Bezel On/Off, semu-bezel-toggle.png", "key_press H, Shader On/Off, semu-shader-toggle.png"] {
+		contract.contains(settings, SteamControllerSpecRadial.head(0) + "controller_action CHANGE_PRESET 1 0 0, Close Settings, btremu-close.png, #232323 #FFFFFF\" } \"settings\"", "its centre returns to the gamepad preset and the quick radial");
+		for needle in ["key_press F, Fit, btremu-fit.png", "key_press G, Aspect (4:3/16:9), btremu-aspect.png", "key_press N, Render Scale, btremu-scale.png", "key_press C, Controller Layout, btremu-controller.png", "key_press U, Players, btremu-players.png", "key_press R, Reset to Default, btremu-reset.png", "key_press D, Restart Game, btremu-restart.png", "key_press B, Bezel On/Off, btremu-bezel-toggle.png", "key_press H, Shader On/Off, btremu-shader-toggle.png"] {
 			contract.contains(settings, needle, "the settings ring presses each slot's Ctrl+Shift chord: " + needle);
 		}
 		string layer = SteamControllerSpecText.group(vdf, "22");
-		contract.contains(layer, SteamControllerSpecRadial.head(0) + "key_press LEFT_CONTROL, Restart Game, semu-restart.png", "the held Wii layer has Restart Game in its centre: a layout read at boot is picked and applied without letting go");
-		contract.contains(layer, "key_press D, Restart Game, semu-restart.png", "and the centre presses Ctrl+Shift+D");
+		contract.contains(layer, SteamControllerSpecRadial.head(0) + "key_press LEFT_CONTROL, Restart Game, btremu-restart.png", "the held Wii layer has Restart Game in its centre: a layout read at boot is picked and applied without letting go");
+		contract.contains(layer, "key_press D, Restart Game, btremu-restart.png", "and the centre presses Ctrl+Shift+D");
 		string page = SteamControllerSpecText.preset(vdf, 2);
 		string gamepad = SteamControllerSpecText.preset(vdf, 0);
 		contract.contains(page, "\"name\" \"Preset_1000002\"", "the settings page is preset 2, after the gamepad and the held hotkeys");
@@ -111,10 +111,10 @@ class SteamControllerSpecSettings {  // the settings radial: a page the quick ri
 		contract.contains(pageSwitches, "\"button_back_left\" { \"activators\" { \"Full_Press\" { \"bindings\" { \"binding\" \"controller_action CHANGE_PRESET 4 0 0, Wii Controller Mode", "and a lower grip still holds the Wii layer, now preset 3");
 		contract.contains(pageSwitches, "\"button_back_left_upper\" { \"activators\" { \"Full_Press\" { \"bindings\" { \"binding\" \"controller_action CHANGE_PRESET 2 0 0, Hotkeys", "and an upper grip the hotkeys");
 		string gordon = SteamInputVdf.render(document, SteamControllerSpecText.template(document, "gordon_full"));
-		contract.contains(SteamControllerSpecText.group(gordon, "20"), SteamControllerSpecRadial.head(7) + "controller_action CHANGE_PRESET 5 0 0, Settings, semu-settings.png", "the 2015 controller's Settings slot finds its own settings preset by id (preset 4, after its grip presets)");
+		contract.contains(SteamControllerSpecText.group(gordon, "20"), SteamControllerSpecRadial.head(7) + "controller_action CHANGE_PRESET 5 0 0, Settings, btremu-settings.png", "the 2015 controller's Settings slot finds its own settings preset by id (preset 4, after its grip presets)");
 		contract.contains(SteamControllerSpecText.preset(gordon, 4), "\"40\" \"left_trackpad active\"", "the 2015 settings page puts the settings radial on its left pad");
 		contract.contains(SteamControllerSpecText.group(gordon, "34"), "\"button_back_left\" { \"activators\" { \"Full_Press\" { \"bindings\" { \"binding\" \"controller_action CHANGE_PRESET 3 0 0, D-Pad", "and its grips still enter the d-pad there");
-		contract.contains(SteamControllerSpecText.group(gordon, "40"), SteamControllerSpecRadial.head(0) + "controller_action CHANGE_PRESET 1 0 0, Close Settings, semu-close.png", "the 2015 Close returns to its gamepad");
+		contract.contains(SteamControllerSpecText.group(gordon, "40"), SteamControllerSpecRadial.head(0) + "controller_action CHANGE_PRESET 1 0 0, Close Settings, btremu-close.png", "the 2015 Close returns to its gamepad");
 	}
 }
 
@@ -124,7 +124,7 @@ class SteamControllerSpecLayouts {  // the new controller carries the Deck layou
 		string triton = SteamInputVdf.render(document, SteamControllerSpecText.template(document, "triton_full"));
 		string gordon = SteamInputVdf.render(document, SteamControllerSpecText.template(document, "gordon_full"));
 		contract.contains(triton, "\"controller_type\"\t\t\"controller_triton\"", "the new Steam Controller template names controller_triton");
-		contract.expect(triton.replace("controller_triton", "X").replace("Semu: Steam Controller - FULL", "T") == neptune.replace("controller_neptune", "X").replace("Semu: Steam Deck - Neptune FULL", "T"), "the new Steam Controller gets exactly the Deck layout");
+		contract.expect(triton.replace("controller_triton", "X").replace("BTREmu: Steam Controller - FULL", "T") == neptune.replace("controller_neptune", "X").replace("BTREmu: Steam Deck - Neptune FULL", "T"), "the new Steam Controller gets exactly the Deck layout");
 		contract.contains(gordon, "\"controller_type\"\t\t\"controller_steamcontroller_gordon\"", "the 2015 template names controller_steamcontroller_gordon");
 		for missing in ["dpad active", "right_joystick active", "Wii Controller Mode", "_upper"] { contract.lacks(gordon, missing, "the 2015 controller has no d-pad, right stick or upper grips"); }
 		contract.contains(SteamControllerSpecText.preset(gordon, 0), "\"20\" \"left_trackpad active\"", "the 2015 left pad is the quick radial");
@@ -145,17 +145,17 @@ class SteamControllerSpecLayouts {  // the new controller carries the Deck layou
 		}
 		JSONValue templates = document.templates();
 		for (int index = 0; index < templates.length; index++) {
-			SteamInputController controller = SteamInputController(document, SemuJson.textAt(templates.at(index), "controller"));
+			SteamInputController controller = SteamInputController(document, BtrEmuJson.textAt(templates.at(index), "controller"));
 			Vector<string> problems = SteamInputVocabulary.problems(controller, SteamInputVdf.render(document, templates.at(index)), "");
-			contract.expect(problems.isEmpty() && !SteamInputVocabulary.inputs(gordon).isEmpty(), "every input and source " + SemuJson.textAt(templates.at(index), "id") + " emits is in its controller's vocabulary: " + problems.join("; "));
+			contract.expect(problems.isEmpty() && !SteamInputVocabulary.inputs(gordon).isEmpty(), "every input and source " + BtrEmuJson.textAt(templates.at(index), "id") + " emits is in its controller's vocabulary: " + problems.join("; "));
 		}
 	}
 }
 
 class SteamControllerSpecRules {  // definitions the rules refuse before any VDF is written
 	class bool rejected(Fixture fixture, string parent, string key, JSONValue value, string fragment) {
-		JSONValue root = SemuJson.readFile(SteamInputTemplates.source(fixture.plan));
-		SemuJson.get(root, parent).set(key, value);
+		JSONValue root = BtrEmuJson.readFile(SteamInputTemplates.source(fixture.plan));
+		BtrEmuJson.get(root, parent).set(key, value);
 		for problem in SteamInputRules.problems(SteamInputDocument(root)) { if (problem.contains(fragment)) { return true; } }
 		return false;
 	}
@@ -184,7 +184,7 @@ class SteamControllerSpecRules {  // definitions the rules refuse before any VDF
 		contract.expect(SteamControllerSpecRules.rejected(fixture, "layouts.gordon.presets.4", "id", JSONValue.makeString("elsewhere"), "preset Settings is held by nothing and no radial page switches to it"), "a page preset nothing reaches is refused");
 		JSONValue page = JSONValue.makeObject();
 		page.set("label", JSONValue.makeString("Save Page"));
-		page.set("icon", JSONValue.makeString("semu-save.png"));
+		page.set("icon", JSONValue.makeString("btremu-save.png"));
 		contract.expect(SteamControllerSpecRules.rejected(fixture, "radial.pages", "radial.nowhere", page, "radial.pages.radial.nowhere names no preset"), "a radial page that names no preset is refused");
 		page.set("preset", JSONValue.makeString("settings"));
 		contract.expect(SteamControllerSpecRules.rejected(fixture, "radial.pages", "state.save", page, "is also an action"), "a radial page that shadows an action is refused");
@@ -195,20 +195,20 @@ class SteamControllerSpecIcons {  // every icon has a provenance row, and the ro
 	class void run(Contract contract, Fixture fixture, SteamInputDocument document) {
 		string directory = PathTools.join(PathTools.dirname(SteamInputTemplates.source(fixture.plan)), "icons");
 		string provenance = FileSystem.readText(PathTools.join(directory, "PROVENANCE.md"));
-		Vector<string> declared = SemuJson.strings(SemuJson.get(document.root, "binding_icons.files"));
+		Vector<string> declared = BtrEmuJson.strings(BtrEmuJson.get(document.root, "binding_icons.files"));
 		for name in declared { contract.contains(provenance, "| `" + name + "` |", "every binding icon has a provenance row"); }
 		for line in Strings.split(provenance, "\n") {
-			if (!line.startsWith("| `semu-")) { continue; }
+			if (!line.startsWith("| `btremu-")) { continue; }
 			string name = Strings.split(line.substring(3, line.length - 3), "`").get(0);
 			contract.expect(declared.contains(name) && FileSystem.isFile(PathTools.join(directory, name)), "every provenance row is a shipped, declared icon: " + name);
 		}
-		contract.contains(provenance, "| `semu-bezel.png` | `picture-in-picture-2` |", "Next Bezel's icon is Lucide picture-in-picture-2");
-		contract.contains(provenance, "| `semu-shader.png` | `sparkles` |", "Next Shader's icon is Lucide sparkles");
+		contract.contains(provenance, "| `btremu-bezel.png` | `picture-in-picture-2` |", "Next Bezel's icon is Lucide picture-in-picture-2");
+		contract.contains(provenance, "| `btremu-shader.png` | `sparkles` |", "Next Shader's icon is Lucide sparkles");
 		Vector<string> icons = [];
 		for action in document.root.get("actions").keys() { if (action != "ui.escape") { icons.push(document.icon(action)); } }
 		for page in document.pageNames() { icons.push(document.icon(page)); }
 		contract.expect(SteamControllerSpecText.distinct(icons), "every action a binding may send and every radial page has its own icon (the toggles no longer borrow the menu's)");
-		string script = FileSystem.readText(PathTools.join(fixture.project, "packaging/steam/render-icons.sh"));
+		string script = FileSystem.readText(PathTools.join(fixture.project, "src/tools/render-icons.sh"));
 		contract.contains(script, "PROVENANCE.md", "the icon script reads the provenance table");
 		contract.contains(script, "magick -background none -density 384 - -filter Mitchell -resize 192x192 -gravity center -extent 256x256 -strip", "the icon script is the recipe that reproduces the committed icons");
 		contract.contains(script, "-metric RMSE", "the icon script checks re-renders at RMSE 0");
@@ -221,7 +221,7 @@ class SteamControllerSpecShared {  // one Steam Input definition for both Linux 
 		Fixture deck = Fixture("steam-deck");
 		Fixture mac = Fixture("macos");
 		string shared = SteamInputTemplates.source(desktop.plan);
-		contract.expect(shared.endsWith("config/input/steam/steam_input.json") && FileSystem.isFile(shared) && shared == SteamInputTemplates.source(deck.plan), "linux-desktop and steam-deck share config/input/steam/steam_input.json");
+		contract.expect(shared.endsWith("resources/input/steam/steam_input.json") && FileSystem.isFile(shared) && shared == SteamInputTemplates.source(deck.plan), "linux-desktop and steam-deck share resources/input/steam/steam_input.json");
 		string output = PathTools.join(desktop.scratch, "desktop-steam-templates");
 		contract.expect(SteamInputTemplates.publish(desktop.plan, output, "") == 0 && FileSystem.isFile(PathTools.join(output, "gordon-full.vdf")), "the desktop publishes the Steam Controller templates too");
 		contract.expect(SteamInputTemplates.source(mac.plan).isEmpty() && SteamInputTemplates.publish(mac.plan, PathTools.join(mac.scratch, "mac-templates"), "") != 0, "macOS declares no Steam Input definition and publishes none");
@@ -231,7 +231,7 @@ class SteamControllerSpecShared {  // one Steam Input definition for both Linux 
 class SteamControllerSpecContract {
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
-		SteamInputDocument document = SteamInputDocument(SemuJson.readFile(SteamInputTemplates.source(fixture.plan)));
+		SteamInputDocument document = SteamInputDocument(BtrEmuJson.readFile(SteamInputTemplates.source(fixture.plan)));
 		SteamControllerSpecRadial.run(contract, document);
 		SteamControllerSpecSettings.run(contract, document);
 		SteamControllerSpecLayouts.run(contract, document);

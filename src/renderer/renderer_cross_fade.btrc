@@ -1,11 +1,11 @@
 // A live switch never cuts: the last frame of the old look is kept as a texture and fades out over the new
-// one for SEMU_RENDER_FADE_MS. One blit to keep it, one full-screen draw a frame while it fades.
+// one for BTREMU_RENDER_FADE_MS. One blit to keep it, one full-screen draw a frame while it fades.
 
 #include <string.h>
 import ./renderer_gl_api.btrc;
 import ./renderer_config.btrc;
 
-long long SEMU_RENDER_FADE_MS = 150LL;
+long long BTREMU_RENDER_FADE_MS = 150LL;
 
 struct RendererFadeFrame {
 	unsigned int program;  // 0: the fade could not compile and a switch cuts
@@ -91,11 +91,11 @@ class RendererCrossFade {
 	class void draw(struct RendererGlApi* gl, struct RendererFadeFrame* fade, int width, int height) {  // over the composed frame, into the bound composition target
 		if (fade->started_ms == 0LL) { return; }
 		long long elapsed = RendererClock.milliseconds() - fade->started_ms;
-		if (elapsed >= SEMU_RENDER_FADE_MS || fade->width != width || fade->height != height) {
+		if (elapsed >= BTREMU_RENDER_FADE_MS || fade->width != width || fade->height != height) {
 			fade->started_ms = 0LL;
 			return;
 		}
-		float alpha = 1.0f - (float)elapsed / (float)SEMU_RENDER_FADE_MS;
+		float alpha = 1.0f - (float)elapsed / (float)BTREMU_RENDER_FADE_MS;
 		alpha = alpha * alpha * (3.0f - 2.0f * alpha);  // smoothstep: no visible step at either end
 		gl->use_program(fade->program);
 		gl->active_texture((unsigned int)RGL_TEXTURE0);

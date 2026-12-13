@@ -1,7 +1,7 @@
 // Bezel packages from the resolved presets: every texture the preset draws becomes a layer with
 // its Mega Bezel draw order, visibility and placement; one layer is the canvas (the addressable
 // pixel grid every rectangle is expressed in); the screens layer carries the picture, black edge,
-// bezel ring and opening per screen. Writes config/bezels/<id>/bezel.json and keeps what a
+// bezel ring and opening per screen. Writes resources/bezels/<id>/bezel.json and keeps what a
 // measurement or the editor already put there when the math agrees with it, and what the preset does not
 // decide: a ring's bevel and painted band, bowed tube edges, an edited reflection.
 import Library.System.Terminal.Console;
@@ -23,7 +23,7 @@ class ImageSize {  // pixel dimensions from a PNG IHDR or a JPEG start-of-frame,
 	class int be32(Bytes data, int at) { return ((data.get(at) * 256 + data.get(at + 1)) * 256 + data.get(at + 2)) * 256 + data.get(at + 3); }
 
 	class ImageSize of(string path) {
-		Bytes data = SemuPaths.readBytes(path);
+		Bytes data = BtrEmuPaths.readBytes(path);
 		if (data.length >= 24 && data.get(0) == 137 && data.get(1) == 80 && data.get(2) == 78 && data.get(3) == 71) { return ImageSize(ImageSize.be32(data, 16), ImageSize.be32(data, 20)); }
 		if (data.length >= 4 && data.get(0) == 255 && data.get(1) == 216) {
 			int at = 2;
@@ -46,7 +46,7 @@ class BezelLayer {  // one layer of a package: a texture the preset draws, or th
 	public string id;
 	public string texture;   // Mega Bezel texture key, "" for the screens
 	public string prefix;    // Mega Bezel parameter prefix
-	public string file;      // "upstream:relative" or "semu:config-relative"
+	public string file;      // "upstream:relative" or "btremu:config-relative"
 	public int width;
 	public int height;
 	public double order;
@@ -123,7 +123,7 @@ class BezelRepository {  // the packages and the systems that bind them
 			JSONValue variants = Path.readJSON(path).get("variants");
 			if (variants == null || !variants.isArray()) { continue; }
 			for (int index = 0; index < variants.length; index++) {
-				string bezel = SemuJson.textAt(variants.at(index), "bezel");
+				string bezel = BtrEmuJson.textAt(variants.at(index), "bezel");
 				if (bezel.isEmpty()) { continue; }
 				if (!found.has(bezel)) { Vector<string> systems = []; found.put(bezel, systems); }
 				found.get(bezel).push(system);
@@ -138,7 +138,7 @@ class BezelRepository {  // the packages and the systems that bind them
 		return ids;
 	}
 
-	public bool save(string id, JSONValue package) { return SemuPaths.writeSource(self.configRoot, self.packagePath(id), package.stringifyPretty(2) + "\n"); }
+	public bool save(string id, JSONValue package) { return BtrEmuPaths.writeSource(self.configRoot, self.packagePath(id), package.stringifyPretty(2) + "\n"); }
 }
 
 class BezelGeometry {  // one package: its preset, screens, layers and the canvas they map into
@@ -164,20 +164,20 @@ class BezelGeometry {  // one package: its preset, screens, layers and the canva
 		self.layers = [];
 		self.canvasLayer = null;
 		self.failure = "";
-		JSONValue displayScreens = SemuJson.get(system, "display.screens");
+		JSONValue displayScreens = BtrEmuJson.get(system, "display.screens");
 		self.count = displayScreens != null && displayScreens.isArray() ? displayScreens.length : 1;
 		int coreWidth = 0;
 		int coreHeight = 0;
 		for (int index = 0; index < self.count; index++) {  // the frame the core hands RetroArch: one screen, or the screens stacked
 			JSONValue native = displayScreens.at(index).get("native");
-			int w = SemuJson.intAt(native, "w", 0);
-			int h = SemuJson.intAt(native, "h", 0);
+			int w = BtrEmuJson.intAt(native, "w", 0);
+			int h = BtrEmuJson.intAt(native, "h", 0);
 			if (w > coreWidth) { coreWidth = w; }
 			coreHeight = coreHeight + h;
 		}
 		self.preset = MegaBezelPreset(tree.packagePreset(package));
 		BezelGeometry.supplement(self.preset, tree, package);
-		if (self.preset.chain.length == 0) { self.failure = "preset not found: " + SemuJson.textAt(package, "upstream.preset"); return; }
+		if (self.preset.chain.length == 0) { self.failure = "preset not found: " + BtrEmuJson.textAt(package, "upstream.preset"); return; }
 		if (self.preset.missing.length > 0) { self.failure = "missing textures: " + Strings.join(self.preset.missing, ", "); return; }
 		self.params = MegaBezelParams(self.preset, tree.defaults);
 		self.placement = MegaBezelPlacement(self.params, coreWidth, coreHeight, 3840, 2160);
@@ -187,17 +187,17 @@ class BezelGeometry {  // one package: its preset, screens, layers and the canva
 	}
 
 	class void supplement(MegaBezelPreset preset, MegaBezelTree tree, JSONValue package) {  // upstream.textures and upstream.parameters: a plate the pack ships that its preset never names, and where it sits
-		string source = SemuJson.textAt(package, "upstream.source");
-		JSONValue textures = SemuJson.get(package, "upstream.textures");  // texture key -> the file inside the pack (Duimon draws the GBC Start and Select buttons in GBC_Decal.png and no preset names it)
+		string source = BtrEmuJson.textAt(package, "upstream.source");
+		JSONValue textures = BtrEmuJson.get(package, "upstream.textures");  // texture key -> the file inside the pack (Duimon draws the GBC Start and Select buttons in GBC_Decal.png and no preset names it)
 		if (textures != null && textures.isObject()) {
 			for key in textures.keys() {
-				string file = tree.presetPath(source, SemuJson.textAt(textures, key));
+				string file = tree.presetPath(source, BtrEmuJson.textAt(textures, key));
 				preset.textures.put(key, file);
 				if (!FileSystem.isFile(file)) { preset.missing.push(key + ": " + file); }
 			}
 		}
-		JSONValue parameters = SemuJson.get(package, "upstream.parameters");  // after the preset chain, as a later #reference would set them
-		if (parameters != null && parameters.isObject()) { for key in parameters.keys() { preset.values.put(key, SemuJson.textAt(parameters, key)); } }
+		JSONValue parameters = BtrEmuJson.get(package, "upstream.parameters");  // after the preset chain, as a later #reference would set them
+		if (parameters != null && parameters.isObject()) { for key in parameters.keys() { preset.values.put(key, BtrEmuJson.textAt(parameters, key)); } }
 	}
 
 	class Vector<string> textureKeys() { return ["BackgroundImage", "DeviceImage", "DecalImage", "CabinetGlassImage", "TopLayerImage", "LEDImage", "DeviceLEDImage"]; }
@@ -304,7 +304,7 @@ class BezelPackageWriter {
 		if (layers == null || !layers.isArray()) { return false; }
 		for (int index = 0; index < layers.length; index++) {
 			JSONValue layer = layers.at(index);
-			if (SemuJson.textAt(layer, "id") == layerId) { return !SemuJson.boolAt(layer, "visible", true); }
+			if (BtrEmuJson.textAt(layer, "id") == layerId) { return !BtrEmuJson.boolAt(layer, "visible", true); }
 		}
 		return false;
 	}
@@ -356,7 +356,7 @@ class BezelPackageWriter {
 			ring.set("outer", BezelPackageWriter.rectJson(bezel));
 			ring.set("inner_radius", JSONValue.makeFloat(geometry.plateRadius(placed.tubeRadius)));
 			ring.set("outer_radius", JSONValue.makeFloat(geometry.plateRadius(placed.bezelRadius)));
-			bool painted = kept && SemuJson.textAt(previous, "color") == "none";  // the art paints this bezel: a band for the reflection, no fill
+			bool painted = kept && BtrEmuJson.textAt(previous, "color") == "none";  // the art paints this bezel: a band for the reflection, no fill
 			ring.set("color", JSONValue.makeString(painted ? "none" : geometry.placement.bezelColor()));
 			JSONValue? bevel = kept ? previous.get("bevel") : null;  // the lip's lit chamfer is the package's, never the preset's; a new ring has none: every plate draws its own opening, and a lit rim on a TV read as a light bar (M16 item 10)
 			ring.set("bevel", bevel != null && bevel.isNumber() ? bevel : JSONValue.makeFloat(0.0));
@@ -386,12 +386,12 @@ class BezelPackageWriter {
 			if (bulge != null && bulge.isObject()) { shape.set("bulge", bulge); }
 			screen.set("shape", shape);
 		}
-		if (SemuJson.textAt(screen, "surround").isEmpty()) { screen.set("surround", JSONValue.makeString("#000000")); }
+		if (BtrEmuJson.textAt(screen, "surround").isEmpty()) { screen.set("surround", JSONValue.makeString("#000000")); }
 		screen.set("inset", JSONValue.makeNull());
 		screen.set("measurement", JSONValue.makeNull());
 		JSONValue provenance = JSONValue.makeObject();
-		provenance.set("tool", JSONValue.makeString("semu bezel emit"));
-		provenance.set("preset", JSONValue.makeString(SemuJson.textAt(geometry.package, "upstream.preset")));
+		provenance.set("tool", JSONValue.makeString("btremu bezel emit"));
+		provenance.set("preset", JSONValue.makeString(BtrEmuJson.textAt(geometry.package, "upstream.preset")));
 		provenance.set("viewport", JSONValue.makeString("3840x2160"));
 		provenance.set("core", JSONValue.makeString(f"{(int)geometry.placement.coreWidth}x{(int)geometry.placement.coreHeight}"));
 		provenance.set("screen", JSONValue.makeInt(index + 1));
@@ -408,7 +408,7 @@ class BezelPackageWriter {
 		screen.set("provenance", provenance);
 	}
 
-	public void emitAll(Vector<string> wanted) {  // `semu bezel emit`: the wanted upstream packages, then every recolor and plain plate
+	public void emitAll(Vector<string> wanted) {  // `btremu bezel emit`: the wanted upstream packages, then every recolor and plain plate
 		for packageId in wanted {
 			string failure = self.emit(packageId);
 			if (failure.isEmpty()) { self.written.push(f"{packageId}: written"); } else { self.failed.push(f"{packageId}: {failure}"); }
@@ -417,7 +417,7 @@ class BezelPackageWriter {
 			JSONValue? package = self.repository.package(packageId);
 			if (package == null) { continue; }
 			string failure = "";
-			if (!SemuJson.textAt(package, "geometry_from").isEmpty()) {
+			if (!BtrEmuJson.textAt(package, "geometry_from").isEmpty()) {
 				failure = self.inherit(packageId);
 				if (failure.isEmpty()) { self.written.push(f"{packageId}: geometry inherited"); }
 			} else if (package.get("upstream") == null || !package.get("upstream").isObject()) { failure = self.plain(packageId); }
@@ -428,7 +428,7 @@ class BezelPackageWriter {
 	public string inherit(string packageId) {  // recolors and re-cuts share their base's geometry
 		JSONValue? package = self.repository.package(packageId);
 		if (package == null) { return "no such package"; }
-		string baseId = SemuJson.textAt(package, "geometry_from");
+		string baseId = BtrEmuJson.textAt(package, "geometry_from");
 		JSONValue? base = self.repository.package(baseId);
 		if (base == null) { return "geometry_from names no package: " + baseId; }
 		for key in ["canvas", "shell", "canvas_layer", "layers", "frame"] { if (base.has(key)) { package.set(key, base.get(key)); } }
@@ -442,19 +442,19 @@ class BezelPackageWriter {
 		return self.repository.save(packageId, package) ? "" : "could not write the package";
 	}
 
-	public string plain(string packageId) {  // a Semu-owned plate with no preset: its art is the one layer and the canvas
+	public string plain(string packageId) {  // a BTREmu-owned plate with no preset: its art is the one layer and the canvas
 		JSONValue? package = self.repository.package(packageId);
 		if (package == null || package.has("layers")) { return ""; }  // already layered: nothing to add
-		string art = SemuJson.textAt(package, "art");
+		string art = BtrEmuJson.textAt(package, "art");
 		if (art.isEmpty()) { return ""; }
 		string path = PathTools.join(self.repository.configRoot, art);
 		ImageSize size = ImageSize.of(path);
 		if (size.w <= 0) { return "unreadable art " + art; }
 		JSONValue canvas = package.get("canvas");
-		int canvasWidth = SemuJson.intAt(canvas, "w", size.w);
-		int canvasHeight = SemuJson.intAt(canvas, "h", size.h);
+		int canvasWidth = BtrEmuJson.intAt(canvas, "w", size.w);
+		int canvasHeight = BtrEmuJson.intAt(canvas, "h", size.h);
 		BezelLayer layer = BezelLayer("art", "", "");
-		layer.file = "semu:" + art;
+		layer.file = "btremu:" + art;
 		layer.width = size.w;
 		layer.height = size.h;
 		layer.rect = BezelRect(0.0, 0.0, 1.0, 1.0);

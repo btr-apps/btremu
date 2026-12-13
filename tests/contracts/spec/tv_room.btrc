@@ -1,5 +1,5 @@
 // TV room spec (M15 item 7): "ps2 screen isn't centered - it's very low on the table compared to ps1". On the Deck
-// PCSX2 hands the render hook a 639x448 frame (seen in the podman VM: Def Jam - Fight for NY through `semu launch`)
+// PCSX2 hands the render hook a 639x448 frame (seen in the podman VM: Def Jam - Fight for NY through `btremu launch`)
 // and Beetle PSX a 320x240 one. Fit, every TV's default, takes the nearest whole step whose opening stays on screen:
 // 1x (448 lines) for the PS2 and 2x (480) for the PS1 at 1280x800, so the PS2's TV is drawn at 87% of the covered
 // room and the PS1's at 93%. Both rooms stood their table on the screen's bottom edge, which put the smaller PS2
@@ -41,8 +41,8 @@ class TvRoomSpecChecks {
 			struct RendererCanvasRect canvas;
 			struct RendererCanvasRect console;
 			struct RendererCanvasRect original;
-			PlacementSpecGeometry.place(fixture, "ps2", 639, 448, SEMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &console);
-			PlacementSpecGeometry.place(fixture, "psx", 320, 240, SEMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &original);
+			PlacementSpecGeometry.place(fixture, "ps2", 639, 448, BTREMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &console);
+			PlacementSpecGeometry.place(fixture, "psx", 320, 240, BTREMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &original);
 			float apart = (console.y * 2.0f + console.height) - (original.y * 2.0f + original.height);
 			contract.expect(PlacementSpecGeometry.near(console.height, (float)(consoleSteps[size] * 448)) && TvRoomSpecChecks.middle(&console, widths[size], heights[size]) && TvRoomSpecChecks.onGrid(&console), f"PS2 639x448 (PCSX2's frame) at {widths[size]}x{heights[size]} in integer bezel: {consoleSteps[size]}x, {consoleSteps[size] * 448} lines, centred on the screen on whole pixels: " + PlacementSpecGeometry.text(&console));
 			contract.expect(PlacementSpecGeometry.near(original.height, (float)(originalSteps[size] * 240)) && TvRoomSpecChecks.middle(&original, widths[size], heights[size]) && TvRoomSpecChecks.onGrid(&original), f"PS1 320x240 at {widths[size]}x{heights[size]} in integer bezel: {originalSteps[size]}x, {originalSteps[size] * 240} lines, centred on the screen on whole pixels: " + PlacementSpecGeometry.text(&original));
@@ -67,10 +67,10 @@ class TvRoomSpecChecks {
 		Vector<string> bare = [];
 		for packageId in FileSystem.listDir(PathTools.join(fixture.plan.configRoot, "bezels")) {
 			if (!packageId.startsWith("tv-")) { continue; }
-			JSONValue package = SemuJson.readFile(PathTools.join(fixture.plan.configRoot, "bezels/" + packageId + "/bezel.json"));
+			JSONValue package = BtrEmuJson.readFile(PathTools.join(fixture.plan.configRoot, "bezels/" + packageId + "/bezel.json"));
 			JSONValue shell = package.get("shell");
-			JSONValue tube = SemuJson.get(package, "screens.0.tube");
-			bool around = shell != null && shell.isObject() && tube != null && SemuJson.intAt(shell, "x", 0) < SemuJson.intAt(tube, "x", 0) && SemuJson.intAt(shell, "y", 0) < SemuJson.intAt(tube, "y", 0) && SemuJson.intAt(shell, "x", 0) + SemuJson.intAt(shell, "w", 0) > SemuJson.intAt(tube, "x", 0) + SemuJson.intAt(tube, "w", 0) && SemuJson.intAt(shell, "y", 0) + SemuJson.intAt(shell, "h", 0) > SemuJson.intAt(tube, "y", 0) + SemuJson.intAt(tube, "h", 0) && SemuJson.intAt(shell, "x", 0) + SemuJson.intAt(shell, "w", 0) <= SemuJson.intAt(package, "canvas.w", 0) && SemuJson.intAt(shell, "y", 0) + SemuJson.intAt(shell, "h", 0) <= SemuJson.intAt(package, "canvas.h", 0);
+			JSONValue tube = BtrEmuJson.get(package, "screens.0.tube");
+			bool around = shell != null && shell.isObject() && tube != null && BtrEmuJson.intAt(shell, "x", 0) < BtrEmuJson.intAt(tube, "x", 0) && BtrEmuJson.intAt(shell, "y", 0) < BtrEmuJson.intAt(tube, "y", 0) && BtrEmuJson.intAt(shell, "x", 0) + BtrEmuJson.intAt(shell, "w", 0) > BtrEmuJson.intAt(tube, "x", 0) + BtrEmuJson.intAt(tube, "w", 0) && BtrEmuJson.intAt(shell, "y", 0) + BtrEmuJson.intAt(shell, "h", 0) > BtrEmuJson.intAt(tube, "y", 0) + BtrEmuJson.intAt(tube, "h", 0) && BtrEmuJson.intAt(shell, "x", 0) + BtrEmuJson.intAt(shell, "w", 0) <= BtrEmuJson.intAt(package, "canvas.w", 0) && BtrEmuJson.intAt(shell, "y", 0) + BtrEmuJson.intAt(shell, "h", 0) <= BtrEmuJson.intAt(package, "canvas.h", 0);
 			if (!around) { bare.push(packageId); }
 		}
 		contract.expect(bare.isEmpty(), "every TV package declares its body (shell) round its opening and inside its canvas, so the bezel states keep the set on screen and never the room: " + bare.join(" "));
@@ -82,32 +82,32 @@ class TvRoomSpecChecks {
 		Vector<string> failures = [];
 		int pictures = 0;
 		for systemId in fixture.model.systemIds() {
-			JSONValue screen = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens.0");
-			int nativeWidth = SemuJson.intAt(screen, "native.w", 0);
-			int nativeHeight = SemuJson.intAt(screen, "native.h", 0);
-			int lines = nativeHeight - SemuJson.intAt(screen, "crop.top", 0) - SemuJson.intAt(screen, "crop.bottom", 0);
+			JSONValue screen = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens.0");
+			int nativeWidth = BtrEmuJson.intAt(screen, "native.w", 0);
+			int nativeHeight = BtrEmuJson.intAt(screen, "native.h", 0);
+			int lines = nativeHeight - BtrEmuJson.intAt(screen, "crop.top", 0) - BtrEmuJson.intAt(screen, "crop.bottom", 0);
 			Vector<string> variants = [""];
 			JSONValue declared = fixture.systemOf(systemId).bezels.get("variants");
-			for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { variants.push(SemuJson.textAt(declared.at(index), "id")); }
+			for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { variants.push(BtrEmuJson.textAt(declared.at(index), "id")); }
 			for variant in variants {
 				Vector<string> room = PlacementSpecEnvironment.layers(PlacementSpecEnvironment.compile(fixture, systemId, variant), "/background.png");
 				if (room.isEmpty() || !room[0].endsWith("|1") || lines < 1) { continue; }
 				string label = systemId + (variant.isEmpty() ? "" : ":" + variant);
 				for (int size = 0; size < 2; size++) {
 					float heightsSeen[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-					for (int placement = SEMU_PLACEMENT_GAME; placement <= SEMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {
+					for (int placement = BTREMU_PLACEMENT_GAME; placement <= BTREMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {
 						struct RendererCanvasRect canvas;
 						struct RendererCanvasRect picture;
 						PlacementSpecGeometry.placeVariant(fixture, systemId, variant, nativeWidth, nativeHeight, placement, widths[size], heights[size], &canvas, &picture);
 						heightsSeen[placement] = picture.height;
 						int steps = PlacementSpecGeometry.rounded(picture.height) / lines;
 						bool whole = !RendererConfiguration.wholeSteps(placement) || (steps >= 1 && PlacementSpecGeometry.near(picture.height, (float)(steps * lines)));
-						bool fills = placement != SEMU_PLACEMENT_GAME_FRACTIONAL || PlacementSpecGeometry.near(picture.height, (float)heights[size]) || PlacementSpecGeometry.near(picture.width, (float)widths[size]);
+						bool fills = placement != BTREMU_PLACEMENT_GAME_FRACTIONAL || PlacementSpecGeometry.near(picture.height, (float)heights[size]) || PlacementSpecGeometry.near(picture.width, (float)widths[size]);
 						bool onScreen = RendererConfiguration.pictureFirst(placement) || TvRoomSpecChecks.bodyOnScreen(fixture, systemId, variant, &canvas, widths[size], heights[size]);
 						if (!whole || !fills || !onScreen || !TvRoomSpecChecks.middle(&picture, widths[size], heights[size]) || !TvRoomSpecChecks.onGrid(&picture)) { failures.push(label + f" placement {placement} at {widths[size]}x{heights[size]}: " + PlacementSpecGeometry.text(&picture) + f" for {lines} lines"); }
 						pictures++;
 					}
-					if (heightsSeen[SEMU_PLACEMENT_GAME_FRACTIONAL] < heightsSeen[SEMU_PLACEMENT_GAME] - 0.5f || heightsSeen[SEMU_PLACEMENT_BEZEL_FRACTIONAL] < heightsSeen[SEMU_PLACEMENT_BEZEL] - 0.5f) { failures.push(label + f" at {widths[size]}x{heights[size]}: a non-integer state smaller than its integer one"); }
+					if (heightsSeen[BTREMU_PLACEMENT_GAME_FRACTIONAL] < heightsSeen[BTREMU_PLACEMENT_GAME] - 0.5f || heightsSeen[BTREMU_PLACEMENT_BEZEL_FRACTIONAL] < heightsSeen[BTREMU_PLACEMENT_BEZEL] - 0.5f) { failures.push(label + f" at {widths[size]}x{heights[size]}: a non-integer state smaller than its integer one"); }
 				}
 			}
 		}
@@ -144,13 +144,13 @@ class TvRoomSpecChecks {
 		Vector<string> failures = [];
 		int cells = 0;
 		for systemId in ["wii", "gc", "ps2", "dreamcast"] {
-			JSONValue screen = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens.0");
-			int nativeWidth = SemuJson.intAt(screen, "native.w", 0);
-			int nativeHeight = SemuJson.intAt(screen, "native.h", 0);
-			int lines = nativeHeight - SemuJson.intAt(screen, "crop.top", 0) - SemuJson.intAt(screen, "crop.bottom", 0);
+			JSONValue screen = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens.0");
+			int nativeWidth = BtrEmuJson.intAt(screen, "native.w", 0);
+			int nativeHeight = BtrEmuJson.intAt(screen, "native.h", 0);
+			int lines = nativeHeight - BtrEmuJson.intAt(screen, "crop.top", 0) - BtrEmuJson.intAt(screen, "crop.bottom", 0);
 			for variantId in ["tv", "speakers"] {
 				for (int size = 0; size < 2; size++) {
-					for (int placement = SEMU_PLACEMENT_GAME; placement <= SEMU_PLACEMENT_BEZEL; placement++) {
+					for (int placement = BTREMU_PLACEMENT_GAME; placement <= BTREMU_PLACEMENT_BEZEL; placement++) {
 						struct RendererCanvasRect canvas;
 						struct RendererCanvasRect picture;
 						PlacementSpecGeometry.placeShown(fixture, systemId, variantId, nativeWidth, nativeHeight, 16.0f / 9.0f, placement, widths[size], heights[size], &canvas, &picture);
@@ -165,9 +165,9 @@ class TvRoomSpecChecks {
 		}
 		struct RendererCanvasRect canvas;
 		struct RendererCanvasRect picture;
-		PlacementSpecGeometry.placeShown(fixture, "wii", "speakers", 640, 480, 16.0f / 9.0f, SEMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &picture);
+		PlacementSpecGeometry.placeShown(fixture, "wii", "speakers", 640, 480, 16.0f / 9.0f, BTREMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &picture);
 		bool deck = PlacementSpecGeometry.rounded(picture.height) == 480 && PlacementSpecGeometry.rounded(picture.width) == 853;
-		PlacementSpecGeometry.placeShown(fixture, "wii", "speakers", 640, 480, 16.0f / 9.0f, SEMU_PLACEMENT_BEZEL_FRACTIONAL, 1280, 800, &canvas, &picture);
+		PlacementSpecGeometry.placeShown(fixture, "wii", "speakers", 640, 480, 16.0f / 9.0f, BTREMU_PLACEMENT_BEZEL_FRACTIONAL, 1280, 800, &canvas, &picture);
 		bool whole = picture.height < 480.0f && picture.height > 240.0f;
 		contract.expect(cells == 32 && failures.isEmpty() && deck && whole, f"a 16:9 title on a 4:3 TV ({cells} cells) keeps whole steps of 1x or more in integer game and integer bezel, the Wii's speakers TV 853x480 in integer bezel on the Deck as the retired fit drew it, the whole TV only in non-integer bezel (" + PlacementSpecGeometry.text(&picture) + "): " + failures.join("; "));
 	}

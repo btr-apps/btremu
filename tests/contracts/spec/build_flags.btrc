@@ -34,15 +34,15 @@ class BuildFlagsSpecText {
 }
 
 class BuildFlagsSpecContract {
-	class string flake(string project, string relative) { return FileSystem.readText(PathTools.join(project, "config/emulators/" + relative + "/flake.nix")); }
+	class string flake(string project, string relative) { return FileSystem.readText(PathTools.join(project, "resources/emulators/" + relative + "/flake.nix")); }
 
-	class Vector<string> flakeDirectories(string project) {  // every standalone, RetroArch and core flake, relative to config/emulators
+	class Vector<string> flakeDirectories(string project) {  // every standalone, RetroArch and core flake, relative to resources/emulators
 		Vector<string> directories = [];
-		for name in FileSystem.listDir(PathTools.join(project, "config/emulators")) {
-			if (FileSystem.isFile(PathTools.join(project, "config/emulators/" + name + "/flake.nix"))) { directories.push(name); }
+		for name in FileSystem.listDir(PathTools.join(project, "resources/emulators")) {
+			if (FileSystem.isFile(PathTools.join(project, "resources/emulators/" + name + "/flake.nix"))) { directories.push(name); }
 		}
-		for name in FileSystem.listDir(PathTools.join(project, "config/emulators/retroarch/cores")) {
-			if (FileSystem.isFile(PathTools.join(project, "config/emulators/retroarch/cores/" + name + "/flake.nix"))) { directories.push("retroarch/cores/" + name); }
+		for name in FileSystem.listDir(PathTools.join(project, "resources/emulators/retroarch/cores")) {
+			if (FileSystem.isFile(PathTools.join(project, "resources/emulators/retroarch/cores/" + name + "/flake.nix"))) { directories.push("retroarch/cores/" + name); }
 		}
 		return directories;
 	}
@@ -87,7 +87,7 @@ class BuildFlagsSpecContract {
 	}
 
 	class void run(Contract contract) {
-		string project = Environment.get("SEMU_PROJECT", Platform.currentDirectory());
+		string project = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
 		BuildFlagsSpecContract.pcsx2(contract, project);
 		BuildFlagsSpecContract.cemu(contract, project);
 		BuildFlagsSpecContract.azahar(contract, project, "azahar");

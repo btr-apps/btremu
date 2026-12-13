@@ -3,7 +3,7 @@
 # SYSTEM EMULATOR CORE|- FIRST TOKEN... -- ROM-GLOB; see input-check.sh. A key: token is a radial slot,
 # typed as XTest from the private gamescope's second Xwayland; move: and tap: are the right
 # trackpad (relative pointer motion and a click, at fractions of the touch screen as drawn); bare
-# names are Steam's virtual pad (the replica). The chords are input.json's (config/input/
+# names are Steam's virtual pad (the replica). The chords are input.json's (resources/input/
 # linux-desktop): Next Bezel Ctrl+Shift+B, Next Shader Ctrl+Shift+V, Next Slot Ctrl+K, Previous
 # Slot Ctrl+J, Menu Ctrl+M, Screenshot Ctrl+X, Shader On/Off Ctrl+H, Bezel On/Off Ctrl+B, Fit
 # Ctrl+Shift+F, Aspect Ctrl+Shift+G, Render Scale Ctrl+Shift+N, Controller Layout Ctrl+Shift+C, Restart Game Ctrl+Shift+D,
@@ -14,7 +14,7 @@
 # each slot's action. key:A,B presses A, then B a second later, inside the 3 s confirm window of
 # Reset, the one choice that asks twice; no choice restarts the game but Restart Game. No case saves
 # or loads a state (a standalone emulator keeps its states in the owner's state root); the choices
-# land in OUT/home/semu.json and later cases start from them, so keep the order. Journal codes
+# land in OUT/home/btremu.json and later cases start from them, so keep the order. Journal codes
 # (result "journal", action/slot[/reserved]): 1 menu, 2 up, 3 down, 4 confirm, 5 back, 9 screenshot,
 # 77 next slot, 78 previous slot, 79 bezel (slot = the index into the variants file), 80 shader,
 # 81 fit, 82 aspect, 83 layout, 84 pad, 85 reset, 86 players page (slot 1 open, 0 back, -1 one
@@ -36,16 +36,16 @@ gba retroarch mgba 30 key:ctrl+shift+b key:ctrl+shift+v key:ctrl+k key:ctrl+j ke
 gba retroarch mgba 30 select+north dpad_down dpad_down dpad_down dpad_down south east -- Legend of Zelda, The - The Minish Cap (USA).zip
 # 3. Taps reach the melonDS core where they land: touch lines "-> surface 1 native" about 128,96
 #    and 12.8,172.8; after Next Bezel (large main, second right) the centre tap is again about
-#    128,96 (the touch map follows the live layout); crosshair-1, -2, -3 and -5 ok: Semu's crosshair
+#    128,96 (the touch map follows the live layout); crosshair-1, -2, -3 and -5 ok: BTREmu's crosshair
 #    (M16 item 1) centred on the pointer in cursor-N (1.5 s after the token), none in idle-N (5 s after).
 nds retroarch melonds 40 move:0.5,0.5 tap:0.5,0.5 tap:0.05,0.9 key:ctrl+shift+b tap:0.5,0.5 -- Legend of Zelda, The - Phantom Hourglass*.zip
-# 4. Standalone Azahar through the Vulkan layer: "semu-vulkan: touch X,Y -> 1 160,120" before and
-#    after Next Bezel; the toast and the new layout composed; crosshair-1, -2 and -4 ok: Semu draws its
-#    crosshair over Azahar too (semu_pointer_sample), and cursor-N (type 3, gamescope's cursor plane
+# 4. Standalone Azahar through the Vulkan layer: "btremu-vulkan: touch X,Y -> 1 160,120" before and
+#    after Next Bezel; the toast and the new layout composed; crosshair-1, -2 and -4 ok: BTREmu draws its
+#    crosshair over Azahar too (btremu_pointer_sample), and cursor-N (type 3, gamescope's cursor plane
 #    included) shows that one crosshair and no arrow beside it, Azahar's own cursor blank on its
 #    render widget.
 n3ds azahar - 50 move:0.5,0.5 tap:0.5,0.5 key:ctrl+shift+b tap:0.5,0.5 -- Legend of Zelda, The - Ocarina of Time 3D*.3ds
-# 5. The Semu menu over a standalone that keeps running under it (Azahar menu.pause none): Ctrl+M
+# 5. The BTREmu menu over a standalone that keeps running under it (Azahar menu.pause none): Ctrl+M
 #    opens it (journal 1, ui.menu "(keyboard)", Azahar's own Ctrl+M mute is blanked), the pad moves
 #    it (3, 2) and A on RESUME closes it (5). The menu holds the pad while it is open (follow-up F1):
 #    the launch log says "the menu holds 1 pad(s)" then "gave 1 pad(s) back", and the title must not
@@ -61,7 +61,7 @@ nds retroarch desmume 40 tap:0.5,0.5 -- Legend of Zelda, The - Phantom Hourglass
 #    Ctrl+M opens and closes the menu (1, 5) and loads no RetroArch shader.
 psx retroarch mednafen_psx 45 key:ctrl+h key:ctrl+m key:ctrl+m -- Crash Bandicoot (USA).m3u
 # 10-12. Standalone emulators act on the radial's slot chords themselves (their own selected-slot
-#    hotkeys: Dolphin and PCSX2 show slot 2 then 1, PPSSPP its slot) while Semu journals 77/1 78/0 and
+#    hotkeys: Dolphin and PCSX2 show slot 2 then 1, PPSSPP its slot) while BTREmu journals 77/1 78/0 and
 #    toasts SLOT 2 / SLOT 1; then Next Bezel or Next Shader switches live (79/1 or 80/1).
 gc dolphin - 50 key:ctrl+k key:ctrl+j key:ctrl+shift+b -- Legend of Zelda, The - The Wind Waker (USA).rvz
 ps2 pcsx2 - 60 key:ctrl+k key:ctrl+j key:ctrl+shift+v -- Devil May Cry (USA).iso
@@ -81,7 +81,7 @@ snes retroarch snes9x 30 key:ctrl+shift+c key:ctrl+shift+g key:ctrl+shift+u key:
 #     the whole shell at a whole step (81/1, FIT: INTEGER BEZEL), Ctrl+B turns it off again (79/2); the
 #     first Reset prompts (85/0, RESET: PRESS AGAIN) and the second, a second later, journals 79/0 80/0 81/0
 #     85/1 (RESET TO DEFAULTS): the default shell, the default shader and integer game come back live, and
-#     OUT/home/semu.json has no gba entry left under visual.systems or input.systems.
+#     OUT/home/btremu.json has no gba entry left under visual.systems or input.systems.
 gba retroarch mgba 30 key:ctrl+b key:ctrl+shift+f key:ctrl+b key:ctrl+shift+r,ctrl+shift+r -- Legend of Zelda, The - The Minish Cap (USA).zip
 # 16. The Wii's own choices, none of which restarts the game by itself, every controller layout live
 #     (M16 item 6): Controller Layout steps P1 from the default Nunchuk to Classic (83/2, P1: CLASSIC,
@@ -89,14 +89,14 @@ gba retroarch mgba 30 key:ctrl+b key:ctrl+shift+f key:ctrl+b key:ctrl+shift+r,ct
 #     GAMECUBE, never RESTART TO APPLY; the log line "P1 layout gamecube: 1 press(es) of Alt+Insert, then
 #     Alt+F11 to unlink it via X"; after-3 shows the game still moving), then on to Wii Remote (83/0,
 #     "... then Alt+F11 to link it"); no Dolphin message over the picture at any step
-#     (OnScreenDisplayMessages = False), only Semu's toasts; Fit steps the placement live (81 and its
+#     (OnScreenDisplayMessages = False), only BTREmu's toasts; Fit steps the placement live (81 and its
 #     FIT: toast); Players opens the menu (1) on the page (86/1: P1 PAD 1 WII REMOTE, P2-P4 NO PAD),
 #     and two Ctrl+Backspace return to the menu (86/0) and close it (5); one Aspect press saves
-#     visual.games.wii.<game>.output = widescreen in OUT/home/semu.json (82/1/1, ASPECT 16:9: RESTART
+#     visual.games.wii.<game>.output = widescreen in OUT/home/btremu.json (82/1/1, ASPECT 16:9: RESTART
 #     TO APPLY) with the game still running, and Restart Game (87/1, RESTARTING GAME) restarts it once
 #     in the same launch (restarts=1), the new argv (cmdline) holding --config SYSCONF.IPL.AR=True.
 wii dolphin - 60 key:ctrl+shift+c key:ctrl+shift+c key:ctrl+shift+c key:ctrl+shift+f key:ctrl+shift+u key:ctrl+backspace key:ctrl+backspace key:ctrl+shift+g key:ctrl+shift+d -- New Super Mario Bros. Wii*.wbfs
-# 17. Fit on the DS (M15 item 2, M16 item 5). Case 3 left nds on the large-main layout, which Semu works out from
+# 17. Fit on the DS (M15 item 2, M16 item 5). Case 3 left nds on the large-main layout, which BTREmu works out from
 #     the screen and draws no art: Fit steps the two game states there, so it journals 81/2 (FIT: NON-INTEGER
 #     GAME), saves "placement":"game_fractional" and grows the whole layout to the screen's edge, the centre tap
 #     still about 128,96 on surface 1. Four Next Bezels reach the DS vertical shell (79/2, 79/3, 79/4, 79/5): in

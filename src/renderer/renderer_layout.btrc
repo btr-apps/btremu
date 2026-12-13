@@ -5,11 +5,11 @@
 #include <string.h>
 import ./renderer_abi.btrc;
 
-int SEMU_LAYOUT_FIXED = 0;
-int SEMU_LAYOUT_MAIN_RIGHT = 1;
-int SEMU_LAYOUT_MAIN_LEFT = 2;
-int SEMU_LAYOUT_SIDE_BY_SIDE = 3;
-int SEMU_LAYOUT_STACKED = 4;
+int BTREMU_LAYOUT_FIXED = 0;
+int BTREMU_LAYOUT_MAIN_RIGHT = 1;
+int BTREMU_LAYOUT_MAIN_LEFT = 2;
+int BTREMU_LAYOUT_SIDE_BY_SIDE = 3;
+int BTREMU_LAYOUT_STACKED = 4;
 
 struct RendererBesideArrangement {  // a large main with the second beside it, centred alone or as a pair
 	bool centered;      // the main centred on its own, else the pair centred
@@ -233,12 +233,12 @@ class RendererLayout {
 
 	class int computed(struct RendererCompositionGeometry* geometry, int layout, int areaWidth, int areaHeight, int frame, float gapFraction) {  // the frame width the layout left room for, at most frame
 		int gap = (int)(gapFraction * (float)areaWidth + 0.5f);  // visual.dual_screen_gap, a fraction of the width
-		if (layout == SEMU_LAYOUT_MAIN_RIGHT || layout == SEMU_LAYOUT_MAIN_LEFT) {
-			int width = RendererLayout.mainBeside(geometry, areaWidth, areaHeight, frame, gap, layout == SEMU_LAYOUT_MAIN_RIGHT);
+		if (layout == BTREMU_LAYOUT_MAIN_RIGHT || layout == BTREMU_LAYOUT_MAIN_LEFT) {
+			int width = RendererLayout.mainBeside(geometry, areaWidth, areaHeight, frame, gap, layout == BTREMU_LAYOUT_MAIN_RIGHT);
 			if (width >= 0) { return width; }
 			return RendererLayout.sideBySide(geometry, areaWidth, areaHeight, frame, gap);  // too small for the policy: the plain side-by-side keeps both screens whole
 		}
-		if (layout == SEMU_LAYOUT_SIDE_BY_SIDE) { return RendererLayout.sideBySide(geometry, areaWidth, areaHeight, frame, gap); }
+		if (layout == BTREMU_LAYOUT_SIDE_BY_SIDE) { return RendererLayout.sideBySide(geometry, areaWidth, areaHeight, frame, gap); }
 		return RendererLayout.stacked(geometry, areaWidth, areaHeight, frame, gap);
 	}
 }

@@ -1,6 +1,6 @@
 // Scene fill spec: the owner's Deck rounds (M14 items 2 and 3, M15 item 1). The GBC shells draw Duimon's Start
 // and Select buttons, which live in GBC_Decal.png and which no Duimon preset names, so the package declares the
-// plate in upstream.textures and `semu bezel emit` stacks it. A TV scene shows no black bars in any placement at
+// plate in upstream.textures and `btremu bezel emit` stacks it. A TV scene shows no black bars in any placement at
 // 1280x800 or 1920x1080: its room covers the screen or carries on past its edges (its layer line, and the night
 // plate over it, end |1) and its TV's opening stays on screen; a TV room centres its picture down the screen (M15
 // item 7, tv_room.btrc), so the room carries on up, sideways and under its table. Around every other bezel (the
@@ -26,7 +26,7 @@ class SceneFillSpecChecks {
 	class Vector<string> variants(Fixture fixture, string systemId) {  // "" (the system's default) and every declared bezel variant
 		Vector<string> found = [""];
 		JSONValue declared = fixture.systemOf(systemId).bezels.get("variants");
-		for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { found.push(SemuJson.textAt(declared.at(index), "id")); }
+		for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { found.push(BtrEmuJson.textAt(declared.at(index), "id")); }
 		return found;
 	}
 
@@ -62,12 +62,12 @@ class SceneFillSpecChecks {
 		int rooms = 0;
 		int black = 0;
 		for systemId in fixture.model.systemIds() {
-			JSONValue screens = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens");
+			JSONValue screens = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens");
 			int count = screens != null && screens.isArray() && screens.length == 2 ? 2 : 1;
 			for variant in SceneFillSpecChecks.variants(fixture, systemId) {
 				Vector<string> environment = PlacementSpecEnvironment.compile(fixture, systemId, variant);
 				string label = systemId + (variant.isEmpty() ? "" : ":" + variant);
-				if (PlacementSpecEnvironment.entry(environment, "SEMU_RENDER_BEZELS") != "1") { continue; }  // bezel off: pure black outside the picture, by design
+				if (PlacementSpecEnvironment.entry(environment, "BTREMU_RENDER_BEZELS") != "1") { continue; }  // bezel off: pure black outside the picture, by design
 				struct RendererVariantConfig config;
 				PlacementSpecGeometry.load(environment, &config);
 				bool room = false;
@@ -80,15 +80,15 @@ class SceneFillSpecChecks {
 				}
 				rooms++;
 				if (config.canvas_width <= 0 || config.canvas_height <= 0) { failures.push(label + ": a room without a canvas"); continue; }
-				struct SemuRenderFrameGl frame;
-				memset(&frame, 0, sizeof(struct SemuRenderFrameGl));
+				struct BtrEmuRenderFrameGl frame;
+				memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 				frame.surface_count = count;
 				for (int index = 0; index < count; index++) {
-					frame.surfaces[index].native_width = SemuJson.intAt(screens.at(index), "native.w", 0);
-					frame.surfaces[index].native_height = SemuJson.intAt(screens.at(index), "native.h", 0);
+					frame.surfaces[index].native_width = BtrEmuJson.intAt(screens.at(index), "native.w", 0);
+					frame.surfaces[index].native_height = BtrEmuJson.intAt(screens.at(index), "native.h", 0);
 				}
 				float shown = PlacementSpecGeometry.aspect(environment, frame.surfaces[0].native_width, frame.surfaces[0].native_height);
-				for (int placement = SEMU_PLACEMENT_GAME; placement <= SEMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {  // the four Fit states
+				for (int placement = BTREMU_PLACEMENT_GAME; placement <= BTREMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {  // the four Fit states
 					for (int size = 0; size < 2; size++) {
 						struct RendererCanvasRect canvas;
 						RendererPlacement.canvas(&frame, &config, placement, shown, widths[size], heights[size], config.canvas_width, config.canvas_height, &canvas);
@@ -149,14 +149,14 @@ class SceneFillSpecChecks {
 		int rooms = 0;
 		for systemId in fixture.model.systemIds() {
 			Vector<string> environment = PlacementSpecEnvironment.compile(fixture, systemId, "");
-			JSONValue native = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens.0.native");
-			int nativeWidth = SemuJson.intAt(native, "w", 0);
-			int nativeHeight = SemuJson.intAt(native, "h", 0);
-			JSONValue crop = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens.0.crop");
-			int lines = nativeHeight - SemuJson.intAt(crop, "top", 0) - SemuJson.intAt(crop, "bottom", 0);  // the renderer steps the picture less its declared crop
+			JSONValue native = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens.0.native");
+			int nativeWidth = BtrEmuJson.intAt(native, "w", 0);
+			int nativeHeight = BtrEmuJson.intAt(native, "h", 0);
+			JSONValue crop = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens.0.crop");
+			int lines = nativeHeight - BtrEmuJson.intAt(crop, "top", 0) - BtrEmuJson.intAt(crop, "bottom", 0);  // the renderer steps the picture less its declared crop
 			if (PlacementSpecEnvironment.layers(environment, "/background.png").isEmpty() || !PlacementSpecEnvironment.layers(environment, "/background.png")[0].endsWith("|1") || nativeHeight < 1) { continue; }
 			rooms++;
-			string named = PlacementSpecEnvironment.entry(environment, "SEMU_RENDER_PLACEMENT");
+			string named = PlacementSpecEnvironment.entry(environment, "BTREMU_RENDER_PLACEMENT");
 			int placement = named == "game" ? 1 : (named == "bezel" ? 2 : 0);
 			for (int size = 0; size < 2; size++) {
 				struct RendererCanvasRect canvas;

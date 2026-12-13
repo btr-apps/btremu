@@ -32,8 +32,8 @@ cells=("$@")
 if [ ${#cells[@]} -eq 0 ]; then
   cells=(gb:dmg:none 'gb:dmg:none>@bezel' gbc:shell:none 'gbc:shell:none>@bezel' gbc:berry:none 'gbc:berry:none>@bezel')
   for system in gb gbc gba nds n3ds; do
-    bezel="$(jq -r '.default_variant' "$root/config/systems/$system/bezels.json")"
-    for look in $(jq -r '.variants[].id' "$root/config/systems/$system/shaders.json"); do
+    bezel="$(jq -r '.default_variant' "$root/resources/systems/$system/bezels.json")"
+    for look in $(jq -r '.variants[].id' "$root/resources/systems/$system/shaders.json"); do
       cells+=("$system:$bezel:$look" "$system:$bezel:$look>@bezel")
       case "$system" in nds|n3ds) cells+=("$system:main_right:$look") ;; esac
     done
@@ -61,7 +61,7 @@ card() {  # WIDTH HEIGHT SCREEN OUT.png: the checker inside a border four native
 draw() {  # SIZE CELL DIR [ASSET_ROOT]: render.sh into DIR; the picture it ends on (a switch's -after)
   local system="${2%%:*}" picture
   mkdir -p "$3"
-  RENDER_HOST_CARD="$scratch/$system-0.png" RENDER_HOST_CARD_1="$scratch/$system-1.png" SEMU_ASSET_ROOT="${4:-${PIXEL_GRID_ASSET_ROOT:-$root/build/asset-root}}" \
+  RENDER_HOST_CARD="$scratch/$system-0.png" RENDER_HOST_CARD_1="$scratch/$system-1.png" BTREMU_ASSET_ROOT="${4:-${PIXEL_GRID_ASSET_ROOT:-$root/build/asset-root}}" \
     "$root/tests/visual/render.sh" "$3" "$1" "$2" >/dev/null || return 1
   for picture in "$3"/*.png; do case "$picture" in *-before.png|*-toast.png) ;; *) echo "$picture"; return 0 ;; esac; done
   return 1
@@ -82,7 +82,7 @@ darker() {  # PICTURE EDGE TWIN: the pixels of the edge strip whose light (Rec. 
 failures=0
 resampled=" ${PIXEL_GRID_RESAMPLED-agb001} "  # looks whose outermost line differs from its twin by their own blur, reported not failed
 printf 'picture\tscreen\tk\tx\ty\twhole\tshader\tedge_vs_twin\tdarker\touter_ratio\tinterior\tpicture_vs_baseline\tnote\n' > "$out/pixel-grid.tsv"
-make -C "$root" --no-print-directory build/semu build/render-host >/dev/null
+(cd "$root" && btrc-build build btremu && btrc-build task render-host) >/dev/null
 nix build --no-warn-dirty --out-link "$root/build/asset-root" "$root#asset-root"
 for size in "${sizes[@]}"; do
   index=0
@@ -90,10 +90,10 @@ for size in "${sizes[@]}"; do
     index=$((index + 1))
     IFS=: read -r system bezel shader <<<"${cell%%>*}"
     switching=""; [ "$cell" != "${cell#*>}" ] && switching=">${cell#*>}"
-    screens="$(jq '.display.screens | length' "$root/config/systems/$system/system.json")"
+    screens="$(jq '.display.screens | length' "$root/resources/systems/$system/system.json")"
     for screen in $(seq 0 $((screens - 1))); do
-      [ -f "$scratch/$system-$screen.png" ] || card "$(jq ".display.screens[$screen].native.w" "$root/config/systems/$system/system.json")" \
-        "$(jq ".display.screens[$screen].native.h" "$root/config/systems/$system/system.json")" "$screen" "$scratch/$system-$screen.png"
+      [ -f "$scratch/$system-$screen.png" ] || card "$(jq ".display.screens[$screen].native.w" "$root/resources/systems/$system/system.json")" \
+        "$(jq ".display.screens[$screen].native.h" "$root/resources/systems/$system/system.json")" "$screen" "$scratch/$system-$screen.png"
     done
     [ "$screens" = 2 ] || cp "$scratch/$system-0.png" "$scratch/$system-1.png"
     label="$size/$index-${cell//[>:@]/-}"

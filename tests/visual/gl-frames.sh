@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# The renderer's frame path with no emulator and no window. `semu render-env` configures a system, then
+# The renderer's frame path with no emulator and no window. `btremu render-env` configures a system, then
 # tests/visual/gl-frames drives LIBRARY for FRAMES frames at WIDTHxHEIGHT and prints
 # what each frame cost the emulator's render thread. PRESSES=N sends N live switches, one every GAP frames
 # (default 30) from frame 60: shader selects cycling through the system's shaders, or bezel selects with
 # KIND=bezel, or both with KIND=both. The gate: zero frames over one 120 Hz refresh through the presses.
 #
-#   gl-frames.sh GL_FRAMES LIBRARY SEMU ASSET_ROOT WIDTHxHEIGHT FRAMES SYSTEM [SETTINGS_JSON]
+#   gl-frames.sh GL_FRAMES LIBRARY BTREMU ASSET_ROOT WIDTHxHEIGHT FRAMES SYSTEM [SETTINGS_JSON]
 #
-# GL_FRAMES is the built tests/visual/gl-frames.c, SEMU the CLI, ASSET_ROOT the bundle's data (plates,
+# GL_FRAMES is the built tests/visual/gl-frames.c, BTREMU the CLI, ASSET_ROOT the bundle's data (plates,
 # presets, layers). State lives in a fresh mktemp -d, left behind. GL_FRAMES_TIMES=1 prints every frame.
 # GL_FRAMES_HOLD_BEZEL=1 tests a shader finishing first. Use 240 or more frames at 120 Hz with snes "{}".
 set -euo pipefail
-glFrames="$1"; library="$2"; semu="$3"; assets="$(cd "$4" && pwd -P)"; size="$5"; frames="$6"; system="$7"; settings="${8:-{\}}"
+glFrames="$1"; library="$2"; btremu="$3"; assets="$(cd "$4" && pwd -P)"; size="$5"; frames="$6"; system="$7"; settings="${8:-{\}}"
 root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 state="$(mktemp -d)"
-export HOME="$state/home" SEMU_ROOT="$state/library" SEMU_HOME="$state/settings"
-mkdir -p "$HOME" "$SEMU_HOME" "$SEMU_ROOT"
-"$semu" render-env --system "$system" --project "$root/config" --asset-root "$assets" --settings-json "$settings" --variants-file "$state" > "$state/render.env"
+export HOME="$state/home" BTREMU_ROOT="$state/library" BTREMU_HOME="$state/settings"
+mkdir -p "$HOME" "$BTREMU_HOME" "$BTREMU_ROOT"
+"$btremu" render-env --system "$system" --project "$root/config" --asset-root "$assets" --settings-json "$settings" --variants-file "$state" > "$state/render.env"
 while IFS= read -r line; do export "$line"; done < "$state/render.env"
-count() { grep -m1 "^$1=" "$state/semu-render-variants.env" | cut -d= -f2- | tr '|' '\n' | grep -c . || true; }
+count() { grep -m1 "^$1=" "$state/btremu-render-variants.env" | cut -d= -f2- | tr '|' '\n' | grep -c . || true; }
 presses="${PRESSES:-0}"; gap="${GAP:-30}"; kind="${KIND:-shader}"
 actions=""
 shaders="$(count shaders)"; bezels="$(count bezels)"
@@ -35,10 +35,10 @@ run=("$glFrames" "$library" "${size%x*}" "${size#*x}" "$frames")
 if [[ ${GL_FRAMES_HOLD_BEZEL:-0} == 1 ]]; then
   # Stall one real plate until the renderer adopts the shader. Keep drawing while the image worker waits.
   log="$state/renderer.log"
-  plate="${SEMU_RENDER_LAYER_0%%|*}"
-  [[ -s "$plate" && -s "$SEMU_RENDER_SHADER_PRESET" && $presses == 0 ]] || exit 2
+  plate="${BTREMU_RENDER_LAYER_0%%|*}"
+  [[ -s "$plate" && -s "$BTREMU_RENDER_SHADER_PRESET" && $presses == 0 ]] || exit 2
   mkfifo "$state/plate.png"
-  export SEMU_RENDER_LAYER_0="$state/plate.png|${SEMU_RENDER_LAYER_0#*|}"
+  export BTREMU_RENDER_LAYER_0="$state/plate.png|${BTREMU_RENDER_LAYER_0#*|}"
   adopted="adopted worker chain for lane 0, images_ready=0"
   : > "$log"
   (
@@ -47,12 +47,12 @@ if [[ ${GL_FRAMES_HOLD_BEZEL:-0} == 1 ]]; then
   ) &
   feeder=$!
   trap 'kill "$feeder" 2>/dev/null || true' EXIT
-  SEMU_RENDER_DEBUG=1 timeout 20s "${run[@]}" 2>"$log" || { cat "$log" >&2; exit 1; }
+  BTREMU_RENDER_DEBUG=1 timeout 20s "${run[@]}" 2>"$log" || { cat "$log" >&2; exit 1; }
   cat "$log" >&2
   if grep -Eq "shader chain for .* built in|did not load|stopped rendering" "$log"; then exit 1; fi
   grep -Eq "worker prewarm lane 0 .* ok=1" "$log"
   grep -Fq "$adopted" "$log"
-  grep -F "bezel $SEMU_RENDER_BEZEL_ID " "$log" | grep -Fq "shaders=1 drew=1"
+  grep -F "bezel $BTREMU_RENDER_BEZEL_ID " "$log" | grep -Fq "shaders=1 drew=1"
   wait "$feeder"
   trap - EXIT
 else

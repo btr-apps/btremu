@@ -1,4 +1,4 @@
-// Flycast 5aa091fd's -config grammar, ported so a contract can read Semu's argv the way Flycast does.
+// Flycast 5aa091fd's -config grammar, ported so a contract can read BTREmu's argv the way Flycast does.
 
 class FlycastConfigGrammar {
 	// parseConfigOption (core/cfg/cl.cpp:36-168): section:key=value pairs split on commas; a quote

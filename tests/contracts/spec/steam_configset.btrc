@@ -1,4 +1,4 @@
-// Configset spec: Steam loads the Semu profile only when configset_controller_neptune.vdf names "semu"
+// Configset spec: Steam loads the BTREmu profile only when configset_controller_neptune.vdf names "btremu"
 // with autosave 1. The upsert keeps every other byte, backs the old file up once, changes nothing on
 // a second run, and Steam's own root is refused while Steam runs (it rewrites the file on exit).
 
@@ -21,20 +21,20 @@ class SteamConfigsetSpecText {  // the text upsert alone
 
 	class string upserted(string text) {
 		string error = "";
-		string result = SteamConfigset.upserted(text, "semu", &error);
+		string result = SteamConfigset.upserted(text, "btremu", &error);
 		return error.isEmpty() ? result : "ERROR " + error;
 	}
 
 	class void run(Contract contract) {
-		string block = SteamConfigset.block("semu");
+		string block = SteamConfigset.block("btremu");
 		string fixture = SteamConfigsetSpecText.twoApps();
 		string kept = fixture.substring(0, fixture.length - 2);  // all but the closing brace line
-		contract.expect(block == "\t\"semu\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n", "the entry is Steam's autosave form for semu");
+		contract.expect(block == "\t\"btremu\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n", "the entry is Steam's autosave form for btremu");
 		contract.expect(SteamConfigsetSpecText.upserted(fixture) == kept + block + "}\n", "a new entry goes in before the closing brace and both other apps stay byte for byte");
-		string templated = kept + "\t\"semu\"\n\t{\n\t\t\"template\"\t\t\"neptune-full-fixed2.vdf\"\n\t}\n}\n";
-		contract.expect(SteamConfigsetSpecText.upserted(templated) == kept + block + "}\n", "an old template entry for semu becomes autosave");
+		string templated = kept + "\t\"btremu\"\n\t{\n\t\t\"template\"\t\t\"neptune-full-fixed2.vdf\"\n\t}\n}\n";
+		contract.expect(SteamConfigsetSpecText.upserted(templated) == kept + block + "}\n", "an old template entry for btremu becomes autosave");
 		contract.expect(SteamConfigsetSpecText.upserted(kept + block + "}\n") == kept + block + "}\n", "an existing autosave entry is left exactly as it is");
-		string middle = "\"controller_config\"\n{\n\t\"Semu\"\n\t{\n\t\t\"template\"\t\t\"x.vdf\"\n\t}\n\t\"zz\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n\t\"semu\" { \"autosave\" \"0\" }\n}\n";
+		string middle = "\"controller_config\"\n{\n\t\"BTREmu\"\n\t{\n\t\t\"template\"\t\t\"x.vdf\"\n\t}\n\t\"zz\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n\t\"btremu\" { \"autosave\" \"0\" }\n}\n";
 		contract.expect(SteamConfigsetSpecText.upserted(middle) == "\"controller_config\"\n{\n" + block + "\t\"zz\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n}\n", "the key matches without case, in place, and a repeated entry is dropped");
 		string windows = "// written by hand\r\n\"controller_config\"\r\n{\r\n\t\"413080\"\t{ \"autosave\" \"1\" } // a comment\r\n}\r\n";
 		contract.expect(SteamConfigsetSpecText.upserted(windows) == "// written by hand\r\n\"controller_config\"\r\n{\r\n\t\"413080\"\t{ \"autosave\" \"1\" } // a comment\r\n" + block + "}\r\n", "comments and CRLF line ends survive");
@@ -46,15 +46,15 @@ class SteamConfigsetSpecText {  // the text upsert alone
 	}
 }
 
-class SteamConfigsetSpecInstall {  // semu steam input into scratch Steam roots
+class SteamConfigsetSpecInstall {  // btremu steam input into scratch Steam roots
 	class int backups(string directory) {
 		int count = 0;
-		for name in SemuModel.sortedEntries(directory) { if (name.startsWith("configset_controller_neptune.vdf.semu-") && name.endsWith(".bak")) { count++; } }
+		for name in BtrEmuModel.sortedEntries(directory) { if (name.startsWith("configset_controller_neptune.vdf.btremu-") && name.endsWith(".bak")) { count++; } }
 		return count;
 	}
 
 	class string backup(string directory) {
-		for name in SemuModel.sortedEntries(directory) { if (name.endsWith(".bak")) { return FileSystem.readText(PathTools.join(directory, name)); } }
+		for name in BtrEmuModel.sortedEntries(directory) { if (name.endsWith(".bak")) { return FileSystem.readText(PathTools.join(directory, name)); } }
 		return "";
 	}
 
@@ -69,23 +69,23 @@ class SteamConfigsetSpecInstall {  // semu steam input into scratch Steam roots
 		string fixtureText = SteamConfigsetSpecText.twoApps();
 		FileSystem.writeText(configset, fixtureText);
 		contract.expect(SteamInputTemplates.install(fixture.plan, steam, true) == 0, "steam input installs into a scratch root with an existing configset");
-		string expected = fixtureText.substring(0, fixtureText.length - 2) + SteamConfigset.block("semu") + "}\n";
-		contract.expect(FileSystem.readText(configset) == expected, "the configset gains semu autosave 1 and keeps both other apps byte for byte");
+		string expected = fixtureText.substring(0, fixtureText.length - 2) + SteamConfigset.block("btremu") + "}\n";
+		contract.expect(FileSystem.readText(configset) == expected, "the configset gains btremu autosave 1 and keeps both other apps byte for byte");
 		string directory = PathTools.dirname(configset);
 		contract.expect(SteamConfigsetSpecInstall.backups(directory) == 1 && SteamConfigsetSpecInstall.backup(directory) == fixtureText, "exactly one dated backup, holding the file as it was");
 		string fresh = PathTools.join(configs, "222/config/configset_controller_neptune.vdf");
-		contract.expect(FileSystem.readText(fresh) == "\"controller_config\"\n{\n" + SteamConfigset.block("semu") + "}\n" && SteamConfigsetSpecInstall.backups(PathTools.dirname(fresh)) == 0, "a user without a configset gets a new one and no backup");
+		contract.expect(FileSystem.readText(fresh) == "\"controller_config\"\n{\n" + SteamConfigset.block("btremu") + "}\n" && SteamConfigsetSpecInstall.backups(PathTools.dirname(fresh)) == 0, "a user without a configset gets a new one and no backup");
 		contract.expect(SteamInputTemplates.install(fixture.plan, steam, true) == 0 && FileSystem.readText(configset) == expected && SteamConfigsetSpecInstall.backups(directory) == 1, "a second run changes nothing and makes no second backup");
 		string outcome = "";
-		contract.expect(SteamConfigset.write(steam, configset, "semu", &outcome) == 0 && outcome.contains("already loads semu"), "with the entry there, the configset is not written at all");
+		contract.expect(SteamConfigset.write(steam, configset, "btremu", &outcome) == 0 && outcome.contains("already loads btremu"), "with the entry there, the configset is not written at all");
 		string real = PathTools.join(fixture.scratch, "someone-elses-configset.vdf");
 		FileSystem.writeText(real, fixtureText);
 		string linked = PathTools.join(directory, "configset_controller_triton.vdf");
 		FileSystem.symlink(real, linked);
-		contract.expect(SteamConfigset.write(steam, linked, "semu", &outcome) < 0 && FileSystem.readText(real) == fixtureText, "a symlinked configset is refused and its target left alone");
+		contract.expect(SteamConfigset.write(steam, linked, "btremu", &outcome) < 0 && FileSystem.readText(real) == fixtureText, "a symlinked configset is refused and its target left alone");
 		string blank = PathTools.join(directory, "configset_controller_ps5.vdf");
 		FileSystem.writeText(blank, "\n");
-		contract.expect(SteamConfigset.write(steam, blank, "semu", &outcome) < 0 && FileSystem.readText(blank) == "\n", "an existing file that reads as empty is never replaced");
+		contract.expect(SteamConfigset.write(steam, blank, "btremu", &outcome) < 0 && FileSystem.readText(blank) == "\n", "an existing file that reads as empty is never replaced");
 		string home = Environment.get("HOME", "");
 		string fakeHome = PathTools.join(fixture.scratch, "running-steam-home");
 		FileSystem.mkdirp(PathTools.join(fakeHome, ".steam"));

@@ -1,0 +1,170 @@
+//! Declarative `.ui.toml` adaptive layout loader, reactive binder, and 7-screen + Steam Deck auditor for BTREmu.
+//!
+//! Uses `UITemplateCache` (`Library.UI.Declarative.UITemplate`), `ViewportMetrics`,
+//! `ContinuousTransformSolver`, and `IView.onContextAction` with zero OS-specific UI hacks.
+
+import Library.Core.Collections.Vector;
+import Library.System.FileSystem;
+import Library.Testing.ResponsiveMatrix;
+import Library.UI.Declarative;
+import Library.UI.Declarative.AdaptiveLayout;
+import Library.UI.Declarative.AdaptivePresets;
+import Library.UI.Native;
+import Library.UI.Native.ContinuousGesture;
+import Library.UI.Native.ViewportMetrics;
+
+import ./BtrEmuUiInteractions.btrc;
+import ./BtrEmuUiState.btrc;
+
+/// Summary of auditing one `.ui.toml` template across canonical screen profiles and modals.
+class BtrEmuLayoutAuditSummary {
+	/// Path to the audited `.ui.toml` template.
+	public string templatePath;
+	/// Total profile evaluations performed across root layout and all declared modals.
+	public int totalChecks = 0;
+	/// Number of profile evaluations that passed all layout invariants.
+	public int passedChecks = 0;
+	/// Human-readable violation details (empty when passing).
+	public Vector<string> violations = [];
+
+	/// Creates an empty audit summary for `templatePath`.
+	public BtrEmuLayoutAuditSummary(string templatePath) { self.templatePath = templatePath; }
+
+	/// Reports whether every root and modal profile check passed with zero violations.
+	public bool passed() { return self.totalChecks > 0 && self.passedChecks == self.totalChecks && self.violations.isEmpty(); }
+}
+
+/// Coordinates BTREmu's declarative `.ui.toml` templates, reactive bindings, gestures, and responsive viewports.
+class BtrEmuAdaptiveUi {
+	/// Reactive UI state bound to `.ui.toml` widgets and actions.
+	public BtrEmuUiState state;
+	/// Continuous pan + pinch density transform handler for the Game Library and Gameplay canvas.
+	public BtrEmuLibraryTransformHandler transformHandler;
+	/// Continuous N-finger / scroll / magnify solver feeding `transformHandler`.
+	public ContinuousTransformSolver transformSolver;
+	/// Unified context-action handler for right-click, Control+Click, touch long-press, keyboard, and controller.
+	public BtrEmuContextActionHandler contextHandler;
+	/// Modification-time hot-reloading cache for `src/ui/btremu.ui.toml` and `src/ui/library.ui.toml`.
+	public UITemplateCache templateCache;
+	/// Absolute or project-relative path to `src/ui/btremu.ui.toml`.
+	public string gameplayTemplatePath;
+	/// Absolute or project-relative path to `src/ui/library.ui.toml`.
+	public string libraryTemplatePath;
+
+	/// Initializes BTREmu's declarative UI coordinator rooted at `projectRoot`.
+	public BtrEmuAdaptiveUi(string projectRoot) {
+		self.state = BtrEmuUiState();
+		self.transformHandler = BtrEmuLibraryTransformHandler(null);
+		self.transformSolver = ContinuousTransformSolver(self.transformHandler, 2);
+		self.contextHandler = BtrEmuContextActionHandler(self.state);
+		self.templateCache = UITemplateCache();
+		self.gameplayTemplatePath = PathTools.join(projectRoot, "src/ui/btremu.ui.toml");
+		self.libraryTemplatePath = PathTools.join(projectRoot, "src/ui/library.ui.toml");
+	}
+
+	/// Canonical Steam Deck handheld `ViewportMetrics` (`1280x800`, 1x, hybrid touch + controller/pointer).
+	class ViewportMetrics steamDeckMetrics() { return ViewportMetrics(1280.0, 800.0, 1.0, INPUT_MODALITY_HYBRID, 0.0, 0.0, 0.0, 0.0); }
+
+	/// Converts a `ResponsiveViewportProfile` into an exact `ViewportMetrics` instance.
+	class ViewportMetrics profileMetrics(ResponsiveViewportProfile profile) { return ViewportMetrics(profile.logicalWidth, profile.logicalHeight, profile.backingScale, ViewportMetrics.modalityFromNativeCode(profile.modalityCode()), profile.safeAreaTop, profile.safeAreaBottom, profile.safeAreaLeft, profile.safeAreaRight); }
+
+	/// Builds the complete reactive `UITemplateBindings` shared by `src/ui/library.ui.toml` and `src/ui/btremu.ui.toml`.
+	public UITemplateBindings buildBindings() {
+		BtrEmuUiState uiState = self.state;
+		return UITemplateBindings()
+			.bindString("library.title", uiState.libraryTitle)
+			.bindString("game.title", uiState.gameTitle)
+			.bindString("system.badge", uiState.systemBadge)
+			.bindStringList("library.gallery", uiState.libraryGames)
+			.bindInt("game.emulator", uiState.emulatorChoiceIndex)
+			.bindBool("game.mods_enabled", uiState.gameModsEnabled)
+			.bindInt("state.slot", uiState.saveSlotIndex)
+			.bindBool("emu.fast_forward", uiState.fastForwardEnabled)
+			.bindBool("emu.rewind", uiState.rewindEnabled)
+			.bindInt("visual.shader", uiState.shaderIndex)
+			.bindInt("visual.bezel", uiState.bezelIndex)
+			.bindInt("visual.placement", uiState.placementIndex)
+			.bindInt("visual.render_scale", uiState.renderScaleIndex)
+			.bindBool("visual.crt_shaders", uiState.globalShadersEnabled)
+			.bindBool("visual.bezels", uiState.globalBezelsEnabled)
+			.bindBool("visual.performance_overlay", uiState.performanceOverlayEnabled)
+			.bindString("paths.roms", uiState.romsPath)
+			.bindString("paths.bios", uiState.biosPath)
+			.bindInt("input.p1_layout", uiState.controllerLayoutIndex)
+			.bindInt("ui.theme", uiState.themeIndex)
+			.onAction("quick_menu.toggle", () => { uiState.toggleQuickMenu(); })
+			.onAction("state.save", () => { uiState.saveState(); })
+			.onAction("state.load", () => { uiState.loadState(); })
+			.onAction("settings.open", () => { uiState.settingsModalOpen = true; uiState.lastAction = "settings.open"; })
+			.onAction("settings.reset", () => { uiState.resetSettings(); })
+			.onAction("game.launch", () => { uiState.lastAction = "game.launch"; uiState.closeContextMenu(); })
+			.onAction("game.restart", () => { uiState.lastAction = "game.restart"; })
+			.onAction("game.quit", () => { uiState.lastAction = "game.quit"; }).onTransform("library.gallery", self.transformHandler).onTransform("emulator.framebuffer", self.transformHandler).onTransform("continuous_n_finger", self.transformHandler).onContextAction("library.gallery", self.contextHandler).onContextAction("emulator.framebuffer", self.contextHandler).onContextAction("context_action", self.contextHandler);
+	}
+
+	/// Loads (or hot-reloads) `src/ui/btremu.ui.toml` through `UITemplateCache`.
+	public UITemplate loadGameplayTemplate() { return self.templateCache.loadToml(self.gameplayTemplatePath); }
+
+	/// Loads (or hot-reloads) `src/ui/library.ui.toml` through `UITemplateCache`.
+	public UITemplate loadLibraryTemplate() { return self.templateCache.loadToml(self.libraryTemplatePath); }
+
+	/// Builds a live `UIWindowSpec` for the Gameplay Quick-Menu shell (`src/ui/btremu.ui.toml`).
+	public UIWindowSpec buildGameplayWindowSpec() { return self.loadGameplayTemplate().build(self.buildBindings()); }
+
+	/// Builds a live `UIWindowSpec` for the Game Library gallery (`src/ui/library.ui.toml`).
+	public UIWindowSpec buildLibraryWindowSpec() { return self.loadLibraryTemplate().build(self.buildBindings()); }
+
+	/// Mounts a window spec and wires `ContinuousTransformSolver` + `IView.onContextAction` on its interactive surfaces.
+	public MountedWindow mountAdaptiveWindow(UIWindowSpec spec, bool showWindow = true) {
+		MountedWindow mounted = UI.mount(spec, showWindow);
+		IView? rootView = mounted.rootView();
+		if (rootView != null) {
+			BtrEmuViewInteractionBinder.attach(rootView, self.transformSolver, self.contextHandler, mounted.scope());
+		}
+		IView? stageView = mounted.viewById("primary_canvas");
+		if (stageView != null && stageView != rootView) {
+			BtrEmuViewInteractionBinder.attach(stageView, self.transformSolver, self.contextHandler, mounted.scope());
+		}
+		return mounted;
+	}
+
+	/// Solves and audits `templatePath` across all 7 canonical `ResponsiveLayoutMatrix` profiles, Steam Deck `1280x800`, and every modal.
+	public BtrEmuLayoutAuditSummary auditTemplate(string templatePath) {
+		BtrEmuLayoutAuditSummary summary = BtrEmuLayoutAuditSummary(templatePath);
+		UITemplate loaded = self.templateCache.loadToml(templatePath);
+		Vector<ResponsiveViewportProfile> canonicalProfiles = ResponsiveLayoutMatrix.standardProfiles();
+		Vector<string> modalNames = loaded.modalNames();
+
+		for (int index = 0; index < canonicalProfiles.length; index++) {
+			ResponsiveViewportProfile profile = canonicalProfiles.get(index);
+			ViewportMetrics metrics = BtrEmuAdaptiveUi.profileMetrics(profile);
+			self.auditOneSnapshot(summary, profile.name, loaded.solveLayout(metrics));
+			for (int modalIndex = 0; modalIndex < modalNames.length; modalIndex++) {
+				string modalName = modalNames.get(modalIndex);
+				self.auditOneSnapshot(summary, f"{profile.name}[modal:{modalName}]", loaded.solveModal(modalName, metrics));
+			}
+		}
+
+		// Explicitly audit Steam Deck 1280x800 hybrid handheld profile in addition to all 7 canonical geometries.
+		ViewportMetrics deckMetrics = BtrEmuAdaptiveUi.steamDeckMetrics();
+		self.auditOneSnapshot(summary, "steam_deck_1280x800", loaded.solveLayout(deckMetrics));
+		for (int modalIndex = 0; modalIndex < modalNames.length; modalIndex++) {
+			string modalName = modalNames.get(modalIndex);
+			self.auditOneSnapshot(summary, f"steam_deck_1280x800[modal:{modalName}]", loaded.solveModal(modalName, deckMetrics));
+		}
+		return summary;
+	}
+
+	private void auditOneSnapshot(BtrEmuLayoutAuditSummary summary, string label, AdaptiveLayoutSnapshot snapshot) {
+		AdaptiveLayoutAuditResult result = snapshot.audit();
+		summary.totalChecks++;
+		if (result.passed) {
+			summary.passedChecks++;
+			return;
+		}
+		for (int index = 0; index < result.violations.length; index++) {
+			AdaptiveLayoutViolation violation = result.violations.get(index);
+			summary.violations.push(f"{label}: [{violation.kind}] {violation.rectId}: {violation.detail}");
+		}
+	}
+}

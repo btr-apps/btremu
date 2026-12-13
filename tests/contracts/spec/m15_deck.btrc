@@ -25,8 +25,8 @@ class M15DeckSpecCases {
 	}
 
 	class string chord(JSONValue input, string action) {  // input.json's chord for ACTION, as an input-check key: token
-		JSONValue entry = SemuJson.get(input, "actions").get(action);  // ids hold dots, so not one path
-		string chord = entry == null ? "" : SemuJson.textAt(entry, "chord").toLower();
+		JSONValue entry = BtrEmuJson.get(input, "actions").get(action);  // ids hold dots, so not one path
+		string chord = entry == null ? "" : BtrEmuJson.textAt(entry, "chord").toLower();
 		return chord.isEmpty() ? "" : "key:" + chord;
 	}
 }
@@ -49,7 +49,7 @@ class M15DeckSpecContract {
 			Vector<string> field = Strings.split(row, "|");
 			contract.expect(M15DeckSpecCases.covers(lines, field.get(0), field.get(1)), "m15-check.cases runs " + field.get(0) + " with the owner's " + field.get(1));
 		}
-		JSONValue input = SemuJson.readFile(PathTools.join(project, "config/input/linux-desktop/input.json"));
+		JSONValue input = BtrEmuJson.readFile(PathTools.join(project, "resources/input/linux-desktop/input.json"));
 		string fit = M15DeckSpecCases.chord(input, "visual.placement.next");
 		string bezel = M15DeckSpecCases.chord(input, "visual.bezel.next");
 		int fits = 0;
@@ -63,7 +63,7 @@ class M15DeckSpecContract {
 		contract.expect(fits >= 12 && bezels >= 12, f"the cases press Fit ({fit}, {fits} times) and Next Bezel ({bezel}, {bezels} times) with input.json's chords");
 		contract.expect(M15DeckSpecCases.covers(lines, "nds", "Advance Wars - Dual Strike (USA, Australia).zip") && text.contains("key:ctrl+shift+b tap:0.5,0.5 key:ctrl+shift+f tap:0.5,0.5 -- Advance Wars"), "the DS case ends on the vertical shell: Fit, then a tap on the touch screen");
 		contract.contains(text, "surface0_native=313x237", "the N64 case names the cropped picture's receipt");
-		contract.contains(text, "semu-render-final.ppm", "the PS2 case names the frame-60 capture that would hold PCSX2's notice");
+		contract.contains(text, "btremu-render-final.ppm", "the PS2 case names the frame-60 capture that would hold PCSX2's notice");
 	}
 
 	class void plan(Contract contract, string project) {

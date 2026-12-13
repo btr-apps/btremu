@@ -30,10 +30,10 @@ import ./launch.btrc;
 import ./right_trackpad.btrc;
 
 class LiveVariantTools {
-	class void fill(struct SemuActionRecord* record, int action, int slot, long long monotonic, unsigned long long sequence) {  // a record as the supervisor appends it
-		memset(record, 0, sizeof(struct SemuActionRecord));
+	class void fill(struct BtrEmuActionRecord* record, int action, int slot, long long monotonic, unsigned long long sequence) {  // a record as the supervisor appends it
+		memset(record, 0, sizeof(struct BtrEmuActionRecord));
 		record->abi = (unsigned int)RendererActionJournal.abi();
-		record->size = (unsigned int)sizeof(struct SemuActionRecord);
+		record->size = (unsigned int)sizeof(struct BtrEmuActionRecord);
 		record->sequence = sequence;
 		record->monotonic_ms = monotonic;
 		record->action = action;
@@ -41,27 +41,27 @@ class LiveVariantTools {
 	}
 
 	class void environment(Fixture fixture, string state, string token) {  // what the launch hands the renderer for nds
-		setenv("SEMU_RENDER_STATE_DIR", state, 1);
-		setenv("SEMU_RENDER_SYSTEM_ID", "nds", 1);
+		setenv("BTREMU_RENDER_STATE_DIR", state, 1);
+		setenv("BTREMU_RENDER_SYSTEM_ID", "nds", 1);
 		setenv(RendererVariantKeys.tokenVariable(), token, 1);
-		setenv("SEMU_MENU_ITEMS", fixture.input().menuItems("label").join("|"), 1);
-		setenv("SEMU_MENU_ACTIONS", fixture.input().menuItems("action").join("|"), 1);
-		setenv("SEMU_MENU_TOASTS", fixture.input().toasts(), 1);
-		setenv("SEMU_MENU_SLOTS", "10", 1);
-		setenv("SEMU_MENU_FIRST_SLOT", "0", 1);
+		setenv("BTREMU_MENU_ITEMS", fixture.input().menuItems("label").join("|"), 1);
+		setenv("BTREMU_MENU_ACTIONS", fixture.input().menuItems("action").join("|"), 1);
+		setenv("BTREMU_MENU_TOASTS", fixture.input().toasts(), 1);
+		setenv("BTREMU_MENU_SLOTS", "10", 1);
+		setenv("BTREMU_MENU_FIRST_SLOT", "0", 1);
 	}
 
 	class void clear() {
-		for name in ["SEMU_RENDER_STATE_DIR", "SEMU_RENDER_SYSTEM_ID", "SEMU_MENU_VARIANTS_TOKEN", "SEMU_MENU_ITEMS", "SEMU_MENU_ACTIONS", "SEMU_MENU_TOASTS", "SEMU_MENU_SLOTS", "SEMU_MENU_FIRST_SLOT", "SEMU_RENDER_ART", "SEMU_RENDER_ART_B", "SEMU_RENDER_LAYOUT", "SEMU_RENDER_DUAL_GAP"] { unsetenv(name); }
+		for name in ["BTREMU_RENDER_STATE_DIR", "BTREMU_RENDER_SYSTEM_ID", "BTREMU_MENU_VARIANTS_TOKEN", "BTREMU_MENU_ITEMS", "BTREMU_MENU_ACTIONS", "BTREMU_MENU_TOASTS", "BTREMU_MENU_SLOTS", "BTREMU_MENU_FIRST_SLOT", "BTREMU_RENDER_ART", "BTREMU_RENDER_ART_B", "BTREMU_RENDER_LAYOUT", "BTREMU_RENDER_DUAL_GAP"] { unsetenv(name); }
 	}
 
-	class string cliOutput(Vector<string> words, string path) {  // runs semu with stdout in PATH; its text, "" on failure
+	class string cliOutput(Vector<string> words, string path) {  // runs btremu with stdout in PATH; its text, "" on failure
 		fflush(stdout);
 		int saved = dup(1);
 		int flags = (int)O_WRONLY | (int)O_CREAT | (int)O_TRUNC;
 		int sink = open(path, flags, 0o644);
 		dup2(sink, 1);
-		int code = SemuCli(CLIArgs.from(words.drop(1), words.first())).run();
+		int code = BtrEmuCli(CLIArgs.from(words.drop(1), words.first())).run();
 		fflush(stdout);
 		dup2(saved, 1);
 		close(saved);
@@ -73,7 +73,7 @@ class LiveVariantTools {
 		int count = 0;
 		for (int row = top; row <= bottom; row++) {
 			for (int column = left; column <= right; column++) {
-				unsigned char* pixel = pixels + (row * SEMU_RENDER_MENU_WIDTH + column) * 4;
+				unsigned char* pixel = pixels + (row * BTREMU_RENDER_MENU_WIDTH + column) * 4;
 				if (pixel[3] == (unsigned char)255 && pixel[0] > (unsigned char)230) { count++; }
 			}
 		}
@@ -92,7 +92,7 @@ class LiveVariantFileSpec {  // the catalog and a section come from the launch's
 		FileSystem.writeText(stale, FileSystem.readText(path).replace("schema=2\n", "schema=1\n"));
 		contract.expect(!RendererVariantFile.catalog(stale, "nds", token, &catalog), "live: a file of another schema is ignored");
 		struct RendererVariantOverlay overlay;
-		contract.expect(RendererVariantFile.section(path, 1, 0, &overlay) && overlay.count > 3 && strcmp(RendererVariantFile.value(&overlay, "SEMU_RENDER_LAYOUT"), "main_right") == 0 && RendererVariantFile.value(&overlay, "SEMU_RENDER_ART") == null, "live: section [1,0] is the large-main-right layout and names no art");
+		contract.expect(RendererVariantFile.section(path, 1, 0, &overlay) && overlay.count > 3 && strcmp(RendererVariantFile.value(&overlay, "BTREMU_RENDER_LAYOUT"), "main_right") == 0 && RendererVariantFile.value(&overlay, "BTREMU_RENDER_ART") == null, "live: section [1,0] is the large-main-right layout and names no art");
 		RendererVariantFile.discard(&overlay);
 		contract.expect(!RendererVariantFile.section(path, 7, 0, &overlay) && overlay.text == null, "live: a section past the choices is refused");
 	}
@@ -100,26 +100,26 @@ class LiveVariantFileSpec {  // the catalog and a section come from the launch's
 
 class LiveVariantReloadSpec {  // reloadVariants takes a variant key from the section or nowhere
 	class void run(Contract contract, string path) {
-		setenv("SEMU_RENDER_ART", "/launch/shell.png", 1);  // the launch's own choice, which must never leak into another
-		setenv("SEMU_RENDER_ART_B", "/launch/wide.png", 1);
-		setenv("SEMU_RENDER_LAYOUT", "fixed", 1);
-		setenv("SEMU_RENDER_DUAL_GAP", "0.5", 1);
+		setenv("BTREMU_RENDER_ART", "/launch/shell.png", 1);  // the launch's own choice, which must never leak into another
+		setenv("BTREMU_RENDER_ART_B", "/launch/wide.png", 1);
+		setenv("BTREMU_RENDER_LAYOUT", "fixed", 1);
+		setenv("BTREMU_RENDER_DUAL_GAP", "0.5", 1);
 		struct RendererVariantOverlay overlay;
 		struct RendererConfig config;
 		memset(&config, 0, sizeof(struct RendererConfig));
 		RendererVariantFile.section(path, 1, 0, &overlay);
 		RendererConfiguration.reloadVariants(&config, &overlay);
-		contract.expect(config.variants[0].layout == SEMU_LAYOUT_MAIN_RIGHT && config.variants[0].art.value[0] == 0 && config.variants[1].declared == 0 && config.variants[1].art.value[0] == 0 && config.bezels_enabled == 1 && config.shaders_enabled == 1, "live: [1,0] gives main_right, no art even with SEMU_RENDER_ART set, B undeclared, bezels on");
-		contract.expect(RendererLookup.overlay == null && strcmp(RendererConfigKeys.lookup("SEMU_RENDER_ART"), "/launch/shell.png") == 0, "live: outside a reload a lookup is the environment again");
+		contract.expect(config.variants[0].layout == BTREMU_LAYOUT_MAIN_RIGHT && config.variants[0].art.value[0] == 0 && config.variants[1].declared == 0 && config.variants[1].art.value[0] == 0 && config.bezels_enabled == 1 && config.shaders_enabled == 1, "live: [1,0] gives main_right, no art even with BTREMU_RENDER_ART set, B undeclared, bezels on");
+		contract.expect(RendererLookup.overlay == null && strcmp(RendererConfigKeys.lookup("BTREMU_RENDER_ART"), "/launch/shell.png") == 0, "live: outside a reload a lookup is the environment again");
 		RendererLookup.overlay = &overlay;
-		char* art = RendererConfigKeys.lookup("SEMU_RENDER_ART");
-		char* gap = RendererConfigKeys.lookup("SEMU_RENDER_DUAL_GAP");
+		char* art = RendererConfigKeys.lookup("BTREMU_RENDER_ART");
+		char* gap = RendererConfigKeys.lookup("BTREMU_RENDER_DUAL_GAP");
 		RendererLookup.overlay = null;
 		contract.expect(art == null && gap != null && strcmp(gap, "0.5") == 0, "live: during a reload a variant key comes from the section only, a launch key from the environment");
 		RendererVariantFile.discard(&overlay);
 		RendererVariantFile.section(path, 6, 2, &overlay);
 		RendererConfiguration.reloadVariants(&config, &overlay);
-		contract.expect(config.bezels_enabled == 0 && config.shaders_enabled == 0 && config.variants[0].art.value[0] == 0 && config.variants[0].layout == SEMU_LAYOUT_FIXED && config.variants[0].declared == 0, "live: [none,none] turns both off, and the launch's art does not come back");
+		contract.expect(config.bezels_enabled == 0 && config.shaders_enabled == 0 && config.variants[0].art.value[0] == 0 && config.variants[0].layout == BTREMU_LAYOUT_FIXED && config.variants[0].declared == 0, "live: [none,none] turns both off, and the launch's art does not come back");
 		RendererVariantFile.discard(&overlay);
 		unsigned long long signatures[3];
 		int sections[6] = {0, 0, 0, 1, 1, 0};
@@ -140,8 +140,8 @@ class LiveVariantMenuSpec {  // the journal's selects and states as the post-UI 
 		RendererMenuModel.initialize(&state);
 		contract.expect(state.catalog.loaded == 1 && state.bezel_shown == 0 && state.shader_shown == 0 && state.bezel_request == -1 && state.shader_request == -1 && state.placement_request == -1 && state.placement_shown == 1 && state.output_shown == -1 && state.item_count == 14, "live: the post-UI state starts on the launch's choices (the DS on integer bezel, the second Fit state) with nothing requested");
 		long long now = RendererClock.milliseconds();
-		struct SemuActionRecord bezel;
-		LiveVariantTools.fill(&bezel, SemuActions.bezelSelect(), 1, now, 1ULL);
+		struct BtrEmuActionRecord bezel;
+		LiveVariantTools.fill(&bezel, BtrEmuActions.bezelSelect(), 1, now, 1ULL);
 		state.bezels_toggles = 3;
 		RendererMenuModel.apply(&state, &bezel, now);
 		contract.expect(state.bezel_request == 1 && state.bezels_toggles == 0 && state.apply_countdown == 2 && state.bezel_shown == 1, "live: a bezel select asks for index 1, zeroes the On/Off parity and waits two frames");
@@ -151,8 +151,8 @@ class LiveVariantMenuSpec {  // the journal's selects and states as the post-UI 
 		bool firstFrame = RendererVariantRequests.due(&state, -1, -1, &chosenBezel, &chosenShader);
 		bool secondFrame = RendererVariantRequests.due(&state, -1, -1, &chosenBezel, &chosenShader);
 		contract.expect(!firstFrame && secondFrame && chosenBezel == 1 && chosenShader == 0 && state.bezel_request == -1, "live: the first game frame waits, the second applies [1,0]");
-		struct SemuActionRecord later;
-		LiveVariantTools.fill(&later, SemuActions.bezelSelect(), 4, now, 2ULL);
+		struct BtrEmuActionRecord later;
+		LiveVariantTools.fill(&later, BtrEmuActions.bezelSelect(), 4, now, 2ULL);
 		for (int replay = 0; replay < 2; replay++) {  // a context reset replays the whole journal
 			memset(&state, 0, sizeof(struct RendererPostUiState));
 			RendererMenuModel.initialize(&state);
@@ -164,16 +164,16 @@ class LiveVariantMenuSpec {  // the journal's selects and states as the post-UI 
 		contract.expect(!RendererVariantRequests.due(&state, 4, 0, &chosenBezel, &chosenShader) && state.bezel_request == -1, "live: a replay of the live choice switches nothing");
 		memset(&state, 0, sizeof(struct RendererPostUiState));
 		RendererMenuModel.initialize(&state);
-		struct SemuActionRecord old;
-		LiveVariantTools.fill(&old, SemuActions.bezelSelect(), 2, now - 5000LL, 3ULL);
+		struct BtrEmuActionRecord old;
+		LiveVariantTools.fill(&old, BtrEmuActions.bezelSelect(), 2, now - 5000LL, 3ULL);
 		RendererMenuModel.apply(&state, &old, now);
 		contract.expect(state.bezel_request == 2 && !RendererToast.active(&state, now) && state.toast[0] == 0, "live: a record older than two seconds sets the request without a toast");
-		struct SemuActionRecord past;
-		LiveVariantTools.fill(&past, SemuActions.bezelSelect(), 7, now, 4ULL);
+		struct BtrEmuActionRecord past;
+		LiveVariantTools.fill(&past, BtrEmuActions.bezelSelect(), 7, now, 4ULL);
 		RendererMenuModel.apply(&state, &past, now);
 		contract.expect(state.bezel_request == 2, "live: an index past the choices is ignored");
-		struct SemuActionRecord grid;
-		LiveVariantTools.fill(&grid, SemuActions.shaderSelect(), 1, now, 5ULL);
+		struct BtrEmuActionRecord grid;
+		LiveVariantTools.fill(&grid, BtrEmuActions.shaderSelect(), 1, now, 5ULL);
 		RendererMenuModel.apply(&state, &grid, now);
 		contract.expect(strcmp(state.toast, "LOADING LCD GRID V2") == 0 && state.toast_pending == 1 && state.shader_request == 1, "live: a shader that must compile shows its loading toast first");
 		RendererToast.finish(&state, now + 100LL, now + 3000LL);
@@ -182,39 +182,39 @@ class LiveVariantMenuSpec {  // the journal's selects and states as the post-UI 
 		contract.expect(state.toast_until_ms == now + 6700LL, "live: a toast showing when a switch began gets its full time after the stall");
 		RendererToast.finish(&state, now + 7000LL, now + 7400LL);
 		contract.expect(state.toast_until_ms == now + 6700LL, "live: a toast already gone when a switch began does not come back");
-		struct SemuActionRecord none;
-		LiveVariantTools.fill(&none, SemuActions.shaderSelect(), 2, now, 6ULL);
+		struct BtrEmuActionRecord none;
+		LiveVariantTools.fill(&none, BtrEmuActions.shaderSelect(), 2, now, 6ULL);
 		RendererMenuModel.apply(&state, &none, now);
 		contract.expect(strcmp(state.toast, "SHADER: OFF") == 0 && state.toast_pending == 0, "live: turning the shader off compiles nothing, so no loading toast");
 		LiveVariantMenuSpec.states(contract, &state, now);
 	}
 
 	class void states(Contract contract, struct RendererPostUiState* state, long long now) {  // the save-state and screenshot toasts
-		struct SemuActionRecord save;
-		LiveVariantTools.fill(&save, SemuActions.stateSave(), 3, now, 7ULL);
+		struct BtrEmuActionRecord save;
+		LiveVariantTools.fill(&save, BtrEmuActions.stateSave(), 3, now, 7ULL);
 		RendererMenuModel.apply(state, &save, now);
 		contract.expect(strcmp(state->toast, "SAVE STATE: SLOT 3") == 0 && state->slot == 3, "live: Save State toasts the slot as the emulator numbers it");
-		struct SemuActionRecord next;
-		LiveVariantTools.fill(&next, SemuActions.stateNext(), 4, now, 8ULL);
+		struct BtrEmuActionRecord next;
+		LiveVariantTools.fill(&next, BtrEmuActions.stateNext(), 4, now, 8ULL);
 		RendererMenuModel.apply(state, &next, now);
 		contract.expect(strcmp(state->toast, "SLOT 4") == 0, "live: Next Slot toasts the new slot");
-		save.reserved = SemuActions.stateWritten();
+		save.reserved = BtrEmuActions.stateWritten();
 		RendererMenuModel.apply(state, &save, now);
 		contract.expect(strcmp(state->toast, "STATE SAVED: SLOT 3") == 0 && state->slot == 4, "a completed save leaves a newer slot selection alone");
-		save.reserved = SemuActions.stateRequested();
+		save.reserved = BtrEmuActions.stateRequested();
 		RendererMenuModel.apply(state, &save, now);
 		contract.expect(strcmp(state->toast, "SAVE REQUESTED: SLOT 3") == 0, "dispatching a save only acknowledges the request");
-		struct SemuActionRecord screenshot;
-		LiveVariantTools.fill(&screenshot, SemuActions.screenshot(), 0, now, 9ULL);
+		struct BtrEmuActionRecord screenshot;
+		LiveVariantTools.fill(&screenshot, BtrEmuActions.screenshot(), 0, now, 9ULL);
 		RendererMenuModel.apply(state, &screenshot, now);
 		contract.expect(strcmp(state->toast, "SCREENSHOT") == 0 && state->screenshot_requested == 1, "live: a screenshot toasts and still captures");
 		state->slot_count = 1;
-		struct SemuActionRecord fixed;
-		LiveVariantTools.fill(&fixed, SemuActions.stateLoad(), 0, now, 10ULL);
+		struct BtrEmuActionRecord fixed;
+		LiveVariantTools.fill(&fixed, BtrEmuActions.stateLoad(), 0, now, 10ULL);
 		RendererMenuModel.apply(state, &fixed, now);
 		contract.expect(strcmp(state->toast, "LOAD STATE") == 0, "live: one fixed slot toasts no slot");
-		struct SemuRenderFrameGl frame;
-		memset(&frame, 0, sizeof(struct SemuRenderFrameGl));
+		struct BtrEmuRenderFrameGl frame;
+		memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		frame.frame_id = 5ULL;
 		state->visible = 0;
 		state->capture_target = 0;
@@ -236,19 +236,19 @@ class LiveVariantRasterSpec {  // the toast band and the menu rows in the 384x46
 		contract.expect(glyphs && strchr(RendererMenuRaster.glyph('('), (int)'1') != null && strchr(RendererMenuRaster.glyph('.'), (int)'1') != null, "live: every character of a label has a glyph, the comma, period and brackets too");
 		contract.expect(RendererMenuRaster.renderToast(&state), "live: the toast renders into the menu texture");
 		int outside = 0;
-		for (int row = 0; row < SEMU_RENDER_MENU_HEIGHT; row++) {
-			for (int column = 0; column < SEMU_RENDER_MENU_WIDTH; column++) {
-				if ((row < RendererMenuRaster.toastTop() || row > RendererMenuRaster.toastBottom()) && state.menu_pixels[(row * SEMU_RENDER_MENU_WIDTH + column) * 4 + 3] != (unsigned char)0) { outside++; }
+		for (int row = 0; row < BTREMU_RENDER_MENU_HEIGHT; row++) {
+			for (int column = 0; column < BTREMU_RENDER_MENU_WIDTH; column++) {
+				if ((row < RendererMenuRaster.toastTop() || row > RendererMenuRaster.toastBottom()) && state.menu_pixels[(row * BTREMU_RENDER_MENU_WIDTH + column) * 4 + 3] != (unsigned char)0) { outside++; }
 			}
 		}
-		int text = LiveVariantTools.lit(state.menu_pixels, 0, RendererMenuRaster.toastTop(), SEMU_RENDER_MENU_WIDTH - 1, RendererMenuRaster.toastBottom());
-		contract.expect(outside == 0 && text > 400 && RendererMenuRaster.textWidth(state.toast, 2) <= SEMU_RENDER_MENU_WIDTH, f"live: the toast is one band in rows 8-55 ({text} text pixels), transparent elsewhere ({outside})");
+		int text = LiveVariantTools.lit(state.menu_pixels, 0, RendererMenuRaster.toastTop(), BTREMU_RENDER_MENU_WIDTH - 1, RendererMenuRaster.toastBottom());
+		contract.expect(outside == 0 && text > 400 && RendererMenuRaster.textWidth(state.toast, 2) <= BTREMU_RENDER_MENU_WIDTH, f"live: the toast is one band in rows 8-55 ({text} text pixels), transparent elsewhere ({outside})");
 		char row[64];
 		RendererMenuRaster.rowText(&state, 4, row, (int)sizeof(row));
 		contract.expect(strcmp(row, "BEZEL  DUIMON SHELL") == 0, "live: the BEZEL row names the current bezel");
 		state.bezel_shown = 1;
 		RendererMenuRaster.rowText(&state, 4, row, (int)sizeof(row));
-		contract.expect(strcmp(row, "BEZEL  LARGE MAIN, SECOND RI") == 0 && 30 + RendererMenuRaster.textWidth(row, 2) <= SEMU_RENDER_MENU_WIDTH - 16, "live: a long value is cut to the row");
+		contract.expect(strcmp(row, "BEZEL  LARGE MAIN, SECOND RI") == 0 && 30 + RendererMenuRaster.textWidth(row, 2) <= BTREMU_RENDER_MENU_WIDTH - 16, "live: a long value is cut to the row");
 		RendererMenuRaster.rowText(&state, 5, row, (int)sizeof(row));
 		contract.expect(strcmp(row, "SHADER  DS LCD") == 0, "live: the SHADER row names the current shader");
 		RendererMenuRaster.rowText(&state, 0, row, (int)sizeof(row));
@@ -259,7 +259,7 @@ class LiveVariantRasterSpec {  // the toast band and the menu rows in the 384x46
 		state.toast_until_ms = now + 1000LL;
 		RendererMenuRaster.render(&state, now);
 		int toasted = LiveVariantTools.lit(state.menu_pixels, 150, 20, 250, 40);
-		contract.expect(quiet == 0 && toasted > 40, f"live: with the menu open a toast takes the SEMU header's place ({quiet} then {toasted})");
+		contract.expect(quiet == 0 && toasted > 40, f"live: with the menu open a toast takes the BTREMU header's place ({quiet} then {toasted})");
 		free(state.menu_pixels);
 	}
 }
@@ -270,29 +270,29 @@ class LiveVariantSources {  // the GL-bound wiring the contracts cannot run: kep
 		contract.contains(compositor, "false, true, true);  // librashader's disk cache on", "live: shader chains use librashader's disk cache");
 		contract.lacks(compositor, "true, true, true)", "live: no chain is created with the cache disabled");
 		contract.lacks(compositor, "variant->art.value, &resources->bezel_textures", "live: the variant images load in renderer_variant_images, not in initialize");
-		string renderer = LaunchSpecTools.source(fixture, "src/renderer/libsemurenderer.btrc");
-		for line in ["SemuRendererLiveVariants.apply(frame, contextGeneration);", "if (fresh) { SemuRendererLiveVariants.reapply(); }", "SemuRendererLiveVariants.receipt(frame, contextGeneration, status);", "RendererVariantImages.due(&SemuRenderer.resources)", "RendererLiveSwitch.reset(&SemuRenderer.live);"] {
-			contract.contains(renderer, line, "live: libsemurenderer wires " + line);
+		string renderer = LaunchSpecTools.source(fixture, "src/renderer/libbtremurenderer.btrc");
+		for line in ["BtrEmuRendererLiveVariants.apply(frame, contextGeneration);", "if (fresh) { BtrEmuRendererLiveVariants.reapply(); }", "BtrEmuRendererLiveVariants.receipt(frame, contextGeneration, status);", "RendererVariantImages.due(&BtrEmuRenderer.resources)", "RendererLiveSwitch.reset(&BtrEmuRenderer.live);"] {
+			contract.contains(renderer, line, "live: libbtremurenderer wires " + line);
 		}
 		string apply = RightTrackpadSpecText.between(renderer, "class void apply(", "class void reapply(");
 		string reapply = RightTrackpadSpecText.between(renderer, "class void reapply(", "class void receipt(");
 		string receipt = RightTrackpadSpecText.between(renderer, "class void receipt(", "\n\t}\n");
-		contract.expect(apply.contains("RendererLiveSwitch.stage(&SemuRenderer.post_ui, &SemuRenderer.config, &RendererStaged.next, &SemuRenderer.live, &imagesStale);") && apply.contains("SemuRenderer.switch_started_ms = started;"), "live: the game phase stages a select through the tested switch and starts the receipt's clock");
-		contract.contains(apply, "if (switched == SEMU_RENDER_SWITCH_APPLIED || placed == SEMU_RENDER_SWITCH_APPLIED) {", "live: a Fit placement switch also writes a phase=switch receipt so touch rectangles update");
+		contract.expect(apply.contains("RendererLiveSwitch.stage(&BtrEmuRenderer.post_ui, &BtrEmuRenderer.config, &RendererStaged.next, &BtrEmuRenderer.live, &imagesStale);") && apply.contains("BtrEmuRenderer.switch_started_ms = started;"), "live: the game phase stages a select through the tested switch and starts the receipt's clock");
+		contract.contains(apply, "if (switched == BTREMU_RENDER_SWITCH_APPLIED || placed == BTREMU_RENDER_SWITCH_APPLIED) {", "live: a Fit placement switch also writes a phase=switch receipt so touch rectangles update");
 		contract.expect(apply.contains("RendererAsyncSwitch.poll(") && apply.contains("RendererAsyncSwitch.swap(") && receipt.contains("RendererStaged.active != 0) { return; }"), "live: a staged select swaps in once its images and chains are resident, and its receipt waits for that frame");
-		contract.contains(reapply, "RendererLiveSwitch.reapply(&SemuRenderer.config, &SemuRenderer.live);", "live: a fresh config is put back on the live choice");
-		contract.contains(receipt, "RendererToast.finish(&SemuRenderer.post_ui, SemuRenderer.switch_started_ms, now);", "live: the switch receipt turns LOADING into the plain toast and gives a showing toast its time back");
+		contract.contains(reapply, "RendererLiveSwitch.reapply(&BtrEmuRenderer.config, &BtrEmuRenderer.live);", "live: a fresh config is put back on the live choice");
+		contract.contains(receipt, "RendererToast.finish(&BtrEmuRenderer.post_ui, BtrEmuRenderer.switch_started_ms, now);", "live: the switch receipt turns LOADING into the plain toast and gives a showing toast its time back");
 		string images = LaunchSpecTools.source(fixture, "src/renderer/renderer_variant_images.btrc");
 		contract.contains(RightTrackpadSpecText.between(images, "class bool due(", "\n\t}\n"), "return RendererLiveSwitch.imagesDue(resources->ready, resources->variant_images, resources->variant_images_stale);", "live: images reload by the tested predicate");
 		string post = LaunchSpecTools.source(fixture, "src/renderer/renderer_post_ui.btrc");
 		string draw = RightTrackpadSpecText.between(post, "class bool draw(", "class bool drawCursor(");
-		contract.expect(draw.contains("int mode = RendererToast.mode(state, now);") && draw.contains("if (mode == SEMU_RENDER_POST_NOTHING) { return RendererPostUiCompositor.warm(gl, resources, frame, state); }") && draw.contains("bool toastOnly = mode == SEMU_RENDER_POST_TOAST;"), "live: the post phase draws what RendererToast.mode says, a toast alone over a closed menu");
+		contract.expect(draw.contains("int mode = RendererToast.mode(state, now);") && draw.contains("if (mode == BTREMU_RENDER_POST_NOTHING) { return RendererPostUiCompositor.warm(gl, resources, frame, state); }") && draw.contains("bool toastOnly = mode == BTREMU_RENDER_POST_TOAST;"), "live: the post phase draws what RendererToast.mode says, a toast alone over a closed menu");
 		string warm = RightTrackpadSpecText.between(post, "class bool warm(", "class bool draw(");
-		string postEntry = RightTrackpadSpecText.between(renderer, "int semu_render_post_ui_gl(", "\n}\n");
-		contract.expect(warm.contains("if (state->menu_warmed != 0) { return true; }") && warm.contains("state->menu_warmed = 1;") && draw.contains("state->menu_warmed = 1;") && warm.contains("RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, SEMU_RENDER_MENU_WIDTH, RendererPostUiCompositor.toastHeight(), 1ULL)") && warm.contains("RendererPostUiCompositor.quad(gl, resources, frame, 0, 0, 1, 1);") && postEntry.contains("bool warm = SemuRenderer.post_ui.menu_warmed == 0 && SemuRenderer.gl_loaded != 0") && postEntry.contains("needsGl = needsGl || cursor || warm;"), "live: the menu pass draws once, transparent and at the toast's texture size, at a context's first composed frame, so the first toast never waits for its program (M14 item 5: 0.7 s on llvmpipe)");
+		string postEntry = RightTrackpadSpecText.between(renderer, "int btremu_render_post_ui_gl(", "\n}\n");
+		contract.expect(warm.contains("if (state->menu_warmed != 0) { return true; }") && warm.contains("state->menu_warmed = 1;") && draw.contains("state->menu_warmed = 1;") && warm.contains("RendererPostUiCompositor.upload(gl, resources, state->menu_pixels, BTREMU_RENDER_MENU_WIDTH, RendererPostUiCompositor.toastHeight(), 1ULL)") && warm.contains("RendererPostUiCompositor.quad(gl, resources, frame, 0, 0, 1, 1);") && postEntry.contains("bool warm = BtrEmuRenderer.post_ui.menu_warmed == 0 && BtrEmuRenderer.gl_loaded != 0") && postEntry.contains("needsGl = needsGl || cursor || warm;"), "live: the menu pass draws once, transparent and at the toast's texture size, at a context's first composed frame, so the first toast never waits for its program (M14 item 5: 0.7 s on llvmpipe)");
 		int reset = Strings.find(renderer, "class void reset(", 0);
 		int activate = Strings.find(renderer, "class void activate(", 0);
-		contract.expect(reset > 0 && activate > reset && !renderer.substring(reset, activate - reset).contains("SemuRenderer.live"), "live: a context reset keeps the live choice");
+		contract.expect(reset > 0 && activate > reset && !renderer.substring(reset, activate - reset).contains("BtrEmuRenderer.live"), "live: a context reset keeps the live choice");
 		for name in ["renderer_config", "renderer_config_screen", "renderer_variants", "renderer_live_switch", "renderer_menu", "renderer_menu_raster", "renderer_placement", "variant_keys"] {
 			string text = LaunchSpecTools.source(fixture, "src/renderer/" + name + ".btrc");
 			bool plain = !text.isEmpty() && !text.contains("renderer_compositor.btrc") && !text.contains("renderer_gl_api.btrc") && !text.contains("librashader") && !text.contains("stb_image");
@@ -305,19 +305,19 @@ class LiveVariantLaunchSpec {  // the token and the templates reach the renderer
 	class void run(Contract contract, Fixture fixture) {
 		string toasts = fixture.input().toasts();
 		contract.contains(toasts, "visual.shader.next:loading=LOADING {label}", "live: the loading toast is input.json data");
-		SemuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
-		contract.expect(launch.variants.written && !launch.variants.token.isEmpty() && launch.environment.contains("SEMU_MENU_VARIANTS_TOKEN=" + launch.variants.token), "live: the launch hands the renderer its variants file's token");
+		BtrEmuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
+		contract.expect(launch.variants.written && !launch.variants.token.isEmpty() && launch.environment.contains("BTREMU_MENU_VARIANTS_TOKEN=" + launch.variants.token), "live: the launch hands the renderer its variants file's token");
 		contract.contains(FileSystem.readText(PathTools.join(launch.stateDir, RendererActionJournal.variantsFileName())), "\ntoken=" + launch.variants.token + "\n", "live: the variants file carries the same token");
 		string directory = PathTools.join(fixture.scratch, "live/cli-gba");
 		FileSystem.mkdirp(directory);
-		Vector<string> words = ["semu", "render-env", "--system", "gba", "--project", PathTools.join(fixture.project, "config"), "--asset-root", fixture.plan.assetRoot, "--semu-home", fixture.plan.semuHome, "--variants-file", directory];
+		Vector<string> words = ["btremu", "render-env", "--system", "gba", "--project", PathTools.join(fixture.project, "resources"), "--asset-root", fixture.plan.assetRoot, "--btremu-home", fixture.plan.btremuHome, "--variants-file", directory];
 		string printed = LiveVariantTools.cliOutput(words, PathTools.join(fixture.scratch, "live/cli-gba.txt"));
 		string header = FileSystem.readText(PathTools.join(directory, RendererActionJournal.variantsFileName()));
 		int line = Strings.find(header, "\ntoken=", 0);
 		string token = line < 0 ? "(none)" : header.substring(line + 7, Strings.find(header, "\n", line + 1) - line - 7);
-		contract.contains(printed, "SEMU_MENU_VARIANTS_TOKEN=" + token + "\n", "live: render-env --variants-file prints the file's token");
-		contract.contains(printed, "SEMU_MENU_TOASTS=" + toasts + "\n", "live: render-env prints the toast templates the launch gives");
-		contract.contains(printed, "SEMU_MENU_ACTIONS=", "live: render-env prints the menu's actions");
+		contract.contains(printed, "BTREMU_MENU_VARIANTS_TOKEN=" + token + "\n", "live: render-env --variants-file prints the file's token");
+		contract.contains(printed, "BTREMU_MENU_TOASTS=" + toasts + "\n", "live: render-env prints the toast templates the launch gives");
+		contract.contains(printed, "BTREMU_MENU_ACTIONS=", "live: render-env prints the menu's actions");
 	}
 }
 
@@ -325,14 +325,14 @@ class LiveVariantSpecContract {
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		for systemId in fixture.model.systemIds() {
-			SemuSystem system = fixture.systemOf(systemId);
+			BtrEmuSystem system = fixture.systemOf(systemId);
 			RenderEnvSpecAssets.walk(fixture.plan.assetRoot, system.shaders);
 			RenderEnvSpecAssets.walk(fixture.plan.assetRoot, system.bezels);
 		}
 		RenderEnvSpecAssets.packages(fixture.plan.assetRoot, fixture.plan.configRoot);
 		string state = PathTools.join(fixture.scratch, "live/nds");
-		SemuRenderVariantSet set = SemuRenderVariants.write(fixture.plan, fixture.systemOf("nds"), "retroarch", state);
-		string path = SemuRenderVariants.path(state);
+		BtrEmuRenderVariantSet set = BtrEmuRenderVariants.write(fixture.plan, fixture.systemOf("nds"), "retroarch", state);
+		string path = BtrEmuRenderVariants.path(state);
 		contract.expect(set.written && !set.token.isEmpty(), "live: the nds variants file is written with a token");
 		LiveVariantTools.environment(fixture, state, set.token);
 		LiveVariantFileSpec.run(contract, fixture, path, set.token);

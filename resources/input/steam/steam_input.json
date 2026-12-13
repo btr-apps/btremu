@@ -1,0 +1,673 @@
+{
+  "schema_version": 3,
+  "actions": {
+    "ui.open": {
+      "label": "Open",
+      "icon": "btremu-open.png",
+      "chord": "Ctrl+O"
+    },
+    "ui.pause": {
+      "label": "Pause / Resume",
+      "icon": "btremu-pause.png",
+      "chord": "Ctrl+P"
+    },
+    "ui.screenshot": {
+      "label": "Take Screenshot",
+      "icon": "btremu-screenshot.png",
+      "chord": "Ctrl+X"
+    },
+    "ui.fullscreen": {
+      "label": "Toggle Fullscreen",
+      "icon": "btremu-fullscreen.png",
+      "chord": "Ctrl+Enter"
+    },
+    "ui.menu": {
+      "label": "Open Menu",
+      "icon": "btremu-menu.png",
+      "chord": "Ctrl+M"
+    },
+    "ui.menu.up": {
+      "label": "Menu Up",
+      "icon": "btremu-up.png",
+      "chord": "Ctrl+Up"
+    },
+    "ui.menu.down": {
+      "label": "Menu Down",
+      "icon": "btremu-down.png",
+      "chord": "Ctrl+Down"
+    },
+    "ui.menu.confirm": {
+      "label": "Menu Confirm",
+      "icon": "btremu-confirm.png",
+      "chord": "Ctrl+Space"
+    },
+    "ui.menu.back": {
+      "label": "Menu Back",
+      "icon": "btremu-back.png",
+      "chord": "Ctrl+Backspace"
+    },
+    "app.quit": {
+      "label": "Quit Emulator",
+      "icon": "btremu-quit.png",
+      "chord": "Ctrl+Q"
+    },
+    "state.prev": {
+      "label": "Previous State Slot",
+      "icon": "btremu-previous.png",
+      "chord": "Ctrl+J"
+    },
+    "state.next": {
+      "label": "Next State Slot",
+      "icon": "btremu-next.png",
+      "chord": "Ctrl+K"
+    },
+    "state.load": {
+      "label": "Load State",
+      "icon": "btremu-load.png",
+      "chord": "Ctrl+A"
+    },
+    "state.save": {
+      "label": "Save State",
+      "icon": "btremu-save.png",
+      "chord": "Ctrl+S"
+    },
+    "speed.rewind": {
+      "label": "Rewind",
+      "icon": "btremu-rewind.png",
+      "chord": "Ctrl+-"
+    },
+    "speed.fast": {
+      "label": "Fast Forward",
+      "icon": "btremu-fast-forward.png",
+      "chord": "Ctrl++"
+    },
+    "screen.swap": {
+      "label": "Swap Screens",
+      "icon": "btremu-swap.png",
+      "chord": "Ctrl+Tab"
+    },
+    "wii.controller.wiimote": {
+      "label": "Wiimote",
+      "icon": "btremu-wiimote.png",
+      "chord": "Ctrl+Shift+F9",
+      "supervisor_chord": "Ctrl+Shift+F9"
+    },
+    "wii.controller.nunchuk": {
+      "label": "Wiimote + Nunchuk",
+      "icon": "btremu-wiimote-nunchuk.png",
+      "chord": "Ctrl+Shift+F10",
+      "supervisor_chord": "Ctrl+Shift+F10"
+    },
+    "wii.controller.classic": {
+      "label": "Classic Controller",
+      "icon": "btremu-classic-controller.png",
+      "chord": "Ctrl+Shift+F11",
+      "supervisor_chord": "Ctrl+Shift+F11"
+    },
+    "wii.controller.gamecube": {
+      "label": "GameCube Controller",
+      "icon": "btremu-gamecube-controller.png",
+      "chord": "Ctrl+Shift+F12",
+      "supervisor_chord": "Ctrl+Shift+F12"
+    },
+    "ui.escape": {
+      "label": "Escape",
+      "icon": "btremu-back.png",
+      "chord": "Esc"
+    },
+    "visual.bezels.toggle": {
+      "label": "Bezel On/Off",
+      "icon": "btremu-bezel-toggle.png",
+      "chord": "Ctrl+B"
+    },
+    "visual.shaders.toggle": {
+      "label": "Shader On/Off",
+      "icon": "btremu-shader-toggle.png",
+      "chord": "Ctrl+H"
+    },
+    "visual.bezel.next": {
+      "label": "Next Bezel",
+      "icon": "btremu-bezel.png",
+      "chord": "Ctrl+Shift+B"
+    },
+    "visual.shader.next": {
+      "label": "Next Shader",
+      "icon": "btremu-shader.png",
+      "chord": "Ctrl+Shift+V"
+    },
+    "visual.placement.next": {
+      "label": "Fit",
+      "icon": "btremu-fit.png",
+      "chord": "Ctrl+Shift+F"
+    },
+    "visual.output.next": {
+      "label": "Aspect (4:3/16:9)",
+      "icon": "btremu-aspect.png",
+      "chord": "Ctrl+Shift+G"
+    },
+    "visual.scale.next": {
+      "label": "Render Scale",
+      "icon": "btremu-scale.png",
+      "chord": "Ctrl+Shift+N"
+    },
+    "system.reset": {
+      "label": "Reset to Default",
+      "icon": "btremu-reset.png",
+      "chord": "Ctrl+Shift+R"
+    },
+    "system.restart": {
+      "label": "Restart Game",
+      "icon": "btremu-restart.png",
+      "chord": "Ctrl+Shift+D"
+    },
+    "controller.layout.next": {
+      "label": "Controller Layout",
+      "icon": "btremu-controller.png",
+      "chord": "Ctrl+Shift+C"
+    },
+    "ui.players": {
+      "label": "Players",
+      "icon": "btremu-players.png",
+      "chord": "Ctrl+Shift+U"
+    }
+  },
+  "hotkey_bindings": [
+    {
+      "button": "A",
+      "action": "ui.pause"
+    },
+    {
+      "button": "B",
+      "action": "ui.screenshot"
+    },
+    {
+      "button": "X",
+      "action": "ui.fullscreen"
+    },
+    {
+      "button": "Y",
+      "action": "ui.menu"
+    },
+    {
+      "button": "Start",
+      "action": "app.quit"
+    },
+    {
+      "button": "D-Pad Left",
+      "action": "state.prev"
+    },
+    {
+      "button": "D-Pad Right",
+      "action": "state.next"
+    },
+    {
+      "button": "L1",
+      "action": "state.load"
+    },
+    {
+      "button": "R1",
+      "action": "state.save"
+    },
+    {
+      "button": "L2",
+      "action": "speed.rewind"
+    },
+    {
+      "button": "R2",
+      "action": "speed.fast"
+    },
+    {
+      "button": "L3",
+      "action": "screen.swap"
+    },
+    {
+      "button": "R3",
+      "action": "ui.menu.back"
+    }
+  ],
+  "binding_icons": {
+    "files": [
+      "btremu-aspect.png",
+      "btremu-back.png",
+      "btremu-bezel-toggle.png",
+      "btremu-bezel.png",
+      "btremu-classic-controller.png",
+      "btremu-close.png",
+      "btremu-confirm.png",
+      "btremu-controller.png",
+      "btremu-down.png",
+      "btremu-fast-forward.png",
+      "btremu-fit.png",
+      "btremu-fullscreen.png",
+      "btremu-gamecube-controller.png",
+      "btremu-load.png",
+      "btremu-menu.png",
+      "btremu-next.png",
+      "btremu-open.png",
+      "btremu-pause.png",
+      "btremu-players.png",
+      "btremu-previous.png",
+      "btremu-quit.png",
+      "btremu-reset.png",
+      "btremu-restart.png",
+      "btremu-rewind.png",
+      "btremu-save.png",
+      "btremu-scale.png",
+      "btremu-screenshot.png",
+      "btremu-settings.png",
+      "btremu-shader-toggle.png",
+      "btremu-shader.png",
+      "btremu-swap.png",
+      "btremu-up.png",
+      "btremu-wiimote-nunchuk.png",
+      "btremu-wiimote.png"
+    ]
+  },
+  "radial": {
+    "show_labels": false,
+    "fire_type": 1,
+    "haptic_intensity": 2,
+    "quick_slots": [
+      "state.save",
+      "state.load",
+      "state.prev",
+      "state.next",
+      "visual.bezel.next",
+      "visual.shader.next",
+      "radial.settings",
+      "ui.menu",
+      "ui.screenshot",
+      "app.quit"
+    ],
+    "quick_center": "",
+    "menu_slots": [
+      "ui.menu.up",
+      "ui.menu.down",
+      "ui.menu.confirm",
+      "ui.menu.back",
+      "visual.bezels.toggle",
+      "visual.shaders.toggle",
+      "system.reset",
+      "ui.players"
+    ],
+    "menu_center": "ui.menu",
+    "settings_slots": [
+      "visual.bezel.next",
+      "visual.bezels.toggle",
+      "visual.shader.next",
+      "visual.shaders.toggle",
+      "visual.placement.next",
+      "visual.output.next",
+      "visual.scale.next",
+      "controller.layout.next",
+      "system.restart",
+      "ui.players",
+      "system.reset"
+    ],
+    "settings_center": "radial.close",
+    "pages": {
+      "radial.settings": {
+        "label": "Settings",
+        "icon": "btremu-settings.png",
+        "preset": "settings"
+      },
+      "radial.close": {
+        "label": "Close Settings",
+        "icon": "btremu-close.png",
+        "preset": "gamepad"
+      }
+    },
+    "system_layers": [
+      {
+        "id": "wii_controller",
+        "name": "Wii Controller Mode",
+        "activators": [
+          "left_lower_grip",
+          "right_lower_grip"
+        ],
+        "slots": [
+          "wii.controller.wiimote",
+          "wii.controller.nunchuk",
+          "wii.controller.classic",
+          "wii.controller.gamecube"
+        ],
+        "center": "system.restart"
+      }
+    ]
+  },
+  "quit_chord": {
+    "buttons": [
+      "select",
+      "start"
+    ],
+    "window_ms": 250
+  },
+  "controllers": {
+    "neptune": {
+      "controller_type": "controller_neptune",
+      "layout": "deck",
+      "vocabulary": "deck",
+      "controller_file": "controller_neptune.vdf",
+      "configset_file": "configset_controller_neptune.vdf"
+    },
+    "triton": {
+      "controller_type": "controller_triton",
+      "layout": "deck",
+      "vocabulary": "deck"
+    },
+    "gordon": {
+      "controller_type": "controller_steamcontroller_gordon",
+      "layout": "gordon",
+      "vocabulary": "gordon"
+    }
+  },
+  "vocabularies": {
+    "deck": {
+      "sources": [
+        "button_diamond",
+        "dpad",
+        "joystick",
+        "right_joystick",
+        "left_trigger",
+        "right_trigger",
+        "left_trackpad",
+        "right_trackpad",
+        "switch",
+        "gyro"
+      ],
+      "inputs": [
+        "button_a",
+        "button_b",
+        "button_x",
+        "button_y",
+        "dpad_north",
+        "dpad_south",
+        "dpad_east",
+        "dpad_west",
+        "click",
+        "button_escape",
+        "button_menu",
+        "left_bumper",
+        "right_bumper",
+        "button_back_left",
+        "button_back_left_upper",
+        "button_back_right",
+        "button_back_right_upper"
+      ],
+      "radial_buttons": 20
+    },
+    "gordon": {
+      "sources": [
+        "button_diamond",
+        "joystick",
+        "left_trigger",
+        "right_trigger",
+        "left_trackpad",
+        "right_trackpad",
+        "switch",
+        "gyro"
+      ],
+      "inputs": [
+        "button_a",
+        "button_b",
+        "button_x",
+        "button_y",
+        "dpad_north",
+        "dpad_south",
+        "dpad_east",
+        "dpad_west",
+        "click",
+        "button_escape",
+        "button_menu",
+        "left_bumper",
+        "right_bumper",
+        "button_back_left",
+        "button_back_right"
+      ],
+      "radial_buttons": 20
+    }
+  },
+  "layouts": {
+    "deck": {
+      "switches": {
+        "button_escape": "START",
+        "button_menu": "SELECT",
+        "left_bumper": "SHOULDER_LEFT",
+        "right_bumper": "SHOULDER_RIGHT"
+      },
+      "grips": {
+        "left_lower_grip": "button_back_left",
+        "right_lower_grip": "button_back_right"
+      },
+      "presets": [
+        {
+          "id": "gamepad",
+          "title": "Gamepad",
+          "sources": {
+            "button_diamond": "face",
+            "dpad": "dpad",
+            "joystick": "left_stick",
+            "right_joystick": "right_stick",
+            "left_trigger": "left_trigger",
+            "right_trigger": "right_trigger",
+            "right_trackpad": "pointer",
+            "switch": "switches",
+            "left_trackpad": "quick_radial"
+          }
+        },
+        {
+          "id": "hotkeys",
+          "title": "Hotkeys",
+          "hotkeys": true,
+          "held_by": [
+            {
+              "input": "button_menu",
+              "activator": "Long_Press"
+            },
+            {
+              "input": "button_back_left_upper"
+            },
+            {
+              "input": "button_back_right_upper"
+            }
+          ],
+          "sources": {
+            "button_diamond": "hotkey_face",
+            "dpad": "hotkey_dpad",
+            "joystick": "hotkey_left_stick",
+            "right_joystick": "hotkey_right_stick",
+            "left_trigger": "hotkey_left_trigger",
+            "right_trigger": "hotkey_right_trigger",
+            "right_trackpad": "pointer",
+            "switch": "switches",
+            "left_trackpad": "menu_radial"
+          }
+        },
+        {
+          "id": "settings",
+          "title": "Settings",
+          "sources": {
+            "button_diamond": "face",
+            "dpad": "dpad",
+            "joystick": "left_stick",
+            "right_joystick": "right_stick",
+            "left_trigger": "left_trigger",
+            "right_trigger": "right_trigger",
+            "right_trackpad": "pointer",
+            "switch": "switches",
+            "left_trackpad": "settings_radial"
+          }
+        }
+      ],
+      "layer_sources": {
+        "button_diamond": "face",
+        "dpad": "dpad",
+        "joystick": "left_stick",
+        "right_joystick": "right_stick",
+        "left_trigger": "left_trigger",
+        "right_trigger": "right_trigger",
+        "right_trackpad": "pointer",
+        "switch": "switches",
+        "left_trackpad": "layer_radial"
+      }
+    },
+    "gordon": {
+      "switches": {
+        "button_escape": "START",
+        "button_menu": "SELECT",
+        "left_bumper": "SHOULDER_LEFT",
+        "right_bumper": "SHOULDER_RIGHT"
+      },
+      "grips": {},
+      "presets": [
+        {
+          "id": "gamepad",
+          "title": "Gamepad",
+          "sources": {
+            "button_diamond": "face",
+            "joystick": "left_stick",
+            "left_trigger": "left_trigger",
+            "right_trigger": "right_trigger",
+            "right_trackpad": "pointer",
+            "switch": "switches",
+            "left_trackpad": "quick_radial"
+          }
+        },
+        {
+          "id": "hotkeys",
+          "title": "Hotkeys",
+          "hotkeys": true,
+          "held_by": [
+            {
+              "input": "button_menu",
+              "activator": "Long_Press"
+            }
+          ],
+          "sources": {
+            "button_diamond": "hotkey_face",
+            "joystick": "hotkey_left_stick",
+            "left_trigger": "hotkey_left_trigger",
+            "right_trigger": "hotkey_right_trigger",
+            "right_trackpad": "pointer",
+            "switch": "switches",
+            "left_trackpad": "menu_radial"
+          }
+        },
+        {
+          "id": "dpad",
+          "title": "D-Pad",
+          "held_by": [
+            {
+              "input": "button_back_left"
+            }
+          ],
+          "sources": {
+            "button_diamond": "face",
+            "joystick": "left_stick",
+            "left_trigger": "left_trigger",
+            "right_trigger": "right_trigger",
+            "right_trackpad": "pointer",
+            "switch": "switches",
+            "left_trackpad": "dpad"
+          }
+        },
+        {
+          "id": "right_stick",
+          "title": "Right Stick",
+          "held_by": [
+            {
+              "input": "button_back_right"
+            }
+          ],
+          "sources": {
+            "button_diamond": "face",
+            "joystick": "left_stick",
+            "left_trigger": "left_trigger",
+            "right_trigger": "right_trigger",
+            "right_trackpad": "trackpad_stick",
+            "switch": "switches",
+            "left_trackpad": "quick_radial"
+          }
+        },
+        {
+          "id": "settings",
+          "title": "Settings",
+          "sources": {
+            "button_diamond": "face",
+            "joystick": "left_stick",
+            "left_trigger": "left_trigger",
+            "right_trigger": "right_trigger",
+            "right_trackpad": "pointer",
+            "switch": "switches",
+            "left_trackpad": "settings_radial"
+          }
+        }
+      ],
+      "layer_sources": {}
+    }
+  },
+  "templates": [
+    {
+      "id": "neptune_simple",
+      "controller": "neptune",
+      "title": "BTREmu: Steam Deck - Neptune SIMPLE",
+      "quick_radial_name": "BTREmu Simple Radial",
+      "menu_radial_name": "BTREmu Menu Controls",
+      "settings_radial_name": "BTREmu Settings",
+      "output": "neptune-simple.vdf"
+    },
+    {
+      "id": "neptune_full",
+      "controller": "neptune",
+      "title": "BTREmu: Steam Deck - Neptune FULL",
+      "quick_radial_name": "BTREmu Full Radial",
+      "menu_radial_name": "BTREmu Menu Controls",
+      "settings_radial_name": "BTREmu Settings",
+      "output": "neptune-full.vdf",
+      "default": true
+    },
+    {
+      "id": "triton_full",
+      "controller": "triton",
+      "title": "BTREmu: Steam Controller - FULL",
+      "quick_radial_name": "BTREmu Full Radial",
+      "menu_radial_name": "BTREmu Menu Controls",
+      "settings_radial_name": "BTREmu Settings",
+      "output": "triton-full.vdf"
+    },
+    {
+      "id": "gordon_full",
+      "controller": "gordon",
+      "title": "BTREmu: Steam Controller (2015) - FULL",
+      "quick_radial_name": "BTREmu Full Radial",
+      "menu_radial_name": "BTREmu Menu Controls",
+      "settings_radial_name": "BTREmu Settings",
+      "output": "gordon-full.vdf"
+    }
+  ],
+  "application": {
+    "config_id": "btremu",
+    "deprecated_config_ids": [
+      "btremu-x86_64appimage",
+      "btremu-x8664appimage"
+    ]
+  },
+  "platforms": {
+    "linux": {
+      "templates_dir": "${home}/.local/share/Steam/controller_base/templates",
+      "binding_icons_dir": "${home}/.local/share/Steam/tenfoot/resource/images/library/controller/binding_icons",
+      "application_config_dir": "${home}/.local/share/Steam/steamapps/common/Steam Controller Configs/${steam_user}/config/${application_id}",
+      "configset_dir": "${home}/.local/share/Steam/steamapps/common/Steam Controller Configs/${steam_user}/config"
+    }
+  },
+  "doc": {
+    "radial": "show_labels=false makes every radial icon-only so Steam never substitutes modifier glyphs such as Ctrl, so the icons within one radial (ring and centre) must differ. A radial is ring slots touch_menu_button_1..20 plus an optional centre, touch_menu_button_0. fire_type 1 is Steam's button release: rest a thumb on the left pad, slide to an icon, click the pad and the slot fires when that click is released; lifting the thumb without clicking fires nothing. haptic_intensity is the tick each button gives, as on Steam's own radials. A slot names an action, which types its chord, or one of pages, which switches Steam to the layout preset whose id it names (controller_action CHANGE_PRESET with the page's label and icon, as community radials on the Deck bind their Back centres, workshop item 3372611329). The default preset puts quick_slots on the left pad: Save, Load, Previous Slot, Next Slot, Next Bezel, Next Shader, Settings, Menu, Screenshot and Quit, with an empty centre so a click released in the middle fires nothing. Settings switches to the settings preset, whose left pad is settings_slots: Next Bezel, Bezel On/Off, Next Shader, Shader On/Off, Fit (the next of the four Fit states, integer game, integer bezel, non-integer game and non-integer bezel, live; with no bezel to place, integer game and non-integer game), Aspect (4:3 or 16:9 where a system has both; saved at once, applied by Restart Game), Render Scale (the system's next render scale, native, 2x or 3x where its emulator renders above native; saved at once, live on Dolphin, applied by Restart Game elsewhere), Controller Layout (player 1's next layout where a system has several: Wii Remote, Nunchuk, Classic, GameCube; each press steps on, live where the emulator switches it, GameCube on Wii included; a layout an emulator reads only at boot is saved and applied by Restart Game), Restart Game (restarts the game once to apply what waits for a restart; with nothing waiting it says so and restarts nothing), Players (the BTREmu menu's page of pads and player slots) and Reset to Default (asks for a second press), with Close Settings in the centre, which returns to the quick radial. No choice restarts the game by itself: its toast says RESTART TO APPLY, and only Restart Game reboots. The settings radial stays until Close, so a slot can be pressed again and Reset's second press lands inside its 3 s window; meanwhile the rest of the controller is the gamepad, and View, the grips and the pointer work as in the gamepad preset. Holding View or an upper grip enters the hotkey preset, whose left-pad radial is menu_slots (Up, Down, Confirm, Back, Bezel On/Off, Shader On/Off, Reset to Default and Players) with Open Menu in the centre; letting go returns to the gamepad preset. Declarative system_layers add held left-pad radials; BTREmu runs their slots itself. The Wii layer is held with either lower grip (L5/R5, Steam's button_back_left and button_back_right) and declares Wiimote, Nunchuk, Classic and GameCube as slots 0 through 3, each picking that layout for player 1 as Controller Layout would, with Restart Game in the centre, so a layout an emulator reads only at boot is picked and applied without letting go; its Ctrl+Shift+F9..F12 chords stay inside the held layer. No binding may send a key without a modifier: the game receives Steam's keys too, and Esc (ui.escape) exits RetroArch, so the hotkey set's R3 is Menu Back.",
+    "quit_chord": "The physical View/Menu buttons emit XInput SELECT/START unchanged. window_ms is the maximum verifier interval for the pair; the process-group watcher terminates as soon as it observes both buttons held. Radial and HKB quit press the app.quit chord and Select+Start as well.",
+    "controllers": "One entry per Steam controller_type BTREmu ships a template for. vocabulary names the sources and inputs Steam accepts on it (from Valve's own templates for that controller: controller_base/templates and chord_*.vdf) plus how many radial buttons it has; every name a template emits must be in it. layout names the BTREmu layout drawn on it. neptune is the Deck; triton, the new Steam Controller, uses the Deck's names and gets the Deck layout unchanged; gordon, the 2015 Steam Controller, has no d-pad, right stick or upper grips. Only the controller of the default template names controller_file and configset_file: the Steam Controllers ship as templates, picked once under Controller Settings, because their per-user file names were never observed.",
+    "layouts": "A layout is presets walked in order (preset 0 is the gamepad Steam starts in). Each preset maps a source to a group kind the renderer draws: face, dpad, left_stick, right_stick, trackpad_stick (the right pad as the right stick, output_joystick 1 as in Valve's gordon template), left_trigger, right_trigger, pointer (Steam's mouse; a soft click is a left click, which DS and 3DS read as a tap), switches, quick_radial, menu_radial, settings_radial, layer_radial and the hotkey_ kinds, which draw the hotkey_bindings and fall back to the plain kind when nothing is bound. held_by lists the inputs (and activator, Full_Press unless named) that enter the preset while held; letting go returns to the gamepad. A preset after the first with no held_by is a page: a radial page (radial.pages) switches to it by its id, it stays until another page switches away, and its holds work as from the gamepad; one that nothing holds and no page names is refused. switches maps each switch input to the XInput button it passes through; grips maps a system layer's activators to this layout's inputs, and a layout without them gets no such layer. gordon: the left pad is the quick radial, the right pad the pointer, holding the left grip makes the left pad a d-pad and holding the right grip makes the right pad the right stick; its settings page is the gamepad with the settings radial on the left pad, as on the Deck.",
+    "templates": "Exactly one template carries default:true, and it is for the controller with a controller_file and configset_file (the Deck). btremu steam input writes every template into templates_dir and the icons into binding_icons_dir, then the default template as each Steam user's controller_file under application_config_dir, and adds \"btremu\" { \"autosave\" \"1\" } to that user's configset_file under configset_dir, keeping every other byte (a dated .btremu-*.bak first, nothing written when the entry is already there): that entry is what makes Steam load the per-user file for the BTREmu shortcut instead of its Last Resort template. Steam rewrites configsets when it exits, so without --steam-root the command refuses while Steam runs. Each file is written beside its destination and renamed over it, and symlinked destinations are refused. Under each deprecated_config_ids folder only that controller_file is removed.",
+    "binding_icons": "Every action and radial page declares a non-keyboard BTREmu PNG, and every action a binding may send has its own. icons/PROVENANCE.md names each one's source; src/tools/render-icons.sh renders the Lucide ones from that table and --check proves every committed icon re-renders at RMSE 0. Legacy VDF bindings encode the icon filename and its two colors as comma-delimited metadata, matching Valve's radial-menu format. Physical Deck acceptance: after btremu steam input with Steam stopped, the BTREmu shortcut loads BTREmu: Steam Deck - Neptune FULL (controller_ui.txt: Local Selection Path for its App ID, config/btremu/controller_neptune.vdf); open the quick radial, Settings from it (and Close back), the held menu radial and the Wii layer and see the 10 + 11 + 9 + 5 declared icons with no Ctrl or key glyphs; activate every quick, settings and menu slot, then verify each Wii mode reaches its Dolphin consumer.",
+    "platforms": "All destinations lie under ${home}/.local/share/Steam, the same on both Linux targets. btremu steam input --steam-root DIR puts the same layout under DIR instead (the tests use a scratch root) and refuses any path that leaves it. ${steam_user} is every userdata directory except 0 and anonymous, so every Steam user gets the default profile and the configset entry.",
+    "actions": "The complete native input vocabulary. Each action declares its chord, semantic label, and manifest-backed BTREmu PNG. These entries and hotkey_bindings render only the Steam Input templates; the native keymap and the supervisor read resources/input/<target>/input.json, and a contract keeps both chord tables identical. Which emulators honor each action is declared per emulator in resources/emulators/<emu>/emulator.json input.actions; ui.menu.{up,down,confirm,back} are consumed by the renderer menu, controller.layout.next, the Wii layer's wii.controller.* picks, ui.players and system.restart are BTREmu's own (the supervisor switches the emulator's layout, opens the players page or restarts the game), and ui.escape is desktop-only (no binding may send it). This file is shared: the linux-desktop and steam-deck targets name it as steam.input."
+  }
+}

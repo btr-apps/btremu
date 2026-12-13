@@ -1,4 +1,4 @@
-// The Semu menu and the toast as RGBA bytes in the 384x468 menu texture: a 5x7 font, the rows with
+// The BTREmu menu and the toast as RGBA bytes in the 384x468 menu texture: a 5x7 font, the rows with
 // the BEZEL and SHADER values, and the toast band at the top. No GL; the post-UI pass uploads it.
 
 #include <stdio.h>
@@ -64,8 +64,8 @@ class RendererMenuRaster {
 	}
 
 	class void pixel(unsigned char* pixels, int left, int top, unsigned char red, unsigned char green, unsigned char blue, unsigned char alpha) {
-		if (pixels == null || left < 0 || top < 0 || left >= SEMU_RENDER_MENU_WIDTH || top >= SEMU_RENDER_MENU_HEIGHT) { return; }
-		int offset = (top * SEMU_RENDER_MENU_WIDTH + left) * 4;
+		if (pixels == null || left < 0 || top < 0 || left >= BTREMU_RENDER_MENU_WIDTH || top >= BTREMU_RENDER_MENU_HEIGHT) { return; }
+		int offset = (top * BTREMU_RENDER_MENU_WIDTH + left) * 4;
 		pixels[offset] = red;
 		pixels[offset + 1] = green;
 		pixels[offset + 2] = blue;
@@ -103,9 +103,9 @@ class RendererMenuRaster {
 		char* action = state->actions + item * 32;
 		if (strcmp(action, "visual.bezel.next") == 0) { return RendererVariantFile.label(&state->catalog, true, state->bezel_shown); }
 		if (strcmp(action, "visual.shader.next") == 0) { return RendererVariantFile.label(&state->catalog, false, state->shader_shown); }
-		if (strcmp(action, "visual.placement.next") == 0) { return RendererVariantFile.choiceLabel(&state->catalog, SemuActions.placementSelect(), state->placement_shown); }
-		if (strcmp(action, "visual.output.next") == 0) { return RendererVariantFile.choiceLabel(&state->catalog, SemuActions.outputSelect(), state->output_shown); }
-		if (strcmp(action, "visual.scale.next") == 0) { return RendererVariantFile.choiceLabel(&state->catalog, SemuActions.scaleSelect(), state->scale_shown); }
+		if (strcmp(action, "visual.placement.next") == 0) { return RendererVariantFile.choiceLabel(&state->catalog, BtrEmuActions.placementSelect(), state->placement_shown); }
+		if (strcmp(action, "visual.output.next") == 0) { return RendererVariantFile.choiceLabel(&state->catalog, BtrEmuActions.outputSelect(), state->output_shown); }
+		if (strcmp(action, "visual.scale.next") == 0) { return RendererVariantFile.choiceLabel(&state->catalog, BtrEmuActions.scaleSelect(), state->scale_shown); }
 		if (strcmp(action, "controller.layout.next") == 0 && state->layout_shown >= 0 && state->layout_shown < state->layout_count) { return state->layouts + state->layout_shown * 24; }  // player 1's
 		return "";
 	}
@@ -113,7 +113,7 @@ class RendererMenuRaster {
 	class int height(struct RendererPostUiState* state) {  // the rows the menu draws: header, rows, slot line; never under the eight-row size, so a short menu keeps its scale
 		int rows = RendererMenuModel.itemCount(state);
 		if (rows < 8) { rows = 8; }
-		if (rows > SEMU_RENDER_MENU_ROWS) { rows = SEMU_RENDER_MENU_ROWS; }
+		if (rows > BTREMU_RENDER_MENU_ROWS) { rows = BTREMU_RENDER_MENU_ROWS; }
 		return 72 + rows * 43 + 52;
 	}
 
@@ -124,7 +124,7 @@ class RendererMenuRaster {
 	}
 
 	class bool buffer(struct RendererPostUiState* state) {  // the texture's bytes, cleared to transparent
-		size_t bytes = (size_t)SEMU_RENDER_MENU_WIDTH * (size_t)SEMU_RENDER_MENU_HEIGHT * (size_t)4;
+		size_t bytes = (size_t)BTREMU_RENDER_MENU_WIDTH * (size_t)BTREMU_RENDER_MENU_HEIGHT * (size_t)4;
 		if (state->menu_pixels == null) {
 			state->menu_pixels = (unsigned char*)malloc(bytes);
 		}
@@ -135,12 +135,12 @@ class RendererMenuRaster {
 
 	class bool render(struct RendererPostUiState* state, long long now) {  // the menu; a toast takes the header's place
 		if (state == null || !RendererMenuRaster.buffer(state)) { return false; }
-		RendererMenuRaster.rectangle(state->menu_pixels, 0, 0, SEMU_RENDER_MENU_WIDTH, RendererMenuRaster.height(state), 14, 18, 22, 242);
-		RendererMenuRaster.rectangle(state->menu_pixels, 0, 0, SEMU_RENDER_MENU_WIDTH, 58, 18, 112, 120, 255);
+		RendererMenuRaster.rectangle(state->menu_pixels, 0, 0, BTREMU_RENDER_MENU_WIDTH, RendererMenuRaster.height(state), 14, 18, 22, 242);
+		RendererMenuRaster.rectangle(state->menu_pixels, 0, 0, BTREMU_RENDER_MENU_WIDTH, 58, 18, 112, 120, 255);
 		if (RendererToast.active(state, now)) {
-			RendererMenuRaster.text(state->menu_pixels, state->toast, (SEMU_RENDER_MENU_WIDTH - RendererMenuRaster.textWidth(state->toast, 2)) / 2, 22, 2, 245, 249, 250);
+			RendererMenuRaster.text(state->menu_pixels, state->toast, (BTREMU_RENDER_MENU_WIDTH - RendererMenuRaster.textWidth(state->toast, 2)) / 2, 22, 2, 245, 249, 250);
 		} else {
-			RendererMenuRaster.text(state->menu_pixels, "SEMU", 24, 16, 4, 245, 249, 250);
+			RendererMenuRaster.text(state->menu_pixels, "BTREMU", 24, 16, 4, 245, 249, 250);
 		}
 
 		int count = RendererMenuModel.itemCount(state);
@@ -148,15 +148,15 @@ class RendererMenuRaster {
 		for (int item = 0; item < count; item++) {
 			int top = 72 + item * 43;
 			if (item == state->selected) {
-				RendererMenuRaster.rectangle(state->menu_pixels, 16, top, SEMU_RENDER_MENU_WIDTH - 32, 35, 32, 134, 142, 255);
+				RendererMenuRaster.rectangle(state->menu_pixels, 16, top, BTREMU_RENDER_MENU_WIDTH - 32, 35, 32, 134, 142, 255);
 			} else {
-				RendererMenuRaster.rectangle(state->menu_pixels, 16, top, SEMU_RENDER_MENU_WIDTH - 32, 35, 29, 35, 40, 232);
+				RendererMenuRaster.rectangle(state->menu_pixels, 16, top, BTREMU_RENDER_MENU_WIDTH - 32, 35, 29, 35, 40, 232);
 			}
 			RendererMenuRaster.rowText(state, item, row, (int)sizeof(row));
 			RendererMenuRaster.text(state->menu_pixels, row, 30, top + 8, 2, 238, 242, 244);
 		}
 		char slotText[16];
-		if (state->page == 0 && SemuSlotLabel.text(slotText, (int)sizeof(slotText), state->first_slot, state->slot_count, state->slot)) {  // no line without a slot to choose, nor on the players page
+		if (state->page == 0 && BtrEmuSlotLabel.text(slotText, (int)sizeof(slotText), state->first_slot, state->slot_count, state->slot)) {  // no line without a slot to choose, nor on the players page
 			RendererMenuRaster.text(state->menu_pixels, slotText, 268, 72 + count * 43 + 10, 2, 164, 180, 184);
 		}
 		return true;
@@ -191,11 +191,11 @@ class RendererMenuRaster {
 	class bool renderToast(struct RendererPostUiState* state) {  // one band near the texture's top, the rest transparent
 		if (state == null || !RendererMenuRaster.buffer(state)) { return false; }
 		int width = RendererMenuRaster.textWidth(state->toast, 2) + 32;
-		if (width > SEMU_RENDER_MENU_WIDTH) { width = SEMU_RENDER_MENU_WIDTH; }
-		int left = (SEMU_RENDER_MENU_WIDTH - width) / 2;
+		if (width > BTREMU_RENDER_MENU_WIDTH) { width = BTREMU_RENDER_MENU_WIDTH; }
+		int left = (BTREMU_RENDER_MENU_WIDTH - width) / 2;
 		int top = RendererMenuRaster.toastTop();
 		RendererMenuRaster.rectangle(state->menu_pixels, left, top, width, RendererMenuRaster.toastBottom() - top + 1, 18, 112, 120, 236);
-		RendererMenuRaster.text(state->menu_pixels, state->toast, (SEMU_RENDER_MENU_WIDTH - RendererMenuRaster.textWidth(state->toast, 2)) / 2, top + 17, 2, 245, 249, 250);
+		RendererMenuRaster.text(state->menu_pixels, state->toast, (BTREMU_RENDER_MENU_WIDTH - RendererMenuRaster.textWidth(state->toast, 2)) / 2, top + 17, 2, 245, 249, 250);
 		return true;
 	}
 }

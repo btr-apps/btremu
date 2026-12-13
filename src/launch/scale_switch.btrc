@@ -19,40 +19,40 @@ import ./paced_keys.btrc;
 import ./plan.btrc;
 import ./input_state.btrc;
 
-class SemuScaleSwitch {
-	class bool pending(SemuVariantChoice choice) { return choice.available() && choice.index != choice.launched; }  // the chosen scale is not the one the game runs at
+class BtrEmuScaleSwitch {
+	class bool pending(BtrEmuVariantChoice choice) { return choice.available() && choice.index != choice.launched; }  // the chosen scale is not the one the game runs at
 
-	class void choose(SemuLaunchPlan launch, SemuVariantChoice choice, int target) {  // follow TARGET in the launch and journal it
+	class void choose(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int target) {  // follow TARGET in the launch and journal it
 		choice.index = target;
 		choice.lastReal = target;
-		SemuActionJournal.appendWith(launch, SemuActions.scaleSelect(), target, SemuScaleSwitch.pending(choice) ? 1 : 0);
+		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.scaleSelect(), target, BtrEmuScaleSwitch.pending(choice) ? 1 : 0);
 	}
 
-	class int presses(SemuVariantChoice choice, int target) {  // whole steps from the running scale to TARGET's: up positive, down negative
+	class int presses(BtrEmuVariantChoice choice, int target) {  // whole steps from the running scale to TARGET's: up positive, down negative
 		if (choice.launched < 0 || choice.launched >= choice.ids.length || target < 0 || target >= choice.ids.length) { return 0; }
-		return SemuRenderScale.parse(choice.ids.get(target)) - SemuRenderScale.parse(choice.ids.get(choice.launched));
+		return BtrEmuRenderScale.parse(choice.ids.get(target)) - BtrEmuRenderScale.parse(choice.ids.get(choice.launched));
 	}
 
-	class bool switchLive(SemuRenderScaleSpec spec, SemuVariantChoice choice, int target) {  // the emulator's own hotkey, typed as many times as the steps; true once it runs at TARGET
-		int steps = SemuScaleSwitch.presses(choice, target);
-		if (!spec.live() || !SemuPacedTyper.available()) { return false; }
+	class bool switchLive(BtrEmuRenderScaleSpec spec, BtrEmuVariantChoice choice, int target) {  // the emulator's own hotkey, typed as many times as the steps; true once it runs at TARGET
+		int steps = BtrEmuScaleSwitch.presses(choice, target);
+		if (!spec.live() || !BtrEmuPacedTyper.available()) { return false; }
 		if (steps == 0) { return true; }
 		string chord = steps > 0 ? spec.increase : spec.decrease;
 		int count = steps > 0 ? steps : -steps;
-		bool typed = SemuPacedTyper.play(SemuPacedTyper.steps(SemuKeyNames.chord(chord), count, spec.pressMs, spec.gapMs));
-		if (getenv("SEMU_RENDER_DEBUG") != null) { Console.error("semu: render scale " + choice.ids.get(target) + ": " + Strings.fromInt(count) + " press(es) of " + chord + " via " + SemuPacedTyper.route() + (typed ? "" : " failed")); }
+		bool typed = BtrEmuPacedTyper.play(BtrEmuPacedTyper.steps(BtrEmuKeyNames.chord(chord), count, spec.pressMs, spec.gapMs));
+		if (getenv("BTREMU_RENDER_DEBUG") != null) { Console.error("btremu: render scale " + choice.ids.get(target) + ": " + Strings.fromInt(count) + " press(es) of " + chord + " via " + BtrEmuPacedTyper.route() + (typed ? "" : " failed")); }
 		return typed;
 	}
 
-	class void apply(SemuLaunchPlan launch, SemuVariantChoice choice, int target) {  // live where the emulator steps it, else from the next boot; journaled either way
-		if (SemuScaleSwitch.switchLive(launch.variants.scaleSpec, choice, target)) { choice.launched = target; }  // the emulator draws at it now: nothing waits
-		SemuScaleSwitch.choose(launch, choice, target);
+	class void apply(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int target) {  // live where the emulator steps it, else from the next boot; journaled either way
+		if (BtrEmuScaleSwitch.switchLive(launch.variants.scaleSpec, choice, target)) { choice.launched = target; }  // the emulator draws at it now: nothing waits
+		BtrEmuScaleSwitch.choose(launch, choice, target);
 	}
 
-	class void press(SemuLaunchPlan launch, SemuVariantChoice choice, int target) {  // saved for the system at once
-		if (!launch.semuHome.isEmpty() && !launch.system.isEmpty()) {
-			SemuSettingsStore.put(launch.semuHome, SemuRenderScale.settingKey(launch.system), JSONValue.makeString(choice.ids.get(target)));
+	class void press(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int target) {  // saved for the system at once
+		if (!launch.btremuHome.isEmpty() && !launch.system.isEmpty()) {
+			BtrEmuSettingsStore.put(launch.btremuHome, BtrEmuRenderScale.settingKey(launch.system), JSONValue.makeString(choice.ids.get(target)));
 		}
-		SemuScaleSwitch.apply(launch, choice, target);
+		BtrEmuScaleSwitch.apply(launch, choice, target);
 	}
 }

@@ -1,5 +1,5 @@
 // GDV-NTSC spec: the owner's second Deck round (M14 item 8). crt-royale drew even dark bands across the PS1's white
-// boot screen, and the owner asked for Retro Crisis's "Realistic PlayStation RGB CRT Shader" for Semu's CRTs: guest.r's
+// boot screen, and the owner asked for Retro Crisis's "Realistic PlayStation RGB CRT Shader" for BTREmu's CRTs: guest.r's
 // crt-guest-advanced-ntsc with Retro Crisis's values. The PS1, N64, SNES and Genesis default to that preset over the
 // pinned libretro tree with his Steam Deck (720p) values for the system, every one emitted into the wrapper; intres 1
 // (his 480i preset's one extra line) draws a 480-line frame as 240 scanlines; interm 0 keeps whole frames; his hum bar
@@ -18,7 +18,7 @@ import ./crt_rule.btrc;
 #include <stdlib.h>
 
 class CrtGdvSpecChecks {
-	class Vector<string> retroCrisis(string systemId) {  // his RC GDV-NTSC 720p Steam Deck values for the system, as Semu carries them
+	class Vector<string> retroCrisis(string systemId) {  // his RC GDV-NTSC 720p Steam Deck values for the system, as BTREmu carries them
 		if (systemId == "psx") {  // PlayStation RGB 100 - 240p (2024.11.15)
 			Vector<string> values = ["addnoised=0.2", "beam_min=1", "bloom=0.5", "deconrry=2.5", "gsl=2", "m_glow=2", "mask_bloom=0.5",
 				"mask_gamma=1.9", "mask_zoom=-1", "maskboost=3", "maskstr=-0.5", "mcut=2", "noisetype=1", "ntsc_cscale=0.5",
@@ -70,7 +70,7 @@ class CrtGdvSpecChecks {
 	class JSONValue? variant(Fixture fixture, string systemId, string variantId) {  // null when the system has no such variant
 		JSONValue variants = fixture.systemOf(systemId).shaders.get("variants");
 		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
-			if (SemuJson.textAt(variants.at(index), "id") == variantId) { return variants.at(index); }
+			if (BtrEmuJson.textAt(variants.at(index), "id") == variantId) { return variants.at(index); }
 		}
 		return null;
 	}
@@ -84,7 +84,7 @@ class CrtGdvSpecChecks {
 			int equals = Strings.find(pair, "=", 0);
 			string name = pair.substring(0, equals);
 			string value = pair.substring(equals + 1, pair.length - equals - 1);
-			JSONValue declared = SemuJson.get(recipe, "params." + name);
+			JSONValue declared = BtrEmuJson.get(recipe, "params." + name);
 			bool same = declared != null && declared.isNumber() && GameBoySpecJson.close(declared.asFloat(), atof(value));
 			if (!same || !emitted.contains(name + " = \"" + value + "\"\n")) { failures.push(name + " is not " + value); }
 		}
@@ -94,45 +94,45 @@ class CrtGdvSpecChecks {
 	class int position(Fixture fixture, string systemId, string variantId) {  // the variant's place in Next Shader's order, or -1
 		JSONValue variants = fixture.systemOf(systemId).shaders.get("variants");
 		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
-			if (SemuJson.textAt(variants.at(index), "id") == variantId) { return index; }
+			if (BtrEmuJson.textAt(variants.at(index), "id") == variantId) { return index; }
 		}
 		return -1;
 	}
 
 	class void port(Contract contract, Fixture fixture, JSONValue manifest, string systemId, string previousId, string previousPath) {
-		string defaultId = SemuJson.textAt(fixture.systemOf(systemId).shaders, "default_variant");
+		string defaultId = BtrEmuJson.textAt(fixture.systemOf(systemId).shaders, "default_variant");
 		JSONValue? chosen = CrtGdvSpecChecks.variant(fixture, systemId, defaultId);
-		string logical = chosen == null ? "" : SemuJson.textAt(chosen, "screen");
+		string logical = chosen == null ? "" : BtrEmuJson.textAt(chosen, "screen");
 		JSONValue recipe = manifest.get("assets").get(logical);
-		bool guest = recipe != null && SemuJson.textAt(recipe, "type") == "slang_wrapper" && SemuJson.textAt(recipe, "reference.path") == "crt/crt-guest-advanced-ntsc.slangp";
+		bool guest = recipe != null && BtrEmuJson.textAt(recipe, "type") == "slang_wrapper" && BtrEmuJson.textAt(recipe, "reference.path") == "crt/crt-guest-advanced-ntsc.slangp";
 		Vector<string> failures = ["the default is " + logical];
 		if (guest) { failures = CrtGdvSpecChecks.mismatches(manifest, logical, CrtGdvSpecChecks.retroCrisis(systemId)); }
 		bool pinned = guest && GameBoySpecFiles.wrapperHashes(fixture.scratch, manifest, logical);
 		contract.expect(failures.isEmpty() && pinned, systemId + "'s default CRT is Retro Crisis's GDV-NTSC (crt-guest-advanced-ntsc, his Steam Deck values, intres 1, interm 0), each value emitted and the wrapper pinned: " + failures.join("; "));
 		JSONValue? previous = CrtGdvSpecChecks.variant(fixture, systemId, previousId);
-		JSONValue? previousRecipe = previous == null ? null : manifest.get("assets").get(SemuJson.textAt(previous, "screen"));
+		JSONValue? previousRecipe = previous == null ? null : manifest.get("assets").get(BtrEmuJson.textAt(previous, "screen"));
 		int defaultAt = CrtGdvSpecChecks.position(fixture, systemId, defaultId);
-		contract.expect(previousRecipe != null && SemuJson.textAt(previousRecipe, "reference.path") == previousPath && defaultId != previousId && defaultAt >= 0 && CrtGdvSpecChecks.position(fixture, systemId, previousId) == defaultAt + 1, systemId + "'s previous default (" + previousPath + ") stays one step away as " + systemId + "/" + previousId + ", the next press of Next Shader");
+		contract.expect(previousRecipe != null && BtrEmuJson.textAt(previousRecipe, "reference.path") == previousPath && defaultId != previousId && defaultAt >= 0 && CrtGdvSpecChecks.position(fixture, systemId, previousId) == defaultAt + 1, systemId + "'s previous default (" + previousPath + ") stays one step away as " + systemId + "/" + previousId + ", the next press of Next Shader");
 	}
 
 	// The four 480-line consoles moved to his preset once the Deck measured it at full speed (M16 item 9). The owner's
-	// semu.json names their shaders by id: "default" follows the rule, "royale" stays CRT Royale, and a "gdv" saved
+	// btremu.json names their shaders by id: "default" follows the rule, "royale" stays CRT Royale, and a "gdv" saved
 	// while his preset was offered one step away is stale and falls back to the default, the same preset.
 	class void moved(Contract contract, Fixture fixture, string systemId) {
 		JSONValue? royale = CrtGdvSpecChecks.variant(fixture, systemId, "royale");
-		contract.expect(SemuJson.textAt(fixture.systemOf(systemId).shaders, "default_variant") == "default" && royale != null && SemuJson.textAt(royale, "screen") == "assets/shaders/" + systemId + "/screen.slangp" && CrtGdvSpecChecks.variant(fixture, systemId, "gdv") == null, systemId + "'s default is the variant a saved \"default\" names, a saved \"royale\" keeps CRT Royale, and no second id names his preset");
+		contract.expect(BtrEmuJson.textAt(fixture.systemOf(systemId).shaders, "default_variant") == "default" && royale != null && BtrEmuJson.textAt(royale, "screen") == "assets/shaders/" + systemId + "/screen.slangp" && CrtGdvSpecChecks.variant(fixture, systemId, "gdv") == null, systemId + "'s default is the variant a saved \"default\" names, a saved \"royale\" keeps CRT Royale, and no second id names his preset");
 	}
 
-	class void noHumBar(Contract contract, JSONValue manifest) {  // a rolling band is the fault the owner reported, and Semu places the picture itself
+	class void noHumBar(Contract contract, JSONValue manifest) {  // a rolling band is the fault the owner reported, and BTREmu places the picture itself
 		Vector<string> failures = [];
 		int guests = 0;
 		JSONValue assets = manifest.get("assets");
 		for logical in assets.keys() {
-			if (!SemuJson.textAt(assets.get(logical), "reference.path").contains("crt-guest-advanced")) { continue; }
+			if (!BtrEmuJson.textAt(assets.get(logical), "reference.path").contains("crt-guest-advanced")) { continue; }
 			guests++;
 			double humBar = GameBoySpecJson.number(assets.get(logical), "params.barintensity");
 			if (humBar != -1.0 && humBar != 0.0) { failures.push(logical + " rolls a hum bar"); }
-			JSONValue crop = SemuJson.get(assets.get(logical), "params.overscanX");
+			JSONValue crop = BtrEmuJson.get(assets.get(logical), "params.overscanX");
 			if (crop != null && crop.isNumber()) { failures.push(logical + " crops overscan"); }
 		}
 		contract.expect(guests >= 4 && failures.isEmpty(), f"no guest-advanced preset rolls a hum bar or crops overscan inside the shader ({guests} presets): " + failures.join("; "));
@@ -142,7 +142,7 @@ class CrtGdvSpecChecks {
 class CrtGdvSpecContract {
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
-		JSONValue manifest = SemuJson.readFile(PathTools.join(fixture.project, "config/assets/shaders.json"));
+		JSONValue manifest = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/assets/shaders.json"));
 		CrtGdvSpecChecks.port(contract, fixture, manifest, "psx", "royale", "crt/crt-royale.slangp");
 		CrtGdvSpecChecks.port(contract, fixture, manifest, "n64", "hyllian", "crt/crt-hyllian.slangp");
 		CrtGdvSpecChecks.port(contract, fixture, manifest, "snes", "svideo", "ntsc/ntsc-256px-svideo-scanline.slangp");

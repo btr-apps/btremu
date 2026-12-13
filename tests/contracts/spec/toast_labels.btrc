@@ -10,9 +10,9 @@ import ../../../src/emit/render_choices.btrc;
 class ToastLabelsSpecContract {
 	class void labels(JSONValue variants, string template, string where, Vector<string> cut, Vector<int> counted) {  // each variant's label composed into TEMPLATE, as the renderer draws it
 		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
-			string label = SemuJson.textAt(variants.at(index), "label");
+			string label = BtrEmuJson.textAt(variants.at(index), "label");
 			if (label.isEmpty()) { continue; }
-			string toast = template.replace("{label}", SemuRenderLabels.toastSafe(label, 31));
+			string toast = template.replace("{label}", BtrEmuRenderLabels.toastSafe(label, 31));
 			counted.push(toast.length);
 			if (toast.length > 31) { cut.push(where + ": " + toast); }
 		}
@@ -20,16 +20,16 @@ class ToastLabelsSpecContract {
 
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
-		JSONValue actions = SemuJson.get(fixture.input().definition, "actions");
-		string bezel = SemuJson.textAt(actions.get("visual.bezel.next"), "toast");
-		string shader = SemuJson.textAt(actions.get("visual.shader.next"), "toast");
-		string output = SemuJson.textAt(actions.get("visual.output.next"), "toast");
+		JSONValue actions = BtrEmuJson.get(fixture.input().definition, "actions");
+		string bezel = BtrEmuJson.textAt(actions.get("visual.bezel.next"), "toast");
+		string shader = BtrEmuJson.textAt(actions.get("visual.shader.next"), "toast");
+		string output = BtrEmuJson.textAt(actions.get("visual.output.next"), "toast");
 		Vector<string> cut = [];
 		Vector<int> counted = [];
 		for systemId in fixture.model.systemIds() {
 			ToastLabelsSpecContract.labels(fixture.systemOf(systemId).bezels.get("variants"), bezel, systemId + " bezel", cut, counted);
-			ToastLabelsSpecContract.labels(SemuJson.get(fixture.systemOf(systemId).shaders, "variants"), shader, systemId + " shader", cut, counted);
-			ToastLabelsSpecContract.labels(SemuJson.get(fixture.systemOf(systemId).definition, "display.outputs"), output, systemId + " output", cut, counted);
+			ToastLabelsSpecContract.labels(BtrEmuJson.get(fixture.systemOf(systemId).shaders, "variants"), shader, systemId + " shader", cut, counted);
+			ToastLabelsSpecContract.labels(BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.outputs"), output, systemId + " output", cut, counted);
 		}
 		contract.expect(bezel == "BEZEL: {label}" && shader == "SHADER: {label}" && output == "ASPECT: {label}" && counted.length >= 60 && cut.isEmpty(), f"every bezel, shader and output label ({counted.length}) fits its toast whole in the renderer's 31 characters, so a toast names the preset in full: " + cut.join(" | "));
 	}

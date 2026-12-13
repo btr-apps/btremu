@@ -1,7 +1,7 @@
 // A virtual gamepad for headless input tests, over /dev/uinput (Linux).
 // usage: virtual_pad [--steam-virtual-pad | --steam-virtual-pad-slot N] SECONDS_BEFORE_FIRST token...
 //        tokens press:NAME hold:NAME release:NAME sleep:SECONDS listen:PATH (more tokens, a line each, until PATH closes)
-// By default it is the truthfully named "Semu Test Gamepad". With --steam-virtual-pad it is a
+// By default it is the truthfully named "BTREmu Test Gamepad". With --steam-virtual-pad it is a
 // replica of the pad Steam gives games in Game Mode, the only one a game sees there: the same
 // name, bus and ids (so the same SDL GUID, SDL mapping and emulator device identities) and the
 // same evdev buttons, sticks, triggers and hat. A Deck test hides Steam's own pad from the game
@@ -16,7 +16,7 @@ import Library.System.Terminal.Console;
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
-#include "semu_evdev.h"
+#include "btremu_evdev.h"
 
 class VirtualPadButtons {  // the names the tests use, as evdev codes of the plain test pad
 	class int code(char* name) {
@@ -127,7 +127,7 @@ class VirtualPad {
 			setup.id.bustype = BUS_VIRTUAL;
 			setup.id.vendor = 0x5345;
 			setup.id.product = 0x4d55;
-			snprintf(setup.name, (size_t)nameCapacity, "%s", "Semu Test Gamepad");
+			snprintf(setup.name, (size_t)nameCapacity, "%s", "BTREmu Test Gamepad");
 		}
 		unsigned long deviceSetup = (unsigned long)UI_DEV_SETUP;
 		unsigned long deviceCreate = (unsigned long)UI_DEV_CREATE;

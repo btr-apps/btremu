@@ -1,5 +1,5 @@
 // Reset to Default from the radial or the menu: a first press asks for a second within the confirm
-// window; the second removes this system's own choices from semu.json (its bezel, shader, placement,
+// window; the second removes this system's own choices from btremu.json (its bezel, shader, placement,
 // render scale, each game's output, its players' pads and layouts), journals the defaults as absolute
 // selects the renderer applies live, and switches the players back to the default layout where the
 // emulator can do that live. It never restarts the game: what only a restart applies (the default
@@ -17,28 +17,28 @@ import ./visual_cycle.btrc;
 import ./controller_layouts.btrc;
 import ./game_restart.btrc;
 
-class SemuSystemReset {
-	class void execute(SemuLaunchPlan launch, long long now) {
-		if (!SemuRelaunch.confirmed(SemuActions.resetNotice(), 0, now)) {
-			SemuRelaunch.arm(SemuActions.resetNotice(), 0, now);
-			SemuActionJournal.appendWith(launch, SemuActions.resetNotice(), 0, 1);
+class BtrEmuSystemReset {
+	class void execute(BtrEmuLaunchPlan launch, long long now) {
+		if (!BtrEmuRelaunch.confirmed(BtrEmuActions.resetNotice(), 0, now)) {
+			BtrEmuRelaunch.arm(BtrEmuActions.resetNotice(), 0, now);
+			BtrEmuActionJournal.appendWith(launch, BtrEmuActions.resetNotice(), 0, 1);
 			return;
 		}
-		SemuRelaunch.disarm();
-		if (!launch.semuHome.isEmpty() && !launch.system.isEmpty()) {
-			SemuSettingsStore.removePath(launch.semuHome, ["visual", "systems", launch.system]);
-			SemuSettingsStore.removePath(launch.semuHome, ["visual", "games", launch.system]);
-			SemuSettingsStore.removePath(launch.semuHome, ["input", "systems", launch.system, "players"]);  // the radial's own input choices; play_mode and other settings stay
+		BtrEmuRelaunch.disarm();
+		if (!launch.btremuHome.isEmpty() && !launch.system.isEmpty()) {
+			BtrEmuSettingsStore.removePath(launch.btremuHome, ["visual", "systems", launch.system]);
+			BtrEmuSettingsStore.removePath(launch.btremuHome, ["visual", "games", launch.system]);
+			BtrEmuSettingsStore.removePath(launch.btremuHome, ["input", "systems", launch.system, "players"]);  // the radial's own input choices; play_mode and other settings stay
 		}
 		for kind in ["bezel", "shader", "placement"] {  // the defaults, live, as absolute selects
-			SemuVariantChoice choice = launch.variants.choice(kind);
-			if (choice.available() && choice.defaultIndex >= 0) { SemuVisualCycle.apply(launch, choice, choice.defaultIndex); }
+			BtrEmuVariantChoice choice = launch.variants.choice(kind);
+			if (choice.available() && choice.defaultIndex >= 0) { BtrEmuVisualCycle.apply(launch, choice, choice.defaultIndex); }
 		}
-		SemuVariantChoice output = launch.variants.output;
-		if (output.available() && output.defaultIndex >= 0 && output.index != output.defaultIndex) { SemuOutputSwitch.choose(launch, output, output.defaultIndex); }  // the default output, from the next boot
-		SemuVariantChoice scale = launch.variants.scale;
-		if (scale.available() && scale.defaultIndex >= 0 && scale.index != scale.defaultIndex) { SemuScaleSwitch.apply(launch, scale, scale.defaultIndex); }  // the default render scale, live where the emulator steps it, else from the next boot
-		SemuControllerLayouts.reset(launch);  // every player's layout, live where it can be
-		SemuActionJournal.appendWith(launch, SemuActions.resetNotice(), 1, SemuGameRestart.waiting(launch) ? 1 : 0);
+		BtrEmuVariantChoice output = launch.variants.output;
+		if (output.available() && output.defaultIndex >= 0 && output.index != output.defaultIndex) { BtrEmuOutputSwitch.choose(launch, output, output.defaultIndex); }  // the default output, from the next boot
+		BtrEmuVariantChoice scale = launch.variants.scale;
+		if (scale.available() && scale.defaultIndex >= 0 && scale.index != scale.defaultIndex) { BtrEmuScaleSwitch.apply(launch, scale, scale.defaultIndex); }  // the default render scale, live where the emulator steps it, else from the next boot
+		BtrEmuControllerLayouts.reset(launch);  // every player's layout, live where it can be
+		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.resetNotice(), 1, BtrEmuGameRestart.waiting(launch) ? 1 : 0);
 	}
 }

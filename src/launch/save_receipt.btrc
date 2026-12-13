@@ -2,7 +2,7 @@ import Library.System.FileSystem;
 import Library.System.FileSystem.FileWatcher;
 
 // Observe the declared stem.state[slot] convention. Unrecognized formats remain requests.
-class SemuSaveReceipt {
+class BtrEmuSaveReceipt {
 	public string directory;
 	public string core;
 	public FileWatcher? watcher;
@@ -17,7 +17,7 @@ class SemuSaveReceipt {
 	private long long size;
 	private long long modified;
 
-	public SemuSaveReceipt() {
+	public BtrEmuSaveReceipt() {
 		self.directory = "";
 		self.core = "";
 		self.watcher = null;

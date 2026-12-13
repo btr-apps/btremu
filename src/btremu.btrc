@@ -1,0 +1,5 @@
+import Library.System.CLI;
+
+import ./cli.btrc;
+
+int main(Vector<string> args) { return BtrEmuCli(CLIArgs.from(args)).run(); }

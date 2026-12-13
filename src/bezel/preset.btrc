@@ -9,7 +9,7 @@ import Library.System.Platform;
 import ../lib/paths.btrc;
 
 class BezelPaths {
-	class string normalize(string path) { return SemuPaths.normalize(path); }  // lexical, shared with the owned-path checks
+	class string normalize(string path) { return BtrEmuPaths.normalize(path); }  // lexical, shared with the owned-path checks
 
 	class string resolve(string from, string relative) {  // a preset's reference, relative to its own directory
 		if (relative.startsWith("/")) { return BezelPaths.normalize(relative); }
@@ -45,12 +45,12 @@ class MegaBezelTree {  // the pinned slang tree and packs, as the bezel-tree pac
 		self.defaults = {};
 		self.ready = false;
 		self.failure = "";
-		if (root.isEmpty() || !FileSystem.isDir(root)) { self.failure = "no bezel tree (build it with `make bezel-tree` or set SEMU_BEZEL_TREE)"; return; }
+		if (root.isEmpty() || !FileSystem.isDir(root)) { self.failure = "no bezel tree (build it with `btrc-build task bezel-tree` or set BTREMU_BEZEL_TREE)"; return; }
 		JSONValue manifest = Path.readJSON(PathTools.join(configRoot, "assets/bezels.json"));
 		JSONValue? sources = manifest == null ? null : manifest.get("upstreams");
-		if (sources == null || !sources.isObject()) { self.failure = "config/assets/bezels.json has no upstreams"; return; }
+		if (sources == null || !sources.isObject()) { self.failure = "resources/assets/bezels.json has no upstreams"; return; }
 		for name in sources.keys() {
-			string pack = SemuJsonText.at(sources.get(name), "pack");
+			string pack = BtrEmuJsonText.at(sources.get(name), "pack");
 			if (pack.isEmpty()) { continue; }
 			string directory = PathTools.join(PathTools.join(root, "Mega_Bezel_Packs"), pack);
 			if (!FileSystem.isDir(directory)) { self.failure = f"the bezel tree has no pack {pack} for {name}"; return; }
@@ -62,19 +62,19 @@ class MegaBezelTree {  // the pinned slang tree and packs, as the bezel-tree pac
 		self.ready = true;
 	}
 
-	class string locate(string configRoot, string assetRoot) {  // SEMU_BEZEL_TREE, then the bundle, then the checkout's build link
-		string explicit = Environment.get("SEMU_BEZEL_TREE", "");
+	class string locate(string configRoot, string assetRoot) {  // BTREMU_BEZEL_TREE, then the bundle, then the checkout's build link
+		string explicit = Environment.get("BTREMU_BEZEL_TREE", "");
 		if (!explicit.isEmpty()) { return explicit; }
-		string bundled = PathTools.join(assetRoot, "share/semu/bezel/shaders");
+		string bundled = PathTools.join(assetRoot, "share/btremu/bezel/shaders");
 		if (!assetRoot.isEmpty() && FileSystem.isDir(bundled)) { return bundled; }
-		string checkout = PathTools.join(PathTools.dirname(configRoot), "build/bezel-tree/share/semu/bezel/shaders");
+		string checkout = PathTools.join(PathTools.dirname(configRoot), "build/bezel-tree/share/btremu/bezel/shaders");
 		return FileSystem.isDir(checkout) ? checkout : "";
 	}
 
 	class string packFile(string configRoot, string treeRoot, string upstream, string relative) {  // one upstream file, for callers without a loaded tree
 		JSONValue manifest = Path.readJSON(PathTools.join(configRoot, "assets/bezels.json"));
 		JSONValue? sources = manifest == null ? null : manifest.get("upstreams");
-		string pack = sources == null ? "" : SemuJsonText.at(sources.get(upstream), "pack");
+		string pack = sources == null ? "" : BtrEmuJsonText.at(sources.get(upstream), "pack");
 		if (treeRoot.isEmpty() || pack.isEmpty()) { return ""; }
 		string path = PathTools.join(PathTools.join(PathTools.join(treeRoot, "Mega_Bezel_Packs"), pack), relative);
 		return FileSystem.isFile(path) ? path : "";
@@ -84,16 +84,16 @@ class MegaBezelTree {  // the pinned slang tree and packs, as the bezel-tree pac
 
 	public string packagePreset(JSONValue package) {  // upstream.source names the pack, upstream.preset the file inside it
 		JSONValue? upstream = package == null ? null : package.get("upstream");
-		return self.presetPath(SemuJsonText.at(upstream, "source"), SemuJsonText.at(upstream, "preset"));
+		return self.presetPath(BtrEmuJsonText.at(upstream, "source"), BtrEmuJsonText.at(upstream, "preset"));
 	}
 
-	public string reference(string path) {  // pack path -> "upstream:relative", else "semu:config-relative", else the path itself
+	public string reference(string path) {  // pack path -> "upstream:relative", else "btremu:config-relative", else the path itself
 		for name in self.upstreams.keys() {
 			string root = self.upstreams.get(name) + "/";
 			if (path.startsWith(root)) { return name + ":" + path.substring(root.length, path.length - root.length); }
 		}
 		string config = self.configRoot + "/";
-		if (path.startsWith(config)) { return "semu:" + path.substring(config.length, path.length - config.length); }
+		if (path.startsWith(config)) { return "btremu:" + path.substring(config.length, path.length - config.length); }
 		return path;
 	}
 
@@ -102,7 +102,7 @@ class MegaBezelTree {  // the pinned slang tree and packs, as the bezel-tree pac
 		if (colon <= 0) { return reference; }
 		string name = reference.substring(0, colon);
 		string rest = reference.substring(colon + 1, reference.length - colon - 1);
-		if (name == "semu") { return PathTools.join(self.configRoot, rest); }
+		if (name == "btremu") { return PathTools.join(self.configRoot, rest); }
 		return self.upstreams.has(name) ? PathTools.join(self.upstreams.get(name), rest) : reference;
 	}
 
@@ -136,7 +136,7 @@ class MegaBezelTree {  // the pinned slang tree and packs, as the bezel-tree pac
 	}
 }
 
-class SemuJsonText {
+class BtrEmuJsonText {
 	class string at(JSONValue? object, string key) {
 		JSONValue? value = object == null ? null : object.get(key);
 		return value != null && value.isString() ? value.asString() : "";

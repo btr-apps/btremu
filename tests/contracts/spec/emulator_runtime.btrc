@@ -33,9 +33,9 @@ class EmulatorRuntimeSpecTools {
 		FileSystem.writeText(path, content);
 	}
 
-	class SemuPlan plan(Fixture fixture, string targetId, string extraSettings) {  // the fixture's scratch paths plus extra settings
+	class BtrEmuPlan plan(Fixture fixture, string targetId, string extraSettings) {  // the fixture's scratch paths plus extra settings
 		string overlay = "{\"paths\":{\"state_root\":\"" + PathTools.join(fixture.scratch, "state") + "\",\"content_root\":\"" + PathTools.join(fixture.scratch, "content") + "\",\"mods\":\"" + PathTools.join(fixture.scratch, "mods") + "\"}" + extraSettings + "}";
-		return Fixture.resolved(fixture.model, targetId, fixture.plan.semuHome, fixture.plan.assetRoot, overlay, fixture.diagnostics);
+		return Fixture.resolved(fixture.model, targetId, fixture.plan.btremuHome, fixture.plan.assetRoot, overlay, fixture.diagnostics);
 	}
 
 	class JSONValue seed(string target, Vector<string> sources) {  // one complete seed declaration
@@ -61,37 +61,37 @@ class EmulatorRuntimeSpecTools {
 		return platform;
 	}
 
-	class bool seedOk(SemuPlan plan, JSONValue declaration) {
-		SemuLaunchPlan launch = SemuLaunchPlan();
-		return SemuSeeds.seed(plan, EmulatorRuntimeSpecTools.seedPlatform(declaration), launch) && launch.error.isEmpty();
+	class bool seedOk(BtrEmuPlan plan, JSONValue declaration) {
+		BtrEmuLaunchPlan launch = BtrEmuLaunchPlan();
+		return BtrEmuSeeds.seed(plan, EmulatorRuntimeSpecTools.seedPlatform(declaration), launch) && launch.error.isEmpty();
 	}
 }
 
 class EmulatorRuntimeSpecActions {
 	class void run(Contract contract) {  // the supervisor and renderer journal ABI
-		SemuActions.resetExtensions();
+		BtrEmuActions.resetExtensions();
 		Vector<string> fixed = ["ui.menu", "ui.menu.up", "ui.menu.down", "ui.menu.confirm", "ui.menu.back", "state.save", "state.load", "app.quit", "ui.screenshot", "ui.escape"];
 		for (int index = 0; index < fixed.length; index++) {
 			string actionId = fixed.get(index);
-			contract.expect(SemuActions.code(actionId) == index + 1 && SemuActions.id(index + 1) == actionId, f"action {actionId} keeps journal code {index + 1}");
+			contract.expect(BtrEmuActions.code(actionId) == index + 1 && BtrEmuActions.id(index + 1) == actionId, f"action {actionId} keeps journal code {index + 1}");
 		}
-		contract.expect(SemuActions.code("visual.bezels.toggle") == 11 && SemuActions.code("visual.shaders.toggle") == 12, "visual toggles take codes 11 and 12");
+		contract.expect(BtrEmuActions.code("visual.bezels.toggle") == 11 && BtrEmuActions.code("visual.shaders.toggle") == 12, "visual toggles take codes 11 and 12");
 		Vector<string> modes = ["wii.controller.wiimote", "wii.controller.nunchuk", "wii.controller.classic", "wii.controller.gamecube"];
 		for (int index = 0; index < modes.length; index++) {
-			int code = SemuActions.extensionBase() + index;
-			contract.expect(SemuActions.code(modes.get(index)) == code && SemuActions.id(code) == modes.get(index), f"controller mode {modes.get(index)} is extension {index}");
+			int code = BtrEmuActions.extensionBase() + index;
+			contract.expect(BtrEmuActions.code(modes.get(index)) == code && BtrEmuActions.id(code) == modes.get(index), f"controller mode {modes.get(index)} is extension {index}");
 		}
-		contract.expect(SemuActions.code("unknown") == SemuActions.none(), "an unknown action has no code");
-		contract.expect(SemuActions.id(100).isEmpty(), "an unallocated code has no action");
-		contract.expect(SemuActions.rendererOwned(SemuActions.stateSave()), "the renderer owns save state");
-		contract.expect(!SemuActions.rendererOwned(SemuActions.appQuit()), "the renderer does not own quit");
+		contract.expect(BtrEmuActions.code("unknown") == BtrEmuActions.none(), "an unknown action has no code");
+		contract.expect(BtrEmuActions.id(100).isEmpty(), "an unallocated code has no action");
+		contract.expect(BtrEmuActions.rendererOwned(BtrEmuActions.stateSave()), "the renderer owns save state");
+		contract.expect(!BtrEmuActions.rendererOwned(BtrEmuActions.appQuit()), "the renderer does not own quit");
 		contract.expect(RendererActionJournal.abi() == 1, "journal ABI version is 1");
-		contract.expect(RendererActionJournal.fileName() == "semu-render-actions.bin", "journal file name");
-		contract.expect(RendererActionJournal.evidenceFileName() == "semu-input-evidence.log", "evidence log file name");
+		contract.expect(RendererActionJournal.fileName() == "btremu-render-actions.bin", "journal file name");
+		contract.expect(RendererActionJournal.evidenceFileName() == "btremu-input-evidence.log", "evidence log file name");
 		contract.expect(RendererActionJournal.direct() == 0 && RendererActionJournal.quickRadial() == 1, "direct and quick radial sources");
 		contract.expect(RendererActionJournal.menuRadial() == 2 && RendererActionJournal.systemRadial() == 3, "menu and system radial sources");
-		contract.expect(SemuActions.controllerModeSlot(SemuActions.extensionBase()) == 0, "first controller mode is slot 0");
-		contract.expect(SemuActions.controllerModeSlot(SemuActions.extensionBase() + 3) == 3, "fourth controller mode is slot 3");
+		contract.expect(BtrEmuActions.controllerModeSlot(BtrEmuActions.extensionBase()) == 0, "first controller mode is slot 0");
+		contract.expect(BtrEmuActions.controllerModeSlot(BtrEmuActions.extensionBase() + 3) == 3, "fourth controller mode is slot 3");
 	}
 }
 
@@ -128,21 +128,21 @@ class EmulatorRuntimeSpecControllerModes {
 		Vector<string> modes = ["wiimote", "nunchuk", "classic", "gamecube"];
 		Vector<string> sources = ["1", "1", "1", "1"];  // M16 item 6: GameCube unbinds the remote and unlinks it live, never WiimoteSource 0, which Dolphin reads only at boot
 		Vector<string> extensions = ["None", "Nunchuk", "Classic", "None"];
-		SemuEmulator dolphin = fixture.emulatorOf("dolphin");
+		BtrEmuEmulator dolphin = fixture.emulatorOf("dolphin");
 		for (int index = 0; index < modes.length; index++) {
 			string mode = modes.get(index);
-			SemuDiagnostics diagnostics = SemuDiagnostics();
-			SemuPlan plan = EmulatorRuntimeSpecTools.plan(fixture, targetId, ",\"input\":{\"systems\":{\"wii\":{\"players\":{\"1\":{\"layout\":\"" + mode + "\"}}}}}");
+			BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+			BtrEmuPlan plan = EmulatorRuntimeSpecTools.plan(fixture, targetId, ",\"input\":{\"systems\":{\"wii\":{\"players\":{\"1\":{\"layout\":\"" + mode + "\"}}}}}");
 			plan.tokens.put("system", "wii");
 			string main = "";
 			string wiimote = "";
 			string hotkeys = "";
 			int stored = 0;
-			for file in SemuProfiles.render(fixture.model, plan, dolphin, diagnostics) {
+			for file in BtrEmuProfiles.render(fixture.model, plan, dolphin, diagnostics) {
 				if (file.path == "dolphin-user/Config/Dolphin.ini") { main = file.content; }
 				if (file.path == "dolphin-user/Config/WiimoteNew.ini") { wiimote = file.content; }
 				if (file.path == "dolphin-user/Config/Hotkeys.ini") { hotkeys = file.content; }
-				if (file.path.startsWith("dolphin-user/Config/Semu Layouts/P1 ")) { stored++; }
+				if (file.path.startsWith("dolphin-user/Config/BTREmu Layouts/P1 ")) { stored++; }
 			}
 			string label = f"{targetId} wii layout {mode}";
 			contract.expect(diagnostics.ok(), label + ": renders without diagnostics: " + diagnostics.render());
@@ -152,7 +152,7 @@ class EmulatorRuntimeSpecControllerModes {
 			contract.contains(wiimote, "Classic/Buttons/A =", label + ": classic bindings stay present");
 			contract.contains(wiimote, "Nunchuk/Buttons/C =", label + ": nunchuk bindings stay present");
 			contract.contains(hotkeys, "Controller Profile 1/Next Profile = @(Alt+Insert)\n", label + ": player 1's profile cycle key");
-			contract.lacks(hotkeys, "Semu Controller Mode", label + ": no hotkey Dolphin does not know");
+			contract.lacks(hotkeys, "BTREmu Controller Mode", label + ": no hotkey Dolphin does not know");
 			contract.lacks(hotkeys, "Undo Load State", label + ": no bare F12, which Steam's Ctrl+Shift+F12 would fire");
 			contract.expect(stored == 4, label + ": player 1 has a stored profile per layout, every one live");
 			string first = wiimote.substring(0, wiimote.indexOf("[Wiimote2]") < 0 ? wiimote.length : wiimote.indexOf("[Wiimote2]"));
@@ -173,14 +173,14 @@ class EmulatorRuntimeSpecInput {
 		Vector<string> quit = fixture.input().quitChord().sorted();
 		int declared = 0;
 		JSONValue actions = fixture.input().definition.get("actions");
-		for action in actions.keys() { if (!SemuJson.textAt(actions.get(action), "chord").isEmpty()) { declared++; } }
+		for action in actions.keys() { if (!BtrEmuJson.textAt(actions.get(action), "chord").isEmpty()) { declared++; } }
 		for emulatorId in fixture.plan.emulators {
-			SemuEmulator emulator = fixture.emulatorOf(emulatorId);
-			SemuLaunchPlan launch = SemuLaunchPlan();
-			SemuLauncher.inputContracts(launch, fixture.plan, emulator.platform(fixture.plan.platform), PathTools.join(fixture.plan.stateRoot(), emulatorId), emulator);
+			BtrEmuEmulator emulator = fixture.emulatorOf(emulatorId);
+			BtrEmuLaunchPlan launch = BtrEmuLaunchPlan();
+			BtrEmuLauncher.inputContracts(launch, fixture.plan, emulator.platform(fixture.plan.platform), PathTools.join(fixture.plan.stateRoot(), emulatorId), emulator);
 			string label = f"{targetId} {emulatorId}";
 			contract.expect(emulator.actions.contains("app.quit"), label + ": declares app.quit");
-			contract.expect(!EmulatorRuntimeSpecTools.environment(launch.environment, "SEMU_MENU_ITEMS").isEmpty(), label + ": supervisor input is configured");
+			contract.expect(!EmulatorRuntimeSpecTools.environment(launch.environment, "BTREMU_MENU_ITEMS").isEmpty(), label + ": supervisor input is configured");
 			contract.expect(fixture.input().chordWindowMs() == 250, label + ": quit chord window is 250 ms");
 			contract.expect(quit.length == 2 && quit.get(0) == "select" && quit.get(1) == "start", label + ": quit chord is select and start");
 			contract.expect(launch.actionChords.length == declared, label + ": supervisor bindings are the declared chords");
@@ -188,8 +188,8 @@ class EmulatorRuntimeSpecInput {
 			contract.expect(launch.emulatorActions.length == emulator.actions.length && launch.emulatorActions.contains("app.quit"), label + ": the supervisor knows what the emulator declares, so nothing else reaches it");
 			contract.expect(launch.xpadLayoutIds.contains("28de:11ff") && launch.xpadLayoutIds.contains("045e:*"), label + ": Steam's virtual pad and Microsoft pads are xpad-ordered");
 		}
-		JSONValue directories = SemuJson.get(fixture.emulatorOf("retroarch").platform("linux"), "core_loader.directories");
-		contract.expect(directories.isArray() && directories.length == 1 && SemuJson.text(directories.at(0)) == "${asset_root}/lib/retroarch/cores", f"{targetId}: retroarch cores load only from the bundle");
+		JSONValue directories = BtrEmuJson.get(fixture.emulatorOf("retroarch").platform("linux"), "core_loader.directories");
+		contract.expect(directories.isArray() && directories.length == 1 && BtrEmuJson.text(directories.at(0)) == "${asset_root}/lib/retroarch/cores", f"{targetId}: retroarch cores load only from the bundle");
 	}
 }
 
@@ -198,19 +198,19 @@ class EmulatorRuntimeSpecGeneric {
 		Fixture fixture = Fixture("linux-desktop");
 		string source = FileSystem.readText(PathTools.join(fixture.project, "src/emit/profiles.btrc")) + FileSystem.readText(PathTools.join(fixture.project, "src/launch/plan.btrc"));
 		contract.expect(source.length > 0, "generic generator sources are readable");
-		for needle in ["chord_grammar", "SEMU_RETROARCH_CORE_DIR", "class string retroarch(", "class string dolphin(", "class string pcsx2(", "class string ppsspp("] {
+		for needle in ["chord_grammar", "BTREMU_RETROARCH_CORE_DIR", "class string retroarch(", "class string dolphin(", "class string pcsx2(", "class string ppsspp("] {
 			contract.lacks(source, needle, "generic generator carries no emulator-specific policy");
 		}
 		contract.expect(fixture.plan.tokens.resolve("${bios}") == fixture.plan.path("bios") && !fixture.plan.path("bios").isEmpty(), "the bios token resolves to the configured BIOS root");
-		contract.expect(fixture.plan.tokens.resolve("${semu_home}") == fixture.plan.semuHome, "the semu_home token resolves to the settings home");
+		contract.expect(fixture.plan.tokens.resolve("${btremu_home}") == fixture.plan.btremuHome, "the btremu_home token resolves to the settings home");
 		string overrideBios = PathTools.join(fixture.scratch, "override-bios");
-		SemuPlan overridden = Fixture.resolved(fixture.model, "linux-desktop", fixture.plan.semuHome, fixture.plan.assetRoot, "{\"paths\":{\"bios\":\"" + overrideBios + "\"}}", SemuDiagnostics());
+		BtrEmuPlan overridden = Fixture.resolved(fixture.model, "linux-desktop", fixture.plan.btremuHome, fixture.plan.assetRoot, "{\"paths\":{\"bios\":\"" + overrideBios + "\"}}", BtrEmuDiagnostics());
 		contract.expect(overridden.path("bios") == overrideBios, "a settings overlay overrides the BIOS root");
 		string outside = PathTools.join(fixture.scratch, "outside-home");
 		string linked = PathTools.join(fixture.scratch, "linked-home");
 		FileSystem.mkdirp(outside);
 		contract.expect(EmulatorRuntimeSpecTools.link(outside, linked), "settings home symlink fixture");
-		contract.expect(!SemuSettingsStore.put(linked, "ui.theme", JSONValue.makeString("x")) && !FileSystem.isFile(PathTools.join(outside, "semu.json")), "a symlinked settings home is refused");
+		contract.expect(!BtrEmuSettingsStore.put(linked, "ui.theme", JSONValue.makeString("x")) && !FileSystem.isFile(PathTools.join(outside, "btremu.json")), "a symlinked settings home is refused");
 	}
 }
 
@@ -220,8 +220,8 @@ class EmulatorRuntimeSpecLaunch {
 		string assets = fixture.plan.assetRoot;
 		EmulatorRuntimeSpecTools.touch(PathTools.join(assets, "bin/retroarch"), "#!/bin/sh\n");
 		EmulatorRuntimeSpecTools.touch(PathTools.join(assets, "lib/retroarch/cores/gambatte_libretro.so"), "");
-		EmulatorRuntimeSpecTools.touch(PathTools.join(assets, "share/libretro/shaders/semu/gb/screen.slangp"), "#reference x\n");
-		EmulatorRuntimeSpecTools.touch(PathTools.join(assets, "share/semu/assets/bezels/gb/dmg-shell.png"), "png");
+		EmulatorRuntimeSpecTools.touch(PathTools.join(assets, "share/libretro/shaders/btremu/gb/screen.slangp"), "#reference x\n");
+		EmulatorRuntimeSpecTools.touch(PathTools.join(assets, "share/btremu/assets/bezels/gb/dmg-shell.png"), "png");
 		string roms = PathTools.join(fixture.scratch, "roms");
 		string bios = PathTools.join(fixture.scratch, "read-only-bios");
 		string marker = PathTools.join(bios, "marker.bin");
@@ -231,36 +231,36 @@ class EmulatorRuntimeSpecLaunch {
 		fixture.plan.tokens.put("roms", roms);
 		fixture.plan.tokens.put("bios", bios);
 		string label = targetId + " retroarch gb";
-		SemuLaunchPlan launch = SemuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", fixture.diagnostics);
+		BtrEmuLaunchPlan launch = BtrEmuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", fixture.diagnostics);
 		contract.expect(fixture.diagnostics.ok() && launch.ok(), label + ": launch resolves: " + launch.error + fixture.diagnostics.render());
 		contract.expect(launch.argv.contains("-f"), label + ": fullscreen flag");
 		contract.expect(launch.argv.contains("-L"), label + ": core loader flag");
 		contract.expect(!launch.argv.isEmpty() && launch.argv.last() == PathTools.join(roms, "gb/game.gb"), label + ": ROM is the last argument");
 		contract.expect(launch.chordWindowMs == 250, label + ": quit chord window");
 		Vector<string> environment = launch.environment;
-		contract.expect(EmulatorRuntimeSpecTools.environment(environment, "SEMU_RENDER_SYSTEM_ID") == "gb", label + ": renderer system id");
-		contract.expect(EmulatorRuntimeSpecTools.environment(environment, "SEMU_RENDER_SHADER_PRESET") == PathTools.join(assets, "share/libretro/shaders/semu/gb/screen.slangp"), label + ": bundled shader preset");
-		contract.expect(EmulatorRuntimeSpecTools.environment(environment, "SEMU_RENDER_ART") == PathTools.join(assets, "share/semu/assets/bezels/gb/dmg-shell.png"), label + ": bundled bezel art");
-		contract.expect(!EmulatorRuntimeSpecTools.environment(environment, "SEMU_RENDER_SCREEN_0").isEmpty(), label + ": default bezel screen rectangle");
+		contract.expect(EmulatorRuntimeSpecTools.environment(environment, "BTREMU_RENDER_SYSTEM_ID") == "gb", label + ": renderer system id");
+		contract.expect(EmulatorRuntimeSpecTools.environment(environment, "BTREMU_RENDER_SHADER_PRESET") == PathTools.join(assets, "share/libretro/shaders/btremu/gb/screen.slangp"), label + ": bundled shader preset");
+		contract.expect(EmulatorRuntimeSpecTools.environment(environment, "BTREMU_RENDER_ART") == PathTools.join(assets, "share/btremu/assets/bezels/gb/dmg-shell.png"), label + ": bundled bezel art");
+		contract.expect(!EmulatorRuntimeSpecTools.environment(environment, "BTREMU_RENDER_SCREEN_0").isEmpty(), label + ": default bezel screen rectangle");
 		string config = PathTools.join(fixture.plan.stateRoot(), "retroarch/retroarch.cfg");
 		contract.expect(FileSystem.isFile(config), label + ": retroarch.cfg written into the state root");
 		contract.expect(FileSystem.readText(marker) == "read-only-fixture", label + ": BIOS root left untouched");
 		string missingBios = PathTools.join(fixture.scratch, "missing-bios");
 		fixture.plan.tokens.put("bios", missingBios);
-		SemuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", SemuDiagnostics());
+		BtrEmuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", BtrEmuDiagnostics());
 		contract.expect(!FileSystem.exists(missingBios), label + ": a missing BIOS root is never created");
-		SemuLaunchPlan outside = SemuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", PathTools.join(fixture.scratch, "outside.gb"), SemuDiagnostics());
+		BtrEmuLaunchPlan outside = BtrEmuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", PathTools.join(fixture.scratch, "outside.gb"), BtrEmuDiagnostics());
 		contract.expect(!outside.ok(), label + ": a ROM outside the system root is rejected");
 		JSONValue platform = fixture.emulatorOf("retroarch").platform("linux");
 		platform.get("args").push(JSONValue.makeString("${missing}"));
-		SemuLaunchPlan unresolvedArgument = SemuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", SemuDiagnostics());
+		BtrEmuLaunchPlan unresolvedArgument = BtrEmuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", BtrEmuDiagnostics());
 		contract.expect(!unresolvedArgument.ok(), label + ": an unresolved launch argument fails closed");
 		platform.set("args", JSONValue.parse("[\"-f\"]"));
 		platform.set("env", JSONValue.parse("{\"set\":{\"VALID_NAME\":\"${missing}\"}}"));
-		SemuLaunchPlan unresolvedEnvironment = SemuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", SemuDiagnostics());
+		BtrEmuLaunchPlan unresolvedEnvironment = BtrEmuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", BtrEmuDiagnostics());
 		contract.expect(!unresolvedEnvironment.ok(), label + ": an unresolved environment value fails closed");
 		platform.set("env", JSONValue.parse("{\"set\":{\"INVALID=NAME\":\"value\"}}"));
-		SemuLaunchPlan invalidEnvironment = SemuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", SemuDiagnostics());
+		BtrEmuLaunchPlan invalidEnvironment = BtrEmuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "gambatte", "game.gb", BtrEmuDiagnostics());
 		contract.expect(!invalidEnvironment.ok(), label + ": an invalid environment name fails closed");
 	}
 }
@@ -270,21 +270,21 @@ class EmulatorRuntimeSpecOwnership {
 		Fixture escaped = Fixture("steam-deck");
 		string escapedRoot = PathTools.join(escaped.scratch, "escaped-profile-root");
 		escaped.emulatorOf("dolphin").platform("linux").get("state").set("profile_config_dir", JSONValue.makeString(escapedRoot));
-		SemuDiagnostics escapedDiagnostics = SemuDiagnostics();
-		SemuProfiles.render(escaped.model, escaped.plan, escaped.emulatorOf("dolphin"), escapedDiagnostics);
+		BtrEmuDiagnostics escapedDiagnostics = BtrEmuDiagnostics();
+		BtrEmuProfiles.render(escaped.model, escaped.plan, escaped.emulatorOf("dolphin"), escapedDiagnostics);
 		contract.expect(!escapedDiagnostics.ok(), "a profile directory outside the state root is refused");
 		Fixture traversal = Fixture("steam-deck");
 		traversal.emulatorOf("ppsspp").profile.get("files").at(0).set("path", JSONValue.makeString("../escape.ini"));
-		SemuDiagnostics traversalDiagnostics = SemuDiagnostics();
-		SemuProfiles.render(traversal.model, traversal.plan, traversal.emulatorOf("ppsspp"), traversalDiagnostics);
+		BtrEmuDiagnostics traversalDiagnostics = BtrEmuDiagnostics();
+		BtrEmuProfiles.render(traversal.model, traversal.plan, traversal.emulatorOf("ppsspp"), traversalDiagnostics);
 		contract.expect(!traversalDiagnostics.ok(), "a traversing profile path is refused");
 		Fixture token = Fixture("steam-deck");
 		token.emulatorOf("dolphin").profile.get("controller_layouts").at(0).set("profile", JSONValue.makeString("../../../../escaped-profile"));  // a stored layout profile's name
 		token.plan.tokens.put("system", "wii");
-		SemuDiagnostics tokenDiagnostics = SemuDiagnostics();
-		Vector<SemuProfileFile> files = SemuProfiles.render(token.model, token.plan, token.emulatorOf("dolphin"), tokenDiagnostics);
+		BtrEmuDiagnostics tokenDiagnostics = BtrEmuDiagnostics();
+		Vector<BtrEmuProfileFile> files = BtrEmuProfiles.render(token.model, token.plan, token.emulatorOf("dolphin"), tokenDiagnostics);
 		string stateRoot = PathTools.join(token.plan.stateRoot(), "dolphin");
-		SemuProfiles.write(stateRoot, files, SemuDiagnostics());
+		BtrEmuProfiles.write(stateRoot, files, BtrEmuDiagnostics());
 		contract.expect(!tokenDiagnostics.ok(), "a profile token that escapes is refused");
 		contract.expect(!FileSystem.exists(PathTools.join(token.plan.stateRoot(), "escaped-profile.ini")) && !FileSystem.exists(PathTools.join(token.scratch, "escaped-profile.ini")), "an escaping profile token writes nothing outside");
 		string outsideProfiles = PathTools.join(token.scratch, "outside-profiles");
@@ -292,8 +292,8 @@ class EmulatorRuntimeSpecOwnership {
 		FileSystem.mkdirp(outsideProfiles);
 		FileSystem.mkdirp(PathTools.dirname(linkedProfiles));
 		contract.expect(EmulatorRuntimeSpecTools.link(outsideProfiles, linkedProfiles), "profile symlink fixture");
-		Vector<SemuProfileFile> linkedFiles = [SemuProfileFile("config/linked/escape.ini", "x\n")];
-		contract.expect(!SemuProfiles.write(stateRoot, linkedFiles, SemuDiagnostics()) && !FileSystem.exists(PathTools.join(outsideProfiles, "escape.ini")), "a profile write never follows a symlinked parent");
+		Vector<BtrEmuProfileFile> linkedFiles = [BtrEmuProfileFile("config/linked/escape.ini", "x\n")];
+		contract.expect(!BtrEmuProfiles.write(stateRoot, linkedFiles, BtrEmuDiagnostics()) && !FileSystem.exists(PathTools.join(outsideProfiles, "escape.ini")), "a profile write never follows a symlinked parent");
 	}
 }
 

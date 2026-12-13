@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Does the Wii Remote IR follow the right-trackpad pointer over the bezelled picture? On Linux in
 # the podman VM under a private Xvfb with openbox (software GL), one real Wii game is launched
-# through `semu launch dolphin` with SEMU_RENDER_DEBUG. xdotool moves the X pointer the way Steam's
+# through `btremu launch dolphin` with BTREMU_RENDER_DEBUG. xdotool moves the X pointer the way Steam's
 # trackpad mouse does (parked at the top left, then relative) to the composed picture's four
-# corners, its centre and a point on the bezel, read from the renderer's SEMU_RENDER_DEBUG line.
-# libsemupreload's XIQueryPointer logs "semu-preload: pointer X,Y -> X',Y'" for each new point;
+# corners, its centre and a point on the bezel, read from the renderer's BTREMU_RENDER_DEBUG line.
+# libbtremupreload's XIQueryPointer logs "btremu-preload: pointer X,Y -> X',Y'" for each new point;
 # each must land where Dolphin drew that point of its 4:3 letterbox (the bezel point clamped to the
 # picture's corner), within 1 px. A capture after each move shows the game's own IR pointer there
 # when the title draws one (xwd never shows the X arrow, which Dolphin.ini CursorVisibility = 0
@@ -26,9 +26,9 @@ if [ "${1:-}" != "--inside" ]; then
   repository="$(cd "$(dirname "$0")/../.." && pwd -P)"
   [ "$(podman machine inspect --format '{{.State}}')" = running ] || podman machine start
   basename "$rom" > "$out/rom"
-  name="semu-wii-pointer-$(date +%Y%m%d%H%M%S)"  # left behind exited
+  name="btremu-wii-pointer-$(date +%Y%m%d%H%M%S)"  # left behind exited
   echo "container $name, results in $out"
-  exec podman run --name "$name" --platform linux/amd64 --privileged --shm-size=4g -v semu-nix-x86:/nix -v semu-nix-cache:/root/.cache/nix \
+  exec podman run --name "$name" --platform linux/amd64 --privileged --shm-size=4g -v btremu-nix-x86:/nix -v btremu-nix-cache:/root/.cache/nix \
     -v "$repository":/src:ro -v "$out":/out -v "$rom:/roms/wii/$(basename "$rom"):ro" -e WAIT="${WAIT:-150}" -e PRESSES="${PRESSES:-0}" \
     -e NIX_CONFIG="experimental-features = nix-command flakes
 filter-syscalls = false
@@ -40,14 +40,14 @@ out="$2"
 git config --global --add safe.directory '*'
 package() { nix build --no-link --inputs-from /src "nixpkgs#$1" >>"$out/nix.log" 2>&1 && nix eval --raw --inputs-from /src "nixpkgs#$1.outPath"; }
 echo "building (log: $out/nix.log)"
-bundle="$(nix build --no-link --print-out-paths "git+file:///src#packages.x86_64-linux.semu" 2>>"$out/nix.log" | tail -1)"
+bundle="$(nix build --no-link --print-out-paths "git+file:///src#packages.x86_64-linux.btremu" 2>>"$out/nix.log" | tail -1)"
 mesa="$(package mesa)"; xvfb="$(package xvfb)"; xdotool="$(package xdotool)"; xwd="$(package xwd)"; magick="$(package imagemagick)/bin/magick"; openbox="$(package openbox)"
 awk="$(package gawk)/bin/awk"  # the nix image has no awk or sed
-[ -x "$bundle/bin/semu" ] || { echo "FAIL: no bundle" | tee "$out/result"; exit 1; }
+[ -x "$bundle/bin/btremu" ] || { echo "FAIL: no bundle" | tee "$out/result"; exit 1; }
 echo "bundle $bundle" | tee "$out/bundle"
 export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LIBGL_DRIVERS_PATH="$mesa/lib/dri" __GLX_VENDOR_LIBRARY_NAME=mesa
 export __EGL_VENDOR_LIBRARY_DIRS="$mesa/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$mesa/lib"
-export SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy QT_QPA_PLATFORM=xcb PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=semu-none
+export SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy QT_QPA_PLATFORM=xcb PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=btremu-none
 unset WAYLAND_DISPLAY
 display=:94
 width=1280; height=800
@@ -63,12 +63,12 @@ rom="/roms/wii/$(cat "$out/rom")"
 root="$(mktemp -d)"
 mkdir -p "$root/home" "$root/emulation"
 settings="{\"paths\":{\"roms\":\"/roms\",\"state_root\":\"$root/state\",\"content_root\":\"$root/content\",\"emulation_root\":\"$root/emulation\",\"bios\":\"$root/emulation\"}}"
-HOME="$root/home" DISPLAY="$display" SEMU_RENDER_DEBUG=1 "$bundle/bin/semu" launch dolphin --system wii --rom "$rom" \
-  --settings-json "$settings" --semu-home "$root/home/semu" > "$out/dolphin.log" 2>&1 &
+HOME="$root/home" DISPLAY="$display" BTREMU_RENDER_DEBUG=1 "$bundle/bin/btremu" launch dolphin --system wii --rom "$rom" \
+  --settings-json "$settings" --btremu-home "$root/home/btremu" > "$out/dolphin.log" 2>&1 &
 launcher=$!
 composed() {  # the newest full-screen composition's picture, from the renderer's debug line (every 120 frames): "LEFT BOTTOM WIDTH HEIGHT"
   local line
-  line="$(grep "^semu-renderer: frame [0-9]* bezel [^ ]* fb ${width}x$height lane0 out " "$out/dolphin.log" 2>/dev/null | tail -1)"
+  line="$(grep "^btremu-renderer: frame [0-9]* bezel [^ ]* fb ${width}x$height lane0 out " "$out/dolphin.log" 2>/dev/null | tail -1)"
   [[ "$line" =~ \ lane0\ out\ ([0-9]+),([0-9]+)\ ([0-9]+)x([0-9]+)\  ]] && echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]} ${BASH_REMATCH[3]} ${BASH_REMATCH[4]}"
   return 0
 }
@@ -121,7 +121,7 @@ for target in "0 0 top-left" "1 0 top-right" "0 1 bottom-left" "1 1 bottom-right
   label="$(printf '%02d' "$number")-$name"
   shot "$out/$label.png"
   crop "$out/$label.png" "$1" "$2" "$out/crop-$label.png" && crops+=("$out/crop-$label.png")
-  line="$(grep -a "semu-preload: pointer $1.0,$2.0 -> " "$out/dolphin.log" | tail -1 || true)"
+  line="$(grep -a "btremu-preload: pointer $1.0,$2.0 -> " "$out/dolphin.log" | tail -1 || true)"
   want="$(expected "$1" "$2")"
   got="${line##* -> }"; got="${got/,/ }"
   verdict=FAIL
@@ -130,7 +130,7 @@ for target in "0 0 top-left" "1 0 top-right" "0 1 bottom-left" "1 1 bottom-right
   printf '%s %s %s,%s want %s got %s\n' "$verdict" "$name" "$1" "$2" "$want" "${got:-nothing}" | tee -a "$out/sweep"
 done
 [ "${#crops[@]}" -gt 0 ] && "$magick" "${crops[@]:0:8}" +append "$out/sweep-1.png" && "$magick" "${crops[@]:8}" +append "$out/sweep-2.png" && "$magick" "$out/sweep-1.png" "$out/sweep-2.png" -append "$out/sweep.png" || true
-grep -a -c 'semu-preload: pointer ' "$out/dolphin.log" > "$out/pointer-lines" || true
+grep -a -c 'btremu-preload: pointer ' "$out/dolphin.log" > "$out/pointer-lines" || true
 alive=yes; kill -0 "$launcher" 2>/dev/null || alive=no
 kill -TERM "$launcher" 2>/dev/null || true
 wait "$launcher" 2>/dev/null || true

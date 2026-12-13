@@ -1,0 +1,335 @@
+{
+  "schema_version": 1,
+  "actions": {
+    "external": [
+      {
+        "action": "app.quit",
+        "chord": "Ctrl+Q",
+        "consumer": "btremu-input-supervisor",
+        "semantics": "immediate process-group termination"
+      }
+    ]
+  },
+  "compiler": {
+    "bindings": {
+      "emulator_name": {
+        "source": "emulator.name"
+      },
+      "pad": {
+        "source": "platform.input.primary_device"
+      },
+      "bios_directory": {
+        "source": "runtime.bios_directory"
+      },
+      "renderer_key": {
+        "source": "platform.graphics.key"
+      },
+      "renderer_value": {
+        "source": "platform.graphics.values.opengl"
+      }
+    },
+    "line_groups": {
+      "keymap_hotkeys": {
+        "rows": "hotkeys.keymap",
+        "format": "${setting} = ${chord}",
+        "chord_encoding": {
+          "mode": "joined",
+          "modifiers": {
+            "Ctrl": "Control"
+          },
+          "keys": {
+            "+": "NumpadPlus",
+            "-": "Minus",
+            "Enter": "Return",
+            "Esc": "Escape"
+          },
+          "modifier_format": "Keyboard/${value}",
+          "key_format": "Keyboard/${value}",
+          "separator": " & "
+        }
+      }
+    },
+    "keyboard_guard": {
+      "platforms": [
+        "linux"
+      ],
+      "doc": "A pad block line given as {keyboard_key, line} is a game button's keyboard alternate. On Linux, where Steam types BTREmu's chords into the game, it is left out when a resources/input chord ends on that key (keyboard_key spelt as the chords spell keys), because PCSX2 2.6.3 registers pad buttons as axis handlers that fire on every key event whatever the modifiers (InputManager.cpp:880-891, 1118-1122): Ctrl+A would also press Square. macOS keeps them, as RetroArch keeps its player keys there."
+    }
+  },
+  "controller": {
+    "ownership": "btremu_generated",
+    "source": "platform.input.primary_device",
+    "consumer": "PCSX2 Pad1 input profile"
+  },
+  "doc": {
+    "purpose": "PCSX2 profile tree content (config/inis/PCSX2.ini plus config/inputprofiles/Steam Deck.ini) as data, substituted by Pcsx2Emitter. Variables: ${pad} is the packaged platform's first SDL gamepad identity, ${bios_directory} the resolved read-only firmware folder, ${renderer_key}/${renderer_value} the contract's required OpenGL setting, ${emulator_name} the contract name.",
+    "grammar": "PCSX2's ini wire format: one '<device>/<control>' binding per line (SDL3 setting names: FaceSouth/FaceEast/FaceWest/FaceNorth by position; the SDL2 names A/B/X/Y are migrated only while that pad is already connected, so at startup PCSX2 rejects them), an alternative ('Keyboard/<key>') as the same key repeated on the next line (PCSX2 reads repeated keys as a list and rejects ' | ' as an invalid binding), 'Keyboard/Control & Keyboard/P' hotkey chords (translated by Pcsx2Emitter from the keymap).",
+    "quit": "BTREmu stops PCSX2 with SIGINT (its quit and Restart Game), which PCSX2 answers with requestExit(false) (QtHost.cpp:2005-2016 at v2.6.3). requestShutdown took pauseAndLockVM() first, which leaves full screen for a dialog and shows the main window (MainWindow.cpp:3355-3394), though ConfirmShutdown = false means none comes: the display became its 640x480 window, the render hook composed the last frames into it ('framebuffer 640x480 (was 1280x800)' on the Deck, 2026-10-06, at quit and at Restart Game) and gamescope stretched them over the screen. resources/emulators/pcsx2/btremu-quit-in-fullscreen.patch shuts the VM down straight away when no dialog will show (no confirmation asked, the memory card idle), so the display stays full screen to the end; a busy memory card still asks, as upstream does.",
+    "menu": "ui.menu is BTREmu's alone: OpenPauseMenu is not bound, or the radial's Ctrl+M would open PCSX2's pause menu under BTREmu's and the menu's pause would then unpause it.",
+    "hotkeys": "The keymap is written into PCSX2.ini [Hotkeys], the only hotkeys PCSX2 reads without a per-game input profile, and into the Steam Deck input profile as well. Seen in the podman VM 2026-10-03: with the hotkeys only in the profile, Ctrl+P and Ctrl+S did nothing in PCSX2 2.6.3.",
+    "keyboard": "Keyboard/Enter is Qt's keypad Enter (QtKeyCodes.cpp:75-76; the main key is Return), so Start keeps it everywhere. Ctrl++ is written Keyboard/NumpadPlus: Steam types its + as KEYPAD_PLUS, which Qt reports as Key_Plus with the keypad modifier, named NumpadPlus (QtKeyCodes.cpp:514-517, 540-541, 595); main-row Plus would never match.",
+    "players": "One [PadN] per player (for_each players): player 1 keeps the keyboard alternates; player 2 reads only the SDL pad it holds (${pcsx2_pad}, SDL-<roster index>, PCSX2's order of opened pads), and a player without a pad is Type = None.",
+    "picture": "filter = 2 is Bilinear (PS2), upstream's default: textures filter as the game asks the GS to (0, Nearest, broke games that rely on it and drew PCSX2's Texture filtering is not set to Bilinear (PS2) notice over the composed TV at every boot). WarnAboutUnsafeSettings = false keeps PCSX2's unsafe-settings notice (integer scaling, the forced OpenGL renderer) off the composed frame (VMManager.cpp:3156-3290 at v2.6.3). OsdMessagesPos = 0 (OsdOverlayPos::None) drops every other OSD message before it is drawn (ImGuiManager.cpp:702 at v2.6.3), such as 'Controller SDL-0 connected.' at boot, seen over the TV in the Deck's frame-60 capture on 2026-10-05; BTREmu's own toasts announce saves, loads and choices. The render hook (btremu_render_hook.patch) draws the GS output at its own size, one texel to one pixel, and publishes that for BTREmu's renderer to scale by whole steps and shade; upscale_multiplier is the system's render scale (visual.systems.ps2.render_scale, 1x by default, so one GS texel is one game pixel), and above 1x the published texel size is the scaled picture, which the renderer divides back to native; IntegerScaling and AspectRatio give only the picture's shape there and PCSX2's own picture when BTREmu composes nothing."
+  },
+  "blocks": {
+    "pad_sections": [
+      "[Pad]",
+      "UseProfileHotkeyBindings = true",
+      "MultitapPort1 = false",
+      "MultitapPort2 = false",
+      "",
+      "[InputSources]",
+      "Keyboard = true",
+      "Mouse = true",
+      "SDL = true",
+      "DInput = false",
+      "XInput = false",
+      "",
+      {
+        "for_each": "players",
+        "when": "first",
+        "lines": [
+          "[Pad${player}]",
+          "Type = DualShock2",
+          "@block:pad_first_body"
+        ]
+      },
+      {
+        "for_each": "players",
+        "when": "others,connected",
+        "lines": [
+          "",
+          "[Pad${player}]",
+          "Type = DualShock2",
+          "@block:pad_other_body"
+        ]
+      },
+      {
+        "for_each": "players",
+        "when": "disconnected",
+        "lines": [
+          "",
+          "[Pad${player}]",
+          "Type = None"
+        ]
+      }
+    ],
+    "pad_first_body": [
+      "Up = ${pcsx2_pad}/DPadUp",
+      {
+        "keyboard_key": "Up",
+        "line": "Up = Keyboard/Up"
+      },
+      "Right = ${pcsx2_pad}/DPadRight",
+      {
+        "keyboard_key": "Right",
+        "line": "Right = Keyboard/Right"
+      },
+      "Down = ${pcsx2_pad}/DPadDown",
+      {
+        "keyboard_key": "Down",
+        "line": "Down = Keyboard/Down"
+      },
+      "Left = ${pcsx2_pad}/DPadLeft",
+      {
+        "keyboard_key": "Left",
+        "line": "Left = Keyboard/Left"
+      },
+      "Triangle = ${pcsx2_pad}/FaceNorth",
+      {
+        "keyboard_key": "I",
+        "line": "Triangle = Keyboard/I"
+      },
+      "Circle = ${pcsx2_pad}/FaceEast",
+      {
+        "keyboard_key": "X",
+        "line": "Circle = Keyboard/X"
+      },
+      "Cross = ${pcsx2_pad}/FaceSouth",
+      {
+        "keyboard_key": "Z",
+        "line": "Cross = Keyboard/Z"
+      },
+      "Square = ${pcsx2_pad}/FaceWest",
+      {
+        "keyboard_key": "A",
+        "line": "Square = Keyboard/A"
+      },
+      "Select = ${pcsx2_pad}/Back",
+      {
+        "keyboard_key": "Backspace",
+        "line": "Select = Keyboard/Backspace"
+      },
+      "Start = ${pcsx2_pad}/Start",
+      {
+        "keyboard_key": "KP_Enter",
+        "line": "Start = Keyboard/Enter"
+      },
+      "L1 = ${pcsx2_pad}/LeftShoulder",
+      "L2 = ${pcsx2_pad}/+LeftTrigger",
+      "R1 = ${pcsx2_pad}/RightShoulder",
+      "R2 = ${pcsx2_pad}/+RightTrigger",
+      "L3 = ${pcsx2_pad}/LeftStick",
+      "R3 = ${pcsx2_pad}/RightStick",
+      "LUp = ${pcsx2_pad}/-LeftY",
+      "LRight = ${pcsx2_pad}/+LeftX",
+      "LDown = ${pcsx2_pad}/+LeftY",
+      "LLeft = ${pcsx2_pad}/-LeftX",
+      "RUp = ${pcsx2_pad}/-RightY",
+      "RRight = ${pcsx2_pad}/+RightX",
+      "RDown = ${pcsx2_pad}/+RightY",
+      "RLeft = ${pcsx2_pad}/-RightX"
+    ],
+    "pad_other_body": [
+      "Up = ${pcsx2_pad}/DPadUp",
+      "Right = ${pcsx2_pad}/DPadRight",
+      "Down = ${pcsx2_pad}/DPadDown",
+      "Left = ${pcsx2_pad}/DPadLeft",
+      "Triangle = ${pcsx2_pad}/FaceNorth",
+      "Circle = ${pcsx2_pad}/FaceEast",
+      "Cross = ${pcsx2_pad}/FaceSouth",
+      "Square = ${pcsx2_pad}/FaceWest",
+      "Select = ${pcsx2_pad}/Back",
+      "Start = ${pcsx2_pad}/Start",
+      "L1 = ${pcsx2_pad}/LeftShoulder",
+      "L2 = ${pcsx2_pad}/+LeftTrigger",
+      "R1 = ${pcsx2_pad}/RightShoulder",
+      "R2 = ${pcsx2_pad}/+RightTrigger",
+      "L3 = ${pcsx2_pad}/LeftStick",
+      "R3 = ${pcsx2_pad}/RightStick",
+      "LUp = ${pcsx2_pad}/-LeftY",
+      "LRight = ${pcsx2_pad}/+LeftX",
+      "LDown = ${pcsx2_pad}/+LeftY",
+      "LLeft = ${pcsx2_pad}/-LeftX",
+      "RUp = ${pcsx2_pad}/-RightY",
+      "RRight = ${pcsx2_pad}/+RightX",
+      "RDown = ${pcsx2_pad}/+RightY",
+      "RLeft = ${pcsx2_pad}/-RightX"
+    ]
+  },
+  "hotkeys": {
+    "keymap": [
+      {
+        "setting": "TogglePause",
+        "action": "ui.pause"
+      },
+      {
+        "setting": "ToggleFullscreen",
+        "action": "ui.fullscreen"
+      },
+      {
+        "setting": "PreviousSaveStateSlot",
+        "action": "state.prev"
+      },
+      {
+        "setting": "NextSaveStateSlot",
+        "action": "state.next"
+      },
+      {
+        "setting": "SaveStateToSlot",
+        "action": "state.save",
+        "slot": "selected"
+      },
+      {
+        "setting": "LoadStateFromSlot",
+        "action": "state.load",
+        "slot": "selected"
+      },
+      {
+        "setting": "Screenshot",
+        "action": "ui.screenshot"
+      },
+      {
+        "setting": "ToggleTurbo",
+        "action": "speed.fast"
+      },
+      {
+        "setting": "ToggleSlowMotion",
+        "action": "speed.rewind"
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "${emulator_name}/config/inis/PCSX2.ini",
+      "lines": [
+        "[UI]",
+        "SettingsVersion = 1",
+        "InhibitScreensaver = true",
+        "ConfirmShutdown = false",
+        "StartPaused = false",
+        "PauseOnFocusLoss = false",
+        "StartFullscreen = true",
+        "DoubleClickTogglesFullscreen = true",
+        "HideMouseCursor = true",
+        "RenderToSeparateWindow = false",
+        "HideMainWindowWhenRunning = true",
+        "DisableWindowResize = false",
+        "PreferEnglishGameList = false",
+        "Theme = darkfusionblue",
+        "SetupWizardIncomplete = false",
+        "",
+        "[Folders]",
+        "Bios = ${bios_directory}",
+        "Snapshots = snaps",
+        "Savestates = sstates",
+        "MemoryCards = memcards",
+        "Logs = logs",
+        "Cheats = cheats",
+        "Patches = patches",
+        "UserResources = resources",
+        "Cache = cache",
+        "Textures = textures",
+        "InputProfiles = inputprofiles",
+        "",
+        "[EmuCore]",
+        "EnablePatches = true",
+        "EnableWideScreenPatches = false",
+        "EnableFastBoot = true",
+        "UseSavestateSelector = true",
+        "EnablePINE = true",
+        "PINESlot = 28011",
+        "McdFolderAutoManage = true",
+        "InputProfileName = Steam Deck",
+        "WarnAboutUnsafeSettings = false",
+        "",
+        "[EmuCore/GS]",
+        "AspectRatio = Auto 4:3/3:2",
+        "IntegerScaling = true",
+        "${renderer_key} = ${renderer_value}",
+        "upscale_multiplier = ${render_scale}",
+        "filter = 2",
+        "OsdMessagesPos = 0",
+        "VsyncEnable = true",
+        "LoadTextureReplacements = ${mods.textures}",
+        "LoadTextureReplacementsAsync = true",
+        "PrecacheTextureReplacements = false",
+        "",
+        "@block:pad_sections",
+        "",
+        "[Hotkeys]",
+        "@lines:keymap_hotkeys"
+      ]
+    },
+    {
+      "path": "${emulator_name}/config/inputprofiles/Steam Deck.ini",
+      "lines": [
+        "@block:pad_sections",
+        "[Hotkeys]",
+        "@lines:keymap_hotkeys"
+      ]
+    }
+  ],
+  "native_shortcuts": {
+    "source": "pcsx2 bc8151d pcsx2/VMManager.cpp:541-546,565-595,663-685,932-985 and pcsx2/Input/InputManager.cpp:841-853",
+    "fallback": false,
+    "replaced_by": {
+      "file": "config/PCSX2/inis/PCSX2.ini",
+      "section": "[Hotkeys]"
+    },
+    "why": "PCSX2 binds hotkeys from PCSX2.ini [Hotkeys]: an input profile, and with it UseProfileHotkeyBindings, is applied only through a per-game settings ini naming it (UpdateGameSettingsLayer reads EmuCore.InputProfileName from the game layer alone), so the [EmuCore] InputProfileName in PCSX2.ini loads nothing and the profile's [Hotkeys] are written for per-game use only. A hotkey PCSX2.ini leaves out stays unbound (AddHotkeyBindings skips empty lists), and Pad::SetDefaultHotkeyConfig (SIO/Pad/Pad.cpp:216-262, which also puts Toggle Pause on Space and Toggle Turbo on Tab) runs only when settings are reset, which SettingsVersion = 1 prevents; its defaults would put Zoom In and Zoom Out on Ctrl+Plus and Ctrl+Minus (BTREmu's fast forward and rewind) and the pause menu on Escape.",
+    "fixed": [],
+    "superset_modifiers": true,
+    "superset_source": "pcsx2 bc8151d pcsx2/Input/InputManager.cpp:1080-1170: a chord binding fires whenever all of its keys are down, and only a longer bound chord cancels it, so Ctrl+A also fires on Ctrl+Shift+A"
+  }
+}

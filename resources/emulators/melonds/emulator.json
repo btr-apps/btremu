@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "name": "melonDS",
+  "input": {
+    "actions": [
+      "ui.pause",
+      "ui.fullscreen",
+      "app.quit",
+      "state.load",
+      "state.save",
+      "speed.fast",
+      "screen.swap"
+    ]
+  },
+  "content": {
+    "extensions": [
+      ".7z",
+      ".dsi",
+      ".ids",
+      ".nds",
+      ".srl",
+      ".zip"
+    ]
+  },
+  "platforms": {
+    "linux": {
+      "executable": "${asset_root}/bin/melonDS",
+      "args": [
+        "--fullscreen"
+      ],
+      "env": {
+        "set": {
+          "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS": "1"
+        }
+      },
+      "graphics": {
+        "method": "config_file",
+        "file": "${state_root}/config/melonDS/melonDS.toml",
+        "format": "toml",
+        "section": "3D",
+        "key": "Renderer",
+        "values": {
+          "software": "0",
+          "opengl": "1"
+        },
+        "extra_pins": [
+          {
+            "section": "Screen",
+            "key": "UseGL",
+            "value": "false"
+          },
+          {
+            "section": "Screen",
+            "key": "Filter",
+            "value": "false"
+          }
+        ]
+      },
+      "state": {
+        "config_home": "xdg",
+        "data_home": "xdg",
+        "config_subdir": "melonDS",
+        "data_subdir": "melonDS",
+        "seeds": [
+          {
+            "purpose": "nds_bios9",
+            "target": "${state_root}/config/melonDS/firmware/bios9.bin",
+            "copy": "once_if_target_absent",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}/nds/bios9.bin",
+              "${bios}/bios9.bin"
+            ]
+          },
+          {
+            "purpose": "nds_bios7",
+            "target": "${state_root}/config/melonDS/firmware/bios7.bin",
+            "copy": "once_if_target_absent",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}/nds/bios7.bin",
+              "${bios}/bios7.bin"
+            ]
+          },
+          {
+            "purpose": "nds_firmware",
+            "target": "${state_root}/config/melonDS/firmware/firmware.bin",
+            "copy": "once_if_target_absent",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}/nds/firmware.bin",
+              "${bios}/firmware.bin"
+            ]
+          }
+        ],
+        "links": [
+          {
+            "purpose": "game_saves",
+            "target": "${state_root}/data/melonDS/saves",
+            "library": "${saves}/melonds"
+          },
+          {
+            "purpose": "save_states",
+            "target": "${state_root}/data/melonDS/states",
+            "library": "${states}/melonds"
+          }
+        ],
+        "create_dirs": [
+          "${state_root}/data/melonDS/cheats"
+        ],
+        "mods": {
+          "kinds": [],
+          "doc": "melonDS replaces no textures and loads no LayeredFS, so it has no mod kind; its cheats need [Instance0] EnableCheats and a .mch file per ROM (EmuInstance.cpp:836-852), a later kind."
+        }
+      },
+      "firmware": {
+        "dir": "${bios}/nds",
+        "fallback_dirs": [
+          "${bios}"
+        ]
+      },
+      "cursor_theme": true,
+      "render_scale": {
+        "frame": "declared",
+        "apply": "restart",
+        "doc": "[3D.GL] ScaleFactor is melonDS's OpenGL 3D scale, read at boot; the 2D layers stay native. The software renderer ignores it, so above 1x the profile switches [3D] Renderer to OpenGL (1); at 1x it stays software (0), as before (M16 final run, case C5)."
+      }
+    }
+  },
+  "doc": {
+    "launch": "The bundled source-built melonDS Qt frontend receives --fullscreen followed by exactly one positional Nintendo DS ROM. No host executable, Flatpak, libretro core, or prebuilt binary is permitted.",
+    "state": "melonDS reads $XDG_CONFIG_HOME/melonDS/melonDS.toml; the managed save, savestate and cheat paths point into its isolated state root.",
+    "input": "SDL raw joystick zero is the Steam Virtual Gamepad lane. The profile maps every DS control explicitly; pinned Qt actions consume Ctrl+S and Ctrl+A for slot-1 save/load, while BTREmu's process-group watcher owns Ctrl+Q and immediate physical Select+Start termination.",
+    "rendering": "The managed TOML picks melonDS's renderer by the render scale: software at native, OpenGL above it (profile.json doc.rendering). The flake applies no BTREmu render hook, so no BTREmu bezel or shader reaches this emulator yet.",
+    "content": "melonDS 906e9ebb opens NDS and DSi ROMs (src/frontend/qt_sdl/Window.cpp:88) and, through libarchive (required by its CMakeLists.txt:87, ARCHIVE_SUPPORT_ENABLED), the ROM inside an archive (Window.cpp:117-130 lists .zip, .7z, .rar, .tar and compressed tars; the two ES-DE offers are declared)."
+  },
+  "save_states": {
+    "slots": 1,
+    "first_slot": 1,
+    "doc": "BTREmu saves and loads melonDS slot 1 (Shift+F1 and F1, profile.json native_shortcuts); there is no slot to choose."
+  },
+  "menu": {
+    "pause": "emulator",
+    "doc": "Opening or closing the BTREmu menu dispatches ui.pause (HK_Pause on Ctrl+P) when a BTREmu compositor draws the menu; on uncomposed platforms BTREmu leaves the menu closed so gameplay is never frozen invisibly."
+  }
+}

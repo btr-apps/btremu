@@ -9,7 +9,7 @@ import ../mods/kind.btrc;
 import ./players.btrc;
 import ./render_scale.btrc;
 
-class SemuChords {
+class BtrEmuChords {
 	class Vector<string> known() { return ["Ctrl", "Alt", "Shift", "Meta"]; }
 
 	class string key(string chord) {
@@ -17,7 +17,7 @@ class SemuChords {
 		bool consumed = true;
 		while (consumed) {
 			consumed = false;
-			for modifier in SemuChords.known() {
+			for modifier in BtrEmuChords.known() {
 				string prefix = modifier + "+";
 				if (remaining.startsWith(prefix) && remaining.length > prefix.length) {
 					remaining = remaining.substring(prefix.length, remaining.length - prefix.length);
@@ -34,7 +34,7 @@ class SemuChords {
 		bool consumed = true;
 		while (consumed) {
 			consumed = false;
-			for modifier in SemuChords.known() {
+			for modifier in BtrEmuChords.known() {
 				string prefix = modifier + "+";
 				if (remaining.startsWith(prefix) && remaining.length > prefix.length) {
 					result.push(modifier);
@@ -47,7 +47,7 @@ class SemuChords {
 	}
 
 	class string mapped(JSONValue? values, string token, bool required) {
-		if (values != null && values.isObject() && values.has(token)) { return SemuJson.text(values.get(token)); }
+		if (values != null && values.isObject() && values.has(token)) { return BtrEmuJson.text(values.get(token)); }
 		return required ? "" : token;
 	}
 
@@ -55,32 +55,32 @@ class SemuChords {
 
 	class string joined(JSONValue encoding, string chord) {
 		JSONValue whole = encoding.get("whole");
-		if (whole != null && whole.isObject() && whole.has(chord)) { return SemuJson.text(whole.get(chord)); }
-		bool requireModifiers = SemuJson.boolAt(encoding, "require_modifier_map", false);
-		bool requireKeys = SemuJson.boolAt(encoding, "require_key_map", false);
-		bool ignoreModifiers = SemuJson.boolAt(encoding, "ignore_modifiers", false);
+		if (whole != null && whole.isObject() && whole.has(chord)) { return BtrEmuJson.text(whole.get(chord)); }
+		bool requireModifiers = BtrEmuJson.boolAt(encoding, "require_modifier_map", false);
+		bool requireKeys = BtrEmuJson.boolAt(encoding, "require_key_map", false);
+		bool ignoreModifiers = BtrEmuJson.boolAt(encoding, "ignore_modifiers", false);
 		Vector<string> parts = [];
 		if (!ignoreModifiers) {
-			for modifier in SemuChords.modifiers(chord) {
-				string value = SemuChords.mapped(encoding.get("modifiers"), modifier, requireModifiers);
+			for modifier in BtrEmuChords.modifiers(chord) {
+				string value = BtrEmuChords.mapped(encoding.get("modifiers"), modifier, requireModifiers);
 				if (value.isEmpty()) { return ""; }
-				parts.push(SemuChords.formatted(SemuJson.textAt(encoding, "modifier_format"), value));
+				parts.push(BtrEmuChords.formatted(BtrEmuJson.textAt(encoding, "modifier_format"), value));
 			}
 		}
-		string key = SemuChords.mapped(encoding.get("keys"), SemuChords.key(chord), requireKeys);
+		string key = BtrEmuChords.mapped(encoding.get("keys"), BtrEmuChords.key(chord), requireKeys);
 		if (key.isEmpty()) { return ""; }
-		if (SemuJson.textAt(encoding, "key_case") == "lower") { key = key.toLower(); }
-		parts.push(SemuChords.formatted(SemuJson.textAt(encoding, "key_format"), key));
-		return SemuChords.formatted(SemuJson.textAt(encoding, "format"), parts.join(SemuJson.textAt(encoding, "separator")));
+		if (BtrEmuJson.textAt(encoding, "key_case") == "lower") { key = key.toLower(); }
+		parts.push(BtrEmuChords.formatted(BtrEmuJson.textAt(encoding, "key_format"), key));
+		return BtrEmuChords.formatted(BtrEmuJson.textAt(encoding, "format"), parts.join(BtrEmuJson.textAt(encoding, "separator")));
 	}
 
 	class string sum(JSONValue encoding, string chord) {
 		JSONValue modifiers = encoding.get("modifiers");
 		JSONValue keys = encoding.get("keys");
-		string key = SemuChords.key(chord);
+		string key = BtrEmuChords.key(chord);
 		if (keys == null || !keys.isObject() || !keys.get(key).isInt()) { return ""; }
 		int result = keys.get(key).asInt();
-		for modifier in SemuChords.modifiers(chord) {
+		for modifier in BtrEmuChords.modifiers(chord) {
 			if (modifiers == null || !modifiers.isObject() || !modifiers.get(modifier).isInt()) { return ""; }
 			result += modifiers.get(modifier).asInt();
 		}
@@ -89,65 +89,65 @@ class SemuChords {
 
 	class string bare(JSONValue encoding, string chord) {  // the chord in the emulator's own grammar, before any quoting
 		if (encoding == null || !encoding.isObject()) { return chord; }
-		string mode = SemuJson.textAt(encoding, "mode");
+		string mode = BtrEmuJson.textAt(encoding, "mode");
 		if (mode == "verbatim") { return chord; }
-		if (mode == "joined") { return SemuChords.joined(encoding, chord); }
-		if (mode == "sum") { return SemuChords.sum(encoding, chord); }
+		if (mode == "joined") { return BtrEmuChords.joined(encoding, chord); }
+		if (mode == "sum") { return BtrEmuChords.sum(encoding, chord); }
 		return "";
 	}
 
 	class string compile(JSONValue encoding, string chord) {  // QSettings reads an unquoted comma value as a list
-		string value = SemuChords.bare(encoding, chord);
-		bool quoted = encoding != null && encoding.isObject() && SemuJson.boolAt(encoding, "quote_commas", false) && value.contains(",");
+		string value = BtrEmuChords.bare(encoding, chord);
+		bool quoted = encoding != null && encoding.isObject() && BtrEmuJson.boolAt(encoding, "quote_commas", false) && value.contains(",");
 		return quoted ? "\"" + value + "\"" : value;
 	}
 
-	class string spelling(string key) {  // one key as config/input chords name it: case-blind, Return is Enter, Escape is Esc
+	class string spelling(string key) {  // one key as resources/input chords name it: case-blind, Return is Enter, Escape is Esc
 		string lower = key.toLower();
 		if (lower == "return") { return "enter"; }
 		if (lower == "escape") { return "esc"; }
 		return lower;
 	}
 
-	class bool taken(JSONValue? inputDefinition, string key) {  // some config/input chord ends on KEY
+	class bool taken(JSONValue? inputDefinition, string key) {  // some resources/input chord ends on KEY
 		JSONValue? actions = inputDefinition == null ? null : inputDefinition.get("actions");
 		if (actions == null || !actions.isObject() || key.isEmpty()) { return false; }
 		for action in actions.keys() {
-			string chord = SemuJson.textAt(actions.get(action), "chord");
-			if (!chord.isEmpty() && SemuChords.spelling(SemuChords.key(chord)) == SemuChords.spelling(key)) { return true; }
+			string chord = BtrEmuJson.textAt(actions.get(action), "chord");
+			if (!chord.isEmpty() && BtrEmuChords.spelling(BtrEmuChords.key(chord)) == BtrEmuChords.spelling(key)) { return true; }
 		}
 		return false;
 	}
 
 	class string finalKey(JSONValue encoding, string chord) {  // the key a chord ends on, as this encoding names a key on its own
-		string key = SemuChords.key(chord);
+		string key = BtrEmuChords.key(chord);
 		JSONValue? whole = encoding == null ? null : encoding.get("whole");
-		if (whole != null && whole.isObject() && whole.has(key)) { return SemuJson.text(whole.get(key)); }
-		string mapped = SemuChords.mapped(encoding == null ? null : encoding.get("keys"), key, false);
-		if (encoding != null && SemuJson.textAt(encoding, "key_case") == "lower") { mapped = mapped.toLower(); }
-		return SemuChords.formatted(encoding == null ? "" : SemuJson.textAt(encoding, "key_format"), mapped);
+		if (whole != null && whole.isObject() && whole.has(key)) { return BtrEmuJson.text(whole.get(key)); }
+		string mapped = BtrEmuChords.mapped(encoding == null ? null : encoding.get("keys"), key, false);
+		if (encoding != null && BtrEmuJson.textAt(encoding, "key_case") == "lower") { mapped = mapped.toLower(); }
+		return BtrEmuChords.formatted(encoding == null ? "" : BtrEmuJson.textAt(encoding, "key_format"), mapped);
 	}
 
-	class Vector<string> keys(JSONValue? inputDefinition, JSONValue encoding) {  // every config/input chord as this encoding writes it
+	class Vector<string> keys(JSONValue? inputDefinition, JSONValue encoding) {  // every resources/input chord as this encoding writes it
 		Vector<string> result = [];
 		JSONValue? actions = inputDefinition == null ? null : inputDefinition.get("actions");
 		if (actions == null || !actions.isObject()) { return result; }
 		for action in actions.keys().sorted() {
-			string chord = SemuJson.textAt(actions.get(action), "chord");
-			string compiled = chord.isEmpty() ? "" : SemuChords.bare(encoding, chord);
+			string chord = BtrEmuJson.textAt(actions.get(action), "chord");
+			string compiled = chord.isEmpty() ? "" : BtrEmuChords.bare(encoding, chord);
 			if (!compiled.isEmpty() && !result.contains(compiled)) { result.push(compiled); }
 		}
 		return result;
 	}
 }
 
-class SemuBindings {
+class BtrEmuBindings {
 	public Map<string, string> values;
 
-	public SemuBindings() { self.values = {}; }
+	public BtrEmuBindings() { self.values = {}; }
 
-	public SemuBindings copy() {
-		SemuBindings result = SemuBindings();
+	public BtrEmuBindings copy() {
+		BtrEmuBindings result = BtrEmuBindings();
 		for name in self.values.keys() { result.put(name, self.values.get(name)); }
 		return result;
 	}
@@ -163,14 +163,14 @@ class SemuBindings {
 	}
 }
 
-class SemuProfileContext {
-	public SemuModel model;
-	public SemuPlan plan;
-	public SemuEmulator emulator;
+class BtrEmuProfileContext {
+	public BtrEmuModel model;
+	public BtrEmuPlan plan;
+	public BtrEmuEmulator emulator;
 	public JSONValue platform;
-	public SemuDiagnostics diagnostics;
+	public BtrEmuDiagnostics diagnostics;
 
-	public SemuProfileContext(SemuModel model, SemuPlan plan, SemuEmulator emulator, SemuDiagnostics diagnostics) {
+	public BtrEmuProfileContext(BtrEmuModel model, BtrEmuPlan plan, BtrEmuEmulator emulator, BtrEmuDiagnostics diagnostics) {
 		self.model = model;
 		self.plan = plan;
 		self.emulator = emulator;
@@ -181,9 +181,9 @@ class SemuProfileContext {
 
 	public string stateRoot() { return PathTools.join(self.plan.stateRoot(), self.emulator.id); }
 
-	public SemuSystem? servedSystem() {  // the first system this emulator plays here, for a profile written with no system chosen
+	public BtrEmuSystem? servedSystem() {  // the first system this emulator plays here, for a profile written with no system chosen
 		for identifier in self.model.systemIds() {
-			SemuSystem? candidate = self.model.system(identifier);
+			BtrEmuSystem? candidate = self.model.system(identifier);
 			if (candidate == null) { continue; }
 			for binding in candidate.bindingsFor(self.plan.platform) { if (binding.emulator == self.emulator.id) { return candidate; } }
 		}
@@ -191,9 +191,9 @@ class SemuProfileContext {
 	}
 
 	public string firmwareDirectory() {
-		string declared = self.plan.tokens.resolve(SemuJson.textAt(self.platform, "firmware.dir"));
+		string declared = self.plan.tokens.resolve(BtrEmuJson.textAt(self.platform, "firmware.dir"));
 		if (!declared.isEmpty() && FileSystem.isDir(declared)) { return declared; }
-		for fallback in SemuJson.strings(SemuJson.get(self.platform, "firmware.fallback_dirs")) {
+		for fallback in BtrEmuJson.strings(BtrEmuJson.get(self.platform, "firmware.fallback_dirs")) {
 			string candidate = self.plan.tokens.resolve(fallback);
 			if (FileSystem.isDir(candidate)) { return candidate; }
 		}
@@ -215,36 +215,36 @@ class SemuProfileContext {
 	}
 
 	public string bindingValue(JSONValue spec) {
-		string value = spec.has("literal") ? SemuJson.text(spec.get("literal")) : "";
-		string source = SemuJson.textAt(spec, "source");
+		string value = spec.has("literal") ? BtrEmuJson.text(spec.get("literal")) : "";
+		string source = BtrEmuJson.textAt(spec, "source");
 		if (!source.isEmpty()) {
 			int separator = source.indexOf(".");
 			string namespaceName = separator < 0 ? source : source.substring(0, separator);
 			string path = separator < 0 ? "" : source.substring(separator + 1, source.length - separator - 1);
-			value = SemuJson.textAt(self.sourceRoot(namespaceName), path);
+			value = BtrEmuJson.textAt(self.sourceRoot(namespaceName), path);
 		}
 		if (spec.has("map")) {
-			JSONValue mapped = SemuJson.get(spec.get("map"), value);
+			JSONValue mapped = BtrEmuJson.get(spec.get("map"), value);
 			value = mapped.isString() ? mapped.asString() : "";
 		}
-		if (SemuJson.textAt(spec, "transform") == "lower") { value = value.toLower(); }
+		if (BtrEmuJson.textAt(spec, "transform") == "lower") { value = value.toLower(); }
 		return self.plan.tokens.resolve(value);
 	}
 
-	public SemuBindings bindings() {
-		SemuBindings result = SemuBindings();
+	public BtrEmuBindings bindings() {
+		BtrEmuBindings result = BtrEmuBindings();
 		result.put("state_root", self.stateRoot());
 		result.put("asset_root", self.plan.assetRoot);
 		result.put("content_root", self.plan.path("content_root"));
 		for name in ["saves", "states", "screenshots"] { result.put(name, self.plan.path(name)); }
-		for group in SemuModKind.settingGroups(self.plan, self.emulator) { result.put("mods." + group, SemuModKind.settingValue(self.plan, self.emulator, group)); }  // an installed kind switches its group on
-		SemuSystem? system = self.model.system(self.plan.tokens.get("system"));  // none while emitting every profile at once: native
-		int scale = SemuRenderScale.launched(self.plan, system, self.emulator.id);
-		SemuSystem? served = system == null ? self.servedSystem() : system;
+		for group in BtrEmuModKind.settingGroups(self.plan, self.emulator) { result.put("mods." + group, BtrEmuModKind.settingValue(self.plan, self.emulator, group)); }  // an installed kind switches its group on
+		BtrEmuSystem? system = self.model.system(self.plan.tokens.get("system"));  // none while emitting every profile at once: native
+		int scale = BtrEmuRenderScale.launched(self.plan, system, self.emulator.id);
+		BtrEmuSystem? served = system == null ? self.servedSystem() : system;
 		result.put("render_scale", Strings.fromInt(scale));  // the system's render scale, 1 where this emulator takes none
 		result.put(scale > 1 ? "render_scale_upscaled" : "render_scale_native", "1");  // an {"if"} line held only above native or only at it: melonDS's OpenGL renderer, the one its ScaleFactor scales
-		result.put("render_scale_lines", Strings.fromInt(scale * (served == null ? 0 : SemuJson.intAt(served.definition, "display.screens.0.native.h", 0))));  // Flycast's rend.Resolution counts lines
-		JSONValue definitions = SemuJson.get(self.emulator.profile, "compiler.bindings");
+		result.put("render_scale_lines", Strings.fromInt(scale * (served == null ? 0 : BtrEmuJson.intAt(served.definition, "display.screens.0.native.h", 0))));  // Flycast's rend.Resolution counts lines
+		JSONValue definitions = BtrEmuJson.get(self.emulator.profile, "compiler.bindings");
 		if (!definitions.isObject()) { return result; }
 		for name in definitions.keys().sorted() {
 			JSONValue spec = definitions.get(name);
@@ -263,73 +263,73 @@ class SemuProfileContext {
 	}
 
 	public string chord(JSONValue row) {
-		string action = SemuJson.textAt(row, "action");
+		string action = BtrEmuJson.textAt(row, "action");
 		if (action.isEmpty() || self.plan.input == null) { return ""; }
 		return self.plan.input.chord(action);
 	}
 
-	public string renderRow(string format, JSONValue row, int index, JSONValue encoding, SemuBindings base) {
-		SemuBindings bindings = base.copy();
+	public string renderRow(string format, JSONValue row, int index, JSONValue encoding, BtrEmuBindings base) {
+		BtrEmuBindings bindings = base.copy();
 		bindings.put("index", Strings.fromInt(index));
 		if (row.isObject()) {
 			for key in row.keys() {
 				JSONValue value = row.get(key);
-				bindings.put(key, value.isArray() ? SemuJson.csv(value) : SemuJson.text(value));
-				if (value.isArray()) { bindings.put(key + "_csv", SemuJson.csv(value)); }
+				bindings.put(key, value.isArray() ? BtrEmuJson.csv(value) : BtrEmuJson.text(value));
+				if (value.isArray()) { bindings.put(key + "_csv", BtrEmuJson.csv(value)); }
 			}
 		}
 		string chord = self.chord(row);
-		if (chord.isEmpty()) { chord = SemuJson.textAt(row, "native_chord"); }  // a row of the emulator's own keys, e.g. Dolphin's profile cycle
-		if (!chord.isEmpty()) { bindings.put("chord", SemuChords.compile(encoding, chord)); }
+		if (chord.isEmpty()) { chord = BtrEmuJson.textAt(row, "native_chord"); }  // a row of the emulator's own keys, e.g. Dolphin's profile cycle
+		if (!chord.isEmpty()) { bindings.put("chord", BtrEmuChords.compile(encoding, chord)); }
 		return bindings.render(format);
 	}
 
 	public JSONValue chordEncoding(JSONValue spec) {  // per-platform chord_encodings.<platform> overrides chord_encoding
-		JSONValue platformEncoding = SemuJson.get(spec, "chord_encodings." + self.plan.platform);
+		JSONValue platformEncoding = BtrEmuJson.get(spec, "chord_encodings." + self.plan.platform);
 		if (platformEncoding != null && platformEncoding.isObject()) { return platformEncoding; }
 		return spec.get("chord_encoding");
 	}
 
-	public string collisions(JSONValue groups, JSONValue spec, string format) {  // the emulator's vendored defaults that share a key with a Semu chord
-		JSONValue encoding = self.chordEncoding(groups.get(SemuJson.textAt(spec, "chord_encoding_of")));
-		Vector<string> chordKeys = SemuChords.keys(self.plan.input == null ? null : self.plan.input.definition, encoding);
-		Vector<string> excluded = SemuKeyCollisions.settings(SemuJson.get(self.emulator.profile, SemuJson.textAt(spec, "except_rows")), self.plan.platform, self.emulator.actions);
-		JSONValue rows = SemuJson.get(self.emulator.profile, SemuJson.textAt(spec, "rows"));
+	public string collisions(JSONValue groups, JSONValue spec, string format) {  // the emulator's vendored defaults that share a key with a BTREmu chord
+		JSONValue encoding = self.chordEncoding(groups.get(BtrEmuJson.textAt(spec, "chord_encoding_of")));
+		Vector<string> chordKeys = BtrEmuChords.keys(self.plan.input == null ? null : self.plan.input.definition, encoding);
+		Vector<string> excluded = BtrEmuKeyCollisions.settings(BtrEmuJson.get(self.emulator.profile, BtrEmuJson.textAt(spec, "except_rows")), self.plan.platform, self.emulator.actions);
+		JSONValue rows = BtrEmuJson.get(self.emulator.profile, BtrEmuJson.textAt(spec, "rows"));
 		if (rows == null || !rows.isArray() || format.isEmpty() || encoding == null || !encoding.isObject()) {
 			self.diagnostics.add(self.emulator.profileFile, "compiler.line_groups", "a collisions group needs rows, a format and chord_encoding_of");
 			return "";
 		}
-		return SemuKeyCollisions.lines(rows, chordKeys, excluded, SemuJson.strings(spec.get("always")), format).join("\n");
+		return BtrEmuKeyCollisions.lines(rows, chordKeys, excluded, BtrEmuJson.strings(spec.get("always")), format).join("\n");
 	}
 
-	public SemuBindings lineGroups(SemuBindings bindings) {  // a group may be limited to "platforms" and give "formats" per platform
-		SemuBindings result = SemuBindings();
-		for kind in SemuModKind.declared(self.plan, self.emulator) {  // @lines:mods.<kind>: one line per installed entry, for an emulator that lists what it loads
+	public BtrEmuBindings lineGroups(BtrEmuBindings bindings) {  // a group may be limited to "platforms" and give "formats" per platform
+		BtrEmuBindings result = BtrEmuBindings();
+		for kind in BtrEmuModKind.declared(self.plan, self.emulator) {  // @lines:mods.<kind>: one line per installed entry, for an emulator that lists what it loads
 			if (!kind.entryFormat.isEmpty()) { result.put("mods." + kind.id, kind.entryLines()); }
 		}
-		JSONValue groups = SemuJson.get(self.emulator.profile, "compiler.line_groups");
+		JSONValue groups = BtrEmuJson.get(self.emulator.profile, "compiler.line_groups");
 		if (!groups.isObject()) { return result; }
 		for name in groups.keys().sorted() {
 			JSONValue spec = groups.get(name);
-			if (spec.has("platforms") && !SemuJson.strings(spec.get("platforms")).contains(self.plan.platform)) {
+			if (spec.has("platforms") && !BtrEmuJson.strings(spec.get("platforms")).contains(self.plan.platform)) {
 				result.put(name, "");
 				continue;
 			}
-			JSONValue platformFormat = SemuJson.get(spec, "formats." + self.plan.platform);
-			string format = platformFormat != null && platformFormat.isString() ? platformFormat.asString() : SemuJson.textAt(spec, "format");
-			if (SemuJson.textAt(spec, "kind") == "collisions") {
+			JSONValue platformFormat = BtrEmuJson.get(spec, "formats." + self.plan.platform);
+			string format = platformFormat != null && platformFormat.isString() ? platformFormat.asString() : BtrEmuJson.textAt(spec, "format");
+			if (BtrEmuJson.textAt(spec, "kind") == "collisions") {
 				result.put(name, self.collisions(groups, spec, format));
 				continue;
 			}
-			JSONValue rows = SemuJson.get(self.emulator.profile, SemuJson.textAt(spec, "rows"));
+			JSONValue rows = BtrEmuJson.get(self.emulator.profile, BtrEmuJson.textAt(spec, "rows"));
 			Vector<string> lines = [];
-			for prefix in SemuJson.strings(spec.get("prefix")) { lines.push(bindings.render(prefix)); }
+			for prefix in BtrEmuJson.strings(spec.get("prefix")) { lines.push(bindings.render(prefix)); }
 			if (!rows.isArray() || format.isEmpty()) {
 				self.diagnostics.add(self.emulator.profileFile, "compiler.line_groups." + name, "rows must be an array and format non-empty");
 			} else {
 				for (int index = 0; index < rows.length; index++) {
 					JSONValue row = rows.at(index);
-					if (!SemuKeyCollisions.rendered(row, self.plan.platform, self.emulator.actions)) { continue; }  // an undeclared action, or a row for another platform
+					if (!BtrEmuKeyCollisions.rendered(row, self.plan.platform, self.emulator.actions)) { continue; }  // an undeclared action, or a row for another platform
 					string line = self.renderRow(format, row, index, self.chordEncoding(spec), bindings);
 					if (line.isEmpty() || line.contains("${")) {
 						self.diagnostics.add(self.emulator.profileFile, "compiler.line_groups." + name, f"row {index} did not resolve");
@@ -344,30 +344,30 @@ class SemuProfileContext {
 	}
 
 	public JSONValue rowSet(string name) {  // the rows a for_each walks: players, or each player with each live layout
-		SemuSystem? system = self.model.system(self.plan.tokens.get("system"));
-		if (name == "players") { return SemuPlayers.rows(self.plan, system, self.emulator); }
-		if (name == "player_layouts") { return SemuPlayers.layoutRows(self.plan, system, self.emulator); }
+		BtrEmuSystem? system = self.model.system(self.plan.tokens.get("system"));
+		if (name == "players") { return BtrEmuPlayers.rows(self.plan, system, self.emulator); }
+		if (name == "player_layouts") { return BtrEmuPlayers.layoutRows(self.plan, system, self.emulator); }
 		self.diagnostics.add(self.emulator.profileFile, "for_each", "unknown rows " + name);
 		return JSONValue.makeArray();
 	}
 
-	public Vector<SemuBindings> each(JSONValue spec, SemuBindings bindings) {  // {"for_each": rows, "when": a row field that must be set}: the bindings once per row
-		Vector<SemuBindings> result = [];
-		JSONValue rows = self.rowSet(SemuJson.textAt(spec, "for_each"));
-		Vector<string> when = Strings.split(SemuJson.textAt(spec, "when"), ",");  // "others,connected": every named field set
+	public Vector<BtrEmuBindings> each(JSONValue spec, BtrEmuBindings bindings) {  // {"for_each": rows, "when": a row field that must be set}: the bindings once per row
+		Vector<BtrEmuBindings> result = [];
+		JSONValue rows = self.rowSet(BtrEmuJson.textAt(spec, "for_each"));
+		Vector<string> when = Strings.split(BtrEmuJson.textAt(spec, "when"), ",");  // "others,connected": every named field set
 		for (int index = 0; index < rows.length; index++) {
 			JSONValue row = rows.at(index);
 			bool shown = true;
-			for field in when { if (!field.trim().isEmpty() && SemuJson.textAt(row, field.trim()).isEmpty()) { shown = false; } }
+			for field in when { if (!field.trim().isEmpty() && BtrEmuJson.textAt(row, field.trim()).isEmpty()) { shown = false; } }
 			if (!shown) { continue; }
-			SemuBindings rowBindings = bindings.copy();
-			for key in row.keys() { rowBindings.put(key, SemuJson.text(row.get(key))); }
+			BtrEmuBindings rowBindings = bindings.copy();
+			for key in row.keys() { rowBindings.put(key, BtrEmuJson.text(row.get(key))); }
 			result.push(rowBindings);
 		}
 		return result;
 	}
 
-	public void renderLine(Vector<string> output, JSONValue value, SemuBindings bindings, SemuBindings groups) {
+	public void renderLine(Vector<string> output, JSONValue value, BtrEmuBindings bindings, BtrEmuBindings groups) {
 		if (value.isObject() && value.has("for_each")) {  // the nested lines once per row, with its fields bound
 			JSONValue lines = value.get("lines");
 			for rowBindings in self.each(value, bindings) {
@@ -375,19 +375,19 @@ class SemuProfileContext {
 			}
 			return;
 		}
-		if (value.isObject() && value.has("keyboard_key")) {  // a game button's keyboard alternate: dropped where a Semu chord ends on its key
-			JSONValue guard = SemuJson.get(self.emulator.profile, "compiler.keyboard_guard.platforms");
-			bool guarded = SemuJson.strings(guard).contains(self.plan.platform);
-			if (!guarded || !SemuChords.taken(self.plan.input == null ? null : self.plan.input.definition, SemuJson.textAt(value, "keyboard_key"))) { output.push(bindings.render(SemuJson.textAt(value, "line"))); }
+		if (value.isObject() && value.has("keyboard_key")) {  // a game button's keyboard alternate: dropped where a BTREmu chord ends on its key
+			JSONValue guard = BtrEmuJson.get(self.emulator.profile, "compiler.keyboard_guard.platforms");
+			bool guarded = BtrEmuJson.strings(guard).contains(self.plan.platform);
+			if (!guarded || !BtrEmuChords.taken(self.plan.input == null ? null : self.plan.input.definition, BtrEmuJson.textAt(value, "keyboard_key"))) { output.push(bindings.render(BtrEmuJson.textAt(value, "line"))); }
 			return;
 		}
 		if (value.isObject()) {  // {"if": a row field that must be set, "line": one line, an @block: or @lines: line too}
-			if (!bindings.get(SemuJson.textAt(value, "if")).isEmpty()) { self.renderLine(output, JSONValue.makeString(SemuJson.textAt(value, "line")), bindings, groups); }
+			if (!bindings.get(BtrEmuJson.textAt(value, "if")).isEmpty()) { self.renderLine(output, JSONValue.makeString(BtrEmuJson.textAt(value, "line")), bindings, groups); }
 			return;
 		}
-		string line = SemuJson.text(value);
+		string line = BtrEmuJson.text(value);
 		if (line.startsWith("@block:")) {
-			JSONValue block = SemuJson.get(self.emulator.profile, "blocks." + bindings.render(line.substring(7, line.length - 7)));  // a row may pick its block, e.g. wiimote_${dolphin_aim}_body
+			JSONValue block = BtrEmuJson.get(self.emulator.profile, "blocks." + bindings.render(line.substring(7, line.length - 7)));  // a row may pick its block, e.g. wiimote_${dolphin_aim}_body
 			if (block.isArray()) {
 				for (int index = 0; index < block.length; index++) { self.renderLine(output, block.at(index), bindings, groups); }
 			}
@@ -401,7 +401,7 @@ class SemuProfileContext {
 		output.push(bindings.render(line));
 	}
 
-	public JSONValue renderJson(JSONValue value, SemuBindings bindings) {
+	public JSONValue renderJson(JSONValue value, BtrEmuBindings bindings) {
 		if (value.isObject()) {
 			JSONValue result = JSONValue.makeObject();
 			for key in value.keys() { result.set(key, self.renderJson(value.get(key), bindings)); }
@@ -430,18 +430,18 @@ class SemuProfileContext {
 	}
 }
 
-class SemuProfileFile {
+class BtrEmuProfileFile {
 	public string path;
 	public string content;
 
-	public SemuProfileFile(string path, string content) {
+	public BtrEmuProfileFile(string path, string content) {
 		self.path = path;
 		self.content = content;
 	}
 }
 
-class SemuProfiles {
-	class string relativePath(SemuProfileContext context, string declared, SemuBindings bindings) {  // path under the emulator state root
+class BtrEmuProfiles {
+	class string relativePath(BtrEmuProfileContext context, string declared, BtrEmuBindings bindings) {  // path under the emulator state root
 		string rendered = bindings.render(declared);
 		string prefix = context.emulator.name + "/";
 		string relative = rendered.startsWith(prefix) ? rendered.substring(prefix.length, rendered.length - prefix.length) : rendered;
@@ -449,49 +449,49 @@ class SemuProfiles {
 		string stateRoot = context.stateRoot();
 		if (relative.startsWith("config/")) {
 			string suffix = relative.substring(7, relative.length - 7);
-			string exact = context.plan.tokens.resolve(SemuJson.textAt(state, "profile_config_dir"));
-			string subdir = SemuJson.textAt(state, "config_subdir");
+			string exact = context.plan.tokens.resolve(BtrEmuJson.textAt(state, "profile_config_dir"));
+			string subdir = BtrEmuJson.textAt(state, "config_subdir");
 			if (!exact.isEmpty()) {
-				if (!SemuPaths.inside(stateRoot, exact)) { return ""; }
+				if (!BtrEmuPaths.inside(stateRoot, exact)) { return ""; }
 				return PathTools.join(exact.substring(stateRoot.length + 1, exact.length - stateRoot.length - 1), suffix);
 			}
 			return PathTools.join("config/" + (subdir.isEmpty() ? context.emulator.id : subdir), suffix);
 		}
 		if (relative.startsWith("data/")) {
 			string suffix = relative.substring(5, relative.length - 5);
-			string subdir = SemuJson.textAt(state, "data_subdir");
+			string subdir = BtrEmuJson.textAt(state, "data_subdir");
 			return PathTools.join("data/" + (subdir.isEmpty() ? context.emulator.id : subdir), suffix);
 		}
 		return relative;
 	}
 
-	class Vector<SemuProfileFile> render(SemuModel model, SemuPlan plan, SemuEmulator emulator, SemuDiagnostics diagnostics) {
-		Vector<SemuProfileFile> result = [];
-		SemuProfileContext context = SemuProfileContext(model, plan, emulator, diagnostics);
+	class Vector<BtrEmuProfileFile> render(BtrEmuModel model, BtrEmuPlan plan, BtrEmuEmulator emulator, BtrEmuDiagnostics diagnostics) {
+		Vector<BtrEmuProfileFile> result = [];
+		BtrEmuProfileContext context = BtrEmuProfileContext(model, plan, emulator, diagnostics);
 		if (!context.platform.isObject()) {
 			diagnostics.add(emulator.profileFile, "platform", f"no {plan.platform} slice");
 			return result;
 		}
-		SemuBindings bindings = context.bindings();
-		SemuBindings groups = context.lineGroups(bindings);
+		BtrEmuBindings bindings = context.bindings();
+		BtrEmuBindings groups = context.lineGroups(bindings);
 		JSONValue files = emulator.profile.get("files");
 		if (files == null || !files.isArray()) { return result; }
 		for (int index = 0; index < files.length; index++) {
 			JSONValue file = files.at(index);
 			if (!file.has("for_each")) {
-				SemuProfiles.renderFile(result, context, file, index, bindings, groups);
+				BtrEmuProfiles.renderFile(result, context, file, index, bindings, groups);
 				continue;
 			}
-			for rowBindings in context.each(file, bindings) { SemuProfiles.renderFile(result, context, file, index, rowBindings, groups); }  // one file per row, e.g. a profile per player and layout
+			for rowBindings in context.each(file, bindings) { BtrEmuProfiles.renderFile(result, context, file, index, rowBindings, groups); }  // one file per row, e.g. a profile per player and layout
 		}
 		return result;
 	}
 
-	class void renderFile(Vector<SemuProfileFile> result, SemuProfileContext context, JSONValue file, int index, SemuBindings bindings, SemuBindings groups) {
-		SemuEmulator emulator = context.emulator;
-		SemuDiagnostics diagnostics = context.diagnostics;
-		SemuPlan plan = context.plan;
-		string relative = SemuProfiles.relativePath(context, SemuJson.textAt(file, "path"), bindings);
+	class void renderFile(Vector<BtrEmuProfileFile> result, BtrEmuProfileContext context, JSONValue file, int index, BtrEmuBindings bindings, BtrEmuBindings groups) {
+		BtrEmuEmulator emulator = context.emulator;
+		BtrEmuDiagnostics diagnostics = context.diagnostics;
+		BtrEmuPlan plan = context.plan;
+		string relative = BtrEmuProfiles.relativePath(context, BtrEmuJson.textAt(file, "path"), bindings);
 		if (relative.isEmpty() || relative.contains("${") || relative.startsWith("/") || relative.contains("..")) {
 			diagnostics.add(emulator.profileFile, f"files.{index}.path", "did not resolve to a contained relative path");
 			return;
@@ -512,13 +512,13 @@ class SemuProfiles {
 			diagnostics.add(emulator.profileFile, f"files.{index}", "rendered content has an unresolved token");
 			return;
 		}
-		result.push(SemuProfileFile(relative, content));
+		result.push(BtrEmuProfileFile(relative, content));
 	}
 
-	class bool write(string root, Vector<SemuProfileFile> files, SemuDiagnostics diagnostics) {
+	class bool write(string root, Vector<BtrEmuProfileFile> files, BtrEmuDiagnostics diagnostics) {
 		for file in files {
 			string path = PathTools.join(root, file.path);
-			if (!SemuPaths.writeOwned(root, path, file.content)) {
+			if (!BtrEmuPaths.writeOwned(root, path, file.content)) {
 				diagnostics.add(path, "output", "could not write profile file");
 				return false;
 			}
@@ -526,12 +526,12 @@ class SemuProfiles {
 		return true;
 	}
 
-	class bool emit(SemuModel model, SemuPlan plan, string outputRoot, SemuDiagnostics diagnostics) {
+	class bool emit(BtrEmuModel model, BtrEmuPlan plan, string outputRoot, BtrEmuDiagnostics diagnostics) {
 		for emulatorId in plan.emulators {
-			SemuEmulator? emulator = model.emulator(emulatorId);
+			BtrEmuEmulator? emulator = model.emulator(emulatorId);
 			if (emulator == null) { continue; }
-			Vector<SemuProfileFile> files = SemuProfiles.render(model, plan, emulator, diagnostics);
-			if (!SemuProfiles.write(PathTools.join(PathTools.join(outputRoot, "profiles"), emulatorId), files, diagnostics)) { return false; }
+			Vector<BtrEmuProfileFile> files = BtrEmuProfiles.render(model, plan, emulator, diagnostics);
+			if (!BtrEmuProfiles.write(PathTools.join(PathTools.join(outputRoot, "profiles"), emulatorId), files, diagnostics)) { return false; }
 		}
 		return diagnostics.ok();
 	}

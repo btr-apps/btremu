@@ -1,4 +1,4 @@
-// A system's "titles" declaration: how a ROM names the title id its mods are filed under, so `semu mods list`
+// A system's "titles" declaration: how a ROM names the title id its mods are filed under, so `btremu mods list`
 // can show the game beside each entry. "filename" takes the first bracketed token of the declared length (one
 // directory listing); "header" reads a few bytes at a fixed offset after a magic text (one short read per ROM,
 // which costs seconds on a slow SD card, so it runs only when asked). Only the top level of the ROM folder is
@@ -11,7 +11,7 @@ import ../lib/paths.btrc;
 import ../model.btrc;
 import ../resolve.btrc;
 
-class SemuRomTitles {
+class BtrEmuRomTitles {
 	class bool hexadecimal(string value) {
 		string digits = "0123456789abcdefABCDEF";
 		for (int position = 0; position < value.length; position++) {
@@ -21,22 +21,22 @@ class SemuRomTitles {
 	}
 
 	class string fromName(JSONValue declaration, string name) {  // the first [<length hex characters>] token, uppercase; "" when none
-		int length = SemuJson.intAt(declaration, "length", 16);
-		for part in Strings.split(name, SemuJson.textAt(declaration, "open")) {
-			int close = part.indexOf(SemuJson.textAt(declaration, "close"));
-			if (close == length && SemuRomTitles.hexadecimal(part.substring(0, close))) { return part.substring(0, close).toUpper(); }
+		int length = BtrEmuJson.intAt(declaration, "length", 16);
+		for part in Strings.split(name, BtrEmuJson.textAt(declaration, "open")) {
+			int close = part.indexOf(BtrEmuJson.textAt(declaration, "close"));
+			if (close == length && BtrEmuRomTitles.hexadecimal(part.substring(0, close))) { return part.substring(0, close).toUpper(); }
 		}
 		return "";
 	}
 
 	class string fromHeader(JSONValue declaration, string path) {  // LENGTH bytes at OFFSET as hex, little-endian when declared; "" without the magic
-		int offset = SemuJson.intAt(declaration, "offset", 0);
-		int length = SemuJson.intAt(declaration, "length", 0);
-		int magicOffset = SemuJson.intAt(declaration, "magic.offset", 0);
-		string magic = SemuJson.textAt(declaration, "magic.text");
-		Bytes head = SemuPaths.readPrefix(path, offset + length > magicOffset + magic.length ? offset + length : magicOffset + magic.length);
+		int offset = BtrEmuJson.intAt(declaration, "offset", 0);
+		int length = BtrEmuJson.intAt(declaration, "length", 0);
+		int magicOffset = BtrEmuJson.intAt(declaration, "magic.offset", 0);
+		string magic = BtrEmuJson.textAt(declaration, "magic.text");
+		Bytes head = BtrEmuPaths.readPrefix(path, offset + length > magicOffset + magic.length ? offset + length : magicOffset + magic.length);
 		if (length < 1 || head.length < offset + length || head.slice(magicOffset, magicOffset + magic.length) != Bytes.fromString(magic)) { return ""; }
-		bool little = SemuJson.textAt(declaration, "byte_order") == "little";
+		bool little = BtrEmuJson.textAt(declaration, "byte_order") == "little";
 		string digits = "0123456789ABCDEF";
 		string result = "";
 		for (int index = 0; index < length; index++) {
@@ -46,32 +46,32 @@ class SemuRomTitles {
 		return result;
 	}
 
-	class Map<string, string> index(SemuPlan plan, SemuSystem system, bool readHeaders) {  // uppercase title id -> ROM file name
+	class Map<string, string> index(BtrEmuPlan plan, BtrEmuSystem system, bool readHeaders) {  // uppercase title id -> ROM file name
 		Map<string, string> result = {};
-		JSONValue declaration = SemuJson.get(system.definition, "titles");
-		string from = SemuJson.textAt(declaration, "from");
+		JSONValue declaration = BtrEmuJson.get(system.definition, "titles");
+		string from = BtrEmuJson.textAt(declaration, "from");
 		string directory = PathTools.join(plan.romsRoot(), system.romDir);
 		if (!declaration.isObject() || plan.romsRoot().isEmpty() || !FileSystem.isDir(directory) || (from == "header" && !readHeaders)) { return result; }
-		Vector<string> extensions = SemuJson.strings(SemuJson.get(declaration, "extensions"));
+		Vector<string> extensions = BtrEmuJson.strings(BtrEmuJson.get(declaration, "extensions"));
 		Vector<string> names = FileSystem.listDir(directory);
 		names.sort();
 		for name in names {
 			bool listed = extensions.isEmpty();
 			for extension in extensions { if (name.toLower().endsWith(extension)) { listed = true; } }
 			if (!listed || name.startsWith(".")) { continue; }
-			string title = from == "header" ? SemuRomTitles.fromHeader(declaration, PathTools.join(directory, name)) : SemuRomTitles.fromName(declaration, name);
+			string title = from == "header" ? BtrEmuRomTitles.fromHeader(declaration, PathTools.join(directory, name)) : BtrEmuRomTitles.fromName(declaration, name);
 			if (!title.isEmpty() && !result.has(title)) { result.put(title, name); }
 		}
 		return result;
 	}
 
-	class void check(SemuSystem system, SemuDiagnostics diagnostics) {  // the declaration's vocabulary
-		JSONValue declaration = SemuJson.get(system.definition, "titles");
+	class void check(BtrEmuSystem system, BtrEmuDiagnostics diagnostics) {  // the declaration's vocabulary
+		JSONValue declaration = BtrEmuJson.get(system.definition, "titles");
 		if (declaration.isNull()) { return; }
-		string from = SemuJson.textAt(declaration, "from");
-		bool named = from == "filename" && !SemuJson.textAt(declaration, "open").isEmpty() && !SemuJson.textAt(declaration, "close").isEmpty() && SemuJson.intAt(declaration, "length", 0) > 0;
-		bool header = from == "header" && SemuJson.intAt(declaration, "length", 0) > 0 && SemuJson.intAt(declaration, "length", 0) <= 16 && SemuJson.intAt(declaration, "offset", -1) >= 0 && SemuJson.intAt(declaration, "offset", -1) <= 65536 && !SemuJson.textAt(declaration, "magic.text").isEmpty();
+		string from = BtrEmuJson.textAt(declaration, "from");
+		bool named = from == "filename" && !BtrEmuJson.textAt(declaration, "open").isEmpty() && !BtrEmuJson.textAt(declaration, "close").isEmpty() && BtrEmuJson.intAt(declaration, "length", 0) > 0;
+		bool header = from == "header" && BtrEmuJson.intAt(declaration, "length", 0) > 0 && BtrEmuJson.intAt(declaration, "length", 0) <= 16 && BtrEmuJson.intAt(declaration, "offset", -1) >= 0 && BtrEmuJson.intAt(declaration, "offset", -1) <= 65536 && !BtrEmuJson.textAt(declaration, "magic.text").isEmpty();
 		if (!declaration.isObject() || (!named && !header)) { diagnostics.add(system.file, "titles", "from filename (open, close, length) or from header (offset, length up to 16, magic.text) names the title id a ROM's mods are filed under"); }
-		if (SemuJson.textAt(declaration, "doc").isEmpty()) { diagnostics.add(system.file, "titles.doc", "missing: say where the id comes from"); }
+		if (BtrEmuJson.textAt(declaration, "doc").isEmpty()) { diagnostics.add(system.file, "titles.doc", "missing: say where the id comes from"); }
 	}
 }

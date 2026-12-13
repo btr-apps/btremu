@@ -24,8 +24,8 @@ class NominalFrameSpecPlace {  // one launch's environment, placed as the compos
 	class string canvasText(struct RendererCanvasRect* canvas) { return f"{canvas->x},{canvas->y} {canvas->width}x{canvas->height}"; }
 
 	class void framed(Vector<string> environment, struct RendererVariantConfig* variant, int nativeWidth, int nativeHeight, int placement, int areaWidth, int areaHeight, struct RendererCanvasRect* canvas, struct RendererPixelRect* drawn) {  // the set and the picture with the bezel on
-		struct SemuRenderFrameGl frame;
-		memset(&frame, 0, sizeof(struct SemuRenderFrameGl));
+		struct BtrEmuRenderFrameGl frame;
+		memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		frame.surface_count = 1;
 		frame.surfaces[0].native_width = nativeWidth;
 		frame.surfaces[0].native_height = nativeHeight;
@@ -69,7 +69,7 @@ class NominalFrameSpecContract {
 
 	class void steady(Contract contract, Fixture fixture) {  // the set never moves: every frame size, the same canvas
 		Vector<string> sizes = ["256x240", "320x240", "512x240", "640x480", "640x472", "640x478"];
-		int states[4] = {SEMU_PLACEMENT_GAME, SEMU_PLACEMENT_BEZEL, SEMU_PLACEMENT_GAME_FRACTIONAL, SEMU_PLACEMENT_BEZEL_FRACTIONAL};
+		int states[4] = {BTREMU_PLACEMENT_GAME, BTREMU_PLACEMENT_BEZEL, BTREMU_PLACEMENT_GAME_FRACTIONAL, BTREMU_PLACEMENT_BEZEL_FRACTIONAL};
 		int widths[2] = {1280, 1920};
 		int heights[2] = {800, 1080};
 		for variantId in ["", "speakers"] {
@@ -106,23 +106,23 @@ class NominalFrameSpecContract {
 		Vector<string> sizes = ["256x240", "320x240", "512x240", "640x480"];
 		for size in sizes {
 			Vector<string> parts = Strings.split(size, "x");
-			NominalFrameSpecPlace.framed(environment, &variant, atoi(parts[0]), atoi(parts[1]), SEMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
+			NominalFrameSpecPlace.framed(environment, &variant, atoi(parts[0]), atoi(parts[1]), BTREMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
 			found.push(NominalFrameSpecPlace.text(&drawn));
 		}
 		contract.expect(found.join("|") == "640x480 at 320,160|640x480 at 320,160|640x480 at 320,160|640x480 at 320,160", "the PS1 at integer bezel on the Deck: the placeholder, the 320 and 512 modes and the 480-line interlaced mode all fill the same 640x480 frame at 320,160: " + found.join(", "));
-		NominalFrameSpecPlace.framed(environment, &variant, 640, 472, SEMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
+		NominalFrameSpecPlace.framed(environment, &variant, 640, 472, BTREMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
 		string interlaced = NominalFrameSpecPlace.text(&drawn);
-		NominalFrameSpecPlace.framed(environment, &variant, 640, 478, SEMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
+		NominalFrameSpecPlace.framed(environment, &variant, 640, 478, BTREMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
 		string blip = NominalFrameSpecPlace.text(&drawn);
 		contract.expect(interlaced == "630x472 at 325,164" && blip == "638x478 at 321,161", "Beetle's 640x472 sits in that frame at 1x, 4 black rows above and below as a CRT's border (630x472 at 325,164), the 478-line blip with one row each (638x478 at 321,161): " + interlaced + ", " + blip);
-		NominalFrameSpecPlace.framed(environment, &variant, 640, 480, SEMU_PLACEMENT_BEZEL, 1920, 1080, &canvas, &drawn);
+		NominalFrameSpecPlace.framed(environment, &variant, 640, 480, BTREMU_PLACEMENT_BEZEL, 1920, 1080, &canvas, &drawn);
 		string docked = NominalFrameSpecPlace.text(&drawn);
-		NominalFrameSpecPlace.framed(environment, &variant, 640, 472, SEMU_PLACEMENT_BEZEL, 1920, 1080, &canvas, &drawn);
+		NominalFrameSpecPlace.framed(environment, &variant, 640, 472, BTREMU_PLACEMENT_BEZEL, 1920, 1080, &canvas, &drawn);
 		string dockedShort = NominalFrameSpecPlace.text(&drawn);
-		NominalFrameSpecPlace.framed(environment, &variant, 640, 474, SEMU_PLACEMENT_BEZEL, 1920, 1080, &canvas, &drawn);
+		NominalFrameSpecPlace.framed(environment, &variant, 640, 474, BTREMU_PLACEMENT_BEZEL, 1920, 1080, &canvas, &drawn);
 		string halfRow = NominalFrameSpecPlace.text(&drawn);
 		contract.expect(docked == "960x720 at 480,180" && dockedShort == "944x708 at 488,186" && halfRow == "948x711 at 486,184", "docked the frame is 3x of 240 lines (960x720 at 480,180): the 480-line mode fills it at 1.5 rows a line, 472 lines are 708 rows with 6 black ones each side, and an odd border (711 of 720) splits on whole rows, 4 below: " + docked + ", " + dockedShort + ", " + halfRow);
-		int states[4] = {SEMU_PLACEMENT_GAME, SEMU_PLACEMENT_BEZEL, SEMU_PLACEMENT_GAME_FRACTIONAL, SEMU_PLACEMENT_BEZEL_FRACTIONAL};
+		int states[4] = {BTREMU_PLACEMENT_GAME, BTREMU_PLACEMENT_BEZEL, BTREMU_PLACEMENT_GAME_FRACTIONAL, BTREMU_PLACEMENT_BEZEL_FRACTIONAL};
 		Vector<string> outside = [];
 		for (int state = 0; state < 4; state++) {
 			for size in ["640x472", "640x478", "320x240"] {
@@ -164,7 +164,7 @@ class NominalFrameSpecContract {
 		PlacementSpecGeometry.load(sixtyFour, &n64);
 		struct RendererCanvasRect canvas;
 		struct RendererPixelRect drawn;
-		NominalFrameSpecPlace.framed(sixtyFour, &n64, 320, 240, SEMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
+		NominalFrameSpecPlace.framed(sixtyFour, &n64, 320, 240, BTREMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
 		string cropped = NominalFrameSpecPlace.text(&drawn);
 		contract.expect(n64.nominal_lines == 237 && cropped == "626x474 at 327,163", "the N64's nominal frame is GLideN64's 237 cropped lines, so its TV keeps the picture it drew (626x474 at 327,163, as in the VM): " + cropped);
 		Vector<string> playStation2 = PlacementSpecEnvironment.compile(fixture, "ps2", "");
@@ -173,7 +173,7 @@ class NominalFrameSpecContract {
 		Vector<string> found = [];
 		for size in ["640x448", "512x448", "640x480", "640x512", "640x224"] {
 			Vector<string> parts = Strings.split(size, "x");
-			NominalFrameSpecPlace.framed(playStation2, &ps2, atoi(parts[0]), atoi(parts[1]), SEMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
+			NominalFrameSpecPlace.framed(playStation2, &ps2, atoi(parts[0]), atoi(parts[1]), BTREMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &drawn);
 			found.push(NominalFrameSpecPlace.text(&drawn));
 		}
 		bool same = true;
@@ -187,7 +187,7 @@ class NominalFrameSpecContract {
 		string config = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_config.btrc"));
 		string editor = FileSystem.readText(PathTools.join(fixture.plan.configRoot, "editor/bezel-renderer.js"));
 		string page = FileSystem.readText(PathTools.join(fixture.plan.configRoot, "editor/bezel-editor.html"));
-		contract.expect(placement.contains("float native = variant->nominal_lines > 0 ? (float)variant->nominal_lines : (float)frame->surfaces[0].native_height;") && config.contains("variant->nominal_lines = RendererNominalFrame.load();"), "the set is sized for the launch's nominal lines (SEMU_RENDER_SURFACE_0_NATIVE less its crop), loaded into every variant");
+		contract.expect(placement.contains("float native = variant->nominal_lines > 0 ? (float)variant->nominal_lines : (float)frame->surfaces[0].native_height;") && config.contains("variant->nominal_lines = RendererNominalFrame.load();"), "the set is sized for the launch's nominal lines (BTREMU_RENDER_SURFACE_0_NATIVE less its crop), loaded into every variant");
 		contract.expect(compositor.contains("RendererNominalFrame.framed(&canvas, &screen->image,") && compositor.contains("frame->surface_count == 1 ? variant->nominal_lines : 0, whole, &picture);") && compositor.contains("RendererGeometry.nominal(0, 0, areaWidth, areaHeight, singleAspect, whole ? 1 : 0, variant->nominal_lines, &geometry->lanes[0]);") && compositor.contains("RendererNominalFrame.bare(&area, lane->native_width, lane->native_height, lane->rotation, declaredAspect, nominalLines, integerScaling, &output);"), "the compositor draws one screen's picture in its nominal frame, with the bezel on and off");
 		contract.expect(editor.contains("class NominalFrame {") && editor.contains("if (lines < float(nominal * 0.75)) return 0.5;") && editor.contains("y: float(frame.y + (whole ? integer(border) : border))") && editor.contains("canvas = Geometry.place(NominalFrame.lines(preview.screens[0]), first,") && editor.contains("nominal = preview.screens.length === 1 ? NominalFrame.lines(native) : 0;") && editor.contains("const picture = NominalFrame.framed(canvas, screen.image, native.w, native.h, 0, aspect, nominal, whole);") && page.contains("state.preview = { ...state.preview, screens: [{ ...only, nominal: only.h, w, h, frame_w: w, frame_h: h }] };"), "the editor's port sizes the set for the nominal lines and draws a picture of another size (?frame=WxH, editor-sync.sh --frame) in that frame as the compositor does");
 	}

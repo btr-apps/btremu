@@ -1,0 +1,1300 @@
+{
+  "schema_version": 2,
+  "doc": {
+    "purpose": "Global screen-shader manifest: stages the pinned libretro shader tree and emits BTREmu-owned screen preset wrappers."
+  },
+  "upstreams": {
+    "libretro_slang": {
+      "kind": "github",
+      "owner": "libretro",
+      "repo": "slang-shaders",
+      "rev": "4812a82f6c9a11cc8b5a7447040a98c9fc80c00e",
+      "nar_hash": "sha256-SDjxvbhF4y1JBrwsHYhbjhM3YYbkY2YLmmRMG4CmADk="
+    }
+  },
+  "trees": {
+    "shaders_slang": {
+      "from": "libretro_slang",
+      "stage": "shaders_slang"
+    }
+  },
+  "patches": {
+    "lcd-grid-v2-edge": {
+      "tree": "shaders_slang",
+      "path": "handheld/shaders/lcd-cgwg/lcd-grid-v2.slang",
+      "source_sha256": "dc77b29530e5b771f12a5a2dd68c390805139bc25d84a30dead021fd38e581c5",
+      "patch": "shader-patches/lcd-grid-v2-edge.patch",
+      "sha256": "3f4cf1a8166a1207513ade6d6b1d50c3dc65b2f589c288d818138904a69d7c60",
+      "doc": {
+        "why": "lcd-grid-v2 lights each output pixel from its 2x2 source neighbours through texelFetchOffset, and a fetch past the source's edge returns black, so the outermost row and column of every edge pixel were drawn darker (the GBC and GBA default looks, the DS and 3DS grid looks). wrap_mode cannot reach a fetch. The patch clamps the fetched texel onto the source, as clamp_to_edge does for a sampled read: an edge pixel's outside neighbour is itself, every in-range fetch is unchanged, so the interior is identical.",
+        "provenance": "libretro/slang-shaders 4812a82f6c9a11cc8b5a7447040a98c9fc80c00e, handheld/shaders/lcd-cgwg/lcd-grid-v2.slang (cgwg's LCD grid); only its fetch_offset macro changes."
+      }
+    },
+    "authentic-gbc-edge": {
+      "tree": "shaders_slang",
+      "path": "handheld/authentic_gbc.slangp",
+      "source_sha256": "b8c0f7e63f8ee0232b77dd02cca99452db6f4bc44cedb7b77b1707c423e4eaa6",
+      "patch": "shader-patches/authentic-gbc-edge.patch",
+      "sha256": "c74d11a1f626386f6f2badbd7b5e5fc5f302f8a7cb57c4cb69f619008e63de16",
+      "doc": {
+        "why": "The authentic GBC pass samples the four nearest source texels through its sampler, and the preset leaves pass 1 at the default clamp_to_border, so past the edge it read black and the outermost row and column of every edge pixel were darker. wrap_mode1 clamp_to_edge makes the outside neighbour the edge texel; samples inside the picture are unchanged.",
+        "provenance": "libretro/slang-shaders 4812a82f6c9a11cc8b5a7447040a98c9fc80c00e, handheld/authentic_gbc.slangp (fishku, CC0); one line added."
+      }
+    },
+    "gameboy-background-edge": {
+      "tree": "shaders_slang",
+      "path": "handheld/gameboy.slangp",
+      "source_sha256": "0aeebf5dcc15a8a3e5a3aa5c0a2a6f66cf13eb15aec890b483424d23bce9f4e7",
+      "patch": "shader-patches/gameboy-background-edge.patch",
+      "sha256": "5b11aa9480f3c789310656dae0f84c66d92f195f7fb820c1d968d0a2f862003a",
+      "doc": {
+        "why": "The DMG look draws its backlight paper (a 1024x1024 texture) across the picture with a linear filter and the default clamp_to_border. Once the picture is wider or taller than the paper (7x, 1120x1008 on 1920x1080), the outermost line's filter reaches past the paper's edge and blends its black border in: up to 7 levels darker on the right edge and 4 on the top. BACKGROUND_wrap_mode clamp_to_edge keeps that line on the paper; every sample inside it is unchanged.",
+        "provenance": "libretro/slang-shaders 4812a82f6c9a11cc8b5a7447040a98c9fc80c00e, handheld/gameboy.slangp (Harlequin's Game Boy shader); one line added, and a final newline."
+      }
+    },
+    "gameboy-pocket-background-edge": {
+      "tree": "shaders_slang",
+      "path": "handheld/gameboy-pocket.slangp",
+      "source_sha256": "77359eb26be0a1a7c8a77df217918144b2438d633c2009d781415d10086a56c8",
+      "patch": "shader-patches/gameboy-pocket-background-edge.patch",
+      "sha256": "4313d63eaf077af8ce78869a6737e8bcbc172b23cbb255b9c0dc464737131f1d",
+      "doc": {
+        "why": "The pocket look draws its paper (2048x2048) the same way. It stays inside the paper up to 12x, so nothing changes at 1280x800 or 1920x1080 (5x and 7x); the same line keeps a larger screen's outermost line off the black border.",
+        "provenance": "libretro/slang-shaders 4812a82f6c9a11cc8b5a7447040a98c9fc80c00e, handheld/gameboy-pocket.slangp (Harlequin's Game Boy shader); one line added, and a final newline."
+      }
+    },
+    "agb001-edge": {
+      "tree": "shaders_slang",
+      "path": "handheld/agb001.slangp",
+      "source_sha256": "8701c0b7971d0b52ef9d45c3b1bf820e428fdffe1fd07874b9a6e1707038cda6",
+      "patch": "shader-patches/agb001-edge.patch",
+      "sha256": "4f715b218f58e1ac209d39ae576f7b710f908200c8a8be4b97479fb8b0bb8d2e",
+      "doc": {
+        "why": "The AGB-001 look draws its 4x pattern and then scales it to the viewport with a linear filter (stock.slang), whose footprint at the outermost output pixels reaches past the edge into the default clamp_to_border black. wrap_mode1 clamp_to_edge keeps those taps on the picture; every footprint inside it is unchanged.",
+        "provenance": "libretro/slang-shaders 4812a82f6c9a11cc8b5a7447040a98c9fc80c00e, handheld/agb001.slangp (mGBA's AGB-001 shader); one line added."
+      }
+    }
+  },
+  "assets": {
+    "assets/shaders/gb/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/gameboy.slangp",
+        "sha256": "0aeebf5dcc15a8a3e5a3aa5c0a2a6f66cf13eb15aec890b483424d23bce9f4e7"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "adjacent_texel_alpha_blending": 0.35,
+        "contrast": 0.9,
+        "palette": 4,
+        "pixel_opacity": 0.9,
+        "pixel_size": 1.1,
+        "pixel_softness": 5,
+        "response_time": 0.333,
+        "screen_light": 1.15,
+        "shadow_enable": 0,
+        "sharp_mode": 1
+      },
+      "output": {
+        "sha256": "9808224c81dc56182101e38b05eda50bd28f2fc197a2f59d2347e2610490c48c"
+      },
+      "doc": {
+        "why": "DMG palette and temporal LCD response with a crisp dot matrix for the declared 160x144, 10:9 game surface; real-device appearance remains a physical acceptance gate."
+      }
+    },
+    "assets/shaders/gb/pocket.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/gameboy-pocket.slangp",
+        "sha256": "77359eb26be0a1a7c8a77df217918144b2438d633c2009d781415d10086a56c8"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "77ef8fee4364c45af1bcc1b557e1817a3cfe7f61ae6ca9df9b63200eb5bed51f"
+      },
+      "doc": {
+        "why": "Pinned libretro Game Boy Pocket palette, paper background, LCD matrix, and temporal response provide a materially distinct reflective-panel alternative to the olive DMG default."
+      }
+    },
+    "assets/shaders/gbc/screen.slangp": {
+      "type": "slang_pipeline",
+      "passes": [
+        {
+          "tree": "shaders_slang",
+          "path": "motionblur/shaders/response-time.slang",
+          "sha256": "d47a142527d94f01a34170f6ff1951e42f46b2ae36651149037fcd63a4d1906f",
+          "filter_linear": false,
+          "scale_type": "source",
+          "scale": 1
+        },
+        {
+          "tree": "shaders_slang",
+          "path": "handheld/shaders/color/gbc-color.slang",
+          "sha256": "ef74a7c7a9519fd4301ea55ad09ecbd8e958f6f03657c83a7a45fcfb429b15b3",
+          "filter_linear": false,
+          "scale_type": "source",
+          "scale": 1
+        },
+        {
+          "tree": "shaders_slang",
+          "path": "misc/shaders/image-adjustment.slang",
+          "sha256": "e608b1dd71d660d2ce8a77ee3e3a62ad5047d50a75adc8db7b4a1b7c1be83e2d",
+          "filter_linear": false,
+          "scale_type": "source",
+          "scale": 1
+        },
+        {
+          "tree": "shaders_slang",
+          "path": "handheld/shaders/lcd-cgwg/lcd-grid-v2.slang",
+          "sha256": "dc77b29530e5b771f12a5a2dd68c390805139bc25d84a30dead021fd38e581c5",
+          "filter_linear": false,
+          "scale_type": "viewport",
+          "scale": 1
+        }
+      ],
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "ia_black_level": 0,
+        "ia_bright_boost": 0,
+        "ia_luminance": 1.0,
+        "ia_saturation": 1.3,
+        "ia_target_gamma": 2.2,
+        "lighten_screen": 0.5,
+        "mode": 1,
+        "response_time": 0.222,
+        "gain": 1.45,
+        "gamma": 2.2,
+        "blacklevel": 0,
+        "ambient": 0,
+        "RSUBPIX_R": 0.96,
+        "RSUBPIX_G": 0.45,
+        "RSUBPIX_B": 0.45,
+        "GSUBPIX_R": 0.45,
+        "GSUBPIX_G": 0.96,
+        "GSUBPIX_B": 0.45,
+        "BSUBPIX_R": 0.45,
+        "BSUBPIX_G": 0.45,
+        "BSUBPIX_B": 0.88,
+        "BGR": 0
+      },
+      "doc": {
+        "why": "GBC response and color, a saturation lift, then the cgwg subpixel grid so the panel reads as a GBC LCD",
+        "passes": "Colour passes stay at the native 160x144, unfiltered, and only the grid renders at the viewport: lcd-grid-v2 takes its LCD cell from its source size, so a viewport-sized source turns one cell into one screen pixel (no grid, flat lifted blacks, 1-px subpixel streaks). This is the upstream nds/3ds-lcd-grid-v2 structure.",
+        "params": "Tuned on settled frames, with the core's own correction off (resources/systems/gbc/shaders.json), so GBC colours pass this matrix once. lighten_screen 0.5 is Gambatte's default central frontlight (gamma 1.7), the brightness its correction used to add. Image-adjustment only lifts saturation: target gamma 2.2 equals its monitor gamma, so no per-channel gamma lift washes colours out (0.85 did, and saturation 3.0 then pushed HSV saturation past 1: 224,64,64 and 224,96,96 drew alike and orange drew red), and black level 0 keeps every base of its pow() at or above 0. Saturation 1.3 keeps every colour of the clip and bars cards under HSV saturation 1 after this matrix (the bars card's blue, the most saturated, at 0.90). Each lcd-grid-v2 channel lights its own third of a cell, so white needs light from the neighbours or clipped peaks: the subpixels leak 0.45 and gain 1.45 bring white to about 228 (224 at 4K) with about half of the red and green subpixel peaks at 255 and the row gaps and colour stripes still drawn. Red and green subpixels at 0.96 and blue at 0.88 keep the white slightly warm. blacklevel and ambient 0 keep black black."
+      },
+      "output": {
+        "sha256": "f26a6a9be3918c3503fe0ab4a8ec7f2ff5de3a08e0b7fb3d3ee4516a513bf9de"
+      }
+    },
+    "assets/shaders/gba/screen.slangp": {
+      "type": "slang_pipeline",
+      "passes": [
+        {
+          "tree": "shaders_slang",
+          "path": "motionblur/shaders/response-time.slang",
+          "sha256": "d47a142527d94f01a34170f6ff1951e42f46b2ae36651149037fcd63a4d1906f",
+          "filter_linear": false,
+          "scale_type": "source",
+          "scale": 1
+        },
+        {
+          "tree": "shaders_slang",
+          "path": "handheld/shaders/color/NSO-gba-color.slang",
+          "sha256": "e6d1917e9b72b5535f9bf523a518e62bfb3f19f3f819e994fe585dda985385e2",
+          "filter_linear": false,
+          "scale_type": "source",
+          "scale": 1
+        },
+        {
+          "tree": "shaders_slang",
+          "path": "misc/shaders/image-adjustment.slang",
+          "sha256": "e608b1dd71d660d2ce8a77ee3e3a62ad5047d50a75adc8db7b4a1b7c1be83e2d",
+          "filter_linear": false,
+          "scale_type": "source",
+          "scale": 1
+        },
+        {
+          "tree": "shaders_slang",
+          "path": "handheld/shaders/lcd-cgwg/lcd-grid-v2.slang",
+          "sha256": "dc77b29530e5b771f12a5a2dd68c390805139bc25d84a30dead021fd38e581c5",
+          "filter_linear": false,
+          "scale_type": "viewport",
+          "scale": 1
+        }
+      ],
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "darken_screen": 0,
+        "ia_black_level": 0,
+        "ia_bright_boost": 0,
+        "ia_luminance": 1.0,
+        "ia_saturation": 1.15,
+        "ia_target_gamma": 2.2,
+        "mode": 1,
+        "response_time": 0.222,
+        "gain": 1.38,
+        "gamma": 2.2,
+        "blacklevel": 0,
+        "ambient": 0,
+        "RSUBPIX_R": 0.96,
+        "RSUBPIX_G": 0.45,
+        "RSUBPIX_B": 0.45,
+        "GSUBPIX_R": 0.45,
+        "GSUBPIX_G": 0.96,
+        "GSUBPIX_B": 0.45,
+        "BSUBPIX_R": 0.45,
+        "BSUBPIX_G": 0.45,
+        "BSUBPIX_B": 0.88,
+        "BGR": 0
+      },
+      "doc": {
+        "why": "GBA response, NSO color matrix, a saturation lift, then the cgwg subpixel grid so the panel reads as an AGB-001 LCD",
+        "passes": "Colour passes stay at the native 240x160, unfiltered, and only the grid renders at the viewport: lcd-grid-v2 takes its LCD cell from its source size, so a viewport-sized source turns one cell into one screen pixel (no grid, flat lifted blacks, 1-px subpixel streaks). This is the upstream nds/3ds-lcd-grid-v2 structure.",
+        "params": "The same grid as gbc/screen.slangp, tuned on settled frames, with mGBA's own correction pinned off (resources/systems/gba/shaders.json). Image-adjustment only lifts saturation: target gamma 2.2 equals its monitor gamma, so no per-channel gamma lift washes colours out (1.2 did, and saturation 2.6 then pushed HSV saturation past 1 so 224,64,64 and 224,96,96 drew alike), and black level 0 keeps every base of its pow() at or above 0. Saturation 1.3 keeps every colour of the clip and bars cards under HSV saturation 1 after the NSO matrix (the bars card's blue, the most saturated, at 0.84). Subpixels leaking 0.45 with gain 1.38 give a white of about 226 with the row gaps and stripes still drawn; red and green subpixels 0.96 and blue 0.88 keep it slightly warm. blacklevel and ambient 0 take the lift off black (54 before)."
+      },
+      "output": {
+        "sha256": "131bc05c67077b4fb4e835f59a8f3d0a3c56ab233354412e62e334d3d63d8cff"
+      }
+    },
+    "assets/shaders/nes/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "ntsc/ntsc-256px-composite-scanline.slangp",
+        "sha256": "d3e721c23e7684f432a8bc3ce5fa72f7185bcfc799c15dd889619d278a1ad0f3"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "6588e321463a2b0fbb4d19cdf7d6ed3eebed66a7cb8aec654076d250e16ed87e"
+      }
+    },
+    "assets/shaders/snes/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "ntsc/ntsc-256px-svideo-scanline.slangp",
+        "sha256": "ba3306552a5c6f554243b50595f03a93b47797ea62e474f76c2d29f03264c98b"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "12a66eb0833ede1086b1aebe31b7fc9a4af1c428691ac921b522446a577b02a1"
+      }
+    },
+    "assets/shaders/snes/gdv-ntsc.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-guest-advanced-ntsc.slangp",
+        "sha256": "d4e66ed1250ae9101971f5174978ae82061c1e3901397832984d523c543a8163"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "addnoised": 0.4,
+        "beam_max": 1.5,
+        "beam_min": 0.75,
+        "contr": 0,
+        "deconrg": 1,
+        "deconrgy": 1,
+        "gsl": 2,
+        "m_glow": 1,
+        "mask_bloom": 0.05,
+        "mask_gamma": 3.5,
+        "mask_zoom": -1,
+        "maskboost": 3,
+        "maskstr": -0.5,
+        "mcut": 2,
+        "noiseresd": 1,
+        "noisetype": 1,
+        "ntsc_cscale1": 0.8,
+        "ntsc_fields": 1,
+        "ntsc_phase": 3,
+        "ntsc_sat": 1.2,
+        "ntsc_scale": 1.5,
+        "ntsc_sharp": -10,
+        "scan_falloff": 2,
+        "scangamma": 5,
+        "scanline1": 0,
+        "scanline2": 10,
+        "shadowMask": -1,
+        "tds": 1,
+        "interm": 0,
+        "intres": 1
+      },
+      "output": {
+        "sha256": "9a5505257dde75d96c29f31233e8adef9fec2858ed884f47127d9c75da9156fd"
+      },
+      "doc": {
+        "why": "Retro Crisis GDV-NTSC, SNES RGB 100 (720p Steam Deck): guest.r's crt-guest-advanced-ntsc from the pinned libretro tree with Retro Crisis's own Steam Deck (720p) values (GPL-3.0, github.com/RetroCrisis/Retro-Crisis-GDV-NTSC, as imported by ShaderGlass), the look the owner chose for BTREmu's CRTs (2026-10-04).",
+        "params": "His values as published, float noise rounded, except: the hum bar (barintensity, barspeed) is left out, since a rolling band is the fault the owner reported; any overscan crop (overscanX) is left out, since BTREmu places the picture at whole steps; and ShaderGlass's own blendMode is not a shader parameter. intres 1 draws a frame of 336 lines or more at round(lines/224) lines per scanline, so an interlaced high-resolution mode keeps the 240-line scanlines, and changes nothing below. Since M16 this 1 is only the fallback: the renderer sets intres for each screen at run time (RendererScanlinePitch), so a 480-line mode draws 480 scanlines at a whole step, which reverses the M14 ruling of 240 scanlines for 480-line modes (reversible: drop the renderer's set_param). interm 0: guest's Interlace Mode (default 2) bobs a field per frame from 375 lines, and every emulator hands over whole progressive frames. ntsc_fields 1 (his preset has 0): unmerged, ntsc-pass1 flips the chroma phase every frame (mod(FrameCount, 2.0)), a 30 Hz shimmer on coloured edges and dithering measured on the render host; merged, both phases are averaged into one steady frame, as his Mega Drive preset does."
+      }
+    },
+    "assets/shaders/genesis/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "presets/crt-royale-fast/crt-royale-fast-ntsc-composite-aperture-genesis-rainbow-effect.slangp",
+        "sha256": "8814cce4e76df3e0507a6d6ecb2c709ae6a1100a1498389c7bb7d84e7e20719a"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "interlace_detect_toggle": 0
+      },
+      "output": {
+        "sha256": "ff90d9e4fd9b2b17bde9f67f2f0efcc48a2d9e5d41a1a095421a7876864d32bf"
+      },
+      "doc": {
+        "why": "Size-adaptive Genesis composite decoding and a consumer aperture-grille CRT reproduce the console's color blending, scan structure, and rainbow artifacts without assuming a 320-pixel core surface.",
+        "params": "crt-royale treats a source of 289 to 576 lines as interlaced (interlace_detect_toggle, default 1) and draws one field per frame, and every emulator hands over whole progressive frames: the picture bobbed a field line every frame. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/genesis/gdv-ntsc.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-guest-advanced-ntsc.slangp",
+        "sha256": "d4e66ed1250ae9101971f5174978ae82061c1e3901397832984d523c543a8163"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "GAMMA_INPUT": 1.9,
+        "addnoised": 0.3,
+        "beam_max": 1.225,
+        "beam_min": 1.25,
+        "bloom": 0.5,
+        "deconrb": -2,
+        "deconrby": -2,
+        "deconrr": 2,
+        "deconrry": 2,
+        "gsl": 2,
+        "m_glow": 1,
+        "mask_bloom": 0.5,
+        "mask_gamma": 2.5,
+        "mask_zoom": -2,
+        "maskboost": 2,
+        "maskstr": -0.5,
+        "mcut": 2,
+        "noiseresd": 1,
+        "noisetype": 1,
+        "ntsc_charp": 10,
+        "ntsc_cscale": 3,
+        "ntsc_fields": 1,
+        "ntsc_phase": 2,
+        "ntsc_sat": 1.1,
+        "ntsc_scale": 2.125,
+        "ntsc_sharp": 10,
+        "scan_falloff": 0.1,
+        "scangamma": 5,
+        "scanline1": 8,
+        "scanline2": 4,
+        "scans": 1,
+        "shadowMask": -1,
+        "tds": 1,
+        "interm": 0,
+        "intres": 1
+      },
+      "output": {
+        "sha256": "20b8f57a6c8c170dd62a9221f38762d77aa02f7fcaa29c0c3851671d1d405141"
+      },
+      "doc": {
+        "why": "Retro Crisis GDV-NTSC, Mega Drive RGB 100 (720p Steam Deck): guest.r's crt-guest-advanced-ntsc from the pinned libretro tree with Retro Crisis's own Steam Deck (720p) values (GPL-3.0, github.com/RetroCrisis/Retro-Crisis-GDV-NTSC, as imported by ShaderGlass), the look the owner chose for BTREmu's CRTs (2026-10-04).",
+        "params": "His values as published, float noise rounded, except: the hum bar (barintensity, barspeed) is left out, since a rolling band is the fault the owner reported; any overscan crop (overscanX) is left out, since BTREmu places the picture at whole steps; and ShaderGlass's own blendMode is not a shader parameter. intres 1 draws a frame of 336 lines or more at round(lines/224) lines per scanline, so an interlaced high-resolution mode keeps the 240-line scanlines, and changes nothing below. Since M16 this 1 is only the fallback: the renderer sets intres for each screen at run time (RendererScanlinePitch), so a 480-line mode draws 480 scanlines at a whole step, which reverses the M14 ruling of 240 scanlines for 480-line modes (reversible: drop the renderer's set_param). interm 0: guest's Interlace Mode (default 2) bobs a field per frame from 375 lines, and every emulator hands over whole progressive frames."
+      }
+    },
+    "assets/shaders/n64/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-hyllian.slangp",
+        "sha256": "f858cdb6fb9fa2786f85584a66915429e73c9c0cf7b8aea8548b213d2a17363f"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "0d7d93e1afb5bfa1730e0bc0a8cf57b02e61a97dd984a4b1d20352c6026140fe"
+      },
+      "doc": {
+        "why": "crt-hyllian's soft bright glow approximates the N64 VI filter and is a genuinely different chain from psx's crt-royale. Royale's beam parameters are compile-time constants, so preset overrides are ignored and produce byte-identical output.",
+        "mask": "No phosphor mask: at display resolution it is one output pixel wide, and the compositor curvature resamples it into moire; the scanlines stay"
+      },
+      "params": {
+        "PHOSPHOR_LAYOUT": 0
+      }
+    },
+    "assets/shaders/n64/gdv-ntsc.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-guest-advanced-ntsc.slangp",
+        "sha256": "d4e66ed1250ae9101971f5174978ae82061c1e3901397832984d523c543a8163"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "beam_min": 1,
+        "bloom": 0.05,
+        "double_slot": 3,
+        "gamma_c": 1.25,
+        "gsl": 2,
+        "halation": 0.1,
+        "m_glow": 1,
+        "mask_bloom": 0.5,
+        "mask_gamma": 5,
+        "mask_zoom": -5,
+        "maskboost": 3,
+        "masksize": 2,
+        "maskstr": -0.5,
+        "mcut": 2,
+        "ntsc_phase": 3,
+        "ntsc_sat": 1.1,
+        "ntsc_scale": 1,
+        "ntsc_sharp": -10,
+        "scan_falloff": 1,
+        "scangamma": 5,
+        "scanline1": 0,
+        "scanline2": 10,
+        "scans": 1,
+        "shadowMask": -1,
+        "slotmask1": 1,
+        "slotmask": 1,
+        "tds": 1,
+        "interm": 0,
+        "intres": 1
+      },
+      "output": {
+        "sha256": "fda3faee2c9eaaf1a6e48d9d6766a6916b73b67d36ae66ab397869013a84fb72"
+      },
+      "doc": {
+        "why": "Retro Crisis GDV-NTSC, N64 (720p Steam Deck): guest.r's crt-guest-advanced-ntsc from the pinned libretro tree with Retro Crisis's own Steam Deck (720p) values (GPL-3.0, github.com/RetroCrisis/Retro-Crisis-GDV-NTSC, as imported by ShaderGlass), the look the owner chose for BTREmu's CRTs (2026-10-04).",
+        "params": "His values as published, float noise rounded, except: the hum bar (barintensity, barspeed) is left out, since a rolling band is the fault the owner reported; any overscan crop (overscanX) is left out, since BTREmu places the picture at whole steps; and ShaderGlass's own blendMode is not a shader parameter. intres 1 draws a frame of 336 lines or more at round(lines/224) lines per scanline, so an interlaced high-resolution mode keeps the 240-line scanlines, and changes nothing below. Since M16 this 1 is only the fallback: the renderer sets intres for each screen at run time (RendererScanlinePitch), so a 480-line mode draws 480 scanlines at a whole step, which reverses the M14 ruling of 240 scanlines for 480-line modes (reversible: drop the renderer's set_param). interm 0: guest's Interlace Mode (default 2) bobs a field per frame from 375 lines, and every emulator hands over whole progressive frames."
+      }
+    },
+    "assets/shaders/psx/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-royale.slangp",
+        "sha256": "724e0196cf83da1a229bc896e970d639b4cbeb9c41f341e1e5764780fecede96"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "interlace_detect_toggle": 0
+      },
+      "output": {
+        "sha256": "9f4a72be78f5c86e7e6984676fe61e022098bd4eba44a2fd88e72e5bdf7352e7"
+      },
+      "doc": {
+        "params": "crt-royale treats a source of 289 to 576 lines as interlaced (interlace_detect_toggle, default 1) and draws one field per frame, and every emulator hands over whole progressive frames: the picture bobbed a field line every frame. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/psx/gdv-ntsc.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-guest-advanced-ntsc.slangp",
+        "sha256": "d4e66ed1250ae9101971f5174978ae82061c1e3901397832984d523c543a8163"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "addnoised": 0.2,
+        "beam_min": 1,
+        "bloom": 0.5,
+        "deconrry": 2.5,
+        "gsl": 2,
+        "interm": 0,
+        "intres": 1,
+        "m_glow": 2,
+        "mask_bloom": 0.5,
+        "mask_gamma": 1.9,
+        "mask_zoom": -1,
+        "maskboost": 3,
+        "maskstr": -0.5,
+        "mcut": 2,
+        "noisetype": 1,
+        "ntsc_cscale": 0.5,
+        "ntsc_fields": 1,
+        "ntsc_phase": 2,
+        "ntsc_sat": 1.2,
+        "ntsc_scale": 2.5,
+        "scan_falloff": 1.5,
+        "scangamma": 5,
+        "scanline1": 5,
+        "scanline2": 10,
+        "shadowMask": -1
+      },
+      "output": {
+        "sha256": "21af98e76e1eccbaabea9026fd47a070510ef75fa1de20ad3c56d67d64787380"
+      },
+      "doc": {
+        "why": "Retro Crisis GDV-NTSC, PlayStation RGB 100 (the owner's reference, https://www.youtube.com/watch?v=cyktna9FF08): guest.r's crt-guest-advanced-ntsc from the pinned libretro tree with Retro Crisis's own Steam Deck (720p) values, read from the 2024.11.15 'RC GDV-NTSC - PlayStation RGB 100' presets (GPL-3.0, github.com/RetroCrisis/Retro-Crisis-GDV-NTSC, as imported by ShaderGlass). The beam widens with brightness (beam_min 1, scanline1 5, scanline2 10, scangamma 5), so a white screen fills its line gaps the way a lit tube did instead of drawing even dark bands, and the glow, bloom and red deconvergence give the soft RGB tube.",
+        "params": "Retro Crisis's 720p Steam Deck preset turns the phosphor mask off (shadowMask -1): a mask needs about four screen pixels per triad, which 1280 columns do not have, and its 1080p and 4K presets differ from it only in the mask. intres 1 is the one line that separates his 240p and 480i presets: it draws a 480-line frame (the PS1's high-resolution modes) as 240 scanlines (round(lines/224) per line) and changes nothing at 240 lines, so one preset serves both. Since M16 this 1 is only the fallback: the renderer sets intres for each screen at run time (RendererScanlinePitch), so a 480-line mode draws 480 scanlines at a whole step, which reverses the M14 ruling of 240 scanlines for 480-line modes (reversible: drop the renderer's set_param). interm 0: guest's Interlace Mode (default 2) bobs a field per frame from 375 lines, and every emulator hands over whole progressive frames. ntsc_fields 1 (his preset has 0): unmerged, ntsc-pass1 flips the chroma phase every frame (mod(FrameCount, 2.0)), a 30 Hz shimmer on coloured edges and dithering measured on the render host; merged, both phases are averaged into one steady frame, as his Mega Drive preset does."
+      }
+    },
+    "assets/shaders/nds/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/lcd1x_nds.slangp",
+        "sha256": "e665adcb83e51ca2b1e54a618cd33a54c45cb55ded21b00f5b92bb51ded22e9f"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "41a305a4d8b792b7f0d5c196198842ab0aaf38afa37a0f1722f8ae5e14f8ca99"
+      },
+      "doc": {
+        "why": "NDS-tuned LCD grid; replaces the missing lcd-grid-v2 motionblur edition"
+      }
+    },
+    "assets/shaders/psp/screen.slangp": {
+      "type": "slang_pipeline",
+      "passes": [
+        {
+          "tree": "shaders_slang",
+          "path": "handheld/shaders/color/psp-color.slang",
+          "sha256": "303e1c0443118d974f057ff709d652371f569df2cabb6b80f39f4fb6b229e6b2",
+          "filter_linear": false,
+          "scale_type": "source",
+          "scale": 1
+        },
+        {
+          "tree": "shaders_slang",
+          "path": "handheld/shaders/lcd3x.slang",
+          "sha256": "58cb684d42d3ab336aefedb7f961bf551428d21d7371d2fa9eae64cbdaafcdec",
+          "filter_linear": false,
+          "scale_type": "viewport",
+          "scale": 1
+        }
+      ],
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "brighten_scanlines": 12.5,
+        "brighten_lcd": 7.7
+      },
+      "doc": {
+        "why": "PSP colour profile, then the lcd3x grid. lcd1x_psp's -0.25 phase puts both samples of a 2x pixel on sine zeros, so the Deck's 2x lane showed no grid at all; lcd3x's one-sided phase draws the gap at every integer scale from 2x up.",
+        "params": "brighten_scanlines 12.5 gives a 15% row gap; brighten_lcd 7.7 gives a 20% subpixel swing at 2x."
+      },
+      "output": {
+        "sha256": "64d49dd29a0e02fda7a02f1ae62d934e6b4f7e60a80cfd904d778b42c413b8cf"
+      }
+    },
+    "assets/shaders/dreamcast/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-royale.slangp",
+        "sha256": "724e0196cf83da1a229bc896e970d639b4cbeb9c41f341e1e5764780fecede96"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "interlace_detect_toggle": 0
+      },
+      "output": {
+        "sha256": "9f4a72be78f5c86e7e6984676fe61e022098bd4eba44a2fd88e72e5bdf7352e7"
+      },
+      "doc": {
+        "params": "crt-royale treats a source of 289 to 576 lines as interlaced (interlace_detect_toggle, default 1) and draws one field per frame, and every emulator hands over whole progressive frames: the picture bobbed a field line every frame. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/gc/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-royale.slangp",
+        "sha256": "724e0196cf83da1a229bc896e970d639b4cbeb9c41f341e1e5764780fecede96"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "interlace_detect_toggle": 0
+      },
+      "output": {
+        "sha256": "9f4a72be78f5c86e7e6984676fe61e022098bd4eba44a2fd88e72e5bdf7352e7"
+      },
+      "doc": {
+        "why": "GameCube's 480i/480p analog output is presented through the shared CRT chain; aspect-aware bezel selection remains independent.",
+        "params": "crt-royale treats a source of 289 to 576 lines as interlaced (interlace_detect_toggle, default 1) and draws one field per frame, and every emulator hands over whole progressive frames: the picture bobbed a field line every frame. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/wii/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-royale.slangp",
+        "sha256": "724e0196cf83da1a229bc896e970d639b4cbeb9c41f341e1e5764780fecede96"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "interlace_detect_toggle": 0
+      },
+      "output": {
+        "sha256": "9f4a72be78f5c86e7e6984676fe61e022098bd4eba44a2fd88e72e5bdf7352e7"
+      },
+      "doc": {
+        "why": "Wii's analog television output shares the GameCube-era CRT chain while 4:3 and 16:9 geometry remain dynamically resolved.",
+        "params": "crt-royale treats a source of 289 to 576 lines as interlaced (interlace_detect_toggle, default 1) and draws one field per frame, and every emulator hands over whole progressive frames: the picture bobbed a field line every frame. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/ps2/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-royale.slangp",
+        "sha256": "724e0196cf83da1a229bc896e970d639b4cbeb9c41f341e1e5764780fecede96"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "interlace_detect_toggle": 0
+      },
+      "output": {
+        "sha256": "9f4a72be78f5c86e7e6984676fe61e022098bd4eba44a2fd88e72e5bdf7352e7"
+      },
+      "doc": {
+        "why": "PS2's predominantly 480i analog output uses the shared high-quality CRT chain with aspect-aware 4:3 and 16:9 presentation.",
+        "params": "crt-royale treats a source of 289 to 576 lines as interlaced (interlace_detect_toggle, default 1) and draws one field per frame, and every emulator hands over whole progressive frames: the picture bobbed a field line every frame. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/n3ds/screen.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/lcd1x.slangp",
+        "sha256": "6dc15344013b6e3f426816a5df26772e9dfc7039868cf72959ac0ba459cf3fa1"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "ea2677e559812339ae1b18271864790f8c9aaeb9d26be4d3438b7a80b6bd65ba"
+      },
+      "doc": {
+        "why": "Generic LCD grid for the 3DS panels (no 3DS-tuned edition upstream; lcd1x matches the nds/psp family)."
+      }
+    },
+    "assets/shaders/nes/sharp.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-easymode-halation.slangp",
+        "sha256": "6523d1b38d37a1e6891529b286fd4ca290c2e65ab35028b8a50bbe660cca8625"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "INTERLACING_TOGGLE": 0
+      },
+      "output": {
+        "sha256": "1d7dc8f9603187348ebe56cbdc1bcfae4656d824a199b765e4c4ba477c1b0e29"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for nes: Sharp CRT (easymode + halation).",
+        "params": "crt-easymode-halation draws a source of 400 lines or more as two alternating fields (INTERLACING_TOGGLE, default 1), and every emulator hands over whole progressive frames: the picture bobbed a field line every frame, the Dreamcast flicker. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/snes/sharp.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-easymode-halation.slangp",
+        "sha256": "6523d1b38d37a1e6891529b286fd4ca290c2e65ab35028b8a50bbe660cca8625"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "INTERLACING_TOGGLE": 0
+      },
+      "output": {
+        "sha256": "1d7dc8f9603187348ebe56cbdc1bcfae4656d824a199b765e4c4ba477c1b0e29"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for snes: Sharp CRT (easymode + halation).",
+        "params": "crt-easymode-halation draws a source of 400 lines or more as two alternating fields (INTERLACING_TOGGLE, default 1), and every emulator hands over whole progressive frames: the picture bobbed a field line every frame, the Dreamcast flicker. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/genesis/sharp.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-easymode-halation.slangp",
+        "sha256": "6523d1b38d37a1e6891529b286fd4ca290c2e65ab35028b8a50bbe660cca8625"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "INTERLACING_TOGGLE": 0
+      },
+      "output": {
+        "sha256": "1d7dc8f9603187348ebe56cbdc1bcfae4656d824a199b765e4c4ba477c1b0e29"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for genesis: Sharp CRT (easymode + halation).",
+        "params": "crt-easymode-halation draws a source of 400 lines or more as two alternating fields (INTERLACING_TOGGLE, default 1), and every emulator hands over whole progressive frames: the picture bobbed a field line every frame, the Dreamcast flicker. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/n64/sharp.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-easymode-halation.slangp",
+        "sha256": "6523d1b38d37a1e6891529b286fd4ca290c2e65ab35028b8a50bbe660cca8625"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "INTERLACING_TOGGLE": 0
+      },
+      "output": {
+        "sha256": "1d7dc8f9603187348ebe56cbdc1bcfae4656d824a199b765e4c4ba477c1b0e29"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for n64: Sharp CRT (easymode + halation).",
+        "params": "crt-easymode-halation draws a source of 400 lines or more as two alternating fields (INTERLACING_TOGGLE, default 1), and every emulator hands over whole progressive frames: the picture bobbed a field line every frame, the Dreamcast flicker. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/psx/sharp.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-easymode-halation.slangp",
+        "sha256": "6523d1b38d37a1e6891529b286fd4ca290c2e65ab35028b8a50bbe660cca8625"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "INTERLACING_TOGGLE": 0
+      },
+      "output": {
+        "sha256": "1d7dc8f9603187348ebe56cbdc1bcfae4656d824a199b765e4c4ba477c1b0e29"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for psx: Sharp CRT (easymode + halation).",
+        "params": "crt-easymode-halation draws a source of 400 lines or more as two alternating fields (INTERLACING_TOGGLE, default 1), and every emulator hands over whole progressive frames: the picture bobbed a field line every frame, the Dreamcast flicker. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/dreamcast/sharp.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-easymode-halation.slangp",
+        "sha256": "6523d1b38d37a1e6891529b286fd4ca290c2e65ab35028b8a50bbe660cca8625"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "INTERLACING_TOGGLE": 0
+      },
+      "output": {
+        "sha256": "1d7dc8f9603187348ebe56cbdc1bcfae4656d824a199b765e4c4ba477c1b0e29"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for dreamcast: Sharp CRT (easymode + halation).",
+        "params": "crt-easymode-halation draws a source of 400 lines or more as two alternating fields (INTERLACING_TOGGLE, default 1), and every emulator hands over whole progressive frames: the picture bobbed a field line every frame, the Dreamcast flicker. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/gc/sharp.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-easymode-halation.slangp",
+        "sha256": "6523d1b38d37a1e6891529b286fd4ca290c2e65ab35028b8a50bbe660cca8625"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "INTERLACING_TOGGLE": 0
+      },
+      "output": {
+        "sha256": "1d7dc8f9603187348ebe56cbdc1bcfae4656d824a199b765e4c4ba477c1b0e29"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for gc: Sharp CRT (easymode + halation).",
+        "params": "crt-easymode-halation draws a source of 400 lines or more as two alternating fields (INTERLACING_TOGGLE, default 1), and every emulator hands over whole progressive frames: the picture bobbed a field line every frame, the Dreamcast flicker. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/wii/sharp.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-easymode-halation.slangp",
+        "sha256": "6523d1b38d37a1e6891529b286fd4ca290c2e65ab35028b8a50bbe660cca8625"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "INTERLACING_TOGGLE": 0
+      },
+      "output": {
+        "sha256": "1d7dc8f9603187348ebe56cbdc1bcfae4656d824a199b765e4c4ba477c1b0e29"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for wii: Sharp CRT (easymode + halation).",
+        "params": "crt-easymode-halation draws a source of 400 lines or more as two alternating fields (INTERLACING_TOGGLE, default 1), and every emulator hands over whole progressive frames: the picture bobbed a field line every frame, the Dreamcast flicker. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/ps2/sharp.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-easymode-halation.slangp",
+        "sha256": "6523d1b38d37a1e6891529b286fd4ca290c2e65ab35028b8a50bbe660cca8625"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "INTERLACING_TOGGLE": 0
+      },
+      "output": {
+        "sha256": "1d7dc8f9603187348ebe56cbdc1bcfae4656d824a199b765e4c4ba477c1b0e29"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for ps2: Sharp CRT (easymode + halation).",
+        "params": "crt-easymode-halation draws a source of 400 lines or more as two alternating fields (INTERLACING_TOGGLE, default 1), and every emulator hands over whole progressive frames: the picture bobbed a field line every frame, the Dreamcast flicker. Off, the frame is drawn as the one progressive picture it is."
+      }
+    },
+    "assets/shaders/gbc/authentic.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/authentic_gbc.slangp",
+        "sha256": "b8c0f7e63f8ee0232b77dd02cca99452db6f4bc44cedb7b77b1707c423e4eaa6"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "7f7be37d53d9c7839e4ef687425f995f874ecfa033b3273e336ed0c368625e3e"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for gbc: Authentic GBC LCD."
+      }
+    },
+    "assets/shaders/gba/agb001.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/agb001.slangp",
+        "sha256": "8701c0b7971d0b52ef9d45c3b1bf820e428fdffe1fd07874b9a6e1707038cda6"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "c79cba792b2f64137fe340775e6e38338f3ef17eb8f73f7d67fd2677da2893af"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for gba: AGB-001 LCD."
+      }
+    },
+    "assets/shaders/psp/lcd3x.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/lcd3x.slangp",
+        "sha256": "73aad2f4b1b548d9ea566cd3c72dbad433594235aed00115013b1ec46bf4c2d9"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "437455c9d61283650c9e13aad85d6bf241488351e776e8f4d4ef7b1756855ccf"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for psp: LCD 3x."
+      }
+    },
+    "assets/shaders/nds/grid.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/nds-lcd-grid-v2.slangp",
+        "sha256": "b4fe31fd646e5efe100a3d1fdec6e28db39ffe03c5d83a60f973420916800df3"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "1729f6ebd2b010d5b312fec3cfc9dd44d0b379561910eb302798771a3612fb7e"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for nds: LCD grid v2."
+      }
+    },
+    "assets/shaders/n3ds/grid.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/3ds-lcd-grid-v2.slangp",
+        "sha256": "3279060091649ed3735e6f4c82b0ea3ba3467191138596c4531454accb9b80c3"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "output": {
+        "sha256": "40e4157fe8b685605a12e54815be28ecf0a8bbb1d758b160b45599a124dcd5dc"
+      },
+      "doc": {
+        "why": "Materially different pinned alternate for n3ds: LCD grid v2."
+      }
+    },
+    "assets/shaders/n3ds/top.slangp": {
+      "type": "slang_pipeline",
+      "passes": [
+        {
+          "tree": "shaders_slang",
+          "path": "handheld/shaders/lcd1x.slang",
+          "sha256": "63c8dd3726c853feb12c8593cd192dfa3fb881449fd5dc672852f8024d511c82",
+          "filter_linear": false,
+          "scale_type": "viewport",
+          "scale": 1
+        }
+      ],
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "BRIGHTEN_SCANLINES": 16.0,
+        "BRIGHTEN_LCD": 4.0
+      },
+      "doc": {
+        "why": "3DS top screen: the crisp lcd1x grid at its brightest, the parallax-barrier panel reads sharper than the touch panel"
+      },
+      "output": {
+        "sha256": "89136a8350725a81271ee4e457e938f2ca41bb865066dcd1ccb9a22fabd27766"
+      }
+    },
+    "assets/shaders/n3ds/bottom.slangp": {
+      "type": "slang_pipeline",
+      "passes": [
+        {
+          "tree": "shaders_slang",
+          "path": "misc/shaders/image-adjustment.slang",
+          "sha256": "e608b1dd71d660d2ce8a77ee3e3a62ad5047d50a75adc8db7b4a1b7c1be83e2d",
+          "filter_linear": false,
+          "scale_type": "source",
+          "scale": 1
+        },
+        {
+          "tree": "shaders_slang",
+          "path": "pixel-art-scaling/shaders/sharp-bilinear-simple.slang",
+          "sha256": "d97d47b9f7b399d5bdb9c6d67d11393b80e3e2f4fbec7db4e364f0ccbb5907ae",
+          "filter_linear": true,
+          "scale_type": "viewport",
+          "scale": 1
+        }
+      ],
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "ia_luminance": 0.75
+      },
+      "doc": {
+        "why": "3DS touch screen: the panel's light without a drawn pixel grid. The shell's bottom opening holds 320x240 at a fractional scale on every display (0.95x on the Deck, 1.4x at 1080p, 2.8x at 4K), where lcd1x's one-sine-per-game-pixel grid beats against the screen's pixels: top.slangp drew 18-px vertical and horizontal bands there (column profile 146..238 on a white card). Below one screen pixel per game pixel no grid can be resolved anyway.",
+        "passes": "Image-adjustment runs at the native 320x240 and sharp-bilinear-simple resamples it to the screen: it samples each game pixel at its texel centre and filters only a band 1/max(floor(scale), 1) texel wide where two pixels meet. At a whole multiple, which the computed dual layouts use (1x to 5x), that is pixel exact; at the shell's 0.95x and 1.42x the band is the whole texel, plain bilinear, so no one-pixel line drops out (nearest sampling dropped 4 of 80 columns and 2 of 30 rows at 0.95x); at 2.84x it is half a texel, so a line card has half as many in-between pixels. Bilinear at viewport scale blurred every pixel of the computed layouts: a one-pixel line drew 4 px wide at 2x, peak 143 of 191.",
+        "params": "ia_luminance 0.75 is the mean of top.slangp's grid ((4/5) x (16/17)), so both screens keep the same brightness"
+      },
+      "output": {
+        "sha256": "9916159242361b6f0b1767bf1710c860210f3a3384379a9a8d9f89dfc783721a"
+      }
+    },
+    "assets/shaders/nds/top.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "handheld/lcd1x_nds.slangp",
+        "sha256": "e665adcb83e51ca2b1e54a618cd33a54c45cb55ded21b00f5b92bb51ded22e9f"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "BRIGHTEN_LCD": 12.0
+      },
+      "doc": {
+        "why": "DS screens: the NDS-tuned lcd1x grid",
+        "params": "BRIGHTEN_LCD 12 keeps the column grid at +-7.7% instead of upstream's +-20%. The shell places both screens at the fractional fit scale (2.2x on the Deck), where a grid near two pixels a cell beats against the panel's pixel grid into 11-px vertical bands; the shallow grid keeps that beat below sight."
+      },
+      "output": {
+        "sha256": "9cc7a4c7e491b270fb7710833d5139cbe3ce305d43e98e3a2234e12bf3ef0471"
+      }
+    },
+    "assets/shaders/dreamcast/gdv-ntsc.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-guest-advanced-ntsc.slangp",
+        "sha256": "d4e66ed1250ae9101971f5174978ae82061c1e3901397832984d523c543a8163"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "beam_min": 1,
+        "bloom": 0.2,
+        "gsl": -1,
+        "intres": 0,
+        "interm": 0,
+        "m_glow": 1,
+        "mask_bloom": 0.5,
+        "mask_gamma": 2,
+        "mask_zoom": -5,
+        "masksize": 2,
+        "maskstr": -0.5,
+        "mcut": 2,
+        "ntsc_cscale": 2.25,
+        "ntsc_fields": 1,
+        "ntsc_phase": 2,
+        "ntsc_sat": 1.1,
+        "ntsc_scale": 2.5,
+        "scan_falloff": 0.1,
+        "scangamma": 5,
+        "scanline1": 10,
+        "scanline2": 10,
+        "shadowMask": -1,
+        "slotmask": 1,
+        "slotmask1": 1,
+        "tds": 1
+      },
+      "output": {
+        "sha256": "2954e2b5615704112432d88d3ee8150418e6f2c3dc8595fd44147a516155eb2f"
+      },
+      "doc": {
+        "why": "Retro Crisis GDV-NTSC, Dreamcast - Clean (720p Steam Deck): guest.r's crt-guest-advanced-ntsc from the pinned libretro tree with Retro Crisis's own Steam Deck values for the Dreamcast (GPL-3.0, github.com/RetroCrisis/Retro-Crisis-GDV-NTSC, as imported by ShaderGlass), M16's rule for every TV console: his preset for the console's cleanest stock signal (the Dreamcast's RGB and VGA: Clean, not Dirty).",
+        "params": "His values as published, except: ntsc_fields 1 (his preset has 0): unmerged, ntsc-pass1 flips the chroma phase every frame, a 30 Hz shimmer on coloured edges; merged, both phases are averaged into one steady frame. interm 0: guest's Interlace Mode bobs a field per frame from 375 lines, and every emulator hands over whole progressive frames. intres is the static fallback only: the renderer sets it for each screen (RendererScanlinePitch) so every scanline spans whole output rows, one scanline per line at a whole step (2 rows each at 2x), round(scale) rows at a fractional one (400 scanlines of 2 rows for a 480-line picture on 800 rows), never a 240-line look on a 480-line picture. His static intres is 1.5 (320 scanlines for 480 lines, 2.25 rows each at 720p), which on the Deck's whole-step 1x would fall 1.5 rows apart and beat."
+      }
+    },
+    "assets/shaders/ps2/gdv-ntsc.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-guest-advanced-ntsc.slangp",
+        "sha256": "d4e66ed1250ae9101971f5174978ae82061c1e3901397832984d523c543a8163"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "addnoised": 0.2,
+        "beam_max": 0.5,
+        "beam_min": 1,
+        "deconrr": -2,
+        "deconrry": 2,
+        "double_slot": 4,
+        "gsl": 2,
+        "interm": 0,
+        "intres": 0,
+        "m_glow": 1,
+        "mask_gamma": 3,
+        "maskboost": 3,
+        "maskstr": -0.5,
+        "mcut": 2,
+        "noiseresd": 1,
+        "noisetype": 1,
+        "ntsc_bright": 0.7,
+        "ntsc_cscale": 2,
+        "ntsc_fields": 1,
+        "ntsc_phase": 2,
+        "ntsc_sat": 1,
+        "ntsc_scale": 2.5,
+        "scan_falloff": 2,
+        "scangamma": 5,
+        "scanline1": 5,
+        "scanline2": 10,
+        "shadowMask": -1,
+        "tds": 1
+      },
+      "output": {
+        "sha256": "dbc094de259aa43dab8128692cf26ec5a68aaf8d859e93b952df6ab1a80cc889"
+      },
+      "doc": {
+        "why": "Retro Crisis GDV-NTSC, PS2 - Clean (720p Steam Deck): guest.r's crt-guest-advanced-ntsc from the pinned libretro tree with Retro Crisis's own Steam Deck values for the PS2 (GPL-3.0, github.com/RetroCrisis/Retro-Crisis-GDV-NTSC, as imported by ShaderGlass), M16's rule for every TV console: his preset for the console's cleanest stock signal (RGB and component: Clean, which also keeps one scanline per line, intres 0).",
+        "params": "His values as published, except: ntsc_fields 1 (his preset has 0): unmerged, ntsc-pass1 flips the chroma phase every frame, a 30 Hz shimmer on coloured edges; merged, both phases are averaged into one steady frame. interm 0: guest's Interlace Mode bobs a field per frame from 375 lines, and every emulator hands over whole progressive frames. intres is the static fallback only: the renderer sets it for each screen (RendererScanlinePitch) so every scanline spans whole output rows, one scanline per line at a whole step (2 rows each at 2x), round(scale) rows at a fractional one (400 scanlines of 2 rows for a 480-line picture on 800 rows), never a 240-line look on a 480-line picture."
+      }
+    },
+    "assets/shaders/gc/gdv-ntsc.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-guest-advanced-ntsc.slangp",
+        "sha256": "d4e66ed1250ae9101971f5174978ae82061c1e3901397832984d523c543a8163"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "addnoised": 0.2,
+        "beam_max": 0.5,
+        "beam_min": 1,
+        "deconrr": -2,
+        "deconrry": 2,
+        "double_slot": 4,
+        "gsl": 2,
+        "interm": 0,
+        "intres": 0,
+        "m_glow": 1,
+        "mask_gamma": 3,
+        "maskboost": 3,
+        "maskstr": -0.5,
+        "mcut": 2,
+        "noiseresd": 1,
+        "noisetype": 1,
+        "ntsc_bright": 0.7,
+        "ntsc_cscale": 2,
+        "ntsc_fields": 1,
+        "ntsc_phase": 2,
+        "ntsc_sat": 1,
+        "ntsc_scale": 2.5,
+        "scan_falloff": 2,
+        "scangamma": 5,
+        "scanline1": 5,
+        "scanline2": 10,
+        "shadowMask": -1,
+        "tds": 1
+      },
+      "output": {
+        "sha256": "dbc094de259aa43dab8128692cf26ec5a68aaf8d859e93b952df6ab1a80cc889"
+      },
+      "doc": {
+        "why": "Retro Crisis GDV-NTSC with his PS2 - Clean Steam Deck values: he publishes no GameCube preset, so M16's rule takes the console with the same video (480i/480p over composite, S-Video and component, a 640-wide frame): the PS2's Clean preset (GPL-3.0, github.com/RetroCrisis/Retro-Crisis-GDV-NTSC, as imported by ShaderGlass).",
+        "params": "His values as published, except: ntsc_fields 1 (his preset has 0): unmerged, ntsc-pass1 flips the chroma phase every frame, a 30 Hz shimmer on coloured edges; merged, both phases are averaged into one steady frame. interm 0: guest's Interlace Mode bobs a field per frame from 375 lines, and every emulator hands over whole progressive frames. intres is the static fallback only: the renderer sets it for each screen (RendererScanlinePitch) so every scanline spans whole output rows, one scanline per line at a whole step (2 rows each at 2x), round(scale) rows at a fractional one (400 scanlines of 2 rows for a 480-line picture on 800 rows), never a 240-line look on a 480-line picture."
+      }
+    },
+    "assets/shaders/wii/gdv-ntsc.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-guest-advanced-ntsc.slangp",
+        "sha256": "d4e66ed1250ae9101971f5174978ae82061c1e3901397832984d523c543a8163"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "addnoised": 0.2,
+        "beam_max": 0.5,
+        "beam_min": 1,
+        "deconrr": -2,
+        "deconrry": 2,
+        "double_slot": 4,
+        "gsl": 2,
+        "interm": 0,
+        "intres": 0,
+        "m_glow": 1,
+        "mask_gamma": 3,
+        "maskboost": 3,
+        "maskstr": -0.5,
+        "mcut": 2,
+        "noiseresd": 1,
+        "noisetype": 1,
+        "ntsc_bright": 0.7,
+        "ntsc_cscale": 2,
+        "ntsc_fields": 1,
+        "ntsc_phase": 2,
+        "ntsc_sat": 1,
+        "ntsc_scale": 2.5,
+        "scan_falloff": 2,
+        "scangamma": 5,
+        "scanline1": 5,
+        "scanline2": 10,
+        "shadowMask": -1,
+        "tds": 1
+      },
+      "output": {
+        "sha256": "dbc094de259aa43dab8128692cf26ec5a68aaf8d859e93b952df6ab1a80cc889"
+      },
+      "doc": {
+        "why": "Retro Crisis GDV-NTSC with his PS2 - Clean Steam Deck values: he publishes no Wii preset, so M16's rule takes the console with the same video (480i/480p over composite and component, a 640-wide frame): the PS2's Clean preset (GPL-3.0, github.com/RetroCrisis/Retro-Crisis-GDV-NTSC, as imported by ShaderGlass).",
+        "params": "His values as published, except: ntsc_fields 1 (his preset has 0): unmerged, ntsc-pass1 flips the chroma phase every frame, a 30 Hz shimmer on coloured edges; merged, both phases are averaged into one steady frame. interm 0: guest's Interlace Mode bobs a field per frame from 375 lines, and every emulator hands over whole progressive frames. intres is the static fallback only: the renderer sets it for each screen (RendererScanlinePitch) so every scanline spans whole output rows, one scanline per line at a whole step (2 rows each at 2x), round(scale) rows at a fractional one (400 scanlines of 2 rows for a 480-line picture on 800 rows), never a 240-line look on a 480-line picture."
+      }
+    },
+    "assets/shaders/nes/gdv-ntsc.slangp": {
+      "type": "slang_wrapper",
+      "reference": {
+        "tree": "shaders_slang",
+        "path": "crt/crt-guest-advanced-ntsc.slangp",
+        "sha256": "d4e66ed1250ae9101971f5174978ae82061c1e3901397832984d523c543a8163"
+      },
+      "requires": [
+        "shaders_slang"
+      ],
+      "params": {
+        "beam_min": 1,
+        "cust_artifacting": 0,
+        "cust_fringing": 0,
+        "double_slot": 3,
+        "gsl": 2,
+        "interm": 0,
+        "intres": 1,
+        "m_glow": 1,
+        "mask_gamma": 1.5,
+        "mask_zoom": -2,
+        "maskboost": 3,
+        "maskstr": -0.5,
+        "mcut": 0,
+        "ntsc_cscale": 1.25,
+        "ntsc_fields": 1,
+        "ntsc_scale": 1.5,
+        "scan_falloff": 1,
+        "scangamma": 3,
+        "scanline1": 5,
+        "scanline2": 10,
+        "shadowMask": -1,
+        "slotmask": 1,
+        "slotmask1": 1,
+        "tds": 1
+      },
+      "output": {
+        "sha256": "6af792db916dc36c280fe8f8a7d4bdacdfb9f708e517f0a9535a4feb0cc99260"
+      },
+      "doc": {
+        "why": "Retro Crisis GDV-NTSC, NES - Clean (720p Steam Deck): guest.r's crt-guest-advanced-ntsc from the pinned libretro tree with Retro Crisis's own Steam Deck values for the NES (GPL-3.0, github.com/RetroCrisis/Retro-Crisis-GDV-NTSC, as imported by ShaderGlass), M16's rule for every TV console: his preset for the console's cleanest stock signal (the NES had composite only: Clean, his composite look without artifact colour and fringes; the 2026-10-04 trial of his Composite 100 was brighter, yellower and red-fringed).",
+        "params": "His values as published, except: ntsc_fields 1 (his preset has 0): unmerged, ntsc-pass1 flips the chroma phase every frame, a 30 Hz shimmer on coloured edges; merged, both phases are averaged into one steady frame. interm 0: guest's Interlace Mode bobs a field per frame from 375 lines, and every emulator hands over whole progressive frames. intres is the static fallback only: the renderer sets it for each screen (RendererScanlinePitch) so every scanline spans whole output rows, one scanline per line at a whole step (2 rows each at 2x), round(scale) rows at a fractional one (400 scanlines of 2 rows for a 480-line picture on 800 rows), never a 240-line look on a 480-line picture. His NES presets set no ntsc_phase, so guest's auto phase reads the 256-wide frame as the NES's 3-phase signal."
+      }
+    }
+  }
+}

@@ -1,0 +1,441 @@
+{
+  "schema_version": 1,
+  "name": "Azahar",
+  "input": {
+    "actions": [
+      "ui.open",
+      "ui.pause",
+      "ui.screenshot",
+      "ui.fullscreen",
+      "app.quit",
+      "state.load",
+      "state.save"
+    ]
+  },
+  "content": {
+    "extensions": [
+      ".3ds",
+      ".3dsx",
+      ".app",
+      ".axf",
+      ".cci",
+      ".cxi",
+      ".elf",
+      ".z3dsx",
+      ".zcci",
+      ".zcxi"
+    ]
+  },
+  "platforms": {
+    "linux": {
+      "executable": "${asset_root}/bin/azahar",
+      "args": [
+        "-f"
+      ],
+      "graphics": {
+        "method": "config_file",
+        "file": "${state_root}/config/azahar-emu/qt-config.ini",
+        "format": "ini",
+        "section": "Renderer",
+        "key": "graphics_api",
+        "values": {
+          "vulkan": "2"
+        },
+        "extra_pins": [
+          {
+            "section": "Renderer",
+            "key": "async_presentation",
+            "value": "false"
+          },
+          {
+            "section": "Renderer",
+            "key": "use_integer_scaling",
+            "value": "true"
+          }
+        ]
+      },
+      "state": {
+        "config_home": "xdg",
+        "data_home": "xdg",
+        "config_subdir": "azahar-emu",
+        "data_subdir": "azahar-emu",
+        "seeds": [
+          {
+            "purpose": "n3ds_aes_keys",
+            "target": "${state_root}/data/azahar-emu/sysdata/aes_keys.txt",
+            "copy": "once_if_target_absent",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}/n3ds/aes_keys.txt",
+              "${bios}/aes_keys.txt"
+            ]
+          },
+          {
+            "purpose": "n3ds_seed_database",
+            "target": "${state_root}/data/azahar-emu/sysdata/seeddb.bin",
+            "copy": "once_if_target_absent",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}/n3ds/seeddb.bin",
+              "${bios}/seeddb.bin"
+            ]
+          }
+        ],
+        "links": [
+          {
+            "purpose": "nand",
+            "target": "${state_root}/data/azahar-emu/nand",
+            "library": "${saves}/azahar/nand"
+          },
+          {
+            "purpose": "sdmc",
+            "target": "${state_root}/data/azahar-emu/sdmc",
+            "library": "${saves}/azahar/sdmc"
+          },
+          {
+            "purpose": "save_states",
+            "target": "${state_root}/data/azahar-emu/states",
+            "library": "${states}/azahar"
+          }
+        ],
+        "mods": {
+          "kinds": [
+            {
+              "id": "layeredfs",
+              "library": "mods",
+              "target": "${state_root}/data/azahar-emu/load/mods",
+              "migrate_from": [
+                "${emulation_root}/Azahar/data/load/mods",
+                "${emulation_root}/Lime3DS/data/load/mods"
+              ],
+              "install": "link",
+              "levels": [
+                {
+                  "length": 16,
+                  "characters": "0123456789ABCDEFabcdef",
+                  "link_case": "upper"
+                }
+              ],
+              "reads": [
+                "exheader.bin",
+                "code.ips",
+                "code.bps",
+                "code.bin",
+                "icon.bin",
+                "banner.bnr",
+                "logo.bcma.lz",
+                "exefs/",
+                "romfs/",
+                "romfs_ext/"
+              ],
+              "checks": [
+                {
+                  "file": "code.ips",
+                  "starts_with": "PATCH"
+                },
+                {
+                  "file": "exefs/code.ips",
+                  "starts_with": "PATCH"
+                },
+                {
+                  "file": "code.bps",
+                  "format": "bps"
+                },
+                {
+                  "file": "exefs/code.bps",
+                  "format": "bps"
+                },
+                {
+                  "file": "exheader.bin",
+                  "size": 2048
+                }
+              ],
+              "about": "LayeredFS and code mods: one folder per 16-digit title id holding code.ips or code.bps, exheader.bin, exefs/, romfs/ and romfs_ext/, exactly as a mod's instructions put them in Azahar's load/mods/<title id>.",
+              "doc": "Azahar fbd3fb0 reads load/mods/<016X> only, uppercase (ncch_container.cpp:275-277): exheader.bin (:275-292), the first of exefs/code.ips, exefs/code.bps, code.ips, code.bps (:500-541), code.bin, icon.bin, banner.bnr and logo.bcma.lz at the title level or under exefs/ (:551-567), romfs/ and romfs_ext/ as LayeredFS (:627-637). A header Azahar refuses stops the game from booting (patch.cpp:21-24 PATCH, :161-164 BPS1 with no metadata; core/loader/ncch.cpp:167-169), so such an entry is reported and not linked. Nothing writes there outside an explicit RomFS dump (layered_fs.cpp:551-579), and it follows links through stat (file_util.cpp:179, 207), so each title folder is linked."
+            },
+            {
+              "id": "textures",
+              "library": "textures",
+              "target": "${state_root}/data/azahar-emu/load/textures",
+              "migrate_from": [
+                "${emulation_root}/Azahar/data/load/textures",
+                "${emulation_root}/Lime3DS/data/load/textures"
+              ],
+              "install": "link",
+              "levels": [
+                {
+                  "length": 16,
+                  "characters": "0123456789ABCDEFabcdef",
+                  "link_case": "upper"
+                }
+              ],
+              "reads": [
+                ".png",
+                ".dds",
+                "pack.json",
+                "/"
+              ],
+              "title_settings": {
+                "path": "${state_root}/config/azahar-emu/custom/${entry}.ini",
+                "lines": [
+                  "[Renderer]",
+                  "resolution_factor\\use_global=false",
+                  "resolution_factor\\default=false",
+                  "resolution_factor=${composed_scale}",
+                  "",
+                  "[Utility]",
+                  "async_custom_loading\\use_global=false",
+                  "async_custom_loading\\default=false",
+                  "async_custom_loading=true",
+                  "custom_textures\\use_global=false",
+                  "custom_textures\\default=false",
+                  "custom_textures=true",
+                  "preload_textures\\use_global=false",
+                  "preload_textures\\default=false",
+                  "preload_textures=false"
+                ]
+              },
+              "about": "HD texture packs: one folder per 16-digit title id holding the pack's .png or .dds files (any subfolders) and its pack.json if it has one, as Azahar's load/textures/<title id>. Only a game with a pack loads textures, at the scale BTREmu draws its top screen.",
+              "doc": "custom_tex_manager.cpp:315-320 creates load/textures/<016X> only when it is absent, an empty real folder in state that the next launch replaces with the link; :374-386 scans the pack recursively; dumps go to dump/ (:175-200, 247-252), so nothing writes inside a linked pack. The switch is per title: config/azahar-emu/custom/<016X>.ini, loaded by program id at boot (citra_qt.cpp:1507-1514, config.cpp:114-115), with use_global=false (ReadGlobalSetting, config.cpp:192-199); every other game keeps custom_textures off and pays nothing (rasterizer_cache.h:1022, custom_tex_manager.cpp:290-293). Packs load lazily on worker threads (async_custom_loading, :300-311) and are never preloaded, which would read every texture before boot (:207-239). resolution_factor (0-10, settings.h:551) renders the game at the whole multiple BTREmu draws its top screen at, 2 at 1280x800, so the pack is not sampled down to 400x240."
+            }
+          ],
+          "doc": "The library is <paths.mods>/azahar/<library>/<title id>; each title folder is linked into ${state_root}/data/azahar-emu/load, which stays a real folder."
+        }
+      },
+      "firmware": {
+        "dir": "${bios}/n3ds",
+        "fallback_dirs": [
+          "${bios}"
+        ]
+      },
+      "env": {
+        "set": {
+          "QT_QPA_PLATFORM": "xcb"
+        }
+      },
+      "azahar": {
+        "graphics_api": "2"
+      },
+      "render_frame_integer": true,
+      "render_vulkan": true,
+      "render_scale": {
+        "frame": "declared",
+        "apply": "restart",
+        "doc": "qt-config.ini [Renderer] resolution_factor is Azahar's render scale (settings.h:551, 1 native 400x240), read at boot; a title with a texture pack keeps its own per-title factor (custom/<TID>.ini, the composed scale). With use_integer_scaling Azahar draws both screens at whole steps of their native size in its window, so at the Deck's 800 lines it shows the scaled render at 1x (supersampled), and at 1080p at 2x."
+      }
+    },
+    "macos": {
+      "executable": "${asset_root}/Applications/azahar.app/Contents/MacOS/azahar",
+      "args": [
+        "-f"
+      ],
+      "graphics": {
+        "method": "config_file",
+        "file": "${state_root}/config/azahar-emu/qt-config.ini",
+        "format": "ini",
+        "section": "Renderer",
+        "key": "graphics_api",
+        "values": {
+          "vulkan": "2"
+        },
+        "extra_pins": [
+          {
+            "section": "Renderer",
+            "key": "async_presentation",
+            "value": "false"
+          },
+          {
+            "section": "Renderer",
+            "key": "use_integer_scaling",
+            "value": "true"
+          }
+        ]
+      },
+      "state": {
+        "config_home": "xdg",
+        "data_home": "xdg",
+        "config_subdir": "azahar-emu",
+        "data_subdir": "azahar-emu",
+        "seeds": [
+          {
+            "purpose": "n3ds_aes_keys",
+            "target": "${state_root}/data/azahar-emu/sysdata/aes_keys.txt",
+            "copy": "once_if_target_absent",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}/n3ds/aes_keys.txt",
+              "${bios}/aes_keys.txt"
+            ]
+          },
+          {
+            "purpose": "n3ds_seed_database",
+            "target": "${state_root}/data/azahar-emu/sysdata/seeddb.bin",
+            "copy": "once_if_target_absent",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}/n3ds/seeddb.bin",
+              "${bios}/seeddb.bin"
+            ]
+          }
+        ],
+        "links": [
+          {
+            "purpose": "nand",
+            "target": "${state_root}/data/azahar-emu/nand",
+            "library": "${saves}/azahar/nand"
+          },
+          {
+            "purpose": "sdmc",
+            "target": "${state_root}/data/azahar-emu/sdmc",
+            "library": "${saves}/azahar/sdmc"
+          },
+          {
+            "purpose": "save_states",
+            "target": "${state_root}/data/azahar-emu/states",
+            "library": "${states}/azahar"
+          }
+        ],
+        "mods": {
+          "kinds": [
+            {
+              "id": "layeredfs",
+              "library": "mods",
+              "target": "${state_root}/data/azahar-emu/load/mods",
+              "migrate_from": [
+                "${emulation_root}/Azahar/data/load/mods",
+                "${emulation_root}/Lime3DS/data/load/mods"
+              ],
+              "install": "link",
+              "levels": [
+                {
+                  "length": 16,
+                  "characters": "0123456789ABCDEFabcdef",
+                  "link_case": "upper"
+                }
+              ],
+              "reads": [
+                "exheader.bin",
+                "code.ips",
+                "code.bps",
+                "code.bin",
+                "icon.bin",
+                "banner.bnr",
+                "logo.bcma.lz",
+                "exefs/",
+                "romfs/",
+                "romfs_ext/"
+              ],
+              "checks": [
+                {
+                  "file": "code.ips",
+                  "starts_with": "PATCH"
+                },
+                {
+                  "file": "exefs/code.ips",
+                  "starts_with": "PATCH"
+                },
+                {
+                  "file": "code.bps",
+                  "format": "bps"
+                },
+                {
+                  "file": "exefs/code.bps",
+                  "format": "bps"
+                },
+                {
+                  "file": "exheader.bin",
+                  "size": 2048
+                }
+              ],
+              "about": "LayeredFS and code mods: one folder per 16-digit title id holding code.ips or code.bps, exheader.bin, exefs/, romfs/ and romfs_ext/, exactly as a mod's instructions put them in Azahar's load/mods/<title id>.",
+              "doc": "Azahar fbd3fb0 reads load/mods/<016X> only, uppercase (ncch_container.cpp:275-277): exheader.bin (:275-292), the first of exefs/code.ips, exefs/code.bps, code.ips, code.bps (:500-541), code.bin, icon.bin, banner.bnr and logo.bcma.lz at the title level or under exefs/ (:551-567), romfs/ and romfs_ext/ as LayeredFS (:627-637). A header Azahar refuses stops the game from booting (patch.cpp:21-24 PATCH, :161-164 BPS1 with no metadata; core/loader/ncch.cpp:167-169), so such an entry is reported and not linked. Nothing writes there outside an explicit RomFS dump (layered_fs.cpp:551-579), and it follows links through stat (file_util.cpp:179, 207), so each title folder is linked."
+            },
+            {
+              "id": "textures",
+              "library": "textures",
+              "target": "${state_root}/data/azahar-emu/load/textures",
+              "migrate_from": [
+                "${emulation_root}/Azahar/data/load/textures",
+                "${emulation_root}/Lime3DS/data/load/textures"
+              ],
+              "install": "link",
+              "levels": [
+                {
+                  "length": 16,
+                  "characters": "0123456789ABCDEFabcdef",
+                  "link_case": "upper"
+                }
+              ],
+              "reads": [
+                ".png",
+                ".dds",
+                "pack.json",
+                "/"
+              ],
+              "title_settings": {
+                "path": "${state_root}/config/azahar-emu/custom/${entry}.ini",
+                "lines": [
+                  "[Renderer]",
+                  "resolution_factor\\use_global=false",
+                  "resolution_factor\\default=false",
+                  "resolution_factor=${composed_scale}",
+                  "",
+                  "[Utility]",
+                  "async_custom_loading\\use_global=false",
+                  "async_custom_loading\\default=false",
+                  "async_custom_loading=true",
+                  "custom_textures\\use_global=false",
+                  "custom_textures\\default=false",
+                  "custom_textures=true",
+                  "preload_textures\\use_global=false",
+                  "preload_textures\\default=false",
+                  "preload_textures=false"
+                ]
+              },
+              "about": "HD texture packs: one folder per 16-digit title id holding the pack's .png or .dds files (any subfolders) and its pack.json if it has one, as Azahar's load/textures/<title id>. Only a game with a pack loads textures, at the scale BTREmu draws its top screen.",
+              "doc": "custom_tex_manager.cpp:315-320 creates load/textures/<016X> only when it is absent, an empty real folder in state that the next launch replaces with the link; :374-386 scans the pack recursively; dumps go to dump/ (:175-200, 247-252), so nothing writes inside a linked pack. The switch is per title: config/azahar-emu/custom/<016X>.ini, loaded by program id at boot (citra_qt.cpp:1507-1514, config.cpp:114-115), with use_global=false (ReadGlobalSetting, config.cpp:192-199); every other game keeps custom_textures off and pays nothing (rasterizer_cache.h:1022, custom_tex_manager.cpp:290-293). Packs load lazily on worker threads (async_custom_loading, :300-311) and are never preloaded, which would read every texture before boot (:207-239). resolution_factor (0-10, settings.h:551) renders the game at the whole multiple BTREmu draws its top screen at, 2 at 1280x800, so the pack is not sampled down to 400x240."
+            }
+          ],
+          "doc": "The library is <paths.mods>/azahar/<library>/<title id>; each title folder is linked into ${state_root}/data/azahar-emu/load, which stays a real folder."
+        }
+      },
+      "firmware": {
+        "dir": "${bios}/n3ds",
+        "fallback_dirs": [
+          "${bios}"
+        ]
+      },
+      "azahar": {
+        "graphics_api": "2"
+      },
+      "window_shim": true,
+      "render_frame_integer": true,
+      "render_vulkan": true,
+      "render_scale": {
+        "frame": "declared",
+        "apply": "restart",
+        "doc": "qt-config.ini [Renderer] resolution_factor is Azahar's render scale (settings.h:551, 1 native 400x240), read at boot; a title with a texture pack keeps its own per-title factor (custom/<TID>.ini, the composed scale). With use_integer_scaling Azahar draws both screens at whole steps of their native size in its window, so at the Deck's 800 lines it shows the scaled render at 1x (supersampled), and at 1080p at 2x."
+      }
+    }
+  },
+  "doc": {
+    "launch": "The source-built Azahar binary consumes --fullscreen followed by one positional ROM path.",
+    "state": "Azahar reads configuration from $XDG_CONFIG_HOME/azahar-emu and keeps NAND, SDMC saves, save states, cache, and logs below the isolated $XDG_DATA_HOME/$XDG_CACHE_HOME state roots. Named key files are first-run copies; external sources are never modified.",
+    "rendering": "Vulkan on both platforms (Apple builds have no OpenGL renderer). render_vulkan composes BTREmu's bezel and shader into the swapchain image at present: on Linux through VK_LAYER_BTREMU_compositor, on macOS through BTREmu's stand-in for MoltenVK (lib/btremu-vulkan). The btremu-touch patch maps a click on the composed picture back to Azahar's own layout.",
+    "display": "Azahar's Qt window refuses shared OpenGL contexts on the Wayland platform plugin; QT_QPA_PLATFORM=xcb runs it on XWayland.",
+    "content": "What Azahar boots at its pinned fbd3fb02, by extension (src/core/loader/loader.cpp:51-61: ELF, CCI and CXI, 3DSX, and their z-compressed forms). A .cia is installed into the NAND, not booted, so it is not listed."
+  },
+  "save_states": {
+    "slots": 1,
+    "first_slot": 0,
+    "doc": "Quick Save and Quick Load use Azahar's one quick-save slot; there is no slot to choose."
+  },
+  "menu": {
+    "pause": "emulator",
+    "doc": "Opening or closing the BTREmu menu dispatches ui.pause (Continue\\Pause Emulation) so Azahar pauses emulation while the menu is open, and on Linux it holds the pad while it is open (EVIOCGRAB once every pad is at rest, released after the closing press), so the game sees none of the menu's input."
+  }
+}

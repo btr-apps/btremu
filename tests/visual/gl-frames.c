@@ -1,16 +1,16 @@
-// gl-frames: drives Semu's OpenGL renderer the way an emulator's frame path does, with no window, and
+// gl-frames: drives BTREmu's OpenGL renderer the way an emulator's frame path does, with no window, and
 // measures what each frame costs the emulator's render thread. Uses CGL on macOS and EGL on Linux.
 // Every frame draws a moving test card into the emulator's
-// framebuffer, calls semu_render_game_gl and semu_render_post_ui_gl, and times the two calls on the CPU
-// (CLOCK_MONOTONIC) and on the GPU (GL_TIME_ELAPSED). The renderer reads SEMU_RENDER_* from the
-// environment, as `semu render-env` writes it.
+// framebuffer, calls btremu_render_game_gl and btremu_render_post_ui_gl, and times the two calls on the CPU
+// (CLOCK_MONOTONIC) and on the GPU (GL_TIME_ELAPSED). The renderer reads BTREMU_RENDER_* from the
+// environment, as `btremu render-env` writes it.
 // GL_FRAMES_ACTIONS=FRAME:ACTION:SLOT[,...] sends action records before the named frames, as the supervisor sends
-// them (src/renderer/action_abi.btrc SemuActionRecord, ABI 1): 80:1 is a shader select, 79:1 a bezel select.
+// them (src/renderer/action_abi.btrc BtrEmuActionRecord, ABI 1): 80:1 is a shader select, 79:1 a bezel select.
 // GL_FRAMES_TIMES=1 prints every frame ("frame N cpu MS gpu MS"); GL_FRAMES_HZ=120 paces frames like a display; GL_FRAMES_DEVICE=N picks the EGL device;
 // GL_FRAMES_NATIVE=WxH sizes the game's picture (default 320x240); GL_FRAMES_CAPTURE=FILE.ppm writes the last frame.
 // The summary line: frames, CPU p50/p95/p99/max, GPU p50/p95/max, and frames whose CPU cost passed 8.33 ms
 // (one refresh at 120 Hz).
-// build: cc -O2 gl-frames.c -I<semu_renderer.h dir> -I../../src/renderer -lEGL -ldl -lm -o gl-frames
+// build: cc -O2 gl-frames.c -I<btremu_renderer.h dir> -I../../src/renderer -lEGL -ldl -lm -o gl-frames
 // On macOS replace -lEGL -ldl with -framework OpenGL.
 // usage: gl-frames LIBRARY WIDTH HEIGHT FRAMES
 #ifdef __APPLE__
@@ -27,7 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "semu_renderer.h"
+#include "btremu_renderer.h"
 #include "shm_record_ring.h"
 
 #ifndef __APPLE__
@@ -149,10 +149,10 @@ static double milliseconds(void) {
     return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
 }
 
-static void journal(uint32_t frame) {  // GL_FRAMES_ACTIONS=FRAME:ACTION:SLOT[,FRAME:ACTION:SLOT...] into $SEMU_RENDER_STATE_DIR
+static void journal(uint32_t frame) {  // GL_FRAMES_ACTIONS=FRAME:ACTION:SLOT[,FRAME:ACTION:SLOT...] into $BTREMU_RENDER_STATE_DIR
     static uint64_t sequence = 0;
-    static struct SemuShmRecordRing ring;
-    const char *directory = getenv("SEMU_RENDER_STATE_DIR"), *spec = getenv("GL_FRAMES_ACTIONS");
+    static struct BtrEmuShmRecordRing ring;
+    const char *directory = getenv("BTREMU_RENDER_STATE_DIR"), *spec = getenv("GL_FRAMES_ACTIONS");
     if (!directory || !spec) return;
     char list[8192];
     snprintf(list, sizeof(list), "%s", spec);
@@ -162,13 +162,13 @@ static void journal(uint32_t frame) {  // GL_FRAMES_ACTIONS=FRAME:ACTION:SLOT[,F
         if (sscanf(entry, "%u:%d:%d", &at, &action, &slot) != 3 || at != frame) continue;
         if (!ring.base) {
             char path[4200];
-            snprintf(path, sizeof(path), "%s/%s", directory, SEMU_ACTION_RING_FILE);
-            if (!semu_shm_record_ring_create(&ring, path, SEMU_ACTION_RING_CAPACITY, SEMU_ACTION_RECORD_SIZE)) { fprintf(stderr, "gl-frames: cannot create %s\n", path); return; }
+            snprintf(path, sizeof(path), "%s/%s", directory, BTREMU_ACTION_RING_FILE);
+            if (!btremu_shm_record_ring_create(&ring, path, BTREMU_ACTION_RING_CAPACITY, BTREMU_ACTION_RECORD_SIZE)) { fprintf(stderr, "gl-frames: cannot create %s\n", path); return; }
         }
-        struct SemuActionWireRecord record = { 1u, (uint32_t)sizeof(struct SemuActionWireRecord), ++sequence, (int64_t)milliseconds(), action, 0, slot, 0, "semu" };
-        semu_shm_record_ring_write(&ring, &record);
+        struct BtrEmuActionWireRecord record = { 1u, (uint32_t)sizeof(struct BtrEmuActionWireRecord), ++sequence, (int64_t)milliseconds(), action, 0, slot, 0, "btremu" };
+        btremu_shm_record_ring_write(&ring, &record);
         char log[4200];  // the supervisor's evidence log beside the ring (and what a renderer before the ring read)
-        snprintf(log, sizeof(log), "%s/semu-render-actions.bin", directory);
+        snprintf(log, sizeof(log), "%s/btremu-render-actions.bin", directory);
         FILE *file = fopen(log, "ab");
         if (file) { fwrite(&record, sizeof(record), 1, file); fclose(file); }
         printf("journal %u action %d slot %d\n", frame, action, slot);
@@ -194,8 +194,8 @@ int main(int argc, char **argv) {
     if (!makeContext() || !loadGl()) return 1;
     void *library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!library) { fprintf(stderr, "gl-frames: %s\n", dlerror()); return 1; }
-    int (*game)(SemuRenderFrameGl *) = (int (*)(SemuRenderFrameGl *))dlsym(library, "semu_render_game_gl");
-    int (*post)(SemuRenderFrameGl *) = (int (*)(SemuRenderFrameGl *))dlsym(library, "semu_render_post_ui_gl");
+    int (*game)(BtrEmuRenderFrameGl *) = (int (*)(BtrEmuRenderFrameGl *))dlsym(library, "btremu_render_game_gl");
+    int (*post)(BtrEmuRenderFrameGl *) = (int (*)(BtrEmuRenderFrameGl *))dlsym(library, "btremu_render_post_ui_gl");
     if (!game || !post) { fprintf(stderr, "gl-frames: %s lacks the GL entry points\n", argv[1]); return 1; }
 
     GLuint texture = 0, framebuffer = 0, query = 0;
@@ -236,9 +236,9 @@ int main(int argc, char **argv) {
         glClear_(GL_COLOR_BUFFER_BIT);
         glDisable_(GL_SCISSOR_TEST);
 
-        SemuRenderFrameGl request;
+        BtrEmuRenderFrameGl request;
         memset(&request, 0, sizeof(request));
-        request.abi = SEMU_RENDER_ABI_GL;
+        request.abi = BTREMU_RENDER_ABI_GL;
         request.struct_size = (unsigned int)sizeof(request);
         request.frame_id = frame;
         request.framebuffer = framebuffer;
@@ -251,10 +251,10 @@ int main(int argc, char **argv) {
         request.surfaces[0].height = nativeHeight;
         request.surfaces[0].native_width = nativeWidth;
         request.surfaces[0].native_height = nativeHeight;
-        request.get_proc = (SemuRenderGetProc)procedure;
+        request.get_proc = (BtrEmuRenderGetProc)procedure;
         request.context_generation = 1;
 
-        glFinish_();  // the card is drawn: time only Semu's share
+        glFinish_();  // the card is drawn: time only BTREmu's share
         glBeginQuery_(GL_TIME_ELAPSED, query);
         double started = milliseconds(), threadStarted = threadMilliseconds();
         int composed = game(&request);
@@ -267,7 +267,7 @@ int main(int argc, char **argv) {
         cpu[frame - 1] = spent;
         gpu[frame - 1] = (double)elapsed / 1000000.0;
         if (spent > 8.333) late++;
-        if (composed != SEMU_RENDER_APPLIED) skipped++;
+        if (composed != BTREMU_RENDER_APPLIED) skipped++;
         else if (firstComposed == 0) firstComposed = frame;
         if (composed < 0 || overlay < 0) errors++;
         if (printEach) printf("frame %u cpu %.3f gpu %.3f status %d thread %.3f\n", frame, spent, gpu[frame - 1], composed, thread[frame - 1]);

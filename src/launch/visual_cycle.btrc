@@ -1,9 +1,9 @@
 // The radial's and the menu's visual choices: bezel, shader, placement (Fit), output (Aspect) and the
-// render scale (Scale, saved for the system and applied at Restart Game: SemuScaleSwitch).
+// render scale (Scale, saved for the system and applied at Restart Game: BtrEmuScaleSwitch).
 // The supervisor journals the absolute index into the launch's variants file, which the renderer
 // applies live, and saves the choice for this system only: a system's own value beats the global
 // switch, which stays the default. An output is drawn from boot, so it is saved at once and waits
-// for Restart Game (SemuOutputSwitch). With nothing to choose the record carries slot -1 and
+// for Restart Game (BtrEmuOutputSwitch). With nothing to choose the record carries slot -1 and
 // the renderer shows the action's unavailable toast; On/Off does the same there (a Wii U press
 // never flips the global switch the other systems default to, nor the live config).
 
@@ -22,95 +22,95 @@ import ./process.btrc;
 import ./relaunch.btrc;
 import ./scale_switch.btrc;
 
-class SemuVisualCycle {
+class BtrEmuVisualCycle {
 	class string kind(string action) {  // visual.<kind>.next: bezel, shader, placement, output or scale; "" for any other action
 		if (!action.startsWith("visual.") || !action.endsWith(".next") || action.length < 13) { return ""; }
 		string kind = action.substring(7, action.length - 12);
 		return kind == "bezel" || kind == "shader" || kind == "placement" || kind == "output" || kind == "scale" ? kind : "";
 	}
 
-	class bool cycles(string action) { return !SemuVisualCycle.kind(action).isEmpty(); }
+	class bool cycles(string action) { return !BtrEmuVisualCycle.kind(action).isEmpty(); }
 
-	class SemuVariantChoice choice(SemuLaunchPlan launch, string action) { return launch.variants.choice(SemuVisualCycle.kind(action)); }
+	class BtrEmuVariantChoice choice(BtrEmuLaunchPlan launch, string action) { return launch.variants.choice(BtrEmuVisualCycle.kind(action)); }
 
 	class int code(string kind) {  // the select record each kind journals
-		if (kind == "bezel") { return SemuActions.bezelSelect(); }
-		if (kind == "placement") { return SemuActions.placementSelect(); }
-		if (kind == "output") { return SemuActions.outputSelect(); }
-		if (kind == "scale") { return SemuActions.scaleSelect(); }
-		return SemuActions.shaderSelect();
+		if (kind == "bezel") { return BtrEmuActions.bezelSelect(); }
+		if (kind == "placement") { return BtrEmuActions.placementSelect(); }
+		if (kind == "output") { return BtrEmuActions.outputSelect(); }
+		if (kind == "scale") { return BtrEmuActions.scaleSelect(); }
+		return BtrEmuActions.shaderSelect();
 	}
 
-	class void apply(SemuLaunchPlan launch, SemuVariantChoice choice, int index) {  // journal the absolute index and follow it in the launch; saves nothing
+	class void apply(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int index) {  // journal the absolute index and follow it in the launch; saves nothing
 		choice.index = index;
 		if (!choice.off()) { choice.lastReal = index; }
-		SemuActionJournal.append(launch, SemuVisualCycle.code(choice.kind), index);
+		BtrEmuActionJournal.append(launch, BtrEmuVisualCycle.code(choice.kind), index);
 		if (choice.kind == "bezel") { launch.bezelsOn = !choice.off(); }
 		if (choice.kind == "shader") { launch.shadersOn = !choice.off(); }
 	}
 
-	class void select(SemuLaunchPlan launch, SemuVariantChoice choice, int index) {  // journal the absolute index, save it for this system
-		SemuVisualCycle.apply(launch, choice, index);
-		if (launch.semuHome.isEmpty() || launch.system.isEmpty()) { return; }
+	class void select(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int index) {  // journal the absolute index, save it for this system
+		BtrEmuVisualCycle.apply(launch, choice, index);
+		if (launch.btremuHome.isEmpty() || launch.system.isEmpty()) { return; }
 		string key = choice.kind == "placement" ? "placement" : choice.kind + "_variant";
-		SemuSettingsStore.put(launch.semuHome, "visual.systems." + launch.system + "." + key, JSONValue.makeString(choice.current()));  // never the global switch
+		BtrEmuSettingsStore.put(launch.btremuHome, "visual.systems." + launch.system + "." + key, JSONValue.makeString(choice.current()));  // never the global switch
 	}
 
-	class void step(SemuLaunchPlan launch, SemuVariantChoice choice, int delta) {  // wraps through the choices (bezels and shaders end on none)
-		if (choice.kind == "placement" && choice.available() && (!launch.bezelsOn || !launch.variants.placeable())) {  // no bezel to place (bezel off, a DS layout Semu works out): whole steps or not, the two game states
-			int next = choice.ids.indexOf(SemuFitStates.pictureStep(choice.current()));
-			if (next >= 0) { SemuVisualCycle.select(launch, choice, next); return; }
+	class void step(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int delta) {  // wraps through the choices (bezels and shaders end on none)
+		if (choice.kind == "placement" && choice.available() && (!launch.bezelsOn || !launch.variants.placeable())) {  // no bezel to place (bezel off, a DS layout BTREmu works out): whole steps or not, the two game states
+			int next = choice.ids.indexOf(BtrEmuFitStates.pictureStep(choice.current()));
+			if (next >= 0) { BtrEmuVisualCycle.select(launch, choice, next); return; }
 		}
 		if (!choice.available()) {  // nothing to choose here: the renderer says so
-			SemuActionJournal.append(launch, SemuVisualCycle.code(choice.kind), -1);
-			if (getenv("SEMU_RENDER_DEBUG") != null) { Console.error("semu: no " + choice.kind + " to choose for " + launch.system + " here"); }
+			BtrEmuActionJournal.append(launch, BtrEmuVisualCycle.code(choice.kind), -1);
+			if (getenv("BTREMU_RENDER_DEBUG") != null) { Console.error("btremu: no " + choice.kind + " to choose for " + launch.system + " here"); }
 			return;
 		}
 		if (choice.kind == "output") {
-			SemuOutputSwitch.press(launch, choice, choice.next(delta));
+			BtrEmuOutputSwitch.press(launch, choice, choice.next(delta));
 			return;
 		}
 		if (choice.kind == "scale") {
-			SemuScaleSwitch.press(launch, choice, choice.next(delta));
+			BtrEmuScaleSwitch.press(launch, choice, choice.next(delta));
 			return;
 		}
-		SemuVisualCycle.select(launch, choice, choice.next(delta));
+		BtrEmuVisualCycle.select(launch, choice, choice.next(delta));
 	}
 
-	class void toggle(SemuLaunchPlan launch, string action) {  // On/Off: none, or back to the last real choice
-		SemuVariantChoice choice = launch.variants.choice(action == "visual.bezels.toggle" ? "bezel" : "shader");
+	class void toggle(BtrEmuLaunchPlan launch, string action) {  // On/Off: none, or back to the last real choice
+		BtrEmuVariantChoice choice = launch.variants.choice(action == "visual.bezels.toggle" ? "bezel" : "shader");
 		if (choice.available()) {
-			SemuVisualCycle.select(launch, choice, choice.off() ? choice.lastReal : choice.ids.length - 1);  // none is always last
+			BtrEmuVisualCycle.select(launch, choice, choice.off() ? choice.lastReal : choice.ids.length - 1);  // none is always last
 			return;
 		}
 		if (launch.variants.written) {  // the launch's file names every choice and this system has none (Wii U): the renderer's NONE HERE toast, nothing flipped or saved
-			SemuActionJournal.append(launch, SemuVisualCycle.code(choice.kind), -1);
+			BtrEmuActionJournal.append(launch, BtrEmuVisualCycle.code(choice.kind), -1);
 			return;
 		}
 		bool bezels = action == "visual.bezels.toggle";  // no variants file (no compositor reads one): the global switch, as before
-		SemuActionJournal.append(launch, bezels ? SemuActions.bezelsToggle() : SemuActions.shadersToggle(), 0);
+		BtrEmuActionJournal.append(launch, bezels ? BtrEmuActions.bezelsToggle() : BtrEmuActions.shadersToggle(), 0);
 		if (bezels) { launch.bezelsOn = !launch.bezelsOn; } else { launch.shadersOn = !launch.shadersOn; }
 		bool enabled = launch.shadersOn;
 		if (bezels) { enabled = launch.bezelsOn; }
-		if (launch.semuHome.isEmpty()) { return; }
-		SemuSettingsStore.put(launch.semuHome, bezels ? "visual.bezels" : "visual.crt_shaders", JSONValue.makeBool(enabled));
+		if (launch.btremuHome.isEmpty()) { return; }
+		BtrEmuSettingsStore.put(launch.btremuHome, bezels ? "visual.bezels" : "visual.crt_shaders", JSONValue.makeBool(enabled));
 	}
 
-	class void execute(SemuLaunchPlan launch, string action) {  // every visual.* id; an unknown one does nothing
-		if (SemuVisualCycle.cycles(action)) {
-			SemuVisualCycle.step(launch, SemuVisualCycle.choice(launch, action), 1);
+	class void execute(BtrEmuLaunchPlan launch, string action) {  // every visual.* id; an unknown one does nothing
+		if (BtrEmuVisualCycle.cycles(action)) {
+			BtrEmuVisualCycle.step(launch, BtrEmuVisualCycle.choice(launch, action), 1);
 		} else if (action == "visual.bezels.toggle" || action == "visual.shaders.toggle") {
-			SemuVisualCycle.toggle(launch, action);
-		} else if (getenv("SEMU_RENDER_DEBUG") != null) {
-			Console.error("semu: no visual action named " + action);
+			BtrEmuVisualCycle.toggle(launch, action);
+		} else if (getenv("BTREMU_RENDER_DEBUG") != null) {
+			Console.error("btremu: no visual action named " + action);
 		}
 	}
 
-	class bool menuStep(SemuLaunchPlan launch, int delta) {  // left and right on the selected value row: BEZEL, SHADER, FIT, ASPECT or SCALE
-		if (SemuSupervisorRuntime.menu_visible == 0 || SemuSupervisorRuntime.menu_selected >= launch.menuActions.length) { return false; }
-		string item = launch.menuActions.get(SemuSupervisorRuntime.menu_selected);
-		if (!SemuVisualCycle.cycles(item)) { return false; }
-		SemuVisualCycle.step(launch, SemuVisualCycle.choice(launch, item), delta);
+	class bool menuStep(BtrEmuLaunchPlan launch, int delta) {  // left and right on the selected value row: BEZEL, SHADER, FIT, ASPECT or SCALE
+		if (BtrEmuSupervisorRuntime.menu_visible == 0 || BtrEmuSupervisorRuntime.menu_selected >= launch.menuActions.length) { return false; }
+		string item = launch.menuActions.get(BtrEmuSupervisorRuntime.menu_selected);
+		if (!BtrEmuVisualCycle.cycles(item)) { return false; }
+		BtrEmuVisualCycle.step(launch, BtrEmuVisualCycle.choice(launch, item), delta);
 		return true;
 	}
 }

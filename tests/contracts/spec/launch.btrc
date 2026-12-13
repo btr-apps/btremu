@@ -19,7 +19,7 @@ import ../../../src/launch/supervisor.btrc;
 import ../../../src/renderer/action_abi.btrc;
 
 class LaunchSpecTools {
-	class SemuLaunchPlan retroarchPlan(Fixture fixture) {  // a RetroArch Game Boy launch over fake assets
+	class BtrEmuLaunchPlan retroarchPlan(Fixture fixture) {  // a RetroArch Game Boy launch over fake assets
 		string assets = fixture.plan.assetRoot;
 		string roms = PathTools.join(fixture.scratch, "launch-spec/roms");
 		FileSystem.mkdirp(PathTools.join(roms, "gb"));
@@ -29,7 +29,7 @@ class LaunchSpecTools {
 		FileSystem.mkdirp(PathTools.join(assets, "lib/retroarch/cores"));
 		FileSystem.writeText(PathTools.join(assets, "lib/retroarch/cores/gambatte_libretro.so"), "");
 		fixture.plan.tokens.put("roms", roms);
-		return SemuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "", "Tetris.zip", fixture.diagnostics);
+		return BtrEmuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "", "Tetris.zip", fixture.diagnostics);
 	}
 
 	class string source(Fixture fixture, string relative) { return FileSystem.readText(PathTools.join(fixture.project, relative)); }
@@ -41,29 +41,29 @@ class LaunchSpecQuitChord {  // pure state machine over synthetic evdev events
 	class void run(Contract contract, Fixture fixture) {
 		Vector<string> configured = fixture.input().quitChord();
 		int window = fixture.input().chordWindowMs();
-		contract.expect(configured.length == 2 && configured.contains("start") && configured.contains("select") && window == 250, "config/input declares Start+Select within 250 ms");
-		struct SemuChordState chord;
-		contract.expect(SemuQuitChord.configure(&chord, configured, window) && chord.count == 2, "the configured buttons become a chord");
-		int start = SemuKeyNames.button("start");
-		int select = SemuKeyNames.button("select");
-		int south = SemuKeyNames.button("south");
-		contract.expect(!SemuQuitChord.event(&chord, start, 1, 1000LL) && SemuQuitChord.event(&chord, select, 1, 1100LL), "start then select inside the window quits");
-		SemuQuitChord.configure(&chord, configured, window);
-		contract.expect(!SemuQuitChord.event(&chord, select, 1, 1000LL) && SemuQuitChord.event(&chord, start, 1, 1250LL), "select then start at the window edge quits");
-		SemuQuitChord.configure(&chord, configured, window);
-		contract.expect(!SemuQuitChord.event(&chord, start, 1, 1000LL) && !SemuQuitChord.event(&chord, select, 1, 1251LL), "a pair wider than the window does not quit");
-		SemuQuitChord.event(&chord, start, 0, 1300LL);
-		contract.expect(SemuQuitChord.event(&chord, start, 1, 1400LL), "re-pressing start near a held select quits");
-		SemuQuitChord.configure(&chord, configured, window);
-		contract.expect(!SemuQuitChord.event(&chord, start, 1, 1000LL) && !SemuQuitChord.event(&chord, start, 0, 1050LL) && !SemuQuitChord.event(&chord, select, 1, 1100LL), "a released button breaks the chord");
-		contract.expect(!SemuQuitChord.event(&chord, south, 1, 1110LL), "another button never completes the chord");
+		contract.expect(configured.length == 2 && configured.contains("start") && configured.contains("select") && window == 250, "resources/input declares Start+Select within 250 ms");
+		struct BtrEmuChordState chord;
+		contract.expect(BtrEmuQuitChord.configure(&chord, configured, window) && chord.count == 2, "the configured buttons become a chord");
+		int start = BtrEmuKeyNames.button("start");
+		int select = BtrEmuKeyNames.button("select");
+		int south = BtrEmuKeyNames.button("south");
+		contract.expect(!BtrEmuQuitChord.event(&chord, start, 1, 1000LL) && BtrEmuQuitChord.event(&chord, select, 1, 1100LL), "start then select inside the window quits");
+		BtrEmuQuitChord.configure(&chord, configured, window);
+		contract.expect(!BtrEmuQuitChord.event(&chord, select, 1, 1000LL) && BtrEmuQuitChord.event(&chord, start, 1, 1250LL), "select then start at the window edge quits");
+		BtrEmuQuitChord.configure(&chord, configured, window);
+		contract.expect(!BtrEmuQuitChord.event(&chord, start, 1, 1000LL) && !BtrEmuQuitChord.event(&chord, select, 1, 1251LL), "a pair wider than the window does not quit");
+		BtrEmuQuitChord.event(&chord, start, 0, 1300LL);
+		contract.expect(BtrEmuQuitChord.event(&chord, start, 1, 1400LL), "re-pressing start near a held select quits");
+		BtrEmuQuitChord.configure(&chord, configured, window);
+		contract.expect(!BtrEmuQuitChord.event(&chord, start, 1, 1000LL) && !BtrEmuQuitChord.event(&chord, start, 0, 1050LL) && !BtrEmuQuitChord.event(&chord, select, 1, 1100LL), "a released button breaks the chord");
+		contract.expect(!BtrEmuQuitChord.event(&chord, south, 1, 1110LL), "another button never completes the chord");
 		Vector<string> custom = ["south", "north"];
-		SemuQuitChord.configure(&chord, custom, 100);
-		contract.expect(!SemuQuitChord.event(&chord, start, 1, 1000LL) && !SemuQuitChord.event(&chord, select, 1, 1010LL), "Start+Select is not hardcoded once config names other buttons");
-		contract.expect(!SemuQuitChord.event(&chord, south, 1, 1000LL) && SemuQuitChord.event(&chord, SemuKeyNames.button("north"), 1, 1090LL), "the configured buttons and window decide");
+		BtrEmuQuitChord.configure(&chord, custom, 100);
+		contract.expect(!BtrEmuQuitChord.event(&chord, start, 1, 1000LL) && !BtrEmuQuitChord.event(&chord, select, 1, 1010LL), "Start+Select is not hardcoded once config names other buttons");
+		contract.expect(!BtrEmuQuitChord.event(&chord, south, 1, 1000LL) && BtrEmuQuitChord.event(&chord, BtrEmuKeyNames.button("north"), 1, 1090LL), "the configured buttons and window decide");
 		Vector<string> unknown = ["start", "bogus"];
-		contract.expect(!SemuQuitChord.configure(&chord, unknown, 250), "an unknown button name disables the chord");
-		SemuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
+		contract.expect(!BtrEmuQuitChord.configure(&chord, unknown, 250), "an unknown button name disables the chord");
+		BtrEmuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
 		contract.expect(launch.ok(), "the RetroArch launch plan resolves: " + launch.error);
 		contract.expect(launch.quitButtons.length == configured.length && launch.quitButtons.get(0) == configured.get(0) && launch.chordWindowMs == window, "the launch plan carries the configured chord and window");
 		string supervisor = LaunchSpecTools.source(fixture, "src/launch/supervisor.btrc");
@@ -74,102 +74,102 @@ class LaunchSpecQuitChord {  // pure state machine over synthetic evdev events
 
 class LaunchSpecQuitOrder {  // RetroArch gets QUIT and time to flush before SIGTERM
 	class void run(Contract contract, Fixture fixture) {
-		SemuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
+		BtrEmuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
 		string profile = fixture.profile("retroarch", "retroarch.cfg");
-		int configured = Strings.toInt(SemuLauncher.configValue(profile, "network_cmd_port"));
+		int configured = Strings.toInt(BtrEmuLauncher.configValue(profile, "network_cmd_port"));
 		contract.expect(configured > 0 && launch.retroarchPort == configured, "the command port is the one the generated profile opens");
 		contract.contains(profile, f"network_cmd_port = \"{configured}\"", "the generated retroarch.cfg declares that port");
 		contract.lacks(LaunchSpecTools.source(fixture, "src/launch/plan.btrc"), "55355", "the port is not a literal in the launcher");
 		string silent = "network_cmd_enable = \"false\"\nnetwork_cmd_port = \"4242\"\n";
-		contract.expect(SemuLauncher.commandPort(silent) == 0 && SemuLauncher.commandPort("") == 0, "no enabled command port means no UDP quit");
-		contract.expect(SemuLauncher.commandPort("network_cmd_enable = \"true\"\nnetwork_cmd_port = \"4242\"\n") == 4242, "an enabled port is read from the profile");
+		contract.expect(BtrEmuLauncher.commandPort(silent) == 0 && BtrEmuLauncher.commandPort("") == 0, "no enabled command port means no UDP quit");
+		contract.expect(BtrEmuLauncher.commandPort("network_cmd_enable = \"true\"\nnetwork_cmd_port = \"4242\"\n") == 4242, "an enabled port is read from the profile");
 		Vector<string> environment = [];
-		int quick = SemuProcessGroup.start(["/bin/sh", "-c", "sleep 0.3"], environment);
-		long long began = SemuClock.milliseconds();
-		bool graceful = SemuProcessGroup.stop(quick, 1);
-		long long spent = SemuClock.milliseconds() - began;
+		int quick = BtrEmuProcessGroup.start(["/bin/sh", "-c", "sleep 0.3"], environment);
+		long long began = BtrEmuClock.milliseconds();
+		bool graceful = BtrEmuProcessGroup.stop(quick, 1);
+		long long spent = BtrEmuClock.milliseconds() - began;
 		contract.expect(graceful && spent < 1400LL, "an emulator that exits after QUIT is never signalled");
-		int stubborn = SemuProcessGroup.start(["/bin/sh", "-c", "sleep 30"], environment);
-		began = SemuClock.milliseconds();
-		graceful = SemuProcessGroup.stop(stubborn, 1);
-		spent = SemuClock.milliseconds() - began;
-		contract.expect(!graceful && spent >= 1450LL && !SemuProcessGroup.groupAlive(stubborn), "QUIT waits about 1.5 s, then the bounded group kill");
-		int plain = SemuProcessGroup.start(["/bin/sh", "-c", "sleep 30"], environment);
-		began = SemuClock.milliseconds();
-		SemuProcessGroup.stop(plain, 0);
-		spent = SemuClock.milliseconds() - began;
-		contract.expect(spent < 1000LL && !SemuProcessGroup.groupAlive(plain), "without a command port the group is terminated at once");
+		int stubborn = BtrEmuProcessGroup.start(["/bin/sh", "-c", "sleep 30"], environment);
+		began = BtrEmuClock.milliseconds();
+		graceful = BtrEmuProcessGroup.stop(stubborn, 1);
+		spent = BtrEmuClock.milliseconds() - began;
+		contract.expect(!graceful && spent >= 1450LL && !BtrEmuProcessGroup.groupAlive(stubborn), "QUIT waits about 1.5 s, then the bounded group kill");
+		int plain = BtrEmuProcessGroup.start(["/bin/sh", "-c", "sleep 30"], environment);
+		began = BtrEmuClock.milliseconds();
+		BtrEmuProcessGroup.stop(plain, 0);
+		spent = BtrEmuClock.milliseconds() - began;
+		contract.expect(spent < 1000LL && !BtrEmuProcessGroup.groupAlive(plain), "without a command port the group is terminated at once");
 	}
 }
 
 class LaunchSpecOrphans {  // a normal child exit takes the rest of its group
 	class void run(Contract contract) {
 		Vector<string> environment = [];
-		int child = SemuProcessGroup.start(["/bin/sh", "-c", "sleep 30 & exit 0"], environment);
-		bool exited = SemuProcessGroup.awaitExit(child, 3000);
-		contract.expect(exited && SemuProcessGroup.groupAlive(child), "the direct child exits while a background process remains");
-		SemuProcessGroup.finish(child);
-		contract.expect(!SemuProcessGroup.groupAlive(child), "finish leaves no orphan in the group");
-		int supervised = SemuProcessGroup.start(["/bin/sh", "-c", "sleep 30 & exit 3"], environment);
-		int code = SemuProcessGroup.supervise(supervised);
-		contract.expect(code == 3 && !SemuProcessGroup.groupAlive(supervised), "supervise keeps the exit code and ends the group");
+		int child = BtrEmuProcessGroup.start(["/bin/sh", "-c", "sleep 30 & exit 0"], environment);
+		bool exited = BtrEmuProcessGroup.awaitExit(child, 3000);
+		contract.expect(exited && BtrEmuProcessGroup.groupAlive(child), "the direct child exits while a background process remains");
+		BtrEmuProcessGroup.finish(child);
+		contract.expect(!BtrEmuProcessGroup.groupAlive(child), "finish leaves no orphan in the group");
+		int supervised = BtrEmuProcessGroup.start(["/bin/sh", "-c", "sleep 30 & exit 3"], environment);
+		int code = BtrEmuProcessGroup.supervise(supervised);
+		contract.expect(code == 3 && !BtrEmuProcessGroup.groupAlive(supervised), "supervise keeps the exit code and ends the group");
 	}
 }
 
 class LaunchSpecJournal {  // slot moves journal as themselves; unplugged slots are reused
 	class void run(Contract contract) {
-		contract.expect(SemuActionRouter.journalCode("state.next") != SemuActions.stateLoad() && SemuActionRouter.journalCode("state.prev") != SemuActions.stateLoad(), "slot next and prev never journal as state.load");
-		contract.expect(SemuActionRouter.journalCode("state.next") == SemuActions.code("state.next") && SemuActionRouter.journalCode("state.prev") == SemuActions.code("state.prev"), "slot next and prev journal under their own codes");
-		contract.expect(SemuActionRouter.journalCode("state.load") == SemuActions.stateLoad() && SemuActionRouter.journalCode("state.save") == SemuActions.stateSave(), "save and load keep their codes");
-		contract.expect(SemuActionRouter.journalCode("ui.pause") == SemuActions.none(), "emulator-only actions are not journalled");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
-		memset(SemuDevicePaths, 0, sizeof(SemuDevicePaths));
+		contract.expect(BtrEmuActionRouter.journalCode("state.next") != BtrEmuActions.stateLoad() && BtrEmuActionRouter.journalCode("state.prev") != BtrEmuActions.stateLoad(), "slot next and prev never journal as state.load");
+		contract.expect(BtrEmuActionRouter.journalCode("state.next") == BtrEmuActions.code("state.next") && BtrEmuActionRouter.journalCode("state.prev") == BtrEmuActions.code("state.prev"), "slot next and prev journal under their own codes");
+		contract.expect(BtrEmuActionRouter.journalCode("state.load") == BtrEmuActions.stateLoad() && BtrEmuActionRouter.journalCode("state.save") == BtrEmuActions.stateSave(), "save and load keep their codes");
+		contract.expect(BtrEmuActionRouter.journalCode("ui.pause") == BtrEmuActions.none(), "emulator-only actions are not journalled");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
+		memset(BtrEmuDevicePaths, 0, sizeof(BtrEmuDevicePaths));
 		Vector<string> positional = [];
-		for (int slot = 0; slot < SEMU_SUPERVISOR_DEVICES; slot++) { SemuInputDevices.adopt(slot, 1000 + slot, 1, 0, 0, 0, "/dev/input/event-spec", positional); }
-		contract.expect(SemuSupervisorRuntime.device_count == SEMU_SUPERVISOR_DEVICES && SemuInputDevices.freeSlot() == -1, "a full device table has no free slot");
+		for (int slot = 0; slot < BTREMU_SUPERVISOR_DEVICES; slot++) { BtrEmuInputDevices.adopt(slot, 1000 + slot, 1, 0, 0, 0, "/dev/input/event-spec", positional); }
+		contract.expect(BtrEmuSupervisorRuntime.device_count == BTREMU_SUPERVISOR_DEVICES && BtrEmuInputDevices.freeSlot() == -1, "a full device table has no free slot");
 		int handle = open("/dev/null", O_RDONLY);
-		SemuSupervisorRuntime.devices[5].descriptor = handle;
-		SemuInputDevices.remember(5, "/dev/input/event5");
-		SemuInputDevices.vacate(5);
-		contract.expect(SemuInputDevices.freeSlot() == 5 && !SemuInputDevices.opened("/dev/input/event5"), "an unplugged slot is free again");
-		SemuInputDevices.adopt(SemuInputDevices.freeSlot(), 2000, 1, 0, 0, 0, "/dev/input/event7", positional);
-		contract.expect(SemuSupervisorRuntime.device_count == SEMU_SUPERVISOR_DEVICES && SemuInputDevices.opened("/dev/input/event7"), "a new device reuses the slot without growing the table");
-		contract.expect(SemuSupervisorRuntime.devices[5].quit_chord.window_ms == SemuSupervisorRuntime.quit_template.window_ms, "a reused slot starts from the configured chord");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
-		memset(SemuDevicePaths, 0, sizeof(SemuDevicePaths));
+		BtrEmuSupervisorRuntime.devices[5].descriptor = handle;
+		BtrEmuInputDevices.remember(5, "/dev/input/event5");
+		BtrEmuInputDevices.vacate(5);
+		contract.expect(BtrEmuInputDevices.freeSlot() == 5 && !BtrEmuInputDevices.opened("/dev/input/event5"), "an unplugged slot is free again");
+		BtrEmuInputDevices.adopt(BtrEmuInputDevices.freeSlot(), 2000, 1, 0, 0, 0, "/dev/input/event7", positional);
+		contract.expect(BtrEmuSupervisorRuntime.device_count == BTREMU_SUPERVISOR_DEVICES && BtrEmuInputDevices.opened("/dev/input/event7"), "a new device reuses the slot without growing the table");
+		contract.expect(BtrEmuSupervisorRuntime.devices[5].quit_chord.window_ms == BtrEmuSupervisorRuntime.quit_template.window_ms, "a reused slot starts from the configured chord");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
+		memset(BtrEmuDevicePaths, 0, sizeof(BtrEmuDevicePaths));
 	}
 }
 
 class LaunchSpecSettings {  // malformed user files are reported and never replaced
 	class void run(Contract contract, Fixture fixture) {
-		string home = PathTools.join(fixture.scratch, "launch-spec/semu-home");
+		string home = PathTools.join(fixture.scratch, "launch-spec/btremu-home");
 		FileSystem.mkdirp(PathTools.join(home, "overrides"));
-		string file = PathTools.join(home, "semu.json");
+		string file = PathTools.join(home, "btremu.json");
 		FileSystem.writeText(file, "{\"ui\": {\"theme\": ");
-		contract.expect(!SemuSettingsStore.readable(home), "a truncated semu.json is not readable");
-		contract.expect(!SemuSettingsStore.put(home, "ui.theme", JSONValue.makeString("linear-es-de")), "settings put refuses a malformed semu.json");
-		contract.expect(FileSystem.readText(file) == "{\"ui\": {\"theme\": ", "the malformed semu.json is left untouched");
+		contract.expect(!BtrEmuSettingsStore.readable(home), "a truncated btremu.json is not readable");
+		contract.expect(!BtrEmuSettingsStore.put(home, "ui.theme", JSONValue.makeString("linear-es-de")), "settings put refuses a malformed btremu.json");
+		contract.expect(FileSystem.readText(file) == "{\"ui\": {\"theme\": ", "the malformed btremu.json is left untouched");
 		FileSystem.writeText(PathTools.join(home, "overrides/broken.json"), "[1, 2");
-		SemuDiagnostics diagnostics = SemuDiagnostics();
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		Fixture.resolved(fixture.model, "linux-desktop", home, fixture.plan.assetRoot, "", diagnostics);
-		contract.contains(diagnostics.render(), file + ": json", "a malformed semu.json is a diagnostic");
+		contract.contains(diagnostics.render(), file + ": json", "a malformed btremu.json is a diagnostic");
 		contract.contains(diagnostics.render(), "overrides/broken.json: json", "a malformed override is a diagnostic");
 		string fresh = PathTools.join(fixture.scratch, "launch-spec/fresh-home");
 		FileSystem.mkdirp(fresh);
-		contract.expect(SemuSettingsStore.readable(fresh) && SemuSettingsStore.put(fresh, "ui.theme", JSONValue.makeString("linear-es-de")), "an absent semu.json is created");
-		contract.expect(SemuJson.textAt(SemuJson.readFile(PathTools.join(fresh, "semu.json")), "ui.theme") == "linear-es-de", "the written value reads back");
-		string settings = PathTools.join(fresh, "semu.json");
+		contract.expect(BtrEmuSettingsStore.readable(fresh) && BtrEmuSettingsStore.put(fresh, "ui.theme", JSONValue.makeString("linear-es-de")), "an absent btremu.json is created");
+		contract.expect(BtrEmuJson.textAt(BtrEmuJson.readFile(PathTools.join(fresh, "btremu.json")), "ui.theme") == "linear-es-de", "the written value reads back");
+		string settings = PathTools.join(fresh, "btremu.json");
 		string undoRoot = PathTools.join(fixture.scratch, "launch-spec/undo");
 		string original = FileSystem.readText(settings);
-		SemuSettingsChange edit = SemuSettingsChange(fresh, undoRoot, "linux-desktop");
-		contract.expect(SemuSettingsStore.put(fresh, "visual.bezels", JSONValue.makeBool(false)) && edit.remember(), "the settings command records its successful edit");
+		BtrEmuSettingsChange edit = BtrEmuSettingsChange(fresh, undoRoot, "linux-desktop");
+		contract.expect(BtrEmuSettingsStore.put(fresh, "visual.bezels", JSONValue.makeBool(false)) && edit.remember(), "the settings command records its successful edit");
 		contract.expect(edit.undo() && FileSystem.readText(settings) == original && !edit.undo(), "undo restores the exact previous file once");
-		SemuSettingsChange reset = SemuSettingsChange(fresh, undoRoot, "linux-desktop");
-		contract.expect(SemuPaths.removeFile(settings) && reset.remember() && reset.undo() && FileSystem.readText(settings) == original, "a reset can be undone");
-		SemuSettingsChange stale = SemuSettingsChange(fresh, undoRoot, "linux-desktop");
-		contract.expect(SemuSettingsStore.put(fresh, "ui.theme", JSONValue.makeString("slate-es-de")) && stale.remember(), "a new command replaces the old undo record");
-		SemuSettingsStore.put(fresh, "ui.theme", JSONValue.makeString("modern-es-de"));
-		contract.expect(!stale.undo() && SemuJson.textAt(SemuSettingsStore.current(fresh), "ui.theme") == "modern-es-de", "a later external edit blocks stale undo");
+		BtrEmuSettingsChange reset = BtrEmuSettingsChange(fresh, undoRoot, "linux-desktop");
+		contract.expect(BtrEmuPaths.removeFile(settings) && reset.remember() && reset.undo() && FileSystem.readText(settings) == original, "a reset can be undone");
+		BtrEmuSettingsChange stale = BtrEmuSettingsChange(fresh, undoRoot, "linux-desktop");
+		contract.expect(BtrEmuSettingsStore.put(fresh, "ui.theme", JSONValue.makeString("slate-es-de")) && stale.remember(), "a new command replaces the old undo record");
+		BtrEmuSettingsStore.put(fresh, "ui.theme", JSONValue.makeString("modern-es-de"));
+		contract.expect(!stale.undo() && BtrEmuJson.textAt(BtrEmuSettingsStore.current(fresh), "ui.theme") == "modern-es-de", "a later external edit blocks stale undo");
 	}
 }
 
@@ -178,58 +178,58 @@ class LaunchSpecSettingsUi {  // controller modes come from config; the launcher
 		string source = LaunchSpecTools.source(fixture, "src/emit/settings_ui.btrc");
 		contract.lacks(source, "\"dolphin\"", "the settings UI names no emulator");
 		contract.lacks(source, "input.systems.wii", "the settings UI names no system setting");
-		SemuSystem wii = fixture.systemOf("wii");
+		BtrEmuSystem wii = fixture.systemOf("wii");
 		string setting = "input.systems.wii.players.1.layout";
-		contract.expect(SemuJson.get(wii.definition, "controllers.layouts").length == 4 && SemuJson.textAt(wii.definition, "controllers.default") == "nunchuk", "wii system.json declares its four controller layouts and the default");
-		string document = SemuSettingsUi.document(fixture.model, fixture.plan).stringify();
+		contract.expect(BtrEmuJson.get(wii.definition, "controllers.layouts").length == 4 && BtrEmuJson.textAt(wii.definition, "controllers.default") == "nunchuk", "wii system.json declares its four controller layouts and the default");
+		string document = BtrEmuSettingsUi.document(fixture.model, fixture.plan).stringify();
 		contract.contains(document, "\"key\":\"" + setting + "\"", "the INPUT page offers player 1's Wii layout");
 		contract.contains(document, "\"nunchuk\"", "the choices come from the emulator's package");
 		string assets = PathTools.join(fixture.scratch, "launch-spec/launcher-assets");
 		FileSystem.mkdirp(PathTools.join(assets, "bin"));
-		string launcher = PathTools.join(assets, "bin/semu");
+		string launcher = PathTools.join(assets, "bin/btremu");
 		FileSystem.writeText(launcher, "#!/bin/sh\n");
 		chmod(launcher, 0o644);
 		string previous = fixture.plan.assetRoot;
 		fixture.plan.assetRoot = assets;
-		contract.expect(SemuSettingsUi.launcher(fixture.plan).isEmpty(), "a non-executable bin/semu is not trusted");
+		contract.expect(BtrEmuSettingsUi.launcher(fixture.plan).isEmpty(), "a non-executable bin/btremu is not trusted");
 		chmod(launcher, 0o755);
-		contract.expect(SemuSettingsUi.launcher(fixture.plan).endsWith("/bin/semu"), "an executable bin/semu is trusted");
+		contract.expect(BtrEmuSettingsUi.launcher(fixture.plan).endsWith("/bin/btremu"), "an executable bin/btremu is trusted");
 		fixture.plan.assetRoot = previous;
 	}
 }
 
 class LaunchSpecGameControllers {  // macOS pads keep a slot per controller; one that leaves releases its buttons
 	class void run(Contract contract, Fixture fixture) {
-		SemuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
-		SemuQuitChord.configure(&SemuSupervisorRuntime.quit_template, launch.quitButtons, launch.chordWindowMs);
-		SemuGameControllers.reset();
-		contract.expect(SemuGameControllerFramework.code(0) == SemuKeyNames.button("south") && SemuGameControllerFramework.code(8) == SemuKeyNames.button("select") && SemuGameControllerFramework.code(9) == SemuKeyNames.button("start"), "GameController buttons map to the evdev names the config uses");
+		BtrEmuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
+		BtrEmuQuitChord.configure(&BtrEmuSupervisorRuntime.quit_template, launch.quitButtons, launch.chordWindowMs);
+		BtrEmuGameControllers.reset();
+		contract.expect(BtrEmuGameControllerFramework.code(0) == BtrEmuKeyNames.button("south") && BtrEmuGameControllerFramework.code(8) == BtrEmuKeyNames.button("select") && BtrEmuGameControllerFramework.code(9) == BtrEmuKeyNames.button("start"), "GameController buttons map to the evdev names the config uses");
 		int controllers[3];  // stand-ins for three GCController objects
 		void* first = (void*)&controllers[0];
 		void* second = (void*)&controllers[1];
 		void* third = (void*)&controllers[2];
-		int south = SemuKeyNames.button("south");
+		int south = BtrEmuKeyNames.button("south");
 		void* identities[2];
 		unsigned int pressed[2];
 		identities[0] = first; pressed[0] = 1u;
 		identities[1] = second; pressed[1] = 0u;
-		SemuGameControllers.apply(launch, identities, pressed, 2, 1000LL);
-		contract.expect(SemuControllerIdentities[0] == first && SemuControllerIdentities[1] == second && SemuControllerDevices[0].down[south] == 1, "each connected pad claims its own slot and its held button");
+		BtrEmuGameControllers.apply(launch, identities, pressed, 2, 1000LL);
+		contract.expect(BtrEmuControllerIdentities[0] == first && BtrEmuControllerIdentities[1] == second && BtrEmuControllerDevices[0].down[south] == 1, "each connected pad claims its own slot and its held button");
 		identities[0] = second; pressed[0] = 0u;
-		SemuGameControllers.apply(launch, identities, pressed, 1, 1100LL);
-		contract.expect(SemuControllerIdentities[0] == null && SemuControllerDevices[0].down[south] == 0 && SemuControllerIdentities[1] == second, "a pad that disconnects releases what it held and frees its slot");
+		BtrEmuGameControllers.apply(launch, identities, pressed, 1, 1100LL);
+		contract.expect(BtrEmuControllerIdentities[0] == null && BtrEmuControllerDevices[0].down[south] == 0 && BtrEmuControllerIdentities[1] == second, "a pad that disconnects releases what it held and frees its slot");
 		identities[0] = second; identities[1] = third; pressed[1] = 0u;
-		SemuGameControllers.apply(launch, identities, pressed, 2, 1200LL);
-		contract.expect(SemuControllerIdentities[0] == third && SemuControllerIdentities[1] == second && SemuControllerDevices[0].quit_chord.window_ms == launch.chordWindowMs, "a new pad reuses the free slot with the configured chord");
+		BtrEmuGameControllers.apply(launch, identities, pressed, 2, 1200LL);
+		contract.expect(BtrEmuControllerIdentities[0] == third && BtrEmuControllerIdentities[1] == second && BtrEmuControllerDevices[0].quit_chord.window_ms == launch.chordWindowMs, "a new pad reuses the free slot with the configured chord");
 		identities[0] = second; pressed[0] = 1u << 8;
-		SemuGameControllers.apply(launch, identities, pressed, 1, 1300LL);
-		contract.expect(SemuSupervisorRuntime.quit == 0 && SemuControllerIdentities[0] == null, "select alone does not quit");
+		BtrEmuGameControllers.apply(launch, identities, pressed, 1, 1300LL);
+		contract.expect(BtrEmuSupervisorRuntime.quit == 0 && BtrEmuControllerIdentities[0] == null, "select alone does not quit");
 		pressed[0] = (1u << 8) | (1u << 9);
-		SemuGameControllers.apply(launch, identities, pressed, 1, 1350LL);
-		contract.expect(SemuSupervisorRuntime.quit == 1, "the quit chord completes on a GameController pad");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
-		SemuGameControllers.reset();
+		BtrEmuGameControllers.apply(launch, identities, pressed, 1, 1350LL);
+		contract.expect(BtrEmuSupervisorRuntime.quit == 1, "the quit chord completes on a GameController pad");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
+		BtrEmuGameControllers.reset();
 	}
 }
 
@@ -241,13 +241,13 @@ class LaunchSpecSystemFiles {  // RetroArch's system folder is a copy in the sta
 		FileSystem.writeText(PathTools.join(bios, "firmware.bin"), "library firmware");
 		FileSystem.writeText(PathTools.join(bios, "Mupen64plus/mupen64plus.ini"), "library ini");
 		fixture.plan.tokens.put("bios", bios);
-		SemuLaunchPlan first = LaunchSpecTools.retroarchPlan(fixture);
+		BtrEmuLaunchPlan first = LaunchSpecTools.retroarchPlan(fixture);
 		string system = PathTools.join(fixture.plan.stateRoot(), "retroarch/system");
 		contract.expect(first.ok() && FileSystem.readText(PathTools.join(system, "Mupen64plus/mupen64plus.ini")) == "library ini", "the library's system files are copied into the state root: " + first.error);
 		contract.contains(FileSystem.readText(PathTools.join(fixture.plan.stateRoot(), "retroarch/retroarch.cfg")), "system_directory = \"" + system + "\"", "RetroArch's system_directory is that copy, never the library");
 		FileSystem.writeText(PathTools.join(system, "Mupen64plus/mupen64plus.ini"), "rewritten by the core");
 		FileSystem.writeText(PathTools.join(bios, "scph5501.bin"), "added later");
-		SemuLaunchPlan second = LaunchSpecTools.retroarchPlan(fixture);
+		BtrEmuLaunchPlan second = LaunchSpecTools.retroarchPlan(fixture);
 		contract.expect(second.ok() && FileSystem.readText(PathTools.join(system, "scph5501.bin")) == "added later", "a BIOS file added to the library later reaches the copy");
 		contract.expect(FileSystem.readText(PathTools.join(system, "Mupen64plus/mupen64plus.ini")) == "rewritten by the core", "a file a core rewrote is never replaced");
 		contract.expect(FileSystem.readText(PathTools.join(bios, "Mupen64plus/mupen64plus.ini")) == "library ini", "the library copy is untouched");
@@ -259,7 +259,7 @@ class LaunchSpecLayout {  // the supervisor is split and styled
 		for name in ["supervisor", "actions", "journal", "visual_cycle", "input_state", "input_filters", "input_devices", "x11_keys", "menu_modal", "process", "plan", "save_receipt", "seeds", "playlist", "gamepad"] {
 			string text = LaunchSpecTools.source(fixture, "src/launch/" + name + ".btrc");
 			contract.expect(!text.isEmpty() && LaunchSpecTools.lines(text) <= 500, "src/launch/" + name + ".btrc stays under 500 lines");
-			contract.lacks(text, "SemuActions2", "no numbered class names in " + name);
+			contract.lacks(text, "BtrEmuActions2", "no numbered class names in " + name);
 		}
 	}
 }

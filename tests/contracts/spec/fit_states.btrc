@@ -1,6 +1,6 @@
 // Fit states spec (M16 items 5 and 7): "fit should cycle between integer-game, integer-bezel, non-integer-game,
 // non-integer-bezel" and "with wii, why is bezel + fit screen larger than no bezel?". The four states are named once
-// (SemuFitStates, RendererConfiguration.placementCode) and the retired fit reads as integer bezel. On every system
+// (BtrEmuFitStates, RendererConfiguration.placementCode) and the retired fit reads as integer bezel. On every system
 // with a single-screen bezel, at 1280x800 and 1920x1080: the integer states are whole steps, integer game the
 // largest the screen holds, non-integer game fills the screen, no non-integer state is smaller than its integer one
 // and no bezel state larger than its game state; with the bezel off the picture takes the same state's whole step or
@@ -28,34 +28,34 @@ import ./render_env.btrc;
 
 class FitStatesSpecNames {
 	class void run(Contract contract, Fixture fixture) {
-		contract.expect(SemuFitStates.all().join("|") == "game|bezel|game_fractional|bezel_fractional" && SemuFitStates.pictureOnly().join("|") == "game|game_fractional", "Fit cycles the owner's order: integer game, integer bezel, non-integer game, non-integer bezel; with no bezel to place the two game states");
-		contract.expect(SemuFitStates.of("fit") == "bezel" && SemuFitStates.of("") == "bezel" && SemuFitStates.of("bezel_fractional") == "bezel_fractional" && SemuFitStates.of("screen") == "bezel", "the retired fit, and anything unknown, reads as integer bezel");
-		contract.expect(SemuFitStates.pictureStep("game") == "game_fractional" && SemuFitStates.pictureStep("bezel") == "game_fractional" && SemuFitStates.pictureStep("game_fractional") == "game" && SemuFitStates.pictureStep("bezel_fractional") == "game", "with no bezel Fit flips whole steps or not: an integer state to non-integer game, a non-integer one to integer game");
+		contract.expect(BtrEmuFitStates.all().join("|") == "game|bezel|game_fractional|bezel_fractional" && BtrEmuFitStates.pictureOnly().join("|") == "game|game_fractional", "Fit cycles the owner's order: integer game, integer bezel, non-integer game, non-integer bezel; with no bezel to place the two game states");
+		contract.expect(BtrEmuFitStates.of("fit") == "bezel" && BtrEmuFitStates.of("") == "bezel" && BtrEmuFitStates.of("bezel_fractional") == "bezel_fractional" && BtrEmuFitStates.of("screen") == "bezel", "the retired fit, and anything unknown, reads as integer bezel");
+		contract.expect(BtrEmuFitStates.pictureStep("game") == "game_fractional" && BtrEmuFitStates.pictureStep("bezel") == "game_fractional" && BtrEmuFitStates.pictureStep("game_fractional") == "game" && BtrEmuFitStates.pictureStep("bezel_fractional") == "game", "with no bezel Fit flips whole steps or not: an integer state to non-integer game, a non-integer one to integer game");
 		char* names[6] = {"game", "bezel", "game_fractional", "bezel_fractional", "fit", "nonsense"};
-		int codes[6] = {SEMU_PLACEMENT_GAME, SEMU_PLACEMENT_BEZEL, SEMU_PLACEMENT_GAME_FRACTIONAL, SEMU_PLACEMENT_BEZEL_FRACTIONAL, SEMU_PLACEMENT_BEZEL, SEMU_PLACEMENT_BEZEL};
-		bool coded = RendererConfiguration.placementCode(null) == SEMU_PLACEMENT_BEZEL;
+		int codes[6] = {BTREMU_PLACEMENT_GAME, BTREMU_PLACEMENT_BEZEL, BTREMU_PLACEMENT_GAME_FRACTIONAL, BTREMU_PLACEMENT_BEZEL_FRACTIONAL, BTREMU_PLACEMENT_BEZEL, BTREMU_PLACEMENT_BEZEL};
+		bool coded = RendererConfiguration.placementCode(null) == BTREMU_PLACEMENT_BEZEL;
 		for (int index = 0; index < 6; index++) { coded = coded && RendererConfiguration.placementCode(names[index]) == codes[index]; }
-		bool whole = RendererConfiguration.wholeSteps(SEMU_PLACEMENT_GAME) && RendererConfiguration.wholeSteps(SEMU_PLACEMENT_BEZEL) && !RendererConfiguration.wholeSteps(SEMU_PLACEMENT_GAME_FRACTIONAL) && !RendererConfiguration.wholeSteps(SEMU_PLACEMENT_BEZEL_FRACTIONAL);
-		bool first = RendererConfiguration.pictureFirst(SEMU_PLACEMENT_GAME) && RendererConfiguration.pictureFirst(SEMU_PLACEMENT_GAME_FRACTIONAL) && !RendererConfiguration.pictureFirst(SEMU_PLACEMENT_BEZEL) && !RendererConfiguration.pictureFirst(SEMU_PLACEMENT_BEZEL_FRACTIONAL);
+		bool whole = RendererConfiguration.wholeSteps(BTREMU_PLACEMENT_GAME) && RendererConfiguration.wholeSteps(BTREMU_PLACEMENT_BEZEL) && !RendererConfiguration.wholeSteps(BTREMU_PLACEMENT_GAME_FRACTIONAL) && !RendererConfiguration.wholeSteps(BTREMU_PLACEMENT_BEZEL_FRACTIONAL);
+		bool first = RendererConfiguration.pictureFirst(BTREMU_PLACEMENT_GAME) && RendererConfiguration.pictureFirst(BTREMU_PLACEMENT_GAME_FRACTIONAL) && !RendererConfiguration.pictureFirst(BTREMU_PLACEMENT_BEZEL) && !RendererConfiguration.pictureFirst(BTREMU_PLACEMENT_BEZEL_FRACTIONAL);
 		contract.expect(coded && whole && first, "the renderer reads the four ids (fit and anything unknown as integer bezel) and knows which are whole steps and which put the picture first");
-		JSONValue fit = SemuJson.get(fixture.input().definition, "actions").get("visual.placement.next");
+		JSONValue fit = BtrEmuJson.get(fixture.input().definition, "actions").get("visual.placement.next");
 		Vector<string> labels = [];
 		bool fitting = true;
-		for state in SemuFitStates.all() {
-			string label = SemuRenderChoices.placementLabel(fixture.plan, state);
+		for state in BtrEmuFitStates.all() {
+			string label = BtrEmuRenderChoices.placementLabel(fixture.plan, state);
 			labels.push(label);
-			string same = SemuJson.textAt(fit, "same_toast").replace("{label}", label);
-			if (same.length > 31 || same != SemuRenderLabels.toastSafe(same, 31)) { fitting = false; }
+			string same = BtrEmuJson.textAt(fit, "same_toast").replace("{label}", label);
+			if (same.length > 31 || same != BtrEmuRenderLabels.toastSafe(same, 31)) { fitting = false; }
 		}
-		contract.expect(labels.join("|") == "INTEGER GAME|INTEGER BEZEL|NON-INTEGER GAME|NON-INTEGER BEZEL" && SemuJson.textAt(fit, "toast") == "FIT: {label}" && SemuJson.textAt(fit, "same_toast") == "FIT: {label} (SAME)" && !fit.has("same_fit_toast") && fitting, "the toasts name each state in the owner's words, FIT: INTEGER GAME and so on, and a press that moves nothing adds (SAME), every toast inside the renderer's 31 characters: " + labels.join("|"));
-		contract.expect(SemuJson.textAt(fixture.plan.settings, "visual.placement") == "bezel" && !SemuJson.get(fixture.plan.settings, "visual").has("integer_scaling") && !SemuJson.get(fixture.plan.settings, "visual").has("placements"), "the global default is integer bezel, and the separate integer switch and the two-state toggle list are gone");
+		contract.expect(labels.join("|") == "INTEGER GAME|INTEGER BEZEL|NON-INTEGER GAME|NON-INTEGER BEZEL" && BtrEmuJson.textAt(fit, "toast") == "FIT: {label}" && BtrEmuJson.textAt(fit, "same_toast") == "FIT: {label} (SAME)" && !fit.has("same_fit_toast") && fitting, "the toasts name each state in the owner's words, FIT: INTEGER GAME and so on, and a press that moves nothing adds (SAME), every toast inside the renderer's 31 characters: " + labels.join("|"));
+		contract.expect(BtrEmuJson.textAt(fixture.plan.settings, "visual.placement") == "bezel" && !BtrEmuJson.get(fixture.plan.settings, "visual").has("integer_scaling") && !BtrEmuJson.get(fixture.plan.settings, "visual").has("placements"), "the global default is integer bezel, and the separate integer switch and the two-state toggle list are gone");
 	}
 }
 
 class FitStatesSpecGeometry {  // every single-screen bezel in the four states, and the same picture with the bezel off
 	class int lines(Fixture fixture, string systemId) {  // the picture's native height less its declared crop, as the renderer places it
-		JSONValue screen = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens.0");
-		return SemuJson.intAt(screen, "native.h", 0) - SemuJson.intAt(screen, "crop.top", 0) - SemuJson.intAt(screen, "crop.bottom", 0);
+		JSONValue screen = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens.0");
+		return BtrEmuJson.intAt(screen, "native.h", 0) - BtrEmuJson.intAt(screen, "crop.top", 0) - BtrEmuJson.intAt(screen, "crop.bottom", 0);
 	}
 
 	class bool whole(float height, int lines) {
@@ -80,17 +80,17 @@ class FitStatesSpecGeometry {  // every single-screen bezel in the four states, 
 		Vector<string> failures = [];
 		int systems = 0;
 		for systemId in fixture.model.systemIds() {
-			JSONValue screens = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens");
+			JSONValue screens = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens");
 			JSONValue declared = fixture.systemOf(systemId).bezels.get("variants");
 			if (screens == null || !screens.isArray() || screens.length != 1 || declared == null || !declared.isArray() || declared.length < 1) { continue; }
-			int nativeWidth = SemuJson.intAt(screens.at(0), "native.w", 0);
-			int nativeHeight = SemuJson.intAt(screens.at(0), "native.h", 0);
+			int nativeWidth = BtrEmuJson.intAt(screens.at(0), "native.w", 0);
+			int nativeHeight = BtrEmuJson.intAt(screens.at(0), "native.h", 0);
 			int lines = FitStatesSpecGeometry.lines(fixture, systemId);
 			systems++;
 			for (int size = 0; size < 2; size++) {
 				float shown[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 				float across[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-				for (int placement = SEMU_PLACEMENT_GAME; placement <= SEMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {
+				for (int placement = BTREMU_PLACEMENT_GAME; placement <= BTREMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {
 					struct RendererCanvasRect canvas;
 					struct RendererCanvasRect picture;
 					PlacementSpecGeometry.place(fixture, systemId, nativeWidth, nativeHeight, placement, widths[size], heights[size], &canvas, &picture);
@@ -100,29 +100,29 @@ class FitStatesSpecGeometry {  // every single-screen bezel in the four states, 
 					if ((float)bare < picture.height - 1.0f) { failures.push(systemId + f" state {placement} at {widths[size]}x{heights[size]}: {bare} lines with the bezel off against " + PlacementSpecGeometry.text(&picture) + " with it"); }
 				}
 				string where = systemId + f" at {widths[size]}x{heights[size]}";
-				bool integers = FitStatesSpecGeometry.whole(shown[SEMU_PLACEMENT_GAME], lines) && FitStatesSpecGeometry.whole(shown[SEMU_PLACEMENT_BEZEL], lines);
-				float step = shown[SEMU_PLACEMENT_GAME] + (float)lines;
-				bool largest = step > (float)heights[size] + 0.5f || step * across[SEMU_PLACEMENT_GAME] / shown[SEMU_PLACEMENT_GAME] > (float)widths[size] + 0.5f;
-				bool fills = PlacementSpecGeometry.near(shown[SEMU_PLACEMENT_GAME_FRACTIONAL], (float)heights[size]) || across[SEMU_PLACEMENT_GAME_FRACTIONAL] >= (float)widths[size] - 1.0f;
-				bool ordered = shown[SEMU_PLACEMENT_GAME_FRACTIONAL] >= shown[SEMU_PLACEMENT_GAME] - 0.5f && shown[SEMU_PLACEMENT_BEZEL_FRACTIONAL] >= shown[SEMU_PLACEMENT_BEZEL] - 0.5f && shown[SEMU_PLACEMENT_GAME] >= shown[SEMU_PLACEMENT_BEZEL] - 0.5f && shown[SEMU_PLACEMENT_GAME_FRACTIONAL] >= shown[SEMU_PLACEMENT_BEZEL_FRACTIONAL] - 0.5f;
-				if (!integers) { failures.push(where + f": the integer states are not whole steps of {lines} ({shown[SEMU_PLACEMENT_GAME]}, {shown[SEMU_PLACEMENT_BEZEL]})"); }
-				if (!largest) { failures.push(where + f": integer game {shown[SEMU_PLACEMENT_GAME]} is not the largest whole step the screen holds"); }
-				if (!fills) { failures.push(where + f": non-integer game {across[SEMU_PLACEMENT_GAME_FRACTIONAL]}x{shown[SEMU_PLACEMENT_GAME_FRACTIONAL]} does not fill the screen"); }
-				if (!ordered) { failures.push(where + f": the states out of order (game {shown[SEMU_PLACEMENT_GAME]}, bezel {shown[SEMU_PLACEMENT_BEZEL]}, non-integer game {shown[SEMU_PLACEMENT_GAME_FRACTIONAL]}, non-integer bezel {shown[SEMU_PLACEMENT_BEZEL_FRACTIONAL]})"); }
+				bool integers = FitStatesSpecGeometry.whole(shown[BTREMU_PLACEMENT_GAME], lines) && FitStatesSpecGeometry.whole(shown[BTREMU_PLACEMENT_BEZEL], lines);
+				float step = shown[BTREMU_PLACEMENT_GAME] + (float)lines;
+				bool largest = step > (float)heights[size] + 0.5f || step * across[BTREMU_PLACEMENT_GAME] / shown[BTREMU_PLACEMENT_GAME] > (float)widths[size] + 0.5f;
+				bool fills = PlacementSpecGeometry.near(shown[BTREMU_PLACEMENT_GAME_FRACTIONAL], (float)heights[size]) || across[BTREMU_PLACEMENT_GAME_FRACTIONAL] >= (float)widths[size] - 1.0f;
+				bool ordered = shown[BTREMU_PLACEMENT_GAME_FRACTIONAL] >= shown[BTREMU_PLACEMENT_GAME] - 0.5f && shown[BTREMU_PLACEMENT_BEZEL_FRACTIONAL] >= shown[BTREMU_PLACEMENT_BEZEL] - 0.5f && shown[BTREMU_PLACEMENT_GAME] >= shown[BTREMU_PLACEMENT_BEZEL] - 0.5f && shown[BTREMU_PLACEMENT_GAME_FRACTIONAL] >= shown[BTREMU_PLACEMENT_BEZEL_FRACTIONAL] - 0.5f;
+				if (!integers) { failures.push(where + f": the integer states are not whole steps of {lines} ({shown[BTREMU_PLACEMENT_GAME]}, {shown[BTREMU_PLACEMENT_BEZEL]})"); }
+				if (!largest) { failures.push(where + f": integer game {shown[BTREMU_PLACEMENT_GAME]} is not the largest whole step the screen holds"); }
+				if (!fills) { failures.push(where + f": non-integer game {across[BTREMU_PLACEMENT_GAME_FRACTIONAL]}x{shown[BTREMU_PLACEMENT_GAME_FRACTIONAL]} does not fill the screen"); }
+				if (!ordered) { failures.push(where + f": the states out of order (game {shown[BTREMU_PLACEMENT_GAME]}, bezel {shown[BTREMU_PLACEMENT_BEZEL]}, non-integer game {shown[BTREMU_PLACEMENT_GAME_FRACTIONAL]}, non-integer bezel {shown[BTREMU_PLACEMENT_BEZEL_FRACTIONAL]})"); }
 			}
 		}
 		contract.expect(systems >= 11 && failures.isEmpty(), f"on every single-screen bezel ({systems} systems) at 1280x800 and 1920x1080 the integer states are whole steps, integer game the largest the screen holds, non-integer game fills the screen, non-integer never smaller than integer nor bezel larger than game, and the bezel off never shrinks the picture: " + failures.join("; "));
 		struct RendererCanvasRect canvas;
 		struct RendererCanvasRect picture;
-		PlacementSpecGeometry.place(fixture, "wii", 640, 480, SEMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800, &canvas, &picture);
+		PlacementSpecGeometry.place(fixture, "wii", 640, 480, BTREMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800, &canvas, &picture);
 		int filled = PlacementSpecGeometry.rounded(picture.height);
-		PlacementSpecGeometry.place(fixture, "wii", 640, 480, SEMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &picture);
+		PlacementSpecGeometry.place(fixture, "wii", 640, 480, BTREMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &picture);
 		int kept = PlacementSpecGeometry.rounded(picture.height);
-		int wholeOff = FitStatesSpecGeometry.off(4.0f / 3.0f, 480, SEMU_PLACEMENT_BEZEL, 1280, 800);
-		int filledOff = FitStatesSpecGeometry.off(4.0f / 3.0f, 480, SEMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800);
+		int wholeOff = FitStatesSpecGeometry.off(4.0f / 3.0f, 480, BTREMU_PLACEMENT_BEZEL, 1280, 800);
+		int filledOff = FitStatesSpecGeometry.off(4.0f / 3.0f, 480, BTREMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800);
 		contract.expect(filled == 800 && kept == 480 && wholeOff == 480 && filledOff == 800, f"item 7, the Wii on the Deck: non-integer game draws {filled} rows with the bezel and {filledOff} without, integer bezel {kept} and {wholeOff}: turning the bezel off keeps the state's size");
-		int wiiu = FitStatesSpecGeometry.off(16.0f / 9.0f, 720, SEMU_PLACEMENT_GAME, 1920, 1080);
-		int wiiuFilled = FitStatesSpecGeometry.off(16.0f / 9.0f, 720, SEMU_PLACEMENT_GAME_FRACTIONAL, 1920, 1080);
+		int wiiu = FitStatesSpecGeometry.off(16.0f / 9.0f, 720, BTREMU_PLACEMENT_GAME, 1920, 1080);
+		int wiiuFilled = FitStatesSpecGeometry.off(16.0f / 9.0f, 720, BTREMU_PLACEMENT_GAME_FRACTIONAL, 1920, 1080);
 		contract.expect(wiiu == 720 && wiiuFilled == 1080, f"a system with no bezel (Wii U, Switch: 1280x720) docked at 1920x1080: integer game {wiiu} rows, non-integer game {wiiuFilled}");
 	}
 }
@@ -130,11 +130,11 @@ class FitStatesSpecGeometry {  // every single-screen bezel in the four states, 
 class FitStatesSpecDual {  // the DS and 3DS: the two non-integer states scale the whole shell, and a computed layout grows as one
 	class void scaled(Contract contract, Fixture fixture, string systemId, string variantId, int areaWidth, int areaHeight, struct RendererCompositionGeometry* integer) {  // the two non-integer states scale the whole shell: never dropped, both screens filling their rectangles, never smaller than integer bezel
 		string label = systemId + ":" + variantId + f" at {areaWidth}x{areaHeight}";
-		for (int placement = SEMU_PLACEMENT_GAME_FRACTIONAL; placement <= SEMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {
+		for (int placement = BTREMU_PLACEMENT_GAME_FRACTIONAL; placement <= BTREMU_PLACEMENT_BEZEL_FRACTIONAL; placement++) {
 			struct RendererCanvasRect canvas;
 			struct RendererCompositionGeometry geometry;
 			bool drawn = DualFitSpecGeometry.place(fixture, systemId, variantId, placement, areaWidth, areaHeight, &canvas, &geometry);
-			bool game = placement == SEMU_PLACEMENT_GAME_FRACTIONAL;
+			bool game = placement == BTREMU_PLACEMENT_GAME_FRACTIONAL;
 			string shown = label + (game ? ", non-integer game: " : ", non-integer bezel: ") + DualFitSpecGeometry.text(&geometry, &canvas);
 			struct RendererLaneGeometry* main = &geometry.lanes[0];
 			struct RendererLaneGeometry* second = &geometry.lanes[1];
@@ -166,7 +166,7 @@ class FitStatesSpecDual {  // the DS and 3DS: the two non-integer states scale t
 	}
 
 	class void layouts(Contract contract) {  // RendererLayout.computedAt: a non-integer state grows the whole-step layout as one until it meets the display's edge
-		int layouts[4] = {SEMU_LAYOUT_MAIN_RIGHT, SEMU_LAYOUT_MAIN_LEFT, SEMU_LAYOUT_SIDE_BY_SIDE, SEMU_LAYOUT_STACKED};
+		int layouts[4] = {BTREMU_LAYOUT_MAIN_RIGHT, BTREMU_LAYOUT_MAIN_LEFT, BTREMU_LAYOUT_SIDE_BY_SIDE, BTREMU_LAYOUT_STACKED};
 		int widths[2] = {1280, 1920};
 		int heights[2] = {800, 1080};
 		Vector<string> failures = [];
@@ -205,7 +205,7 @@ class FitStatesSpecDual {  // the DS and 3DS: the two non-integer states scale t
 				for (int size = 0; size < 4; size++) {
 					struct RendererCanvasRect canvas;
 					struct RendererCompositionGeometry integer;
-					DualFitSpecGeometry.place(fixture, systemId, variantId, SEMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &integer);
+					DualFitSpecGeometry.place(fixture, systemId, variantId, BTREMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &integer);
 					FitStatesSpecDual.scaled(contract, fixture, systemId, variantId, widths[size], heights[size], &integer);
 				}
 			}

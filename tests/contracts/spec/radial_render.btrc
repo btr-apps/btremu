@@ -34,23 +34,23 @@ import ./emulator_hotkeys.btrc;
 class RadialRenderLive {  // records 81, 82 and 85 as the post-UI phase and the game phase apply them
 	class void run(Contract contract, Fixture fixture) {
 		string state = PathTools.join(fixture.scratch, "radial-render/wii");
-		SemuRenderVariantSet set = SemuRenderVariants.write(fixture.plan, fixture.systemOf("wii"), "dolphin", state);
+		BtrEmuRenderVariantSet set = BtrEmuRenderVariants.write(fixture.plan, fixture.systemOf("wii"), "dolphin", state);
 		LiveVariantTools.environment(fixture, state, set.token);
-		setenv("SEMU_RENDER_SYSTEM_ID", "wii", 1);
-		setenv("SEMU_MENU_ITEMS", fixture.input().menuItemsShown("label", set.shown()).join("|"), 1);
-		setenv("SEMU_MENU_ACTIONS", fixture.input().menuItemsShown("action", set.shown()).join("|"), 1);
+		setenv("BTREMU_RENDER_SYSTEM_ID", "wii", 1);
+		setenv("BTREMU_MENU_ITEMS", fixture.input().menuItemsShown("label", set.shown()).join("|"), 1);
+		setenv("BTREMU_MENU_ACTIONS", fixture.input().menuItemsShown("action", set.shown()).join("|"), 1);
 		struct RendererPostUiState post;
 		memset(&post, 0, sizeof(struct RendererPostUiState));
 		RendererMenuModel.initialize(&post);
 		contract.expect(post.catalog.placement_count == 4 && post.catalog.output_count == 2 && post.placement_shown == 1 && post.output_shown == 0 && post.scale_shown == 0 && post.item_count == 11, "the renderer reads wii's four Fit states, two outputs and two render scales, starting on integer bezel, 4:3 and native, eleven menu rows");
 		long long now = RendererClock.milliseconds();
-		struct SemuActionRecord record;
-		LiveVariantTools.fill(&record, SemuActions.placementSelect(), 0, now, 1ULL);
+		struct BtrEmuActionRecord record;
+		LiveVariantTools.fill(&record, BtrEmuActions.placementSelect(), 0, now, 1ULL);
 		RendererMenuModel.apply(&post, &record, now);
 		contract.expect(post.placement_request == 0 && post.apply_countdown == 2 && post.placement_shown == 0 && strcmp(post.toast, "FIT: INTEGER GAME") == 0, "an 81 record asks for integer game after two frames and toasts FIT: INTEGER GAME");
 		struct RendererConfig config;
 		memset(&config, 0, sizeof(struct RendererConfig));
-		config.placement = SEMU_PLACEMENT_BEZEL;  // the launch's own state, integer bezel
+		config.placement = BTREMU_PLACEMENT_BEZEL;  // the launch's own state, integer bezel
 		struct RendererLiveChoice live;
 		RendererLiveSwitch.reset(&live);
 		int bezel = -1;
@@ -59,36 +59,36 @@ class RadialRenderLive {  // records 81, 82 and 85 as the post-UI phase and the 
 		int early = RendererLiveSwitch.applyPlacement(&post, &config, &live);
 		bool secondFrame = RendererVariantRequests.due(&post, live.bezel, live.shader, &bezel, &shader);
 		int applied = RendererLiveSwitch.applyPlacement(&post, &config, &live);
-		contract.expect(!firstFrame && early == SEMU_RENDER_SWITCH_NONE && !secondFrame && applied == SEMU_RENDER_SWITCH_APPLIED && config.placement == SEMU_PLACEMENT_GAME && live.placement == SEMU_PLACEMENT_GAME && live.placement_before == SEMU_PLACEMENT_BEZEL && post.placement_request == -1, "the placement applies on the second frame, sets config.placement to integer game, remembers the integer bezel it left (the SAME notice) and reloads nothing");
-		config.placement = SEMU_PLACEMENT_BEZEL;  // a new context loads the launch's integer bezel again
+		contract.expect(!firstFrame && early == BTREMU_RENDER_SWITCH_NONE && !secondFrame && applied == BTREMU_RENDER_SWITCH_APPLIED && config.placement == BTREMU_PLACEMENT_GAME && live.placement == BTREMU_PLACEMENT_GAME && live.placement_before == BTREMU_PLACEMENT_BEZEL && post.placement_request == -1, "the placement applies on the second frame, sets config.placement to integer game, remembers the integer bezel it left (the SAME notice) and reloads nothing");
+		config.placement = BTREMU_PLACEMENT_BEZEL;  // a new context loads the launch's integer bezel again
 		RendererLiveSwitch.reapply(&config, &live);
-		contract.expect(config.placement == SEMU_PLACEMENT_GAME, "a context reset starts on the live placement");
+		contract.expect(config.placement == BTREMU_PLACEMENT_GAME, "a context reset starts on the live placement");
 		contract.expect(strcmp(RendererMenuRaster.rowValue(&post, 6), "INTEGER GAME") == 0 && strcmp(RendererMenuRaster.rowValue(&post, 7), "4:3") == 0 && strcmp(RendererMenuRaster.rowValue(&post, 8), "NATIVE") == 0 && RendererMenuRaster.height(&post) == 72 + 11 * 43 + 52, "the FIT row reads INTEGER GAME, the ASPECT row 4:3, the SCALE row NATIVE, and the eleven-row menu draws taller than eight rows");
-		LiveVariantTools.fill(&record, SemuActions.outputSelect(), 1, now, 2ULL);
+		LiveVariantTools.fill(&record, BtrEmuActions.outputSelect(), 1, now, 2ULL);
 		record.reserved = 1;
 		RendererMenuModel.apply(&post, &record, now);
 		contract.expect(strcmp(post.toast, "ASPECT 16:9: RESTART TO APPLY") == 0 && post.output_shown == 1 && strcmp(RendererMenuRaster.rowValue(&post, 7), "16:9") == 0, "an output saved for the next boot says it waits for Restart Game, and the ASPECT row names it");
-		LiveVariantTools.fill(&record, SemuActions.outputSelect(), 0, now, 3ULL);
+		LiveVariantTools.fill(&record, BtrEmuActions.outputSelect(), 0, now, 3ULL);
 		RendererMenuModel.apply(&post, &record, now);
 		contract.expect(strcmp(post.toast, "ASPECT: 4:3") == 0 && post.output_shown == 0, "stepping back to the output the game runs shows the plain toast: nothing waits");
-		LiveVariantTools.fill(&record, SemuActions.bezelSelect(), -1, now, 4ULL);
+		LiveVariantTools.fill(&record, BtrEmuActions.bezelSelect(), -1, now, 4ULL);
 		RendererMenuModel.apply(&post, &record, now);
 		contract.expect(strcmp(post.toast, "BEZEL: NONE HERE") == 0 && post.bezel_request == -1, "slot -1 shows the unavailable toast and asks for nothing");
-		LiveVariantTools.fill(&record, SemuActions.resetNotice(), 0, now, 5ULL);
+		LiveVariantTools.fill(&record, BtrEmuActions.resetNotice(), 0, now, 5ULL);
 		record.reserved = 1;
 		RendererMenuModel.apply(&post, &record, now);
 		bool prompt = strcmp(post.toast, "RESET: PRESS AGAIN") == 0;
-		LiveVariantTools.fill(&record, SemuActions.resetNotice(), 1, now, 6ULL);
+		LiveVariantTools.fill(&record, BtrEmuActions.resetNotice(), 1, now, 6ULL);
 		record.reserved = 1;
 		RendererMenuModel.apply(&post, &record, now);
 		bool waiting = strcmp(post.toast, "RESET: RESTART TO APPLY") == 0;
-		LiveVariantTools.fill(&record, SemuActions.resetNotice(), 1, now, 7ULL);
+		LiveVariantTools.fill(&record, BtrEmuActions.resetNotice(), 1, now, 7ULL);
 		RendererMenuModel.apply(&post, &record, now);
 		contract.expect(prompt && waiting && strcmp(post.toast, "RESET TO DEFAULTS") == 0, "the reset notices: the prompt, RESET: RESTART TO APPLY when something waits for Restart Game, else RESET TO DEFAULTS");
-		LiveVariantTools.fill(&record, SemuActions.restartNotice(), 1, now, 8ULL);
+		LiveVariantTools.fill(&record, BtrEmuActions.restartNotice(), 1, now, 8ULL);
 		RendererMenuModel.apply(&post, &record, now);
 		bool restarting = strcmp(post.toast, "RESTARTING GAME") == 0;
-		LiveVariantTools.fill(&record, SemuActions.restartNotice(), 0, now, 9ULL);
+		LiveVariantTools.fill(&record, BtrEmuActions.restartNotice(), 0, now, 9ULL);
 		RendererMenuModel.apply(&post, &record, now);
 		contract.expect(restarting && strcmp(post.toast, "RESTART: NOTHING TO APPLY") == 0, "Restart Game's notices: RESTARTING GAME, or RESTART: NOTHING TO APPLY with nothing to apply");
 		LiveVariantTools.clear();
@@ -97,8 +97,8 @@ class RadialRenderLive {  // records 81, 82 and 85 as the post-UI phase and the 
 
 class RadialRenderGeometry {  // the 3D-era opt-in is gone: integer game is a whole step everywhere, non-integer game fills, and with the bezel off the picture follows the same Fit state
 	class int lines(Fixture fixture, string systemId) {  // the declared frame's lines less its crop, the nominal lines the renderer sizes a set for
-		JSONValue screen = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens.0");
-		return SemuJson.intAt(screen, "native.h", 0) - SemuJson.intAt(screen, "crop.top", 0) - SemuJson.intAt(screen, "crop.bottom", 0);
+		JSONValue screen = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens.0");
+		return BtrEmuJson.intAt(screen, "native.h", 0) - BtrEmuJson.intAt(screen, "crop.top", 0) - BtrEmuJson.intAt(screen, "crop.bottom", 0);
 	}
 
 	class void run(Contract contract, Fixture fixture) {
@@ -107,11 +107,11 @@ class RadialRenderGeometry {  // the 3D-era opt-in is gone: integer game is a wh
 		for systemId in ["wii", "gc", "ps2", "dreamcast"] {
 			int lines = RadialRenderGeometry.lines(fixture, systemId);  // the declared frame: 480 lines, the PS2's 448
 			int across = lines * 4 / 3;
-			PlacementSpecGeometry.place(fixture, systemId, across, lines, SEMU_PLACEMENT_GAME, 1280, 800, &canvas, &picture);
+			PlacementSpecGeometry.place(fixture, systemId, across, lines, BTREMU_PLACEMENT_GAME, 1280, 800, &canvas, &picture);
 			int game = PlacementSpecGeometry.rounded(picture.height);
-			PlacementSpecGeometry.place(fixture, systemId, across, lines, SEMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800, &canvas, &picture);
+			PlacementSpecGeometry.place(fixture, systemId, across, lines, BTREMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800, &canvas, &picture);
 			int filled = PlacementSpecGeometry.rounded(picture.height);
-			PlacementSpecGeometry.place(fixture, systemId, across, lines, SEMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &picture);
+			PlacementSpecGeometry.place(fixture, systemId, across, lines, BTREMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &picture);
 			int bezel = PlacementSpecGeometry.rounded(picture.height);
 			struct RendererPixelRect area;
 			area.x = 0;
@@ -120,18 +120,18 @@ class RadialRenderGeometry {  // the 3D-era opt-in is gone: integer game is a wh
 			area.height = 800;
 			struct RendererPixelRect whole;
 			struct RendererPixelRect stretched;
-			RendererNominalFrame.bare(&area, across, lines, 0, 4.0f / 3.0f, lines, RendererConfiguration.wholeSteps(SEMU_PLACEMENT_GAME) ? 1 : 0, &whole);  // the bezel off, as RendererGeometry.resolve places one screen
-			RendererNominalFrame.bare(&area, across, lines, 0, 4.0f / 3.0f, lines, RendererConfiguration.wholeSteps(SEMU_PLACEMENT_GAME_FRACTIONAL) ? 1 : 0, &stretched);
+			RendererNominalFrame.bare(&area, across, lines, 0, 4.0f / 3.0f, lines, RendererConfiguration.wholeSteps(BTREMU_PLACEMENT_GAME) ? 1 : 0, &whole);  // the bezel off, as RendererGeometry.resolve places one screen
+			RendererNominalFrame.bare(&area, across, lines, 0, 4.0f / 3.0f, lines, RendererConfiguration.wholeSteps(BTREMU_PLACEMENT_GAME_FRACTIONAL) ? 1 : 0, &stretched);
 			contract.expect(game == lines && filled == 800 && bezel == lines && whole.height == game && stretched.height == filled, systemId + f" at 1280x800: integer game and integer bezel 1x ({lines} lines), non-integer game the 800 lines, and with the bezel off the same Fit state draws the same size ({lines} and 800), never smaller: " + Strings.fromInt(game) + ", " + Strings.fromInt(filled) + ", " + Strings.fromInt(bezel) + ", off " + Strings.fromInt(whole.height) + " and " + Strings.fromInt(stretched.height));
 		}
 		int widths[2] = {1280, 1920};
 		int heights[2] = {800, 1080};
 		for (int size = 0; size < 2; size++) {
-			PlacementSpecGeometry.place(fixture, "snes", 256, 224, SEMU_PLACEMENT_GAME, widths[size], heights[size], &canvas, &picture);
+			PlacementSpecGeometry.place(fixture, "snes", 256, 224, BTREMU_PLACEMENT_GAME, widths[size], heights[size], &canvas, &picture);
 			bool snes = PlacementSpecGeometry.rounded(picture.height) % 224 == 0;
-			PlacementSpecGeometry.place(fixture, "gb", 160, 144, SEMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &picture);
+			PlacementSpecGeometry.place(fixture, "gb", 160, 144, BTREMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &picture);
 			bool gameBoy = PlacementSpecGeometry.rounded(picture.height) % 144 == 0;
-			PlacementSpecGeometry.place(fixture, "psp", 480, 272, SEMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &picture);
+			PlacementSpecGeometry.place(fixture, "psp", 480, 272, BTREMU_PLACEMENT_BEZEL, widths[size], heights[size], &canvas, &picture);
 			bool psp = PlacementSpecGeometry.rounded(picture.height) % 272 == 0;
 			contract.expect(snes && gameBoy && psp, f"at {widths[size]}x{heights[size]} snes's integer game and the Game Boy's and PSP's integer bezel stay on whole steps");
 		}
@@ -143,46 +143,46 @@ class RadialRenderGeometry {  // the 3D-era opt-in is gone: integer game is a wh
 
 class RadialRenderOutputs {  // the Wii's 16:9 output: its own environment, bezel and Dolphin arguments, per game
 	class void run(Contract contract, Fixture fixture) {
-		SemuDiagnostics diagnostics = SemuDiagnostics();
-		SemuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.semuHome, fixture.plan.assetRoot, "{\"visual\":{\"games\":{\"wii\":{\"Sports\":{\"output\":\"widescreen\"}}}}}", diagnostics);
-		SemuSystem wii = fixture.systemOf("wii");
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+		BtrEmuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.btremuHome, fixture.plan.assetRoot, "{\"visual\":{\"games\":{\"wii\":{\"Sports\":{\"output\":\"widescreen\"}}}}}", diagnostics);
+		BtrEmuSystem wii = fixture.systemOf("wii");
 		plan.tokens.put("rom", "/roms/wii/Sports.rvz");
-		string wide = SemuRenderEnvironment.compile(plan, wii, "dolphin", "/state/dolphin", diagnostics).join("\n") + "\n";
-		contract.expect(wide.contains("SEMU_RENDER_ASPECT=16:9\n") && wide.contains("SEMU_RENDER_BEZEL_ID=tv-soqueroeu-wii-16x9\n") && !wide.contains("SEMU_RENDER_BEZEL_ID_B="), "a Wii game on 16:9 draws a 16:9 picture in the 16:9 TV, with no 4:3 partner");
-		SemuRenderVariantSet set = SemuRenderVariants.choose(plan, wii);
+		string wide = BtrEmuRenderEnvironment.compile(plan, wii, "dolphin", "/state/dolphin", diagnostics).join("\n") + "\n";
+		contract.expect(wide.contains("BTREMU_RENDER_ASPECT=16:9\n") && wide.contains("BTREMU_RENDER_BEZEL_ID=tv-soqueroeu-wii-16x9\n") && !wide.contains("BTREMU_RENDER_BEZEL_ID_B="), "a Wii game on 16:9 draws a 16:9 picture in the 16:9 TV, with no 4:3 partner");
+		BtrEmuRenderVariantSet set = BtrEmuRenderVariants.choose(plan, wii);
 		contract.expect(set.bezel.ids.join("|") == "tv_wide|none" && set.output.index == 1 && set.bezel.defaultIndex == 0, "on 16:9 the bezel choices are the bezels drawn for it, then none");
 		plan.tokens.put("rom", "/roms/wii/Other.rvz");
-		string other = SemuRenderEnvironment.compile(plan, wii, "dolphin", "/state/dolphin", diagnostics).join("\n") + "\n";
-		contract.expect(other.contains("SEMU_RENDER_ASPECT=4:3\n") && other.contains("SEMU_RENDER_BEZEL_ID=tv-soqueroeu-wii\n") && other.contains("SEMU_RENDER_BEZEL_ID_B=tv-soqueroeu-wii-16x9\n"), "another Wii game stays 4:3 with the 16:9 partner: the output is saved per game, so no 4:3 title is stretched");
+		string other = BtrEmuRenderEnvironment.compile(plan, wii, "dolphin", "/state/dolphin", diagnostics).join("\n") + "\n";
+		contract.expect(other.contains("BTREMU_RENDER_ASPECT=4:3\n") && other.contains("BTREMU_RENDER_BEZEL_ID=tv-soqueroeu-wii\n") && other.contains("BTREMU_RENDER_BEZEL_ID_B=tv-soqueroeu-wii-16x9\n"), "another Wii game stays 4:3 with the 16:9 partner: the output is saved per game, so no 4:3 title is stretched");
 		StandaloneSpecBed bed = StandaloneSpecBed();
-		bed.fixture.plan.settings = SemuSettingsStore.withPath(bed.fixture.plan.settings, ["visual", "games", "wii", "Sports", "output"], 0, JSONValue.makeString("widescreen"));
+		bed.fixture.plan.settings = BtrEmuSettingsStore.withPath(bed.fixture.plan.settings, ["visual", "games", "wii", "Sports", "output"], 0, JSONValue.makeString("widescreen"));
 		string widescreen = bed.launch("dolphin", "wii", "Sports.rvz").argv.join(" | ");
 		string standard = bed.launch("dolphin", "wii", "Other.rvz").argv.join(" | ");
 		string cube = bed.launch("dolphin", "gc", "Melee.iso").argv.join(" | ");
 		contract.expect(widescreen.contains("--config | SYSCONF.IPL.AR=True | --config | Graphics.Settings.CustomAspectRatioWidth=16 | --config | Graphics.Settings.CustomAspectRatioHeight=9") && !widescreen.contains("IPL.AR=False"), "Dolphin boots the 16:9 game with the Wii's widescreen answer and the 16:9 stretch pin");
 		contract.expect(standard.contains("--config | SYSCONF.IPL.AR=False") && !standard.contains("CustomAspectRatio") && !cube.contains("SYSCONF"), "the 4:3 game keeps the 4:3 answer, and a GameCube boot passes neither");
-		SemuDiagnostics broken = SemuDiagnostics();
-		JSONValue outputs = SemuJson.get(fixture.emulatorOf("dolphin").definition, "platforms.linux.outputs.wii");
+		BtrEmuDiagnostics broken = BtrEmuDiagnostics();
+		JSONValue outputs = BtrEmuJson.get(fixture.emulatorOf("dolphin").definition, "platforms.linux.outputs.wii");
 		outputs.set("widescreen", JSONValue.makeObject());
-		contract.expect(!SemuChecker.check(fixture.model, fixture.plan, broken) && broken.render().contains("outputs.wii.widescreen.args"), "semu check refuses an output an emulator gives no arguments for: " + broken.render());
-		outputs.set("widescreen", SemuJson.get(Fixture("linux-desktop").emulatorOf("dolphin").definition, "platforms.linux.outputs.wii.widescreen"));
+		contract.expect(!BtrEmuChecker.check(fixture.model, fixture.plan, broken) && broken.render().contains("outputs.wii.widescreen.args"), "btremu check refuses an output an emulator gives no arguments for: " + broken.render());
+		outputs.set("widescreen", BtrEmuJson.get(Fixture("linux-desktop").emulatorOf("dolphin").definition, "platforms.linux.outputs.wii.widescreen"));
 		Fixture variantsFixture = Fixture("linux-desktop");
 		JSONValue variants = variantsFixture.systemOf("wii").bezels.get("variants");
 		JSONValue? television = null;
 		JSONValue? wideVariant = null;
 		for (int index = 0; index < variants.length; index++) {
-			if (SemuJson.textAt(variants.at(index), "id") == "tv") { television = variants.at(index); }
-			if (SemuJson.textAt(variants.at(index), "id") == "tv_wide") { wideVariant = variants.at(index); }
+			if (BtrEmuJson.textAt(variants.at(index), "id") == "tv") { television = variants.at(index); }
+			if (BtrEmuJson.textAt(variants.at(index), "id") == "tv_wide") { wideVariant = variants.at(index); }
 		}
 		if (television == null || wideVariant == null) { contract.expect(false, "the wii bezels declare the tv and tv_wide variants"); return; }
 		wideVariant.set("output", JSONValue.makeString("16x10"));
-		SemuDiagnostics undeclared = SemuDiagnostics();
-		SemuOutputChecker.check(variantsFixture.model, variantsFixture.plan, variantsFixture.systemOf("wii"), undeclared);
-		contract.contains(undeclared.render(), "variant tv_wide is drawn for an undeclared output 16x10", "semu check refuses a bezel variant drawn for an output the system does not declare");
+		BtrEmuDiagnostics undeclared = BtrEmuDiagnostics();
+		BtrEmuOutputChecker.check(variantsFixture.model, variantsFixture.plan, variantsFixture.systemOf("wii"), undeclared);
+		contract.contains(undeclared.render(), "variant tv_wide is drawn for an undeclared output 16x10", "btremu check refuses a bezel variant drawn for an output the system does not declare");
 		wideVariant.set("output", JSONValue.makeString("widescreen"));
 		television.get("outputs").set("widescreen", JSONValue.makeString("speakers"));
-		SemuDiagnostics partner = SemuDiagnostics();
-		SemuOutputChecker.check(variantsFixture.model, variantsFixture.plan, variantsFixture.systemOf("wii"), partner);
+		BtrEmuDiagnostics partner = BtrEmuDiagnostics();
+		BtrEmuOutputChecker.check(variantsFixture.model, variantsFixture.plan, variantsFixture.systemOf("wii"), partner);
 		contract.contains(partner.render(), "variant tv names speakers for widescreen, which is not drawn for it", "and a partner that is not drawn for the output it is named for");
 	}
 }
@@ -210,7 +210,7 @@ class RadialChordParts {  // "Ctrl+Shift+F" as its modifiers and its final key; 
 }
 
 class RadialChordCollisions {  // Dolphin's and PCSX2's matchers accept extra modifiers: no chord Steam sends may end on a key they bind with fewer
-	class Vector<string> desktopReserved() {  // chords a Linux desktop claims by default, so a key Semu types there never reaches the game: KDE Plasma (the Deck's Desktop Mode) Alt+F1 launcher, Alt+F2 and Alt+Space KRunner, Alt+F3 window menu, Alt+F4 close, Alt+Tab, Alt+Shift+F12 compositing; GNOME (org.gnome.desktop.wm.keybindings) Alt+F1 overview, Alt+F2 run, Alt+F4 close, Alt+F5 unmaximize, Alt+F6 and Shift+Alt+F6 cycle group, Alt+F7 move, Alt+F8 resize, Alt+F10 maximize, Alt+Space window menu, Alt+Tab, Alt+Escape, Alt+Print a window's screenshot (Mutter minimizes on Super+H, not Metacity's old Alt+F9)
+	class Vector<string> desktopReserved() {  // chords a Linux desktop claims by default, so a key BTREmu types there never reaches the game: KDE Plasma (the Deck's Desktop Mode) Alt+F1 launcher, Alt+F2 and Alt+Space KRunner, Alt+F3 window menu, Alt+F4 close, Alt+Tab, Alt+Shift+F12 compositing; GNOME (org.gnome.desktop.wm.keybindings) Alt+F1 overview, Alt+F2 run, Alt+F4 close, Alt+F5 unmaximize, Alt+F6 and Shift+Alt+F6 cycle group, Alt+F7 move, Alt+F8 resize, Alt+F10 maximize, Alt+Space window menu, Alt+Tab, Alt+Escape, Alt+Print a window's screenshot (Mutter minimizes on Super+H, not Metacity's old Alt+F9)
 		return ["Alt+F1", "Alt+F2", "Alt+F3", "Alt+F4", "Alt+F5", "Alt+F6", "Alt+F7", "Alt+F8", "Alt+F10", "Alt+Space", "Alt+Tab", "Alt+Escape", "Alt+Print",
 			"Shift+Alt+F6", "Alt+Shift+F6", "Alt+Shift+F12", "Shift+Alt+F12", "Shift+Alt+Tab", "Alt+Shift+Tab"];
 	}
@@ -221,15 +221,15 @@ class RadialChordCollisions {  // Dolphin's and PCSX2's matchers accept extra mo
 		contract.expect(RadialChordParts.fires("Ctrl+A", "Ctrl+Shift+A") && !RadialChordParts.fires("Ctrl+A", "Ctrl+Shift+G") && !RadialChordParts.fires("Ctrl+Shift+A", "Ctrl+A") && RadialChordParts.key("Ctrl++") == "+", "the superset rule: Ctrl+A fires on Ctrl+Shift+A, never on another key or fewer modifiers");
 		int superset = 0;
 		for emulatorId in EmulatorHotkeyTools.emulators() {
-			SemuEmulator emulator = fixture.emulatorOf(emulatorId);
-			JSONValue shortcuts = SemuJson.get(emulator.profile, "native_shortcuts");
-			if (!SemuJson.boolAt(shortcuts, "superset_modifiers", false)) { continue; }
+			BtrEmuEmulator emulator = fixture.emulatorOf(emulatorId);
+			JSONValue shortcuts = BtrEmuJson.get(emulator.profile, "native_shortcuts");
+			if (!BtrEmuJson.boolAt(shortcuts, "superset_modifiers", false)) { continue; }
 			superset++;
-			contract.expect(!SemuJson.textAt(shortcuts, "superset_source").isEmpty(), emulatorId + " cites the source of its superset matcher");
+			contract.expect(!BtrEmuJson.textAt(shortcuts, "superset_source").isEmpty(), emulatorId + " cites the source of its superset matcher");
 			Vector<string> bound = [];
-			JSONValue rows = SemuJson.get(emulator.profile, "hotkeys.keymap");
+			JSONValue rows = BtrEmuJson.get(emulator.profile, "hotkeys.keymap");
 			for (int index = 0; rows.isArray() && index < rows.length; index++) {
-				string action = SemuJson.textAt(rows.at(index), "action");
+				string action = BtrEmuJson.textAt(rows.at(index), "action");
 				if (emulator.actions.contains(action) && !fixture.input().chord(action).isEmpty()) { bound.push(fixture.input().chord(action)); }
 			}
 			Vector<string> collisions = [];
@@ -237,8 +237,8 @@ class RadialChordCollisions {  // Dolphin's and PCSX2's matchers accept extra mo
 			contract.expect(!bound.isEmpty() && collisions.isEmpty(), emulatorId + ": no chord Steam sends also fires one of its Ctrl bindings: " + collisions.join(", "));
 			Vector<string> typed = [];  // the emulator's own keys the supervisor types: Dolphin's Next Profile, render scale and Connect Wii Remote
 			for group in ["layout_hotkeys", "scale_hotkeys", "connection_hotkeys"] {
-				JSONValue keys = SemuJson.get(emulator.profile, group);
-				for (int index = 0; keys != null && keys.isArray() && index < keys.length; index++) { typed.push(SemuJson.textAt(keys.at(index), "native_chord")); }
+				JSONValue keys = BtrEmuJson.get(emulator.profile, group);
+				for (int index = 0; keys != null && keys.isArray() && index < keys.length; index++) { typed.push(BtrEmuJson.textAt(keys.at(index), "native_chord")); }
 			}
 			Vector<string> crossed = [];
 			for chord in sent { for own in typed { if (own == chord || RadialChordParts.fires(own, chord)) { crossed.push(chord + " fires " + own); } } }
@@ -251,8 +251,8 @@ class RadialChordCollisions {  // Dolphin's and PCSX2's matchers accept extra mo
 			}
 			contract.expect(crossed.isEmpty(), emulatorId + f": no chord Steam sends fires a key the supervisor types, and no typed key is another's or fires another binding ({typed.length} typed): " + crossed.join(", "));
 			Vector<string> claimed = [];
-			for own in typed { if (RadialChordCollisions.desktopReserved().contains(own) || SemuKeyNames.chord(own).isEmpty()) { claimed.push(own); } }
-			contract.expect(claimed.isEmpty(), emulatorId + f": every key the supervisor types ({typed.length}) is one Semu can type and no Linux desktop claims (KDE Plasma's and GNOME's default shortcuts would take it from the game): " + claimed.join(", "));
+			for own in typed { if (RadialChordCollisions.desktopReserved().contains(own) || BtrEmuKeyNames.chord(own).isEmpty()) { claimed.push(own); } }
+			contract.expect(claimed.isEmpty(), emulatorId + f": every key the supervisor types ({typed.length}) is one BTREmu can type and no Linux desktop claims (KDE Plasma's and GNOME's default shortcuts would take it from the game): " + claimed.join(", "));
 		}
 		contract.expect(superset == 2, f"Dolphin and PCSX2 declare their superset matchers ({superset})");
 	}

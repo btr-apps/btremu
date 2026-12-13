@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "name": "Nintendo Wii U",
+  "es_de": {
+    "platforms": [
+      "wiiu"
+    ],
+    "theme": "wiiu"
+  },
+  "rom": {
+    "dir": "wiiu",
+    "extensions": [
+      ".rpx",
+      ".wua",
+      ".wud",
+      ".wux"
+    ]
+  },
+  "emulators": [
+    {
+      "emulator": "cemu",
+      "platforms": [
+        "linux"
+      ]
+    }
+  ],
+  "players": {
+    "max": 4,
+    "doc": "The GamePad plus three Pro Controllers."
+  },
+  "display": {
+    "scaling": {
+      "mode": "integer_preferred",
+      "basis": "native_game_surface",
+      "fit": "contain",
+      "fallback": "fractional_downscale"
+    },
+    "screens": [
+      {
+        "id": "main",
+        "native": {
+          "w": 1280,
+          "h": 720
+        }
+      }
+    ],
+    "aspect": {
+      "w": 16,
+      "h": 9
+    },
+    "refresh_hz": 59.94
+  },
+  "doc": {
+    "hardware": "HD TV plus optional gamepad screen",
+    "intent": "No default CRT; only use TV/gamepad bezel when both regions are exposed.",
+    "bios": "Cemu needs user-supplied Wii U keys for encrypted content. keys.txt is copied once into Cemu's data directory from the first of ${btremu_home}/firmware/cemu, ${emulation_root}/Cemu/data, ${bios}/wiiu and ${bios} that has it (resources/emulators/cemu/emulator.json)."
+  }
+}

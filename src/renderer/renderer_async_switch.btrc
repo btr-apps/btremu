@@ -15,12 +15,12 @@ import ./renderer_compositor.btrc;
 import ./renderer_variant_images.btrc;
 import ./librashader_gl.btrc;
 
-int SEMU_STAGED_IMAGES = 12;  // one variant: art, eight layers, background, two glass panes
-int SEMU_STAGED_LAYER = 1;
-int SEMU_STAGED_BACKGROUND = 9;
-int SEMU_STAGED_GLASS = 10;
-int SEMU_STAGED_ORPHANS = 32;
-long long SEMU_UPLOAD_BYTES_PER_FRAME = 8388608LL;  // 8 MB: about a millisecond of copying on the render thread
+int BTREMU_STAGED_IMAGES = 12;  // one variant: art, eight layers, background, two glass panes
+int BTREMU_STAGED_LAYER = 1;
+int BTREMU_STAGED_BACKGROUND = 9;
+int BTREMU_STAGED_GLASS = 10;
+int BTREMU_STAGED_ORPHANS = 32;
+long long BTREMU_UPLOAD_BYTES_PER_FRAME = 8388608LL;  // 8 MB: about a millisecond of copying on the render thread
 
 struct RendererStagedImage {
 	int job;  // the worker's slot while it decodes, -1 otherwise
@@ -51,13 +51,13 @@ struct RendererStagedSwitch {
 };
 
 struct RendererStagedSwitch RendererStaged;
-SemuLibrashaderOpenGLChain? RendererStagedChain0;  // a lane's chain, built and adopted, until the swap hands it over
-SemuLibrashaderOpenGLChain? RendererStagedChain1;
+BtrEmuLibrashaderOpenGLChain? RendererStagedChain0;  // a lane's chain, built and adopted, until the swap hands it over
+BtrEmuLibrashaderOpenGLChain? RendererStagedChain1;
 
 class RendererStagedChains {
-	class SemuLibrashaderOpenGLChain? lane(int index) { return index == 0 ? RendererStagedChain0 : RendererStagedChain1; }
+	class BtrEmuLibrashaderOpenGLChain? lane(int index) { return index == 0 ? RendererStagedChain0 : RendererStagedChain1; }
 
-	class void setLane(int index, SemuLibrashaderOpenGLChain? chain) {
+	class void setLane(int index, BtrEmuLibrashaderOpenGLChain? chain) {
 		if (index == 0) { RendererStagedChain0 = chain; }
 		else { RendererStagedChain1 = chain; }
 	}
@@ -66,14 +66,14 @@ class RendererStagedChains {
 class RendererStagedImages {
 	class char* path(struct RendererVariantConfig* variant, int slot) {  // the file a staged slot holds, "" when the variant names none
 		if (slot == 0) { return variant->art.value; }
-		if (slot < SEMU_STAGED_BACKGROUND) { return slot - SEMU_STAGED_LAYER < variant->layer_count ? variant->layers[slot - SEMU_STAGED_LAYER].file.value : ""; }
-		if (slot == SEMU_STAGED_BACKGROUND) { return variant->background.value; }
-		return variant->screens[slot - SEMU_STAGED_GLASS].glass.value;
+		if (slot < BTREMU_STAGED_BACKGROUND) { return slot - BTREMU_STAGED_LAYER < variant->layer_count ? variant->layers[slot - BTREMU_STAGED_LAYER].file.value : ""; }
+		if (slot == BTREMU_STAGED_BACKGROUND) { return variant->background.value; }
+		return variant->screens[slot - BTREMU_STAGED_GLASS].glass.value;
 	}
 
 	class bool upload(struct RendererGlApi* gl, struct RendererStagedImage* image, long long* budget) {  // a slice of rows within this frame's budget; true once the whole image is resident
-		int width = (int)semu_render_worker_width(image->job);
-		int height = (int)semu_render_worker_height(image->job);
+		int width = (int)btremu_render_worker_width(image->job);
+		int height = (int)btremu_render_worker_height(image->job);
 		long long rowBytes = (long long)width * 4LL;
 		if (image->texture == 0u) {
 			RendererGlErrors.clear(gl);
@@ -90,7 +90,7 @@ class RendererStagedImages {
 		int rows = room < 1LL ? 1 : (room > (long long)(height - image->rows) ? height - image->rows : (int)room);
 		gl->bind_texture((unsigned int)RGL_TEXTURE_2D, image->texture);
 		RendererResources.normalizeUnpack(gl);
-		gl->texture_sub_image_2d((unsigned int)RGL_TEXTURE_2D, 0, 0, image->rows, width, rows, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, semu_render_worker_rows(image->job, image->rows));
+		gl->texture_sub_image_2d((unsigned int)RGL_TEXTURE_2D, 0, 0, image->rows, width, rows, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, btremu_render_worker_rows(image->job, image->rows));
 		image->rows = image->rows + rows;
 		*budget = *budget - (long long)rows * rowBytes;
 		if (image->rows < height) { return false; }
@@ -106,7 +106,7 @@ class RendererStagedImages {
 		resources->art_width[variantIndex] = slots[0].width;
 		resources->art_height[variantIndex] = slots[0].height;
 		for (int layerIndex = 0; layerIndex < 8; layerIndex++) {
-			struct RendererStagedImage* layer = &slots[SEMU_STAGED_LAYER + layerIndex];
+			struct RendererStagedImage* layer = &slots[BTREMU_STAGED_LAYER + layerIndex];
 			int slot = variantIndex * 8 + layerIndex;
 			resources->layer_textures[slot] = layer->texture;
 			resources->layer_loaded[slot] = layer->state == 1 && layer->texture != 0u ? 1 : 0;
@@ -114,13 +114,13 @@ class RendererStagedImages {
 			resources->layer_height[slot] = layer->height;
 			if (layer->state == -1) { RendererAssetContract.layerFailed(&RendererStaged.next.variants[variantIndex].layers[layerIndex], slot); }
 		}
-		struct RendererStagedImage* background = &slots[SEMU_STAGED_BACKGROUND];
+		struct RendererStagedImage* background = &slots[BTREMU_STAGED_BACKGROUND];
 		resources->background_textures[variantIndex] = background->texture;
 		resources->background_loaded[variantIndex] = background->state == 1 && background->texture != 0u ? 1 : 0;
 		resources->background_width[variantIndex] = background->width;
 		resources->background_height[variantIndex] = background->height;
 		for (int lane = 0; lane < 2; lane++) {
-			struct RendererStagedImage* glass = &slots[SEMU_STAGED_GLASS + lane];
+			struct RendererStagedImage* glass = &slots[BTREMU_STAGED_GLASS + lane];
 			resources->glass_textures[variantIndex * 2 + lane] = glass->texture;
 			resources->glass_loaded[variantIndex * 2 + lane] = glass->state == 1 && glass->texture != 0u ? 1 : 0;
 		}
@@ -132,8 +132,8 @@ class RendererStagedImages {
 class RendererAsyncSwitch {
 	class void orphan(int job, unsigned long long contextGeneration) {  // a job nobody will use: its slot comes back once its thread is done
 		if (job < 0) { return; }
-		if ((int)semu_render_worker_cancel_queued(job) != 0) { return; }  // completed jobs still own their GL objects
-		if (RendererStaged.orphan_count >= SEMU_STAGED_ORPHANS) { return; }  // thirty-two drops in flight: the slot stays taken
+		if ((int)btremu_render_worker_cancel_queued(job) != 0) { return; }  // completed jobs still own their GL objects
+		if (RendererStaged.orphan_count >= BTREMU_STAGED_ORPHANS) { return; }  // thirty-two drops in flight: the slot stays taken
 		RendererStaged.orphans[RendererStaged.orphan_count] = job;
 		RendererStaged.orphan_contexts[RendererStaged.orphan_count] = contextGeneration;
 		RendererStaged.orphan_count = RendererStaged.orphan_count + 1;
@@ -143,24 +143,24 @@ class RendererAsyncSwitch {
 		int kept = 0;
 		for (int index = 0; index < RendererStaged.orphan_count; index++) {
 			int job = RendererStaged.orphans[index];
-			int state = (int)semu_render_worker_state(job);
-			if (state == (int)SEMU_WORKER_RUNNING || state == (int)SEMU_WORKER_QUEUED) {
+			int state = (int)btremu_render_worker_state(job);
+			if (state == (int)BTREMU_WORKER_RUNNING || state == (int)BTREMU_WORKER_QUEUED) {
 				RendererStaged.orphans[kept] = job;
 				RendererStaged.orphan_contexts[kept] = RendererStaged.orphan_contexts[index];
 				kept = kept + 1;
 				continue;
 			}
-			bool current = state == (int)SEMU_WORKER_DONE && RendererStaged.orphan_contexts[index] == contextGeneration;
-			if (current && (int)semu_render_worker_kind(job) == (int)SEMU_WORKER_CHAIN) { semu_render_worker_discard_chain(job); }
-			unsigned int texture = (unsigned int)semu_render_worker_take_texture(job);
+			bool current = state == (int)BTREMU_WORKER_DONE && RendererStaged.orphan_contexts[index] == contextGeneration;
+			if (current && (int)btremu_render_worker_kind(job) == (int)BTREMU_WORKER_CHAIN) { btremu_render_worker_discard_chain(job); }
+			unsigned int texture = (unsigned int)btremu_render_worker_take_texture(job);
 			if (current && texture != 0u && gl->delete_textures != null) { gl->delete_textures(1, &texture); }
-			semu_render_worker_free(job);  // a chain from a context that is gone is left to it
+			btremu_render_worker_free(job);  // a chain from a context that is gone is left to it
 		}
 		RendererStaged.orphan_count = kept;
 	}
 
 	class void dropImages(struct RendererGlApi* gl, bool contextIsCurrent) {  // the staged images: their jobs dropped, their textures deleted
-		for (int slot = 0; slot < SEMU_STAGED_IMAGES; slot++) {
+		for (int slot = 0; slot < BTREMU_STAGED_IMAGES; slot++) {
 			struct RendererStagedImage* image = &RendererStaged.slots[slot];
 			RendererAsyncSwitch.orphan(image->job, RendererStaged.context_generation);
 			if (contextIsCurrent && image->texture != 0u && gl != null && gl->delete_textures != null) { gl->delete_textures(1, &image->texture); }
@@ -174,7 +174,7 @@ class RendererAsyncSwitch {
 		for (int lane = 0; lane < 2; lane++) {
 			RendererAsyncSwitch.orphan(RendererStaged.chain_jobs[lane], RendererStaged.context_generation);
 			RendererStaged.chain_jobs[lane] = -1;
-			SemuLibrashaderOpenGLChain? chain = RendererStagedChains.lane(lane);
+			BtrEmuLibrashaderOpenGLChain? chain = RendererStagedChains.lane(lane);
 			if (chain != null) {
 				if (!contextIsCurrent || !chain.close(RendererStaged.context_generation)) { chain.abandonDestroyedContext(); }
 				chain = null;  // ARC releases the last reference
@@ -184,7 +184,7 @@ class RendererAsyncSwitch {
 		RendererStaged.active = 0;
 	}
 
-	class void begin(struct RendererGlResources* resources, struct SemuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, int imagesChanged, unsigned long long contextGeneration) {  // the select just written into RendererStaged.next: queue what it needs
+	class void begin(struct RendererGlResources* resources, struct BtrEmuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, int imagesChanged, unsigned long long contextGeneration) {  // the select just written into RendererStaged.next: queue what it needs
 		RendererStaged.generation = RendererStaged.generation + 1ULL;
 		RendererStaged.context_generation = contextGeneration;
 		RendererStaged.active = 1;
@@ -197,17 +197,17 @@ class RendererAsyncSwitch {
 		RendererStaged.images = resources->variant_images == 0 ? 1 : imagesChanged;  // a select may replace the first load
 		int laneCount = geometry->lane_count > 0 ? geometry->lane_count : (frame->surface_count > 1 ? 2 : 1);
 		struct RendererVariantConfig* variant = &next->variants[RendererStaged.variant];
-		for (int slot = 0; slot < SEMU_STAGED_IMAGES; slot++) {
+		for (int slot = 0; slot < BTREMU_STAGED_IMAGES; slot++) {
 			struct RendererStagedImage* image = &RendererStaged.slots[slot];
 			memset(image, 0, sizeof(struct RendererStagedImage));
 			image->job = -1;
 			image->state = 1;
 			char* path = RendererStagedImages.path(variant, slot);
 			if (RendererStaged.images == 0 || next->bezels_enabled == 0 || path == null || path[0] == 0) { continue; }
-			image->job = (int)semu_render_worker_submit((int)SEMU_WORKER_IMAGE, path, RendererStaged.generation, slot);
+			image->job = (int)btremu_render_worker_submit((int)BTREMU_WORKER_IMAGE, path, RendererStaged.generation, slot);
 			image->state = image->job >= 0 ? 0 : -2;  // -2: no worker, decoded at the swap like before
 		}
-		bool shared = (int)semu_render_worker_shared() != 0;
+		bool shared = (int)btremu_render_worker_shared() != 0;
 		for (int lane = 0; lane < 2; lane++) {
 			RendererStaged.chain_jobs[lane] = -1;
 			RendererStaged.chain_state[lane] = 2;
@@ -227,7 +227,7 @@ class RendererAsyncSwitch {
 	class void submitChain(struct RendererCompositionGeometry* geometry, int lane) {  // prewarm the chain at the resolved lane size
 		struct RendererLaneGeometry* sized = &geometry->lanes[lane];
 		if (lane >= geometry->lane_count || sized->native_width < 1 || sized->native_height < 1 || sized->output_width < 1 || sized->output_height < 1) { return; }  // a new context's first frame: after its geometry resolves
-		RendererStaged.chain_jobs[lane] = (int)semu_render_worker_submit_chain(RendererStaged.chain_presets[lane].value, RendererStaged.generation, lane, sized->native_width, sized->native_height, sized->output_width, sized->output_height);
+		RendererStaged.chain_jobs[lane] = (int)btremu_render_worker_submit_chain(RendererStaged.chain_presets[lane].value, RendererStaged.generation, lane, sized->native_width, sized->native_height, sized->output_width, sized->output_height);
 		RendererStaged.chain_state[lane] = RendererStaged.chain_jobs[lane] >= 0 ? 0 : -1;
 	}
 
@@ -237,37 +237,37 @@ class RendererAsyncSwitch {
 			if (RendererStaged.chain_state[lane] != 3) { continue; }
 			RendererAsyncSwitch.submitChain(geometry, lane);
 			if (RendererStaged.chain_state[lane] == 3) {  // a resolved frame with no sizes for it: the frame path builds it, as before
-				if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: lane %d has no sizes (lanes %d, native %dx%d, output %dx%d); its chain builds on the frame path\n", lane, geometry->lane_count, geometry->lanes[lane].native_width, geometry->lanes[lane].native_height, geometry->lanes[lane].output_width, geometry->lanes[lane].output_height); }
+				if (getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: lane %d has no sizes (lanes %d, native %dx%d, output %dx%d); its chain builds on the frame path\n", lane, geometry->lane_count, geometry->lanes[lane].native_width, geometry->lanes[lane].native_height, geometry->lanes[lane].output_width, geometry->lanes[lane].output_height); }
 				RendererStaged.chain_state[lane] = lane < geometry->lane_count ? -1 : 2;
 			}
 		}
 	}
 
-	class bool poll(struct RendererGlApi* gl, struct SemuRenderFrameGl* frame) {  // ready only when all lanes and images finish
+	class bool poll(struct RendererGlApi* gl, struct BtrEmuRenderFrameGl* frame) {  // ready only when all lanes and images finish
 		bool ready = true;
-		long long budget = SEMU_UPLOAD_BYTES_PER_FRAME;
+		long long budget = BTREMU_UPLOAD_BYTES_PER_FRAME;
 		bool bound = false;
-		for (int slot = 0; slot < SEMU_STAGED_IMAGES; slot++) {
+		for (int slot = 0; slot < BTREMU_STAGED_IMAGES; slot++) {
 			struct RendererStagedImage* image = &RendererStaged.slots[slot];
 			if (image->state != 0) { continue; }
-			int state = (int)semu_render_worker_state(image->job);
-			if (state == (int)SEMU_WORKER_FAILED) {
-				semu_render_worker_free(image->job);
+			int state = (int)btremu_render_worker_state(image->job);
+			if (state == (int)BTREMU_WORKER_FAILED) {
+				btremu_render_worker_free(image->job);
 				image->job = -1;
 				image->state = -1;
 				continue;
 			}
-			if (state != (int)SEMU_WORKER_DONE) {
+			if (state != (int)BTREMU_WORKER_DONE) {
 				ready = false;
 				continue;
 			}
-			unsigned int uploaded = (unsigned int)semu_render_worker_take_texture(image->job);
+			unsigned int uploaded = (unsigned int)btremu_render_worker_take_texture(image->job);
 			if (uploaded != 0u) {  // the worker uploaded and mipmapped it on its own shared context
 				image->texture = uploaded;
-				image->width = (int)semu_render_worker_width(image->job);
-				image->height = (int)semu_render_worker_height(image->job);
-				RendererStaged.decode_ms = RendererStaged.decode_ms + (double)semu_render_worker_milliseconds(image->job);
-				semu_render_worker_free(image->job);
+				image->width = (int)btremu_render_worker_width(image->job);
+				image->height = (int)btremu_render_worker_height(image->job);
+				RendererStaged.decode_ms = RendererStaged.decode_ms + (double)btremu_render_worker_milliseconds(image->job);
+				btremu_render_worker_free(image->job);
 				image->job = -1;
 				image->state = 1;
 				continue;
@@ -284,8 +284,8 @@ class RendererAsyncSwitch {
 				ready = false;
 				continue;
 			}
-			RendererStaged.decode_ms = RendererStaged.decode_ms + (double)semu_render_worker_milliseconds(image->job);
-			semu_render_worker_free(image->job);
+			RendererStaged.decode_ms = RendererStaged.decode_ms + (double)btremu_render_worker_milliseconds(image->job);
+			btremu_render_worker_free(image->job);
 			image->job = -1;
 			image->state = 1;
 		}
@@ -295,26 +295,26 @@ class RendererAsyncSwitch {
 			if (RendererStaged.chain_state[lane] == 3) { ready = false; }
 			if (RendererStaged.chain_state[lane] != 0) { continue; }
 			int job = RendererStaged.chain_jobs[lane];
-			int state = (int)semu_render_worker_state(job);
-			if (state == (int)SEMU_WORKER_QUEUED || state == (int)SEMU_WORKER_RUNNING) {
+			int state = (int)btremu_render_worker_state(job);
+			if (state == (int)BTREMU_WORKER_QUEUED || state == (int)BTREMU_WORKER_RUNNING) {
 				ready = false;
 				continue;
 			}
-			RendererStaged.build_ms = RendererStaged.build_ms + (double)semu_render_worker_milliseconds(job);
+			RendererStaged.build_ms = RendererStaged.build_ms + (double)btremu_render_worker_milliseconds(job);
 			RendererStaged.chain_state[lane] = -1;  // a failed build falls back to the frame path, which reports it
-			if (state != (int)SEMU_WORKER_DONE && getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: the worker's chain for lane %d failed (state %d); it builds on the frame path\n", lane, state); }
-			if (state == (int)SEMU_WORKER_DONE) {
+			if (state != (int)BTREMU_WORKER_DONE && getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: the worker's chain for lane %d failed (state %d); it builds on the frame path\n", lane, state); }
+			if (state == (int)BTREMU_WORKER_DONE) {
 				void* loader = null;
 				memcpy(&loader, &frame->get_proc, sizeof(loader));  // C11 forbids casting a function pointer to void*
-				SemuLibrashaderOpenGLChain? chain = new SemuLibrashaderOpenGLChain(loader, frame->context_generation);
-				if (chain != null && chain.adopt(semu_render_worker_take_chain(job))) {  // the wrapper owns it now, or adopt freed it
+				BtrEmuLibrashaderOpenGLChain? chain = new BtrEmuLibrashaderOpenGLChain(loader, frame->context_generation);
+				if (chain != null && chain.adopt(btremu_render_worker_take_chain(job))) {  // the wrapper owns it now, or adopt freed it
 					RendererStagedChains.setLane(lane, chain);
 					RendererStaged.chain_state[lane] = 1;
-					if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: frame %llu adopted worker chain for lane %d, images_ready=%d\n", frame->frame_id, lane, imagesReady ? 1 : 0); }
+					if (getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: frame %llu adopted worker chain for lane %d, images_ready=%d\n", frame->frame_id, lane, imagesReady ? 1 : 0); }
 				}
 				chain = null;
 			}
-			semu_render_worker_free(job);
+			btremu_render_worker_free(job);
 			RendererStaged.chain_jobs[lane] = -1;
 		}
 		return ready;
@@ -329,7 +329,7 @@ class RendererAsyncSwitch {
 			resources->variant_images = 1;
 			resources->variant_images_stale = 0;
 			bool decodeHere = false;
-			for (int slot = 0; slot < SEMU_STAGED_IMAGES; slot++) { decodeHere = decodeHere || RendererStaged.slots[slot].state == -2; }
+			for (int slot = 0; slot < BTREMU_STAGED_IMAGES; slot++) { decodeHere = decodeHere || RendererStaged.slots[slot].state == -2; }
 			if (decodeHere) {  // no worker took them: RendererVariantImages loads the variant on the frame path, as before
 				RendererAsyncSwitch.dropImages(gl, true);
 				resources->variant_images_stale = 1;
@@ -341,7 +341,7 @@ class RendererAsyncSwitch {
 		config->shaders_enabled = RendererStaged.next.shaders_enabled;
 		config->bezels_enabled = RendererStaged.next.bezels_enabled;
 		for (int lane = 0; lane < 2; lane++) {
-			SemuLibrashaderOpenGLChain? chain = RendererStagedChains.lane(lane);
+			BtrEmuLibrashaderOpenGLChain? chain = RendererStagedChains.lane(lane);
 			if (RendererStaged.chain_state[lane] != 1 || chain == null) { continue; }
 			RendererShaderPasses.resetLane(lane, resources, contextGeneration);
 			RendererShaderPasses.setLane(lane, chain);
@@ -351,16 +351,16 @@ class RendererAsyncSwitch {
 		RendererStaged.active = 0;
 	}
 
-	class void fresh(struct RendererGlResources* resources, struct RendererConfig* config, struct SemuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, unsigned long long contextGeneration) {  // the first look loads like a select
-		if ((int)semu_render_worker_running() == 0) { return; }
+	class void fresh(struct RendererGlResources* resources, struct RendererConfig* config, struct BtrEmuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry, unsigned long long contextGeneration) {  // the first look loads like a select
+		if ((int)btremu_render_worker_running() == 0) { return; }
 		memcpy(&RendererStaged.next, config, sizeof(struct RendererConfig));
 		RendererAsyncSwitch.begin(resources, frame, geometry, 1, contextGeneration);
 	}
 
-	class bool share(struct SemuRenderFrameGl* frame, unsigned long long contextGeneration) {  // on a ready context: the worker's shared context for chain builds, made once per context
+	class bool share(struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration) {  // on a ready context: the worker's shared context for chain builds, made once per context
 		void* loader = null;
 		memcpy(&loader, &frame->get_proc, sizeof(loader));
-		return (int)semu_render_worker_share(contextGeneration, loader) != 0;
+		return (int)btremu_render_worker_share(contextGeneration, loader) != 0;
 	}
 }
 
@@ -369,24 +369,24 @@ int RendererEarlyJob = -1;
 unsigned long long RendererEarlyGeneration = 0ULL;
 
 class RendererEarlyProgram {  // a new context's compositor links on the worker while its first frames pass through untouched
-	class bool waiting(struct SemuRenderFrameGl* frame, unsigned long long contextGeneration) {  // true: pass this frame through
+	class bool waiting(struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration) {  // true: pass this frame through
 		if (RendererEarlyGeneration != contextGeneration) {
-			if (RendererEarlyJob >= 0 && (int)semu_render_worker_free(RendererEarlyJob) == 0) { return true; }  // the last context's link still reads its texts
+			if (RendererEarlyJob >= 0 && (int)btremu_render_worker_free(RendererEarlyJob) == 0) { return true; }  // the last context's link still reads its texts
 			RendererEarlyGeneration = contextGeneration;
 			RendererEarlyJob = -1;
 			RendererEarlyProgramId = 0u;
 			if (!RendererAsyncSwitch.share(frame, contextGeneration)) { return false; }  // no worker: compiled here, as before
 			RendererCompositorFiles.load(&RendererEarlySource);
 			if (RendererEarlySource.vertex == null || RendererEarlySource.fragment == null) { RendererFallbackCompositor.use(&RendererEarlySource); }
-			RendererEarlyJob = (int)semu_render_worker_submit_program(RendererEarlySource.vertex, RendererEarlySource.fragment);
+			RendererEarlyJob = (int)btremu_render_worker_submit_program(RendererEarlySource.vertex, RendererEarlySource.fragment);
 			return RendererEarlyJob >= 0;
 		}
 		if (RendererEarlyJob < 0) { return false; }
-		int state = (int)semu_render_worker_state(RendererEarlyJob);
-		if (state == (int)SEMU_WORKER_QUEUED || state == (int)SEMU_WORKER_RUNNING) { return true; }
-		if (state == (int)SEMU_WORKER_DONE) { RendererEarlyProgramId = (unsigned int)semu_render_worker_program(RendererEarlyJob); }
-		if (getenv("SEMU_RENDER_DEBUG") != null) { fprintf(stderr, "semu-renderer: compositor program %s on the worker in %.1f ms\n", state == (int)SEMU_WORKER_DONE ? "linked" : "failed", (double)semu_render_worker_milliseconds(RendererEarlyJob)); }
-		semu_render_worker_free(RendererEarlyJob);
+		int state = (int)btremu_render_worker_state(RendererEarlyJob);
+		if (state == (int)BTREMU_WORKER_QUEUED || state == (int)BTREMU_WORKER_RUNNING) { return true; }
+		if (state == (int)BTREMU_WORKER_DONE) { RendererEarlyProgramId = (unsigned int)btremu_render_worker_program(RendererEarlyJob); }
+		if (getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: compositor program %s on the worker in %.1f ms\n", state == (int)BTREMU_WORKER_DONE ? "linked" : "failed", (double)btremu_render_worker_milliseconds(RendererEarlyJob)); }
+		btremu_render_worker_free(RendererEarlyJob);
 		RendererEarlyJob = -1;
 		return false;
 	}

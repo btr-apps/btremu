@@ -6,7 +6,7 @@ import ../support.btrc;
 import ../../../src/renderer/action_abi.btrc;
 import ../../../src/renderer/variant_keys.btrc;
 
-class HarnessSpecDeckScripts {  // read as text: these run only on the Deck, never under make test
+class HarnessSpecDeckScripts {  // read as text: these run only on the Deck, never under the contracts
 	class void run(Contract contract) {
 		string project = Fixture("linux-desktop").project;
 		Vector<string> scripts = ["tests/deck/system-matrix.sh", "tests/deck/input-check.sh"];
@@ -29,10 +29,10 @@ class HarnessSpecInputX11 {  // the VM harness for the radial's input path expec
 	class void run(Contract contract) {
 		string project = Fixture("linux-desktop").project;
 		string script = FileSystem.readText(PathTools.join(project, "tests/integration/input-x11.sh"));
-		int menu = SemuActions.menuToggle();
-		int back = SemuActions.menuBack();
+		int menu = BtrEmuActions.menuToggle();
+		int back = BtrEmuActions.menuBack();
 		string pads = f" {menu}:0 {back}:0 {menu}:0 {back}:0 {menu}:0 {back}:0\"";
-		string journal = f"\"{menu}:0 {back}:0 {SemuActions.stateNext()}:1 {SemuActions.shaderSelect()}:$(value shader_none)" + pads;
+		string journal = f"\"{menu}:0 {back}:0 {BtrEmuActions.stateNext()}:1 {BtrEmuActions.shaderSelect()}:$(value shader_none)" + pads;
 		contract.contains(script, journal, "input-x11.sh expects Ctrl+H to journal a shader select of the none index, then three pads' menu and back");
 		contract.contains(script, "/^" + RendererVariantKeys.shadersKey() + "=/", "input-x11.sh reads the none index from the variants file's shaders list");
 		contract.contains(script, "$root/state/retroarch/" + RendererActionJournal.variantsFileName(), "input-x11.sh reads the variants file beside the journal");
@@ -43,8 +43,8 @@ class HarnessSpecInputX11 {  // the VM harness for the radial's input path expec
 class HarnessSpecInstaller {  // the installer names both Steam steps: without steam input Steam never loads the radial or the trackpad pointer
 	class void run(Contract contract) {
 		string project = Fixture("linux-desktop").project;
-		string installer = FileSystem.readText(PathTools.join(project, "packaging/deck/install.sh"));
-		contract.contains(installer, "semu-deck-cli steam shortcuts && $root/bin/semu-deck-cli steam input\"", "install.sh tells the owner to run steam input after steam shortcuts");
+		string installer = FileSystem.readText(PathTools.join(project, "src/tools/install.sh"));
+		contract.contains(installer, "btremu-deck-cli steam shortcuts && $root/bin/btremu-deck-cli steam input\"", "install.sh tells the owner to run steam input after steam shortcuts");
 		int full = installer.indexOf("install_release() {");
 		int delta = installer.indexOf("install_delta() {");
 		int switching = installer.indexOf("switch_to() {");
@@ -128,19 +128,19 @@ class HarnessSpecStyle {  // no one- or two-letter names in the multi-disc, chec
 			contract.expect(found.isEmpty(), name + " binds no one- or two-letter name and no abbreviation: " + found.join(" "));
 		}
 		contract.expect(HarnessSpecStyle.shortNames("        string gc = PlaylistSpecLaunch.writeFolder(bed);\n        for (int ix = 0; ix < 2; ix++) {\n        for dc in names {").join(" ") == "gc ix dc", "the style scan finds a two-letter declaration, loop index and loop variable");
-		contract.expect(HarnessSpecStyle.shortNames("    class void load(string id, int x) {\n        int16_t at = point;\n        SemuActions.code(X, Y);\n").join(" ") == "id x at", "the style scan finds short parameters and an int16_t local, never a call's arguments");
+		contract.expect(HarnessSpecStyle.shortNames("    class void load(string id, int x) {\n        int16_t at = point;\n        BtrEmuActions.code(X, Y);\n").join(" ") == "id x at", "the style scan finds short parameters and an int16_t local, never a call's arguments");
 		contract.expect(HarnessSpecStyle.shortNames("        string cfg = fixture.profile(\"retroarch\", \"retroarch.cfg\");\n").join(" ") == "cfg", "the style scan finds an abbreviation the reviews named");
 	}
 }
 
-class HarnessSpecPublishing {  // workflows and README obey packaging/LICENSES.md: no public release or public artwork cache
+class HarnessSpecPublishing {  // workflows and README obey resources/LICENSES.md: no public release or public artwork cache
 	class void run(Contract contract) {
 		string project = Fixture("linux-desktop").project;
 		contract.expect(!FileSystem.exists(PathTools.join(project, ".github/workflows/release.yml")), "no workflow publishes personal-installation release outputs to GitHub Releases");
 		string targets = FileSystem.readText(PathTools.join(project, ".github/ci/targets.nix"));
 		int localSection = targets.indexOf("local =");
 		string publicHalf = localSection > 0 ? targets.substring(0, localSection) : targets;
-		for restricted in ["\"bezel-layers\"", "\"visual-assets\"", "\"asset-root\"", "\"semu\"", "\"release\"", "\"release-tree\""] {
+		for restricted in ["\"bezel-layers\"", "\"visual-assets\"", "\"asset-root\"", "\"btremu\"", "\"release\"", "\"release-tree\""] {
 			contract.lacks(publicHalf, restricted, ".github/ci/targets.nix systems never lists personal-installation attribute " + restricted);
 		}
 		string cacheWorkflow = FileSystem.readText(PathTools.join(project, ".github/workflows/cache.yml"));

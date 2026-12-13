@@ -1,0 +1,377 @@
+// Direct emulator-owned OpenGL renderer. Render entrypoints publish an
+// immutable pointer-map callback; no display discovery or input polling exists.
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+import ./renderer_abi.btrc;
+import ./renderer_gl_api.btrc;
+import ./renderer_config.btrc;
+import ./renderer_variants.btrc;
+import ./renderer_live_switch.btrc;
+import ./renderer_compositor.btrc;
+import ./renderer_variant_images.btrc;
+import ./renderer_async_switch.btrc;
+import ./renderer_menu.btrc;
+import ./renderer_cursor.btrc;
+import ./renderer_post_ui.btrc;
+import ./renderer_frame_timing.btrc;
+import ./renderer_passthrough.btrc;
+int btremu_render_map_pointer_abi3(struct BtrEmuRenderPointerMap* map, struct BtrEmuRenderPointerQuery* query, struct BtrEmuRenderPointerResult* result) { return RendererPointerContract.map(map, query, result); }
+
+struct BtrEmuRendererRuntime {
+	int initialized;
+	int gl_loaded;
+	unsigned long long owner_context_generation;
+	unsigned long long last_frame_id;
+	int game_failure_status;
+	int post_failure_status;
+	long long initialize_retry_ms;  // a failed initialize waits until then before trying again
+	long long initialize_backoff_ms;  // doubles per failure from one second to eight
+	struct RendererGlApi gl;
+	struct RendererGlState game_state;
+	struct RendererGlState post_state;
+	struct RendererConfig config;
+	struct RendererGlResources resources;
+	struct RendererCompositionGeometry geometry;
+	struct BtrEmuRenderPendingFrame pending;
+	struct RendererPostUiState post_ui;
+	struct RendererLiveChoice live;  // the variants-file section a select applied; a context reset keeps it
+	long long switch_started_ms;  // a switch this frame: when it began, 0 otherwise
+	long long switch_images_ms;
+	struct RendererCursorState cursor;  // the touch cursor follows the frame's pointer sample
+};
+
+struct BtrEmuRendererRuntime BtrEmuRenderer;
+
+class BtrEmuRendererLifecycle {
+	class void reset(bool contextIsCurrent, unsigned long long contextGeneration) {
+		RendererAsyncSwitch.cancel(&BtrEmuRenderer.gl, contextIsCurrent);  // a select still loading starts over on the next context, from the live choice
+		if (contextIsCurrent) {
+			RendererResources.releaseCurrentContext(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, contextGeneration);
+		} else {
+			RendererResources.abandonDestroyedContext(&BtrEmuRenderer.resources);
+		}
+		BtrEmuRenderer.gl_loaded = 0;
+		BtrEmuRenderer.owner_context_generation = 0ULL;
+		BtrEmuRenderer.last_frame_id = 0ULL;
+		memset(&BtrEmuRenderer.gl, 0, sizeof(struct RendererGlApi));
+		memset(&BtrEmuRenderer.game_state, 0, sizeof(struct RendererGlState));
+		memset(&BtrEmuRenderer.post_state, 0, sizeof(struct RendererGlState));
+		memset(&BtrEmuRenderer.config, 0, sizeof(struct RendererConfig));
+		memset(&BtrEmuRenderer.geometry, 0, sizeof(struct RendererCompositionGeometry));
+		if (BtrEmuRenderer.post_ui.menu_pixels != null) { free(BtrEmuRenderer.post_ui.menu_pixels); }
+		memset(&BtrEmuRenderer.post_ui, 0, sizeof(struct RendererPostUiState));
+		RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
+		BtrEmuRenderer.game_failure_status = 0;
+		BtrEmuRenderer.post_failure_status = 0;
+		BtrEmuRenderer.initialize_retry_ms = 0LL;
+		BtrEmuRenderer.initialize_backoff_ms = 0LL;
+	}
+
+	class void activate(unsigned long long contextGeneration, unsigned long long frameId) {
+		if (RendererContextContract.changed(BtrEmuRenderer.owner_context_generation, contextGeneration, BtrEmuRenderer.last_frame_id, frameId)) {
+			BtrEmuRendererLifecycle.reset(false, BtrEmuRenderer.owner_context_generation);
+		}
+		BtrEmuRenderer.owner_context_generation = contextGeneration;
+		BtrEmuRenderer.last_frame_id = frameId;
+	}
+}
+
+class BtrEmuRendererReceipts {
+	class bool failureTransition(int status, int* previous) {
+		if (previous == null) { return false; }
+		if (status >= 0) {
+			*previous = 0;
+			return false;
+		}
+		if (*previous == status) { return false; }
+		*previous = status;
+		return true;
+	}
+}
+
+class BtrEmuRendererInitialization {  // a failed initialize backs off instead of rereading files every frame
+	class bool resources(struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration) {
+		if (BtrEmuRenderer.resources.ready == 0 && BtrEmuRenderer.initialize_retry_ms != 0LL && RendererClock.milliseconds() < BtrEmuRenderer.initialize_retry_ms) { return false; }
+		bool ready = RendererResources.initialize(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, &BtrEmuRenderer.config, contextGeneration);
+		if (ready) { RendererAsyncSwitch.share(frame, contextGeneration); }  // once per context: the worker's shared contexts, so chains build and images upload off this thread
+		if (ready && BtrEmuRenderer.resources.variant_images == 0 && RendererStaged.active == 0) {
+			RendererAsyncSwitch.fresh(&BtrEmuRenderer.resources, &BtrEmuRenderer.config, frame, &BtrEmuRenderer.geometry, contextGeneration);
+		}
+		if (ready && RendererStaged.active == 0 && RendererVariantImages.due(&BtrEmuRenderer.resources) && !RendererVariantImages.load(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, &BtrEmuRenderer.config)) {  // a GL error: start the context's resources over
+			RendererResources.releaseCurrentContext(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, contextGeneration);
+			ready = false;
+		}
+		if (ready && RendererStaged.active == 0 && !RendererVariantImages.ensureActive(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, &BtrEmuRenderer.config)) {
+			RendererResources.releaseCurrentContext(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, contextGeneration);
+			ready = false;
+		}
+		if (BtrEmuRenderer.switch_started_ms != 0LL && BtrEmuRenderer.switch_images_ms == 0LL && RendererStaged.active == 0) { BtrEmuRenderer.switch_images_ms = RendererClock.milliseconds(); }
+		if (ready) {
+			BtrEmuRenderer.initialize_retry_ms = 0LL;
+			BtrEmuRenderer.initialize_backoff_ms = 0LL;
+			return true;
+		}
+		long long backoff = BtrEmuRenderer.initialize_backoff_ms * 2LL;
+		if (backoff < 1000LL) { backoff = 1000LL; }
+		if (backoff > 8000LL) { backoff = 8000LL; }
+		BtrEmuRenderer.initialize_backoff_ms = backoff;
+		BtrEmuRenderer.initialize_retry_ms = RendererClock.milliseconds() + backoff;
+		return false;
+	}
+}
+
+class BtrEmuRendererLiveVariants {  // a select from the journal: its section replaces the variant keys, then only the images reload
+	class void apply(struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration) {  // in the game phase, once the toast has been on screen for two frames
+		long long started = RendererClock.milliseconds();
+		bool ready = BtrEmuRenderer.resources.ready != 0 && BtrEmuRenderer.resources.owner_context_generation == contextGeneration;
+		RendererAsyncSwitch.reap(&BtrEmuRenderer.gl, contextGeneration);
+		if (RendererStaged.active != 0 && RendererStaged.context_generation != contextGeneration) { RendererAsyncSwitch.cancel(&BtrEmuRenderer.gl, false); }  // loaded for a context that is gone
+		int imagesStale = 0;
+		int switched = RendererLiveSwitch.stage(&BtrEmuRenderer.post_ui, &BtrEmuRenderer.config, &RendererStaged.next, &BtrEmuRenderer.live, &imagesStale);
+		if (switched == BTREMU_RENDER_SWITCH_APPLIED) {
+			RendererAsyncSwitch.cancel(&BtrEmuRenderer.gl, ready);  // a newer select drops one still loading
+			if (ready) {
+				RendererAsyncSwitch.begin(&BtrEmuRenderer.resources, frame, &BtrEmuRenderer.geometry, imagesStale, contextGeneration);
+			} else {  // nothing drawn yet to keep: the config takes the select now and loads it with the context
+				memcpy(BtrEmuRenderer.config.variants, RendererStaged.next.variants, sizeof(BtrEmuRenderer.config.variants));
+				BtrEmuRenderer.config.shaders_enabled = RendererStaged.next.shaders_enabled;
+				BtrEmuRenderer.config.bezels_enabled = RendererStaged.next.bezels_enabled;
+				if (imagesStale != 0) { BtrEmuRenderer.resources.variant_images_stale = 1; }
+			}
+		}
+		int placed = RendererLiveSwitch.applyPlacement(&BtrEmuRenderer.post_ui, &BtrEmuRenderer.config, &BtrEmuRenderer.live);
+		if (placed == BTREMU_RENDER_SWITCH_APPLIED) {
+			RendererPlacementNotice.remember(&BtrEmuRenderer.live);  // the geometry follows on this frame, compared with Fit: Bezel's
+			if (getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: placement %d\n", BtrEmuRenderer.config.placement); }
+		}
+		if (switched == BTREMU_RENDER_SWITCH_APPLIED || placed == BTREMU_RENDER_SWITCH_APPLIED) {
+			BtrEmuRenderer.switch_started_ms = started;  // the receipt and the toast count the switch from here
+			BtrEmuRenderer.switch_images_ms = 0LL;
+		}
+		if (RendererStaged.active != 0 && ready && RendererAsyncSwitch.poll(&BtrEmuRenderer.gl, frame)) {  // everything the new look draws is resident: it draws from this frame
+			RendererAsyncSwitch.swap(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, &BtrEmuRenderer.config, contextGeneration);
+		}
+		BtrEmuRenderer.live.staging = RendererStaged.active;
+	}
+
+	class void notice(struct BtrEmuRenderFrameGl* frame) {  // once a placement's geometry resolves: the same frame placed in the state the press left, what the toast compares it with
+		bool resolved = BtrEmuRenderer.geometry.lane_count > 0;
+		int placement = BtrEmuRenderer.config.placement;
+		struct RendererCompositionGeometry before;
+		memset(&before, 0, sizeof(struct RendererCompositionGeometry));
+		bool placed = false;
+		if (BtrEmuRenderer.live.placement_compare != 0 && resolved && placement != BtrEmuRenderer.live.placement_before) {
+			BtrEmuRenderer.config.placement = BtrEmuRenderer.live.placement_before;
+			placed = RendererGeometry.resolve(frame, &BtrEmuRenderer.config, &BtrEmuRenderer.resources, &before);
+			BtrEmuRenderer.config.placement = placement;
+		}
+		RendererPlacementNotice.after(&BtrEmuRenderer.post_ui, &BtrEmuRenderer.live, resolved ? &BtrEmuRenderer.geometry : null, placed ? &before : null, RendererClock.milliseconds());
+	}
+
+	class void reapply() {  // a freshly loaded config (a new context) starts on the live choice
+		RendererLiveSwitch.reapply(&BtrEmuRenderer.config, &BtrEmuRenderer.live);
+	}
+
+	class void receipt(struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration, int status) {  // phase=switch with the new art, layout and lanes, and what the switch cost
+		if (BtrEmuRenderer.switch_started_ms == 0LL || RendererStaged.active != 0) { return; }  // a select still loading has not switched yet
+		long long now = RendererClock.milliseconds();
+		long long images = BtrEmuRenderer.switch_images_ms != 0LL ? BtrEmuRenderer.switch_images_ms : now;
+		char extra[224];
+		snprintf(extra, sizeof(extra), " bezel_index=%d shader_index=%d reload_ms=%lld frame_ms=%lld decode_ms=%.1f build_ms=%.1f", BtrEmuRenderer.live.bezel, BtrEmuRenderer.live.shader, images - BtrEmuRenderer.switch_started_ms, now - BtrEmuRenderer.switch_started_ms, RendererStaged.decode_ms, RendererStaged.build_ms);
+		RendererStateFiles.appendReceiptWith("switch", frame, contextGeneration, 1, status, 0, 0ULL, -1, &BtrEmuRenderer.config, &BtrEmuRenderer.resources, &BtrEmuRenderer.geometry, null, extra);
+		if (getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: switched to [%d,%d]:%s\n", BtrEmuRenderer.live.bezel, BtrEmuRenderer.live.shader, extra); }
+		RendererToast.finish(&BtrEmuRenderer.post_ui, BtrEmuRenderer.switch_started_ms, now);  // LOADING becomes the plain toast; a showing toast outlasts the stall
+		BtrEmuRenderer.switch_started_ms = 0LL;
+		BtrEmuRenderer.switch_images_ms = 0LL;
+	}
+}
+
+class BtrEmuRendererCalls {
+	class void initialize() {
+		if (BtrEmuRenderer.initialized != 0) { return; }
+		memset(&BtrEmuRenderer, 0, sizeof(struct BtrEmuRendererRuntime));
+		BtrEmuRenderer.initialized = 1;
+		RendererLiveSwitch.reset(&BtrEmuRenderer.live);
+		RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
+	}
+
+	class int prepare(struct BtrEmuRenderFrameGl* frame, unsigned long long* contextGeneration) {
+		BtrEmuRendererCalls.initialize();
+		if (!RendererFrameContract.valid(frame)) { return BTREMU_RENDER_INVALID_FRAME; }
+		*contextGeneration = frame->context_generation;
+		if (*contextGeneration == 0ULL) { return BTREMU_RENDER_NO_CONTEXT; }
+		BtrEmuRendererLifecycle.activate(*contextGeneration, frame->frame_id);
+		if (BtrEmuRenderer.gl_loaded != 0 && BtrEmuRenderer.resources.ready != 0 && !RendererResources.current(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, *contextGeneration)) {
+			bool released = BtrEmuRenderer.resources.owner_context_generation == *contextGeneration && RendererResources.releaseCurrentContext(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, *contextGeneration);
+			if (!released) {
+				RendererResources.abandonDestroyedContext(&BtrEmuRenderer.resources);
+			}
+			BtrEmuRenderer.gl_loaded = 0;
+			memset(&BtrEmuRenderer.gl, 0, sizeof(struct RendererGlApi));
+		}
+		if (BtrEmuRenderer.gl_loaded == 0) {
+			if (!RendererGlProcedures.load(&BtrEmuRenderer.gl, frame)) {
+				return BTREMU_RENDER_GL_UNAVAILABLE;
+			}
+			BtrEmuRenderer.gl_loaded = 1;
+		}
+		bool fresh = BtrEmuRenderer.config.loaded == 0;
+		RendererConfiguration.load(&BtrEmuRenderer.config);
+		if (fresh) { BtrEmuRendererLiveVariants.reapply(); }
+		return BTREMU_RENDER_APPLIED;
+	}
+}
+
+void btremu_render_context_invalidate_gl(unsigned long long contextGeneration) {
+	BtrEmuRendererCalls.initialize();
+	if (contextGeneration != 0ULL) { btremu_evidence_drop(contextGeneration); }  // a capture thread never reads a mapping the context takes away
+	if (contextGeneration == 0ULL || BtrEmuRenderer.owner_context_generation != contextGeneration) { return; }
+	BtrEmuRendererLifecycle.reset(true, contextGeneration);
+}
+
+int btremu_render_passthrough_gl(struct BtrEmuRenderFrameGl* frame) {
+	BtrEmuRendererCalls.initialize();
+	if (!RendererFrameContract.compatible(frame)) { return 0; }
+	bool fresh = BtrEmuRenderer.config.loaded == 0;
+	RendererConfiguration.load(&BtrEmuRenderer.config);
+	if (fresh) { BtrEmuRendererLiveVariants.reapply(); }
+	RendererMenuModel.initialize(&BtrEmuRenderer.post_ui);
+	// Poll the journal every frame on bypass so menu, toast, or live switch arrives on the next frame.
+	RendererActionConsumer.consume(&BtrEmuRenderer.post_ui);
+	long long now = RendererClock.milliseconds();
+	bool cursor = RendererCursor.update(&BtrEmuRenderer.cursor, RendererFrameContract.cursor(frame), now);
+	if (RendererCursor.changed(&BtrEmuRenderer.cursor, cursor) && getenv("BTREMU_RENDER_DEBUG") != null) {
+		fprintf(stderr, "btremu-renderer: cursor %s %d,%d ms=%lld\n", cursor ? "shown" : "hidden", BtrEmuRenderer.cursor.x, BtrEmuRenderer.cursor.y, RendererClock.epochMilliseconds());
+	}
+	if (!RendererPassthrough.canBypass(frame, &BtrEmuRenderer.config, &BtrEmuRenderer.post_ui, &BtrEmuRenderer.live, cursor, now)) { return 0; }
+	RendererFrameTiming.bypass(frame);
+	return 1;
+}
+
+int btremu_render_game_gl(struct BtrEmuRenderFrameGl* frame) {
+	BtrEmuRendererCalls.initialize();
+	if (!RendererFrameContract.compatible(frame)) {
+		RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
+		if (BtrEmuRendererReceipts.failureTransition(BTREMU_RENDER_INVALID_FRAME, &BtrEmuRenderer.game_failure_status)) {
+			RendererStateFiles.appendReceipt("game", null, 0ULL, 0, BTREMU_RENDER_INVALID_FRAME, 0, 0ULL, -1, null, null, null, null);
+		}
+		return BTREMU_RENDER_INVALID_FRAME;
+	}
+	RendererPointerContract.clearMap(&frame->pointer_map);
+	frame->map_pointer = btremu_render_map_pointer_abi3;
+	unsigned long long contextGeneration = 0ULL;
+	int prepared = BtrEmuRendererCalls.prepare(frame, &contextGeneration);
+	if (prepared != BTREMU_RENDER_APPLIED) {
+		RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
+		if (BtrEmuRendererReceipts.failureTransition(prepared, &BtrEmuRenderer.game_failure_status)) {
+			RendererStateFiles.appendReceipt("game", frame, contextGeneration, 0, prepared, 0, 0ULL, -1, null, null, null, null);
+		}
+		return prepared;
+	}
+	if ((BtrEmuRenderer.resources.ready == 0 || BtrEmuRenderer.resources.owner_context_generation != contextGeneration) && RendererEarlyProgram.waiting(frame, contextGeneration)) {  // a new context: the emulator's own picture while the compositor links on the worker
+		RendererPhaseOwnership.acceptGame(&BtrEmuRenderer.pending, frame, contextGeneration);
+		return BTREMU_RENDER_PASSTHROUGH;
+	}
+	if (!RendererGlStateGuard.save(&BtrEmuRenderer.gl, &BtrEmuRenderer.game_state)) {
+		RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
+		if (BtrEmuRendererReceipts.failureTransition(BTREMU_RENDER_GL_UNAVAILABLE, &BtrEmuRenderer.game_failure_status)) {
+			RendererStateFiles.appendReceipt("game", frame, contextGeneration, 0, BTREMU_RENDER_GL_UNAVAILABLE, 0, 0ULL, -1, &BtrEmuRenderer.config, &BtrEmuRenderer.resources, null, null);
+		}
+		return BTREMU_RENDER_GL_UNAVAILABLE;
+	}
+
+	RendererFrameTiming.begin(frame);  // BTREMU_RENDER_DEBUG: size changes, frame rate, the game phase's cost
+	RendererPhases.begin();
+	RendererRenderScaling.apply(frame, &BtrEmuRenderer.config.render_scale, BtrEmuRenderer.post_ui.scale_live);  // a scale the emulator switched to live, then a scaled frame's size back to the game's, before the crop counts game pixels
+	RendererSurfaceCropping.apply(frame, BtrEmuRenderer.config.surface_crops, BtrEmuRenderer.config.display_aspect);  // the picture only, before anything places or mirrors it
+	BtrEmuRendererLiveVariants.apply(frame, contextGeneration);  // a select loads in the background; once resident it replaces the variant keys before this frame's geometry
+	RendererPhases.mark(0);
+	RendererConfiguration.select(&BtrEmuRenderer.config, frame);
+	int status = BTREMU_RENDER_APPLIED;
+	if (!BtrEmuRendererInitialization.resources(frame, contextGeneration)) {
+		memset(&BtrEmuRenderer.geometry, 0, sizeof(struct RendererCompositionGeometry));  // no stale rectangles for the post phase
+		status = RendererResourceFailure.set(&BtrEmuRenderer.resources, BTREMU_RENDER_PIPELINE_FAILED, "resource_initialization_failed");
+	} else if (!RendererGeometry.resolve(frame, &BtrEmuRenderer.config, &BtrEmuRenderer.resources, &BtrEmuRenderer.geometry)) {
+		status = RendererResourceFailure.set(&BtrEmuRenderer.resources, BTREMU_RENDER_PIPELINE_FAILED, "geometry_resolution_failed");
+	} else {
+		RendererAsyncSwitch.sized(&BtrEmuRenderer.geometry);
+		BtrEmuRenderer.config.frame_direction = RendererToast.frameDirection(&BtrEmuRenderer.post_ui, RendererClock.milliseconds());
+		RendererPhases.mark(1);
+		status = RendererCompositor.game(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, &BtrEmuRenderer.config, frame, &BtrEmuRenderer.geometry, RendererStaged.active != 0);
+	}
+	BtrEmuRendererLiveVariants.notice(frame);  // a Fit choice that draws what Fit: Bezel draws says so
+	RendererFrameTiming.end();
+	RendererGlStateGuard.restore(&BtrEmuRenderer.gl, &BtrEmuRenderer.game_state);
+	RendererPhases.mark(7);
+	RendererPhases.report(frame->frame_id);
+	BtrEmuRendererLiveVariants.receipt(frame, contextGeneration, status);
+	if (status != BTREMU_RENDER_APPLIED) {
+		RendererPhaseOwnership.acceptGame(&BtrEmuRenderer.pending, frame, contextGeneration);  // the emulator's own picture stays, and the menu still draws over it
+		if (BtrEmuRendererReceipts.failureTransition(status, &BtrEmuRenderer.game_failure_status)) {
+			fprintf(stderr, "btremu-renderer: game phase status %d (%s); the emulator's picture shows unframed\n", status, BtrEmuRenderer.resources.failure_reason);
+			RendererStateFiles.appendReceipt("game", frame, contextGeneration, 1, status, 0, 0ULL, -1, &BtrEmuRenderer.config, &BtrEmuRenderer.resources, &BtrEmuRenderer.geometry, null);
+		}
+		return status;
+	}
+
+	BtrEmuRendererReceipts.failureTransition(BTREMU_RENDER_APPLIED, &BtrEmuRenderer.game_failure_status);
+	RendererPointerContract.publish(frame, &BtrEmuRenderer.geometry, &frame->pointer_map);
+	RendererPhaseOwnership.acceptGame(&BtrEmuRenderer.pending, frame, contextGeneration);
+	return BTREMU_RENDER_APPLIED;
+}
+
+int btremu_render_post_ui_gl(struct BtrEmuRenderFrameGl* frame) {
+	BtrEmuRendererCalls.initialize();
+	if (!RendererFrameContract.valid(frame)) { return BTREMU_RENDER_INVALID_FRAME; }
+	unsigned long long contextGeneration = frame->context_generation;
+	if (!RendererPhaseOwnership.matchesPost(&BtrEmuRenderer.pending, frame, contextGeneration)) {
+		return BTREMU_RENDER_PASSTHROUGH;
+	}
+
+	int consumed = 0;
+	bool needsGl = RendererPostUiPhase.prepare(&BtrEmuRenderer.post_ui, frame, &consumed);
+	bool cursor = RendererCursor.update(&BtrEmuRenderer.cursor, RendererFrameContract.cursor(frame), RendererClock.milliseconds());
+	if (RendererCursor.changed(&BtrEmuRenderer.cursor, cursor) && getenv("BTREMU_RENDER_DEBUG") != null) {  // epoch ms: a harness lines it up with its own moves
+		fprintf(stderr, "btremu-renderer: cursor %s %d,%d ms=%lld\n", cursor ? "shown" : "hidden", BtrEmuRenderer.cursor.x, BtrEmuRenderer.cursor.y, RendererClock.epochMilliseconds());
+	}
+	bool warm = BtrEmuRenderer.post_ui.menu_warmed == 0 && BtrEmuRenderer.gl_loaded != 0 && RendererResources.current(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, contextGeneration);  // once per context, at its first composed frame
+	needsGl = needsGl || cursor || warm;
+	if ((BtrEmuRenderer.post_ui.bezels_toggles & 1) != 0) {  // menu toggles flip the live config; odd counts flip
+		BtrEmuRenderer.config.bezels_enabled = BtrEmuRenderer.config.bezels_enabled != 0 ? 0 : 1;
+	}
+	if ((BtrEmuRenderer.post_ui.shaders_toggles & 1) != 0) {
+		BtrEmuRenderer.config.shaders_enabled = BtrEmuRenderer.config.shaders_enabled != 0 ? 0 : 1;
+	}
+	if (RendererStaged.active != 0) {  // a select still loading takes the toggles too, or its swap would undo them
+		if ((BtrEmuRenderer.post_ui.bezels_toggles & 1) != 0) { RendererStaged.next.bezels_enabled = RendererStaged.next.bezels_enabled != 0 ? 0 : 1; }
+		if ((BtrEmuRenderer.post_ui.shaders_toggles & 1) != 0) { RendererStaged.next.shaders_enabled = RendererStaged.next.shaders_enabled != 0 ? 0 : 1; }
+	}
+	BtrEmuRenderer.post_ui.bezels_toggles = 0;
+	BtrEmuRenderer.post_ui.shaders_toggles = 0;
+	if (!needsGl) {
+		RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
+		BtrEmuRendererReceipts.failureTransition(BTREMU_RENDER_APPLIED, &BtrEmuRenderer.post_failure_status);
+		return BTREMU_RENDER_APPLIED;
+	}
+	if (BtrEmuRenderer.gl_loaded == 0 || !RendererResources.current(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, contextGeneration) || !RendererGlStateGuard.savePostUi(&BtrEmuRenderer.gl, &BtrEmuRenderer.post_state)) {
+		RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
+		if (BtrEmuRendererReceipts.failureTransition(BTREMU_RENDER_GL_UNAVAILABLE, &BtrEmuRenderer.post_failure_status)) {
+			RendererStateFiles.appendReceipt("post_ui", frame, contextGeneration, 1, BTREMU_RENDER_GL_UNAVAILABLE, consumed, 0ULL, -1, &BtrEmuRenderer.config, &BtrEmuRenderer.resources, &BtrEmuRenderer.geometry, &BtrEmuRenderer.post_ui);
+		}
+		return BTREMU_RENDER_GL_UNAVAILABLE;
+	}
+
+	unsigned long long hash = 0ULL;
+	int nonblank = -1;
+	bool applied = RendererPostUiPhase.apply(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, frame, &BtrEmuRenderer.post_ui, &BtrEmuRenderer.geometry, cursor ? &BtrEmuRenderer.cursor : null, &hash, &nonblank);
+	RendererGlStateGuard.restore(&BtrEmuRenderer.gl, &BtrEmuRenderer.post_state);
+	RendererPhaseOwnership.clear(&BtrEmuRenderer.pending);
+	int status = applied ? BTREMU_RENDER_APPLIED : BTREMU_RENDER_PIPELINE_FAILED;
+	bool failureReceipt = BtrEmuRendererReceipts.failureTransition(status, &BtrEmuRenderer.post_failure_status);
+	if (failureReceipt || BtrEmuRenderer.post_ui.capture_outcome != BTREMU_RENDER_CAPTURE_NONE) {
+		RendererStateFiles.appendReceipt("post_ui", frame, contextGeneration, 1, status, consumed, hash, nonblank, &BtrEmuRenderer.config, &BtrEmuRenderer.resources, &BtrEmuRenderer.geometry, &BtrEmuRenderer.post_ui);
+	}
+	return status;
+}

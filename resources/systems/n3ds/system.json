@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "name": "Nintendo 3DS",
+  "es_de": {
+    "platforms": [
+      "n3ds"
+    ],
+    "theme": "n3ds"
+  },
+  "rom": {
+    "dir": "n3ds",
+    "extensions": [
+      ".3ds",
+      ".3dsx",
+      ".app",
+      ".axf",
+      ".cci",
+      ".cxi",
+      ".elf",
+      ".z3dsx",
+      ".zcci",
+      ".zcxi"
+    ]
+  },
+  "emulators": [
+    {
+      "emulator": "retroarch",
+      "label": "Azahar (libretro)",
+      "core": "azahar",
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "emulator": "retroarch",
+      "label": "Citra (libretro)",
+      "core": "citra",
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "emulator": "azahar",
+      "label_aliases": [
+        "Azahar (Standalone)"
+      ],
+      "platforms": [
+        "linux",
+        "macos"
+      ]
+    }
+  ],
+  "display": {
+    "scaling": {
+      "mode": "integer_preferred",
+      "basis": "native_game_surface",
+      "fit": "contain",
+      "fallback": "fractional_downscale",
+      "lanes": "independent"
+    },
+    "screens": [
+      {
+        "id": "top",
+        "native": {
+          "w": 400,
+          "h": 240
+        },
+        "aspect": {
+          "w": 5,
+          "h": 3
+        }
+      },
+      {
+        "id": "bottom",
+        "native": {
+          "w": 320,
+          "h": 240
+        },
+        "aspect": {
+          "w": 4,
+          "h": 3
+        }
+      }
+    ],
+    "arrangement": "vertical",
+    "surface_mapping": {
+      "mode": "by_screen_id",
+      "history": "independent",
+      "touch_screen": "bottom"
+    },
+    "refresh_hz": 59.8261,
+    "render_scale": {
+      "choices": [
+        1,
+        2
+      ],
+      "default": 1,
+      "doc": "Azahar at 2x (800x480 top screen) runs most games on the Deck; 3x is past its GPU in the heavy ones."
+    }
+  },
+  "doc": {
+    "hardware": "dual LCDs, 400x240 top and 320x240 bottom",
+    "intent": "On Linux the n3ds system launches through RetroArch's Azahar libretro core by default (top/bottom layout, hardware shaders), with RetroArch's Citra core and the standalone Azahar build as alternates; standalone Azahar is the only macOS route. BTREmu owns the dual-screen presentation contract: the core stacks the 400x240 top and 320x240 bottom screens into one frame and the renderer partitions it by the declared native sizes.",
+    "core": "The default core is BTREmu's own build of the Azahar tree's libretro target (resources/emulators/retroarch/cores/azahar); its options keep the citra_ prefix upstream."
+  },
+  "titles": {
+    "from": "header",
+    "extensions": [
+      ".3ds",
+      ".cci"
+    ],
+    "magic": {
+      "offset": 256,
+      "text": "NCSD"
+    },
+    "offset": 264,
+    "length": 8,
+    "byte_order": "little",
+    "doc": "The NCSD media id (0x108, 8 bytes little-endian) is the title id Azahar files load/mods and load/textures under (<016X>); od -t x8 -j 264 -N 8 on the owner's Ocarina of Time 3D (Europe) gives 0004000000033600. Encrypted dumps keep this header in the clear."
+  }
+}

@@ -1,6 +1,6 @@
-// Standalone cursor spec: Semu draws its touch cursor over standalone Azahar too. The Azahar patch
-// hands every render-window mouse move, press, release and leave to semu_pointer_sample, which the
-// Vulkan layer and the macOS stand-in export; SemuCompose turns the last sample into each frame's
+// Standalone cursor spec: BTREmu draws its touch cursor over standalone Azahar too. The Azahar patch
+// hands every render-window mouse move, press, release and leave to btremu_pointer_sample, which the
+// Vulkan layer and the macOS stand-in export; BtrEmuCompose turns the last sample into each frame's
 // cursor through the policy RetroArch's bridge uses, gated on the touch screen; Azahar's own cursor
 // is blank so one crosshair shows. The Deck's crosshair check draws the renderer's own crosshair.
 
@@ -46,80 +46,80 @@ class StandaloneCursorText {
 }
 
 class StandaloneCursorSpec {
-	class void index(Contract contract) {  // SEMU_RENDER_TOUCH_SURFACE_INDEX gates the cursor: a number, or no touch screen
-		contract.expect(SemuCursorPolicy.touchIndex("1") == 1 && SemuCursorPolicy.touchIndex("0") == 0, "the touch screen's index is read as a number");
-		contract.expect(SemuCursorPolicy.touchIndex(null) == -1 && SemuCursorPolicy.touchIndex("") == -1, "without SEMU_RENDER_TOUCH_SURFACE_INDEX there is no touch screen, so no cursor");
-		contract.expect(SemuCursorPolicy.touchIndex("1x") == -1 && SemuCursorPolicy.touchIndex("-1") == -1 && SemuCursorPolicy.touchIndex("12345") == -1, "anything but a short number is no touch screen");
+	class void index(Contract contract) {  // BTREMU_RENDER_TOUCH_SURFACE_INDEX gates the cursor: a number, or no touch screen
+		contract.expect(BtrEmuCursorPolicy.touchIndex("1") == 1 && BtrEmuCursorPolicy.touchIndex("0") == 0, "the touch screen's index is read as a number");
+		contract.expect(BtrEmuCursorPolicy.touchIndex(null) == -1 && BtrEmuCursorPolicy.touchIndex("") == -1, "without BTREMU_RENDER_TOUCH_SURFACE_INDEX there is no touch screen, so no cursor");
+		contract.expect(BtrEmuCursorPolicy.touchIndex("1x") == -1 && BtrEmuCursorPolicy.touchIndex("-1") == -1 && BtrEmuCursorPolicy.touchIndex("12345") == -1, "anything but a short number is no touch screen");
 	}
 
 	class void compose(Contract contract, Fixture fixture) {  // the sample becomes the frame's cursor through the shared policy
-		string compose = StandaloneCursorText.read(fixture, "src/renderer/preload/semu_compose.btrc");
+		string compose = StandaloneCursorText.read(fixture, "src/renderer/preload/btremu_compose.btrc");
 		contract.contains(compose, "import ../retroarch/cursor_policy.btrc;", "the standalone compositor uses the cursor policy RetroArch's bridge uses");
-		contract.contains(compose, "SemuComposition.touch_index = SemuCursorPolicy.touchIndex(getenv(\"SEMU_RENDER_TOUCH_SURFACE_INDEX\"));", "the touch screen's index gates the cursor");
+		contract.contains(compose, "BtrEmuComposition.touch_index = BtrEmuCursorPolicy.touchIndex(getenv(\"BTREMU_RENDER_TOUCH_SURFACE_INDEX\"));", "the touch screen's index gates the cursor");
 		string build = StandaloneCursorText.between(compose, "class void compose(", "class int unmap(");
-		contract.expect(StandaloneCursorText.ordered(build, ["memset(&frame, 0, sizeof(struct SemuRenderFrameGl));", "SemuCompose.cursor(&frame);", "int status = semu_render_game_gl(&frame);", "semu_render_post_ui_gl(&frame)"]), "every composed frame carries the last pointer sample before the renderer reads it");
+		contract.expect(StandaloneCursorText.ordered(build, ["memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));", "BtrEmuCompose.cursor(&frame);", "int status = btremu_render_game_gl(&frame);", "btremu_render_post_ui_gl(&frame)"]), "every composed frame carries the last pointer sample before the renderer reads it");
 		string cursor = StandaloneCursorText.between(compose, "class void cursor(", "\n\t}\n");
-		contract.expect(StandaloneCursorText.ordered(cursor, ["SemuCompose.lastSample(&pointer);",
-			"SemuCursorPolicy.fill(SemuComposition.touch_index, pointer.known && pointer.inside,", "(int)pointer.pointer_x, (int)pointer.pointer_y, pointer.pressed, SemuCursorPolicy.fresh(pointer.serial, &SemuComposition.cursor_serial),", "&frame->cursor.visible, &frame->cursor.x, &frame->cursor.y, &frame->cursor.pressed);"]),
+		contract.expect(StandaloneCursorText.ordered(cursor, ["BtrEmuCompose.lastSample(&pointer);",
+			"BtrEmuCursorPolicy.fill(BtrEmuComposition.touch_index, pointer.known && pointer.inside,", "(int)pointer.pointer_x, (int)pointer.pointer_y, pointer.pressed, BtrEmuCursorPolicy.fresh(pointer.serial, &BtrEmuComposition.cursor_serial),", "&frame->cursor.visible, &frame->cursor.x, &frame->cursor.y, &frame->cursor.pressed);"]),
 			"the frame's cursor is the last published sample, through the policy, shown only inside the window, marked fresh on the first frame after an event");
 		string lastSample = StandaloneCursorText.between(compose, "class void lastSample(", "\n\t}\n");
-		contract.contains(lastSample, "semu_snapshot_read(&SemuComposeSamplePublished, pointer, sizeof(struct SemuComposePointerSample));", "G13: the render thread reads the sample without a lock");
+		contract.contains(lastSample, "btremu_snapshot_read(&BtrEmuComposeSamplePublished, pointer, sizeof(struct BtrEmuComposePointerSample));", "G13: the render thread reads the sample without a lock");
 		string sample = StandaloneCursorText.between(compose, "class void sample(", "\n\t}\n");
-		contract.expect(StandaloneCursorText.ordered(sample, ["SemuComposeSample.known = true;", "SemuComposeSample.inside = inside;", "SemuComposeSample.pressed = pressed;",
-			"SemuComposeSample.pointer_x = pointerX;", "SemuComposeSample.pointer_y = pointerY;", "SemuComposeSample.serial = SemuComposeSample.serial + 1;", "semu_snapshot_publish(&SemuComposeSamplePublished, &SemuComposeSample, sizeof(struct SemuComposePointerSample));"]),
+		contract.expect(StandaloneCursorText.ordered(sample, ["BtrEmuComposeSample.known = true;", "BtrEmuComposeSample.inside = inside;", "BtrEmuComposeSample.pressed = pressed;",
+			"BtrEmuComposeSample.pointer_x = pointerX;", "BtrEmuComposeSample.pointer_y = pointerY;", "BtrEmuComposeSample.serial = BtrEmuComposeSample.serial + 1;", "btremu_snapshot_publish(&BtrEmuComposeSamplePublished, &BtrEmuComposeSample, sizeof(struct BtrEmuComposePointerSample));"]),
 			"a sample from the toolkit's input thread is published whole, with no lock (G13)");
 	}
 
 	class void exports(Contract contract, Fixture fixture) {  // the layer and the stand-in hand Azahar's sample to the compositor
-		string export = "void semu_pointer_sample(float pointerX, float pointerY, int pressed, int inside) { SemuVulkanCore.samplePointer(pointerX, pointerY, pressed, inside); }";
-		contract.contains(StandaloneCursorText.read(fixture, "src/renderer/vulkan/semu_vulkan_layer.btrc"), export, "the Linux Vulkan layer exports semu_pointer_sample");
-		contract.contains(StandaloneCursorText.read(fixture, "src/renderer/vulkan/semu_vulkan_metal.btrc"), export, "the macOS stand-in for MoltenVK exports semu_pointer_sample");
-		string core = StandaloneCursorText.between(StandaloneCursorText.read(fixture, "src/renderer/vulkan/semu_vulkan_core.btrc"), "class void samplePointer(", "\n}");
-		contract.contains(core, "SemuCompose.sample(pointerX, pointerY, pressed != 0, inside != 0);", "the layer keeps the sample for the next composed frame");
-		contract.contains(StandaloneCursorText.read(fixture, "src/renderer/package.nix"), "{ global: semu_vkGetInstanceProcAddr; semu_vkGetDeviceProcAddr; semu_touch_unmap; semu_pointer_sample; local: *; };", "the layer's version script keeps semu_pointer_sample visible to dlsym");
+		string export = "void btremu_pointer_sample(float pointerX, float pointerY, int pressed, int inside) { BtrEmuVulkanCore.samplePointer(pointerX, pointerY, pressed, inside); }";
+		contract.contains(StandaloneCursorText.read(fixture, "src/renderer/vulkan/btremu_vulkan_layer.btrc"), export, "the Linux Vulkan layer exports btremu_pointer_sample");
+		contract.contains(StandaloneCursorText.read(fixture, "src/renderer/vulkan/btremu_vulkan_metal.btrc"), export, "the macOS stand-in for MoltenVK exports btremu_pointer_sample");
+		string core = StandaloneCursorText.between(StandaloneCursorText.read(fixture, "src/renderer/vulkan/btremu_vulkan_core.btrc"), "class void samplePointer(", "\n}");
+		contract.contains(core, "BtrEmuCompose.sample(pointerX, pointerY, pressed != 0, inside != 0);", "the layer keeps the sample for the next composed frame");
+		contract.contains(StandaloneCursorText.read(fixture, "src/renderer/package.nix"), "{ global: btremu_vkGetInstanceProcAddr; btremu_vkGetDeviceProcAddr; btremu_touch_unmap; btremu_pointer_sample; local: *; };", "the layer's version script keeps btremu_pointer_sample visible to dlsym");
 	}
 
 	class void patch(Contract contract, Fixture fixture) {  // Azahar's render window forwards its pointer and blanks its own cursor
-		string patch = StandaloneCursorText.read(fixture, "config/emulators/azahar/semu-touch.patch");
-		contract.contains(patch, "+bool SemuPointerSample(unsigned framebuffer_x, unsigned framebuffer_y, bool pressed, bool inside) {\n+    using Sample = void (*)(float, float, int, int);", "the patch calls semu_pointer_sample with the layer's own signature");
-		contract.contains(patch, "+        sample = reinterpret_cast<Sample>(SemuSymbol(\"semu_pointer_sample\"));", "and finds it as it finds semu_touch_unmap, until the layer has loaded");
-		contract.contains(patch, "+    static const Unmap unmap = reinterpret_cast<Unmap>(SemuSymbol(\"semu_touch_unmap\"));", "both lookups share one resolver");
-		contract.expect(StandaloneCursorText.count(patch, "     emit MouseActivity();") == 3 && patch.contains("     emit MouseActivity();\n+    SemuPointer(pos, event->buttons(), true);\n }\n \n void GRenderWindow::mouseMoveEvent(") && patch.contains("     emit MouseActivity();\n+    SemuPointer(pos, event->buttons(), true);\n }\n \n void GRenderWindow::mouseReleaseEvent(") && patch.contains("     emit MouseActivity();\n+    SemuPointer(event->pos(), event->buttons(), true);\n+}\n+\n+void GRenderWindow::leaveEvent(QEvent* event) {\n+    QWidget::leaveEvent(event);\n+    SemuPointer(QPointF{}, Qt::NoButton, false);\n+}"), "a press, a move and a release hand Semu the pointer after Azahar's own handling, and leaving the window hides the crosshair");
-		contract.contains(patch, "+    if (!Frontend::SemuPointerSample(x, y, (buttons & Qt::LeftButton) != 0, inside))\n+        return;\n+    if (child_widget && !child_widget->testAttribute(Qt::WA_SetCursor))\n+        child_widget->setCursor(QCursor(Qt::BlankCursor));", "while Semu draws the crosshair, the render widget's own cursor is blank, beyond GMainWindow's show and hide");
+		string patch = StandaloneCursorText.read(fixture, "resources/emulators/azahar/btremu-touch.patch");
+		contract.contains(patch, "+bool BtrEmuPointerSample(unsigned framebuffer_x, unsigned framebuffer_y, bool pressed, bool inside) {\n+    using Sample = void (*)(float, float, int, int);", "the patch calls btremu_pointer_sample with the layer's own signature");
+		contract.contains(patch, "+        sample = reinterpret_cast<Sample>(BtrEmuSymbol(\"btremu_pointer_sample\"));", "and finds it as it finds btremu_touch_unmap, until the layer has loaded");
+		contract.contains(patch, "+    static const Unmap unmap = reinterpret_cast<Unmap>(BtrEmuSymbol(\"btremu_touch_unmap\"));", "both lookups share one resolver");
+		contract.expect(StandaloneCursorText.count(patch, "     emit MouseActivity();") == 3 && patch.contains("     emit MouseActivity();\n+    BtrEmuPointer(pos, event->buttons(), true);\n }\n \n void GRenderWindow::mouseMoveEvent(") && patch.contains("     emit MouseActivity();\n+    BtrEmuPointer(pos, event->buttons(), true);\n }\n \n void GRenderWindow::mouseReleaseEvent(") && patch.contains("     emit MouseActivity();\n+    BtrEmuPointer(event->pos(), event->buttons(), true);\n+}\n+\n+void GRenderWindow::leaveEvent(QEvent* event) {\n+    QWidget::leaveEvent(event);\n+    BtrEmuPointer(QPointF{}, Qt::NoButton, false);\n+}"), "a press, a move and a release hand BTREmu the pointer after Azahar's own handling, and leaving the window hides the crosshair");
+		contract.contains(patch, "+    if (!Frontend::BtrEmuPointerSample(x, y, (buttons & Qt::LeftButton) != 0, inside))\n+        return;\n+    if (child_widget && !child_widget->testAttribute(Qt::WA_SetCursor))\n+        child_widget->setCursor(QCursor(Qt::BlankCursor));", "while BTREmu draws the crosshair, the render widget's own cursor is blank, beyond GMainWindow's show and hide");
 		contract.contains(patch, "+    void leaveEvent(QEvent* event) override;", "GRenderWindow declares the leave handler");
-		contract.contains(patch, "+    void SemuPointer(const QPointF& pos, Qt::MouseButtons buttons, bool inside);", "and the forwarder");
+		contract.contains(patch, "+    void BtrEmuPointer(const QPointF& pos, Qt::MouseButtons buttons, bool inside);", "and the forwarder");
 	}
 
 	class void crosshair(Contract contract, Fixture fixture) {  // the Deck's crosshair check looks for the crosshair the renderer draws, where it draws it
 		string script = StandaloneCursorText.read(fixture, "tests/deck/cursor-crosshair.sh");
 		string block = StandaloneCursorText.between(script, "rows=(\n", "\n)\n");
 		Vector<string> rows = [];
-		for part in Strings.split(block, "\"") { if (part.length == SEMU_RENDER_CURSOR_WIDTH) { rows.push(part); } }
-		bool same = rows.length == SEMU_RENDER_CURSOR_HEIGHT;
-		for (int line = 0; same && line < SEMU_RENDER_CURSOR_HEIGHT; line++) { same = strcmp(rows.get(line), RendererCursor.row(line)) == 0; }
+		for part in Strings.split(block, "\"") { if (part.length == BTREMU_RENDER_CURSOR_WIDTH) { rows.push(part); } }
+		bool same = rows.length == BTREMU_RENDER_CURSOR_HEIGHT;
+		for (int line = 0; same && line < BTREMU_RENDER_CURSOR_HEIGHT; line++) { same = strcmp(rows.get(line), RendererCursor.row(line)) == 0; }
 		contract.expect(same, f"cursor-crosshair.sh's rows are renderer_cursor.btrc's crosshair ({rows.length} rows)");
-		contract.contains(script, f"hotspot={SEMU_RENDER_CURSOR_HOTSPOT}  # the centre cell", "with the renderer's hotspot cell");
+		contract.contains(script, f"hotspot={BTREMU_RENDER_CURSOR_HOTSPOT}  # the centre cell", "with the renderer's hotspot cell");
 		contract.contains(script, "offset=$((hotspot * scale + scale / 2))", "and the renderer's hotspot pixel at a scale (RendererCursor.hotspot)");
-		contract.expect(RendererCursor.hotspot(2) == SEMU_RENDER_CURSOR_HOTSPOT * 2 + 1 && RendererCursor.hotspot(3) == SEMU_RENDER_CURSOR_HOTSPOT * 3 + 1, "which is hotspot * scale + scale / 2 in the renderer too");
+		contract.expect(RendererCursor.hotspot(2) == BTREMU_RENDER_CURSOR_HOTSPOT * 2 + 1 && RendererCursor.hotspot(3) == BTREMU_RENDER_CURSOR_HOTSPOT * 3 + 1, "which is hotspot * scale + scale / 2 in the renderer too");
 		contract.contains(script, "scale=$((height / 400)); [ \"$scale\" -ge 1 ] || scale=1; [ \"$scale\" -le 8 ] || scale=8", "at the renderer's scale: one whole step per 400 rows, 1 to 8");
 		contract.contains(script, "[ \"$white\" = \"$arm_total\" ] && [ \"$outline\" = \"$outline_total\" ]", "the whole crosshair is there only when every arm pixel is white and every outline pixel black");
 	}
 
-	class void xcursor(Contract contract, Fixture fixture) {  // Switch (Ryujinx), Wii U (Cemu) and standalone melonDS get Semu's Xcursor crosshair theme
+	class void xcursor(Contract contract, Fixture fixture) {  // Switch (Ryujinx), Wii U (Cemu) and standalone melonDS get BTREmu's Xcursor crosshair theme
 		string writer = StandaloneCursorText.read(fixture, "src/renderer/cursor_theme.btrc");
 		contract.contains(writer, "import ./renderer_cursor.btrc;", "the Xcursor generator imports renderer_cursor.btrc directly (single source of truth)");
 		contract.contains(writer, "RendererCursor.row(row)", "the Xcursor pixels come straight from RendererCursor.row");
 		contract.contains(writer, "RendererCursor.hotspot(scale)", "the Xcursor hotspot comes straight from RendererCursor.hotspot");
-		string packageFile = StandaloneCursorText.read(fixture, "packaging/nix/semu_cursor.nix");
-		contract.contains(packageFile, "share/icons/semu/cursors/default", "semu-cursor installs the default crosshair cursor");
-		contract.contains(packageFile, "Inherits=semu", "share/icons/default inherits semu so X11 fallbacks keep the crosshair");
-		string deckPackages = StandaloneCursorText.read(fixture, "packaging/nix/flake/packages.nix");
-		contract.contains(deckPackages, "semuCursor = pkgs.callPackage ../semu_cursor.nix", "packages.nix builds semu-cursor");
+		string packageFile = StandaloneCursorText.read(fixture, "nix/btremu_cursor.nix");
+		contract.contains(packageFile, "share/icons/btremu/cursors/default", "btremu-cursor installs the default crosshair cursor");
+		contract.contains(packageFile, "Inherits=btremu", "share/icons/default inherits btremu so X11 fallbacks keep the crosshair");
+		string deckPackages = StandaloneCursorText.read(fixture, "nix/flake/packages.nix");
+		contract.contains(deckPackages, "btremuCursor = pkgs.callPackage ../btremu_cursor.nix", "packages.nix builds btremu-cursor");
 		Fixture deck = Fixture("steam-deck");
 		Fixture desktop = Fixture("linux-desktop");
 		for emulatorId in ["ryujinx", "cemu", "melonds"] {
 			JSONValue platform = deck.emulatorOf(emulatorId).platform("linux");
-			contract.expect(SemuJson.boolAt(platform, "cursor_theme", false), emulatorId + " enables cursor_theme on linux");
+			contract.expect(BtrEmuJson.boolAt(platform, "cursor_theme", false), emulatorId + " enables cursor_theme on linux");
 		}
 		contract.contains(deck.profile("melonds", "config/melonDS/melonDS.toml"), "[Mouse]\nHide = true\nHideSeconds = 3\n", "standalone melonDS hides the crosshair after 3 idle seconds");
 		contract.contains(deck.profile("ryujinx", "config/Ryujinx/Config.json"), "\"hide_cursor\": 1", "Ryujinx hides the crosshair on idle");
@@ -127,10 +127,10 @@ class StandaloneCursorSpec {
 		// Verify XCURSOR_PATH, XCURSOR_THEME, and XCURSOR_SIZE on Steam Deck (800p -> 30) and desktop (2160p -> 75).
 		string deckAssets = deck.plan.assetRoot;
 		string deckRoms = PathTools.join(deck.scratch, "roms");
-		FileSystem.mkdirp(PathTools.join(deckAssets, "share/icons/semu/cursors"));
-		FileSystem.writeText(PathTools.join(deckAssets, "share/icons/semu/cursors/default"), "Xcur");
+		FileSystem.mkdirp(PathTools.join(deckAssets, "share/icons/btremu/cursors"));
+		FileSystem.writeText(PathTools.join(deckAssets, "share/icons/btremu/cursors/default"), "Xcur");
 		FileSystem.mkdirp(PathTools.join(deckAssets, "lib"));
-		FileSystem.writeText(PathTools.join(deckAssets, "lib/libsemucursor.so"), "");
+		FileSystem.writeText(PathTools.join(deckAssets, "lib/libbtremucursor.so"), "");
 		FileSystem.mkdirp(PathTools.join(deckAssets, "bin"));
 		FileSystem.writeText(PathTools.join(deckAssets, "bin/Ryujinx"), "");
 		FileSystem.writeText(PathTools.join(deckAssets, "bin/Cemu"), "");
@@ -143,29 +143,29 @@ class StandaloneCursorSpec {
 		FileSystem.writeText(PathTools.join(deckRoms, "nds/Game.nds"), "");
 		deck.plan.tokens.put("roms", deckRoms);
 		string deckIcons = PathTools.join(deckAssets, "share/icons");
-		string deckCursorShim = PathTools.join(deckAssets, "lib/libsemucursor.so");
+		string deckCursorShim = PathTools.join(deckAssets, "lib/libbtremucursor.so");
 		for row in [["ryujinx", "switch", "Game.nsp"], ["cemu", "wiiu", "Game.wua"], ["melonds", "nds", "Game.nds"]] {
-			SemuLaunchPlan launch = SemuLauncher.plan(deck.model, deck.plan, row.get(0), row.get(1), "", row.get(2), SemuDiagnostics());
+			BtrEmuLaunchPlan launch = BtrEmuLauncher.plan(deck.model, deck.plan, row.get(0), row.get(1), "", row.get(2), BtrEmuDiagnostics());
 			contract.expect(launch.ok(), "steam-deck " + row.get(0) + " launch resolves: " + launch.error);
 			contract.expect(launch.environment.contains("XCURSOR_PATH=" + deckIcons), "steam-deck " + row.get(0) + " points XCURSOR_PATH at bundled icons");
-			contract.expect(launch.environment.contains("XCURSOR_THEME=semu"), "steam-deck " + row.get(0) + " selects semu cursor theme");
+			contract.expect(launch.environment.contains("XCURSOR_THEME=btremu"), "steam-deck " + row.get(0) + " selects btremu cursor theme");
 			contract.expect(launch.environment.contains("XCURSOR_SIZE=30"), "steam-deck " + row.get(0) + " sets XCURSOR_SIZE=30 at 800 rows");
-			contract.expect(launch.environment.contains("LD_PRELOAD=" + deckCursorShim), "steam-deck " + row.get(0) + " preloads libsemucursor.so so XUndefineCursor keeps the crosshair");
+			contract.expect(launch.environment.contains("LD_PRELOAD=" + deckCursorShim), "steam-deck " + row.get(0) + " preloads libbtremucursor.so so XUndefineCursor keeps the crosshair");
 		}
 		string desktopAssets = desktop.plan.assetRoot;
 		string desktopRoms = PathTools.join(desktop.scratch, "roms");
-		FileSystem.mkdirp(PathTools.join(desktopAssets, "share/icons/semu/cursors"));
-		FileSystem.writeText(PathTools.join(desktopAssets, "share/icons/semu/cursors/default"), "Xcur");
+		FileSystem.mkdirp(PathTools.join(desktopAssets, "share/icons/btremu/cursors"));
+		FileSystem.writeText(PathTools.join(desktopAssets, "share/icons/btremu/cursors/default"), "Xcur");
 		FileSystem.mkdirp(PathTools.join(desktopAssets, "bin"));
 		FileSystem.writeText(PathTools.join(desktopAssets, "bin/melonDS"), "");
 		FileSystem.mkdirp(PathTools.join(desktopRoms, "nds"));
 		FileSystem.writeText(PathTools.join(desktopRoms, "nds/Game.nds"), "");
 		desktop.plan.tokens.put("roms", desktopRoms);
-		SemuLaunchPlan desktopMelon = SemuLauncher.plan(desktop.model, desktop.plan, "melonds", "nds", "", "Game.nds", SemuDiagnostics());
+		BtrEmuLaunchPlan desktopMelon = BtrEmuLauncher.plan(desktop.model, desktop.plan, "melonds", "nds", "", "Game.nds", BtrEmuDiagnostics());
 		contract.expect(desktopMelon.ok() && desktopMelon.environment.contains("XCURSOR_SIZE=75"), "linux-desktop (2160 rows) scales XCURSOR_SIZE to 75 (5x)");
 		string cases = StandaloneCursorText.read(fixture, "tests/deck/m16-check.cases");
 		string caseText = StandaloneCursorText.between(cases, "# C5. ", "\n#\n# Items 10");
-		contract.contains(caseText, "Semu's crosshair from the bundled Xcursor theme", "m16-check.cases C5 expects Semu's crosshair on standalone melonDS");
+		contract.contains(caseText, "BTREmu's crosshair from the bundled Xcursor theme", "m16-check.cases C5 expects BTREmu's crosshair on standalone melonDS");
 		contract.contains(caseText, "crosshair-1 and -2 ok", "m16-check.cases C5 requires cursor-crosshair.sh to pass");
 		contract.lacks(caseText, "crosshair-1 and -2 read FAIL", "m16-check.cases C5 no longer accepts the emulator's arrow");
 	}

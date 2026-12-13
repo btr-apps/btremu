@@ -1,5 +1,5 @@
 // The checker's verdict, kept per config: a digest of every config file's path, size and time, the user's
-// semu.json and what the plan was resolved from. A launch whose digest matches the last passing check skips
+// btremu.json and what the plan was resolved from. A launch whose digest matches the last passing check skips
 // the checker and loads only its own emulator; prepare and CI check every time.
 
 import Library.System.FileSystem;
@@ -7,7 +7,7 @@ import Library.System.FileSystem;
 import ./lib/paths.btrc;
 import ./resolve.btrc;
 
-class SemuCheckStamp {
+class BtrEmuCheckStamp {
 	class unsigned long long mix(unsigned long long value, string text) {  // FNV-1a over the text and a separator
 		unsigned long long result = value;
 		for (int index = 0; index < text.length; index++) { result = (result ^ (unsigned long long)(unsigned char)text.charAt(index)) * 1099511628211ULL; }
@@ -22,31 +22,31 @@ class SemuCheckStamp {
 			string path = PathTools.join(directory, name);
 			FileStatus status = FileSystem.stat(path);
 			if (status.isDir()) {
-				result = SemuCheckStamp.walk(SemuCheckStamp.mix(result, path), path);
+				result = BtrEmuCheckStamp.walk(BtrEmuCheckStamp.mix(result, path), path);
 			} else {
-				result = SemuCheckStamp.mix(result, f"{path}:{status.size}:{status.mtimeSeconds}");
+				result = BtrEmuCheckStamp.mix(result, f"{path}:{status.size}:{status.mtimeSeconds}");
 			}
 		}
 		return result;
 	}
 
-	class string digest(SemuPlan plan, string inputs) {  // INPUTS: what the caller resolved the plan from
-		unsigned long long value = SemuCheckStamp.mix(14695981039346656037ULL, inputs);
-		value = SemuCheckStamp.mix(value, plan.assetRoot);
-		FileStatus settings = FileSystem.stat(PathTools.join(plan.semuHome, "semu.json"));
-		value = SemuCheckStamp.mix(value, f"semu.json:{settings.size}:{settings.mtimeSeconds}");
-		value = SemuCheckStamp.walk(value, plan.configRoot);
+	class string digest(BtrEmuPlan plan, string inputs) {  // INPUTS: what the caller resolved the plan from
+		unsigned long long value = BtrEmuCheckStamp.mix(14695981039346656037ULL, inputs);
+		value = BtrEmuCheckStamp.mix(value, plan.assetRoot);
+		FileStatus settings = FileSystem.stat(PathTools.join(plan.btremuHome, "btremu.json"));
+		value = BtrEmuCheckStamp.mix(value, f"btremu.json:{settings.size}:{settings.mtimeSeconds}");
+		value = BtrEmuCheckStamp.walk(value, plan.configRoot);
 		return f"{value}";
 	}
 
-	class string path(SemuPlan plan) { return PathTools.join(plan.stateRoot(), "checked-config"); }
+	class string path(BtrEmuPlan plan) { return PathTools.join(plan.stateRoot(), "checked-config"); }
 
-	class bool matches(SemuPlan plan, string digest) {
-		string file = SemuCheckStamp.path(plan);
+	class bool matches(BtrEmuPlan plan, string digest) {
+		string file = BtrEmuCheckStamp.path(plan);
 		return FileSystem.isFile(file) && FileSystem.readText(file).trim() == digest;
 	}
 
-	class void record(SemuPlan plan, string digest) {
-		if (SemuPaths.prepareDirectory(plan.stateRoot())) { SemuPaths.writeOwned(plan.stateRoot(), SemuCheckStamp.path(plan), digest + "\n"); }
+	class void record(BtrEmuPlan plan, string digest) {
+		if (BtrEmuPaths.prepareDirectory(plan.stateRoot())) { BtrEmuPaths.writeOwned(plan.stateRoot(), BtrEmuCheckStamp.path(plan), digest + "\n"); }
 	}
 }

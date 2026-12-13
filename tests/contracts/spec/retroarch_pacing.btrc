@@ -2,7 +2,7 @@
 // a second at Game Mode's 90 Hz: the harnesses cut the sound, so RetroArch's audio_sync had nothing to wait on and its
 // cores ran at the screen's refresh. With the sound in a PipeWire null sink, as Game Mode's speakers pace it, the cores
 // run at their own speed, but RetroArch's own sync then hands frames over in bursts of the sound server's period (Super
-// Mario World: 44.8% frame time deviation). Semu's patch turns on Sync to Exact Content Framerate when the screen is not
+// Mario World: 44.8% frame time deviation). BTREmu's patch turns on Sync to Exact Content Framerate when the screen is not
 // a whole multiple of the content's rate (5.6% there, 60.10 frames a second) and keeps RetroArch's own sync on a whole
 // multiple, where it locks the game to the screen. The Deck harnesses play the sound into a null sink by default.
 
@@ -22,16 +22,16 @@ class RetroArchPacingSpecChecks {
 
 class RetroArchPacingSpecContract {
 	class void patch(Contract contract, string project) {
-		string package = RetroArchPacingSpecChecks.read(project, "config/emulators/retroarch/package.nix");
-		string patch = RetroArchPacingSpecChecks.read(project, "config/emulators/retroarch/retroarch_exact_rate.patch");
+		string package = RetroArchPacingSpecChecks.read(project, "resources/emulators/retroarch/package.nix");
+		string patch = RetroArchPacingSpecChecks.read(project, "resources/emulators/retroarch/retroarch_exact_rate.patch");
 		contract.contains(package, "./retroarch_get_status_null_safety.patch ./retroarch_exact_rate.patch ];", "the Linux RetroArch (the Deck's) is built with the exact-rate patch");
 		contract.contains(patch, "+++ b/retroarch.c", "the patch changes drivers_init in retroarch.c, where RetroArch adjusts its rates");
 		string rule = "+   refreshes = (double)screen_rate / content_rate;\n+   whole     = (unsigned)(refreshes + 0.5);\n+   exact     = (whole < 1)\n" + "+      || (fabs(1.0 - content_rate * (double)whole / (double)screen_rate)\n+            > (double)settings->floats.audio_max_timing_skew);\n" + "+   settings->bools.vrr_runloop_enable = exact;\n";
 		contract.contains(patch, rule, "a screen off a whole multiple of the content's rate (90 Hz under 60 fps) times frames at the content's rate; a whole multiple within RetroArch's own skew keeps its sync");
 		contract.contains(patch, "+   float screen_rate   = video_driver_get_refresh_rate();", "the screen's rate is the one the video context reports");
 		contract.contains(patch, "+   if (!(content_rate > 0.0) || !(screen_rate > 0.0f))\n+      return;\n", "a screen whose rate the context cannot tell, or tells as not a number, changes nothing");
-		contract.contains(patch, "+   fprintf(stderr, \"semu-retroarch: screen %.2f Hz, content %.2f fps, %.2f refreshes a frame: %s\\n\",", "the decision is logged, so a Deck run can read it");
-		contract.expect(RetroArchPacingSpecChecks.before(patch, "       runloop_st->frame_time_last = 0;\n    }\n", "+      semu_exact_rate_select(settings, video_st);") && RetroArchPacingSpecChecks.before(patch, "+      semu_exact_rate_select(settings, video_st);", " /* Regular display refresh rate startup autoswitch based on content av_info. */"), "the choice is made once the video driver is up and before RetroArch adjusts its audio and swap interval to it");
+		contract.contains(patch, "+   fprintf(stderr, \"btremu-retroarch: screen %.2f Hz, content %.2f fps, %.2f refreshes a frame: %s\\n\",", "the decision is logged, so a Deck run can read it");
+		contract.expect(RetroArchPacingSpecChecks.before(patch, "       runloop_st->frame_time_last = 0;\n    }\n", "+      btremu_exact_rate_select(settings, video_st);") && RetroArchPacingSpecChecks.before(patch, "+      btremu_exact_rate_select(settings, video_st);", " /* Regular display refresh rate startup autoswitch based on content av_info. */"), "the choice is made once the video driver is up and before RetroArch adjusts its audio and swap interval to it");
 	}
 
 	class void profile(Contract contract) {
@@ -46,12 +46,12 @@ class RetroArchPacingSpecContract {
 	class void harness(Contract contract, string project) {
 		string check = RetroArchPacingSpecChecks.read(project, "tests/deck/input-check.sh");
 		string matrix = RetroArchPacingSpecChecks.read(project, "tests/deck/system-matrix.sh");
-		contract.contains(check, "sound=\"${SEMU_CHECK_SOUND:-sink}\"", "input-check.sh plays the sound into a null sink unless told to cut it");
-		contract.contains(matrix, "sound=\"${SEMU_MATRIX_SOUND:-sink}\"", "system-matrix.sh too");
+		contract.contains(check, "sound=\"${BTREMU_CHECK_SOUND:-sink}\"", "input-check.sh plays the sound into a null sink unless told to cut it");
+		contract.contains(matrix, "sound=\"${BTREMU_MATRIX_SOUND:-sink}\"", "system-matrix.sh too");
 		for script in [check, matrix] {
 			contract.contains(script, "loaded=\"$(pactl load-module module-null-sink sink_name=\"$1\" sink_properties=device.description=\"$1\" 2>/dev/null)\" || return 1", "each case gets a null sink of its own");
 			contract.contains(script, "[ \"$(pactl get-default-sink 2>/dev/null)\" = \"$before\" ] || { pactl unload-module \"$loaded\" 2>/dev/null; return 1; }", "a sink that moved the default sink is unloaded at once and the case runs with the sound cut");
-			contract.contains(script, "audio=(PULSE_SINK=\"$sink\" PIPEWIRE_REMOTE=semu-none SDL_AUDIODRIVER=pulseaudio SDL_AUDIO_DRIVER=pulseaudio)", "only the emulator's pulse clients reach the sink, native PipeWire clients stay silent");
+			contract.contains(script, "audio=(PULSE_SINK=\"$sink\" PIPEWIRE_REMOTE=btremu-none SDL_AUDIODRIVER=pulseaudio SDL_AUDIO_DRIVER=pulseaudio)", "only the emulator's pulse clients reach the sink, native PipeWire clients stay silent");
 			contract.contains(script, "\"${audio[@]}\" ALSA_CONFIG_PATH=\"$out/alsa-null.conf\"", "the launch takes that sound and keeps ALSA on its null device");
 			contract.contains(script, "trap sink_close EXIT", "the sink is unloaded on any exit");
 			contract.contains(script, "timeout 1 parec --latency-msec=50 -d \"$sink.monitor\"", "and its stream and loudest sample are read within the second (parec's own fragment is 2 s)");

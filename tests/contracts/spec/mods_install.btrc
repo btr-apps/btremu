@@ -1,7 +1,7 @@
 // Mods spec, the link engine (M13 item 0, decisions M2 and M3) on synthetic kinds: one link per entry at the
 // declared depth inside real state folders, the library never written; the emulator's empty folders replaced,
 // its real ones and foreign links left alone; parked, invalid and twin entries never linked; an empty paths.mods
-// turns Semu's links and title settings off, an unmounted library changes nothing; nothing reaches the library
+// turns BTREmu's links and title settings off, an unmounted library changes nothing; nothing reaches the library
 // through a linked folder in state; the settings group follows what is installed.
 
 import Library.System.FileSystem;
@@ -22,7 +22,7 @@ import ./mods_paths.btrc;
 
 class ModsSpecBed {  // azahar on linux-desktop carrying only the synthetic kinds; library and state in scratch
 	public StandaloneSpecBed bed;
-	public SemuEmulator emulator;
+	public BtrEmuEmulator emulator;
 	public string library;  // <mods>/azahar
 	public string state;
 
@@ -41,7 +41,7 @@ class ModsSpecBed {  // azahar on linux-desktop carrying only the synthetic kind
 		return ("{'settings':{'fixture':{'on':'true','off':'false'}},'kinds':[" + textures + "," + contents + "]}").replace("'", "\"");
 	}
 
-	public SemuModInstallReport install() { return SemuModInstaller.install(self.bed.fixture.plan, self.emulator, self.bed.fixture.systemOf("n3ds")); }
+	public BtrEmuModInstallReport install() { return BtrEmuModInstaller.install(self.bed.fixture.plan, self.emulator, self.bed.fixture.systemOf("n3ds")); }
 
 	public string textures(string relative) {  // the target itself for ""
 		string root = PathTools.join(self.state, "data/fixture/load/textures");
@@ -57,14 +57,14 @@ class ModsSpecBed {  // azahar on linux-desktop carrying only the synthetic kind
 
 	public void root(string value) { for name in ["mods", "paths.mods"] { self.bed.fixture.plan.tokens.put(name, value); } }
 
-	public SemuModKind? kind(string identifier) {  // null when the bed declares no such kind
-		for kind in SemuModKind.declared(self.bed.fixture.plan, self.emulator) { if (kind.id == identifier) { return kind; } }
+	public BtrEmuModKind? kind(string identifier) {  // null when the bed declares no such kind
+		for kind in BtrEmuModKind.declared(self.bed.fixture.plan, self.emulator) { if (kind.id == identifier) { return kind; } }
 		return null;
 	}
 
-	public string manifest() { return FileSystem.readText(PathTools.join(self.state, "semu-mods.tsv")); }
+	public string manifest() { return FileSystem.readText(PathTools.join(self.state, "btremu-mods.tsv")); }
 
-	public string lines(SemuModInstallReport report) { return report.lines.join("\n"); }
+	public string lines(BtrEmuModInstallReport report) { return report.lines.join("\n"); }
 }
 
 class ModsSpecValidity {  // the cheap checks before a link, at their edges
@@ -72,30 +72,30 @@ class ModsSpecValidity {  // the cheap checks before a link, at their edges
 		ModsSpecBed bed = ModsSpecBed();
 		string entry = PathTools.join(bed.bed.fixture.scratch, "validity/entry");
 		ModsSpecTree.write(PathTools.join(entry, "exheader.bin"), ModsSpecTree.sized(2049));
-		SemuModCheck exheader = SemuModCheck(JSONValue.parse("{\"file\":\"exheader.bin\",\"size\":2048}"));
+		BtrEmuModCheck exheader = BtrEmuModCheck(JSONValue.parse("{\"file\":\"exheader.bin\",\"size\":2048}"));
 		contract.expect(exheader.problem(entry) == "exheader.bin is over 2048 bytes", "an exheader over 2048 bytes is refused, as Azahar refuses it: " + exheader.problem(entry));
 		ModsSpecTree.write(PathTools.join(entry, "exheader.bin"), ModsSpecTree.sized(2048));
 		contract.expect(exheader.problem(entry).isEmpty(), "exactly 2048 bytes passes");
-		SemuModCheck patch = SemuModCheck(JSONValue.parse("{\"file\":\"code.bps\",\"format\":\"bps\"}"));
+		BtrEmuModCheck patch = BtrEmuModCheck(JSONValue.parse("{\"file\":\"code.bps\",\"format\":\"bps\"}"));
 		ModsSpecTree.writeBytes(PathTools.join(entry, "code.bps"), [66, 80, 83, 49, 0, 128, 44, 129, 128]);  // BPS1, source 128 and target 300 in two bytes each, metadata 0
 		contract.expect(patch.problem(entry).isEmpty(), "a BPS whose sizes take two bytes each and carries no metadata passes: " + patch.problem(entry));
 		ModsSpecTree.writeBytes(PathTools.join(entry, "code.bps"), [66, 80, 83, 49, 0, 128, 44, 129, 0, 128]);  // metadata 128, spelled [0x00, 0x80]
 		contract.expect(patch.problem(entry).contains("carries metadata"), "a BPS whose metadata size is 128 in two bytes is refused: each beat number adds its shift");
-		SemuModKind? kind = bed.kind("fixture-textures");
+		BtrEmuModKind? kind = bed.kind("fixture-textures");
 		if (kind == null) { contract.expect(false, "the bed declares the fixture-textures kind"); return; }
 		contract.expect(kind.readsName("TEX.PNG", false) && kind.readsName("tex.png", false) && !kind.readsName("TEX.JPG", false), "a pack whose files end in .PNG is read: the suffix matches in any case");
-		SemuModLevel title = SemuModLevel(JSONValue.parse("{\"length\":16,\"characters\":\"0123456789ABCDEFabcdef\"}"));
+		BtrEmuModLevel title = BtrEmuModLevel(JSONValue.parse("{\"length\":16,\"characters\":\"0123456789ABCDEFabcdef\"}"));
 		contract.expect(title.matches("0004000000033600") && !title.matches("X004000000033600") && !title.matches("000400000003360X"), "a title name is checked from its first character to its last");
-		SemuModLevel free = SemuModLevel(JSONValue.parse("{}"));
-		contract.expect(free.matches("My Mod") && !free.matches("My Mod.semu-partial") && !free.matches("My Mod.semu-link") && !free.matches(".hidden"), "at a level with no name rule a leftover .semu-partial copy (or .semu-link) is never an entry");
+		BtrEmuModLevel free = BtrEmuModLevel(JSONValue.parse("{}"));
+		contract.expect(free.matches("My Mod") && !free.matches("My Mod.btremu-partial") && !free.matches("My Mod.btremu-link") && !free.matches(".hidden"), "at a level with no name rule a leftover .btremu-partial copy (or .btremu-link) is never an entry");
 		string packs = PathTools.join(bed.bed.fixture.scratch, "validity/packs");
 		ModsSpecTree.write(PathTools.join(packs, "Pack$One/rules.txt"), "[Definition]\n");
 		ModsSpecTree.write(PathTools.join(packs, "PackTwo/rules.txt"), "[Definition]\n");
-		SemuModKind listed = SemuModKind("fixture", JSONValue.parse("{\"id\":\"packs\",\"library\":\"packs\",\"target\":\"" + packs + "\",\"levels\":[{}],\"reads\":[\"rules.txt\"],\"entry_lines\":{\"format\":\"<entry>${target}/${entry}/rules.txt</entry>\"}}"), bed.bed.fixture.plan.tokens);
+		BtrEmuModKind listed = BtrEmuModKind("fixture", JSONValue.parse("{\"id\":\"packs\",\"library\":\"packs\",\"target\":\"" + packs + "\",\"levels\":[{}],\"reads\":[\"rules.txt\"],\"entry_lines\":{\"format\":\"<entry>${target}/${entry}/rules.txt</entry>\"}}"), bed.bed.fixture.plan.tokens);
 		string lines = listed.entryLines();
 		contract.expect(lines.contains("/PackTwo/rules.txt") && !lines.contains("Pack$One"), "an entry whose name holds $ gets no settings line, which the token pass would expand: " + lines);
 		JSONValue brackets = JSONValue.parse("{\"length\":16,\"open\":\"[\",\"close\":\"]\"}");
-		contract.expect(SemuRomTitles.fromName(brackets, "Game [0004000000033600] (USA).3ds") == "0004000000033600" && SemuRomTitles.fromName(brackets, "Game [00040000000336001] (USA).3ds").isEmpty(), "a bracket token one character too long names no title");
+		contract.expect(BtrEmuRomTitles.fromName(brackets, "Game [0004000000033600] (USA).3ds") == "0004000000033600" && BtrEmuRomTitles.fromName(brackets, "Game [00040000000336001] (USA).3ds").isEmpty(), "a bracket token one character too long names no title");
 	}
 }
 
@@ -107,7 +107,7 @@ class ModsSpecInstall {
 		ModsSpecTree.write(bed.source("fixture-textures/0004000000125500/notes.txt"), "notes");
 		ModsSpecTree.write(bed.source("fixture-textures/notatitle/x.png"), "x");
 		ModsSpecTree.write(bed.source("fixture-textures/0004000000011100/tex.png"), "parked");
-		ModsSpecTree.write(bed.source("fixture-textures/0004000000011100/.semu-off"), "");
+		ModsSpecTree.write(bed.source("fixture-textures/0004000000011100/.btremu-off"), "");
 		ModsSpecTree.write(bed.source("fixture-textures/README.txt"), "readme");
 		ModsSpecTree.write(bed.source("fixture-textures/.DS_Store"), "finder");
 	}
@@ -117,18 +117,18 @@ class ModsSpecInstall {
 		ModsSpecInstall.owner(bed);
 		string before = ModsSpecTree.snapshot(bed.library);
 		string report = bed.lines(bed.install());
-		contract.expect(SemuPaths.linkDestination(bed.textures("0004000000033600")) == bed.source("fixture-textures/0004000000033600"), "a title folder is linked to its library path, spelled from paths.mods: " + report);
-		contract.expect(SemuPaths.linkDestination(bed.textures("00040000000AEB00")) == bed.source("fixture-textures/00040000000aeb00") && FileSystem.listDir(bed.textures("")).contains("00040000000AEB00"), "a lowercase title links under its uppercase name, as the level's link case says");
+		contract.expect(BtrEmuPaths.linkDestination(bed.textures("0004000000033600")) == bed.source("fixture-textures/0004000000033600"), "a title folder is linked to its library path, spelled from paths.mods: " + report);
+		contract.expect(BtrEmuPaths.linkDestination(bed.textures("00040000000AEB00")) == bed.source("fixture-textures/00040000000aeb00") && FileSystem.listDir(bed.textures("")).contains("00040000000AEB00"), "a lowercase title links under its uppercase name, as the level's link case says");
 		Vector<string> linked = FileSystem.listDir(bed.textures(""));
 		contract.expect(linked.length == 2, "only the two linkable titles are linked: " + linked.join(" "));
-		for wanted in ["0004000000ABCDEF: empty", "0004000000125500: holds none of: .png, pack.json, /", "notatitle: name is not 16 characters of", "0004000000011100: parked by .semu-off"] { contract.contains(report, wanted, "the report gives each skipped entry its reason"); }
+		for wanted in ["0004000000ABCDEF: empty", "0004000000125500: holds none of: .png, pack.json, /", "notatitle: name is not 16 characters of", "0004000000011100: parked by .btremu-off"] { contract.contains(report, wanted, "the report gives each skipped entry its reason"); }
 		contract.lacks(report, "README.txt", "a README beside the titles is no entry");
 		contract.lacks(report, ".DS_Store", "a hidden file is no entry");
 		contract.expect(FileSystem.isDir(bed.textures("")) && !FileSystem.isSymlink(bed.textures("")) && !FileSystem.isSymlink(PathTools.dirname(bed.textures(""))), "the target and its parents are real folders in state");
-		contract.expect(!FileSystem.exists(bed.textures("0004000000033600.semu-link")) && !FileSystem.isSymlink(bed.textures("0004000000033600.semu-link")), "no .semu-link is left behind");
+		contract.expect(!FileSystem.exists(bed.textures("0004000000033600.btremu-link")) && !FileSystem.isSymlink(bed.textures("0004000000033600.btremu-link")), "no .btremu-link is left behind");
 		Vector<string> records = Strings.split(bed.manifest().trim(), "\n");
 		contract.expect(ModsSpecTree.count(records, "link\tfixture-textures\t") == 2 && ModsSpecTree.count(records, "file\tfixture-textures\t") == 2, "the manifest holds the two links and their two title settings: " + bed.manifest());
-		int scale = SemuComposedScale.of(bed.bed.fixture.plan, bed.bed.fixture.systemOf("n3ds"), "azahar");
+		int scale = BtrEmuComposedScale.of(bed.bed.fixture.plan, bed.bed.fixture.systemOf("n3ds"), "azahar");
 		string settings = FileSystem.readText(PathTools.join(bed.state, "config/fixture/custom/0004000000033600.ini"));
 		contract.expect(settings == f"[Fixture]\nscale={scale}\ntitle=0004000000033600\n" && FileSystem.isFile(PathTools.join(bed.state, "config/fixture/custom/00040000000AEB00.ini")), "each installed title gets its title settings at the composed scale: " + settings);
 		Vector<string> custom = FileSystem.listDir(PathTools.join(bed.state, "config/fixture/custom"));
@@ -139,16 +139,16 @@ class ModsSpecInstall {
 		contract.expect(ModsSpecTree.snapshot(bed.library) == before, "a folder the emulator makes lands in state, never in the library");
 		string manifest = bed.manifest();
 		bed.install();
-		contract.expect(bed.manifest() == manifest && SemuPaths.linkDestination(bed.textures("0004000000033600")) == bed.source("fixture-textures/0004000000033600") && FileSystem.isDir(bed.textures("0004000000099999")), "a second install keeps the links and the manifest, and leaves the emulator's folder");
+		contract.expect(bed.manifest() == manifest && BtrEmuPaths.linkDestination(bed.textures("0004000000033600")) == bed.source("fixture-textures/0004000000033600") && FileSystem.isDir(bed.textures("0004000000099999")), "a second install keeps the links and the manifest, and leaves the emulator's folder");
 		string titleFile = PathTools.join(bed.state, "config/fixture/custom/0004000000033600.ini");
 		FileSystem.writeText(titleFile, "[Fixture]\nscale=9\ntitle=0004000000033600\n");
 		bed.install();
 		contract.expect(FileSystem.readText(titleFile) == settings, "title settings whose content differs (a stale scale) are rewritten at the next install");
-		contract.expect(SemuModKind.settingValue(bed.bed.fixture.plan, bed.emulator, "fixture") == "true", "the settings group is on while a kind of it is installed");
-		ModsSpecTree.write(bed.source("fixture-textures/00040000000aeb00/.semu-off"), "");
+		contract.expect(BtrEmuModKind.settingValue(bed.bed.fixture.plan, bed.emulator, "fixture") == "true", "the settings group is on while a kind of it is installed");
+		ModsSpecTree.write(bed.source("fixture-textures/00040000000aeb00/.btremu-off"), "");
 		bed.install();
-		contract.expect(!FileSystem.isSymlink(bed.textures("00040000000AEB00")) && FileSystem.isFile(bed.source("fixture-textures/00040000000aeb00/pack.json")), "a .semu-off marker parks an installed entry: its link goes, the entry stays where it is");
-		rename(bed.source("fixture-textures/00040000000aeb00/.semu-off"), PathTools.join(bed.bed.fixture.scratch, "marker"));
+		contract.expect(!FileSystem.isSymlink(bed.textures("00040000000AEB00")) && FileSystem.isFile(bed.source("fixture-textures/00040000000aeb00/pack.json")), "a .btremu-off marker parks an installed entry: its link goes, the entry stays where it is");
+		rename(bed.source("fixture-textures/00040000000aeb00/.btremu-off"), PathTools.join(bed.bed.fixture.scratch, "marker"));
 		bed.install();
 		contract.expect(FileSystem.isSymlink(bed.textures("00040000000AEB00")), "without the marker it is linked again");
 		string moved = PathTools.join(bed.bed.fixture.scratch, "moved-away");
@@ -172,14 +172,14 @@ class ModsSpecInstall {
 		FileSystem.mkdirp(empty);
 		bed.root(empty);
 		bed.install();
-		contract.expect(!FileSystem.isSymlink(bed.textures("00040000000AEB00")) && !FileSystem.exists(PathTools.join(bed.state, "config/fixture/custom/00040000000AEB00.ini")), "a library with nothing in it removes Semu's links and title settings");
+		contract.expect(!FileSystem.isSymlink(bed.textures("00040000000AEB00")) && !FileSystem.exists(PathTools.join(bed.state, "config/fixture/custom/00040000000AEB00.ini")), "a library with nothing in it removes BTREmu's links and title settings");
 		bed.root(root);
 		bed.install();
 		contract.expect(FileSystem.isSymlink(bed.textures("00040000000AEB00")), "pointing back at the library links it again");
 		bed.root("");
 		string offReport = bed.lines(bed.install());
-		contract.expect(!FileSystem.isSymlink(bed.textures("00040000000AEB00")) && !FileSystem.exists(PathTools.join(bed.state, "config/fixture/custom/00040000000AEB00.ini")) && FileSystem.isDir(bed.textures("0004000000099999")), "an empty paths.mods removes Semu's links and title settings, never the emulator's folder: " + offReport);
-		contract.expect(SemuModKind.settingValue(bed.bed.fixture.plan, bed.emulator, "fixture") == "false" && bed.manifest().isEmpty(), "with mods off the group is off and the manifest is empty");
+		contract.expect(!FileSystem.isSymlink(bed.textures("00040000000AEB00")) && !FileSystem.exists(PathTools.join(bed.state, "config/fixture/custom/00040000000AEB00.ini")) && FileSystem.isDir(bed.textures("0004000000099999")), "an empty paths.mods removes BTREmu's links and title settings, never the emulator's folder: " + offReport);
+		contract.expect(BtrEmuModKind.settingValue(bed.bed.fixture.plan, bed.emulator, "fixture") == "false" && bed.manifest().isEmpty(), "with mods off the group is off and the manifest is empty");
 	}
 
 	class void precedence(Contract contract) {  // the emulator's own folders and others' links win; its empty folder is replaced
@@ -191,13 +191,13 @@ class ModsSpecInstall {
 		FileSystem.mkdirp(elsewhere);
 		FileSystem.symlink(elsewhere, bed.textures("0004000000077700"));
 		string report = bed.lines(bed.install());
-		contract.expect(SemuPaths.linkDestination(bed.textures("0004000000033600")) == bed.source("fixture-textures/0004000000033600"), "an empty folder the emulator made is replaced by the link: " + report);
+		contract.expect(BtrEmuPaths.linkDestination(bed.textures("0004000000033600")) == bed.source("fixture-textures/0004000000033600"), "an empty folder the emulator made is replaced by the link: " + report);
 		contract.contains(report, "replaced the emulator's empty folder", "the report says so");
 		contract.expect(!FileSystem.isSymlink(bed.textures("00040000000AEB00")) && FileSystem.readText(bed.textures("00040000000AEB00/own.png")) == "the emulator's own", "a folder with files in state is left alone");
-		contract.expect(SemuPaths.linkDestination(bed.textures("0004000000077700")) == elsewhere, "a link Semu did not make is left alone");
+		contract.expect(BtrEmuPaths.linkDestination(bed.textures("0004000000077700")) == elsewhere, "a link BTREmu did not make is left alone");
 		contract.contains(report, "00040000000AEB00: shadowed by a folder", "the report names the shadowing folder");
-		contract.contains(report, "0004000000077700: shadowed by a link Semu did not make", "and the foreign link");
-		contract.expect(SemuModKind.settingValue(bed.bed.fixture.plan, bed.emulator, "fixture") == "true", "the group is on");
+		contract.contains(report, "0004000000077700: shadowed by a link BTREmu did not make", "and the foreign link");
+		contract.expect(BtrEmuModKind.settingValue(bed.bed.fixture.plan, bed.emulator, "fixture") == "true", "the group is on");
 	}
 
 	class void depth(Contract contract) {  // a title level, then one link per mod and per container file
@@ -210,10 +210,10 @@ class ModsSpecInstall {
 		string report = bed.lines(bed.install());
 		Vector<string> titles = FileSystem.listDir(bed.contents(""));
 		contract.expect(titles.length == 1 && titles.get(0) == "0100F2C0115B6000" && !FileSystem.isSymlink(bed.contents("0100F2C0115B6000")), "the existing title folder is reused, real, never doubled in another case: " + titles.join(" "));
-		contract.expect(SemuModInstaller.existingName(bed.contents(""), "0100f2c0115b6000") == "0100F2C0115B6000" && SemuModInstaller.existingName(bed.contents(""), "0100f2c0115b7000") == "0100f2c0115b7000", "the title folder keeps its own spelling on any filesystem; a new one takes the link case");
-		contract.contains(bed.manifest(), SemuPaths.relative(bed.state, bed.contents("0100F2C0115B6000/!!!Mod Name")), "the manifest records the link under that spelling");
-		contract.expect(SemuPaths.linkDestination(bed.contents("0100F2C0115B6000/!!!Mod Name")) == bed.source("fixture-contents/0100f2c0115b6000/!!!Mod Name"), "the mod folder is linked inside it: " + report);
-		contract.expect(SemuPaths.linkDestination(bed.contents("0100F2C0115B6000/romfs.bin")) == bed.source("fixture-contents/0100f2c0115b6000/romfs.bin") && !FileSystem.exists(bed.contents("0100F2C0115B6000/notes.txt")), "a declared container file is linked on its own, an undeclared file is not");
+		contract.expect(BtrEmuModInstaller.existingName(bed.contents(""), "0100f2c0115b6000") == "0100F2C0115B6000" && BtrEmuModInstaller.existingName(bed.contents(""), "0100f2c0115b7000") == "0100f2c0115b7000", "the title folder keeps its own spelling on any filesystem; a new one takes the link case");
+		contract.contains(bed.manifest(), BtrEmuPaths.relative(bed.state, bed.contents("0100F2C0115B6000/!!!Mod Name")), "the manifest records the link under that spelling");
+		contract.expect(BtrEmuPaths.linkDestination(bed.contents("0100F2C0115B6000/!!!Mod Name")) == bed.source("fixture-contents/0100f2c0115b6000/!!!Mod Name"), "the mod folder is linked inside it: " + report);
+		contract.expect(BtrEmuPaths.linkDestination(bed.contents("0100F2C0115B6000/romfs.bin")) == bed.source("fixture-contents/0100f2c0115b6000/romfs.bin") && !FileSystem.exists(bed.contents("0100F2C0115B6000/notes.txt")), "a declared container file is linked on its own, an undeclared file is not");
 		contract.expect(ModsSpecTree.snapshot(bed.library) == before, "the library is unchanged");
 		ModsSpecBed through = ModsSpecBed();  // a title folder in state that is a link into the library
 		ModsSpecTree.write(through.source("fixture-contents/0100f2c0115b6000/!!!Mod Name/exefs/main.npdm"), "npdm");
@@ -233,14 +233,14 @@ class ModsSpecInstall {
 		FileSystem.mkdirp(outside);
 		FileSystem.mkdirp(PathTools.dirname(bed.textures("")));
 		FileSystem.symlink(outside, bed.textures(""));
-		SemuModInstallReport report = bed.install();
+		BtrEmuModInstallReport report = bed.install();
 		contract.expect(FileSystem.listDir(outside).isEmpty() && report.notice.contains("not a real folder in the emulator's state"), "a target that is a link gets a notice and nothing is written through it: " + report.notice);
-		Vector<SemuModEntry> entries = [];
-		for name in ["0004000000033600", "0004000000033601"] { entries.push(SemuModEntry(name.toLower(), "/library/" + name.toLower(), "0004000000033600", "", false)); }
-		entries.push(SemuModEntry("00040000000aeb00", "/library/00040000000aeb00", "00040000000AEB00", "", false));
-		SemuModLibrary.markTwins(entries);
+		Vector<BtrEmuModEntry> entries = [];
+		for name in ["0004000000033600", "0004000000033601"] { entries.push(BtrEmuModEntry(name.toLower(), "/library/" + name.toLower(), "0004000000033600", "", false)); }
+		entries.push(BtrEmuModEntry("00040000000aeb00", "/library/00040000000aeb00", "00040000000AEB00", "", false));
+		BtrEmuModLibrary.markTwins(entries);
 		contract.expect(entries.get(0).problem.startsWith("duplicate") && entries.get(1).problem.startsWith("duplicate") && entries.get(2).problem.isEmpty(), "two library names that link to one name are both reported as duplicates, the rest untouched");
-		SemuModKind? kind = bed.kind("fixture-textures");
+		BtrEmuModKind? kind = bed.kind("fixture-textures");
 		if (kind == null) { contract.expect(false, "the bed declares the fixture-textures kind"); return; }
 		string empty = PathTools.join(bed.bed.fixture.scratch, "active");
 		kind.target = empty;
@@ -252,7 +252,7 @@ class ModsSpecInstall {
 		contract.expect(!kind.active(), "a dangling link does not count");
 		FileSystem.symlink(bed.source("fixture-textures/0004000000033600"), PathTools.join(empty, "0004000000033600"));
 		contract.expect(kind.active(), "a link to a folder with a texture makes the kind active");
-		SemuModKind? contents = bed.kind("fixture-contents");
+		BtrEmuModKind? contents = bed.kind("fixture-contents");
 		if (contents == null) { contract.expect(false, "the bed declares the fixture-contents kind"); return; }
 		string container = PathTools.join(bed.bed.fixture.scratch, "active-contents");
 		contents.target = container;
@@ -272,18 +272,18 @@ class ModsSpecInstall {
 		FileSystem.symlink("/missing/old-card/texture-pack", place);
 		contract.contains(bed.lines(bed.install()), "shadowed", "normal launches leave unrecorded broken links alone");
 		string before = ModsSpecTree.snapshot(bed.library);
-		SemuModInstallReport report = SemuModInstaller.repair(bed.bed.fixture.plan, bed.emulator);
+		BtrEmuModInstallReport report = BtrEmuModInstaller.repair(bed.bed.fixture.plan, bed.emulator);
 		contract.expect(report.notice.isEmpty() && FileSystem.readText(PathTools.join(place, "tex.png")) == "texture", "explicit repair reconnects a declared mod even if its old manifest was lost");
-		string history = PathTools.join(bed.state, "semu-mod-repairs.tsv");
+		string history = PathTools.join(bed.state, "btremu-mod-repairs.tsv");
 		string original = FileSystem.readText(history);
 		contract.contains(original, "/missing/old-card/texture-pack", "repair records the previous link target");
-		SemuModInstaller.repair(bed.bed.fixture.plan, bed.emulator);
+		BtrEmuModInstaller.repair(bed.bed.fixture.plan, bed.emulator);
 		contract.expect(FileSystem.readText(history) == original && ModsSpecTree.snapshot(bed.library) == before, "repair is idempotent and leaves library files unchanged");
 		string foreign = PathTools.join(bed.bed.fixture.scratch, "foreign");
 		FileSystem.mkdirp(foreign);
 		unlink(place);
 		FileSystem.symlink(foreign, place);
-		SemuModInstaller.repair(bed.bed.fixture.plan, bed.emulator);
+		BtrEmuModInstaller.repair(bed.bed.fixture.plan, bed.emulator);
 		contract.expect(FileSystem.readLink(place) == foreign, "repair never replaces a working foreign link");
 	}
 
@@ -296,32 +296,32 @@ class ModsSpecInstall {
 		ModsSpecTree.write(PathTools.join(source, "code.ips"), "PATCH-test-EOF");
 		FileSystem.mkdirp(PathTools.dirname(place));
 		FileSystem.symlink(source, place);
-		ModsSpecTree.write(PathTools.join(state, "semu-mods.tsv"), SemuModRecord("link", "fixture", place, source).line() + "\n");
+		ModsSpecTree.write(PathTools.join(state, "btremu-mods.tsv"), BtrEmuModRecord("link", "fixture", place, source).line() + "\n");
 		string moved = PathTools.join(fixture.scratch, "different-user/card");
 		FileSystem.mkdirp(PathTools.dirname(moved));
 		contract.expect(rename(root, moved) == 0, "move a card containing legacy absolute links and ownership records");
 		state = PathTools.join(moved, "state/azahar");
 		place = PathTools.join(state, "load/mods/title");
 		source = PathTools.join(moved, "mods/title");
-		SemuModManifest manifest = SemuModManifest.read(state);
+		BtrEmuModManifest manifest = BtrEmuModManifest.read(state);
 		contract.expect(!FileSystem.exists(place) && manifest.ownsLink(state, place), "the old record recognizes its broken link after the mount changes");
-		string outcome = SemuModInstaller.place(state, place, source, manifest.ownsLink(state, place));
+		string outcome = BtrEmuModInstaller.place(state, place, source, manifest.ownsLink(state, place));
 		contract.expect(outcome.startsWith("installed") && FileSystem.readText(PathTools.join(place, "code.ips")) == "PATCH-test-EOF", "reconcile repairs the moved mod without changing its files");
 		contract.expect(!PathTools.isAbsolute(FileSystem.readLink(place)), "the repaired link is relative to its directory");
-		manifest.replace("link", "fixture", [SemuModRecord("link", "fixture", place, FileSystem.readLink(place))]);
+		manifest.replace("link", "fixture", [BtrEmuModRecord("link", "fixture", place, FileSystem.readLink(place))]);
 		contract.expect(manifest.write(state) && !FileSystem.readText(manifest.path).contains(moved), "new ownership records contain no mount prefix");
 		string again = PathTools.join(fixture.scratch, "another-mount");
 		contract.expect(rename(moved, again) == 0, "move the card again with portable records and links");
 		state = PathTools.join(again, "state/azahar");
 		place = PathTools.join(state, "load/mods/title");
 		contract.expect(FileSystem.readText(PathTools.join(place, "code.ips")) == "PATCH-test-EOF", "the mod works immediately after another mount change");
-		manifest = SemuModManifest.read(state);
+		manifest = BtrEmuModManifest.read(state);
 		contract.expect(manifest.owns(place), "ownership survives another mount change");
-		SemuModRecord record = manifest.records.get(0);
-		contract.expect(SemuPaths.removeOwnedLink(state, record.path, record.target), "portable records can still remove their own links");
+		BtrEmuModRecord record = manifest.records.get(0);
+		contract.expect(BtrEmuPaths.removeOwnedLink(state, record.path, record.target), "portable records can still remove their own links");
 		contract.expect(FileSystem.readText(PathTools.join(again, "mods/title/code.ips")) == "PATCH-test-EOF", "removing the link leaves the library untouched");
 		FileSystem.symlink("/unrelated/missing-mod", place);
-		contract.expect(!SemuModManifest(PathTools.join(state, "semu-mods.tsv"), SemuModRecord("link", "fixture", "/old/state/azahar/load/mods/title", "/old/mods/title").line()).ownsLink(state, place), "a matching suffix alone cannot adopt another owner's link");
+		contract.expect(!BtrEmuModManifest(PathTools.join(state, "btremu-mods.tsv"), BtrEmuModRecord("link", "fixture", "/old/state/azahar/load/mods/title", "/old/mods/title").line()).ownsLink(state, place), "a matching suffix alone cannot adopt another owner's link");
 	}
 
 	class void run(Contract contract) {

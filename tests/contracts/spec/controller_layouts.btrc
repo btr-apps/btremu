@@ -1,6 +1,6 @@
 // Controller layouts and the players page, the supervisor's and the renderer's sides: the paced
 // timeline (every press and gap at least 30 ms, the X keycode the evdev code plus eight), the
-// presses Dolphin's shared profile index needs (one with Semu's file alone, a full cycle to reload),
+// presses Dolphin's shared profile index needs (one with BTREmu's file alone, a full cycle to reload),
 // a live switch copying the player's own stored profile, GameCube live too (the unbound remote
 // unlinked by Connect Wii Remote N and linked back), a boot-only layout waiting for Restart Game,
 // Reset's way back, and the page's pads, RESTART GAME and BACK as the supervisor journals and the
@@ -11,7 +11,7 @@ import Library.System.FileSystem;
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "semu_evdev.h"
+#include "btremu_evdev.h"
 import ../support.btrc;
 import ../../../src/lib/json.btrc;
 import ../../../src/lib/paths.btrc;
@@ -38,48 +38,48 @@ import ./players.btrc;
 import ./standalone.btrc;
 
 class LayoutsBed {  // a Wii launch on Dolphin with PADS pads: profiles written to scratch state, the supervisor's view of it
-	class SemuLaunchPlan launch(Fixture fixture, string name, string systemId, string emulatorId, int pads) {
-		SemuPlan plan = PlayersBed.plan(fixture, "steam-deck", systemId, "", pads);
+	class BtrEmuLaunchPlan launch(Fixture fixture, string name, string systemId, string emulatorId, int pads) {
+		BtrEmuPlan plan = PlayersBed.plan(fixture, "steam-deck", systemId, "", pads);
 		string root = PathTools.join(fixture.scratch, "layouts/" + name);
 		plan.stateRootPath = PathTools.join(root, "state");
-		SemuEmulator emulator = fixture.emulatorOf(emulatorId);
+		BtrEmuEmulator emulator = fixture.emulatorOf(emulatorId);
 		string stateRoot = PathTools.join(plan.stateRoot(), emulatorId);
 		plan.tokens.put("state_root", stateRoot);
-		SemuDiagnostics diagnostics = SemuDiagnostics();
-		SemuProfiles.write(stateRoot, SemuProfiles.render(fixture.model, plan, emulator, diagnostics), diagnostics);
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+		BtrEmuProfiles.write(stateRoot, BtrEmuProfiles.render(fixture.model, plan, emulator, diagnostics), diagnostics);
 		InputDeliveryTools.fresh();
-		SemuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(root, "journal"), InputDeliveryTools.none(), InputDeliveryTools.none());
+		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(root, "journal"), InputDeliveryTools.none(), InputDeliveryTools.none());
 		launch.system = systemId;
 		launch.emulator = emulatorId;
-		launch.semuHome = PathTools.join(root, "home");
-		FileSystem.mkdirp(launch.semuHome);
-		launch.players = SemuPlayerSets.from(plan, fixture.systemOf(systemId), emulator);
-		launch.variants = SemuRenderVariants.choose(plan, fixture.systemOf(systemId));
-		SemuLauncher.inputContracts(launch, plan, emulator.platform(plan.platform), launch.stateDir, emulator);
+		launch.btremuHome = PathTools.join(root, "home");
+		FileSystem.mkdirp(launch.btremuHome);
+		launch.players = BtrEmuPlayerSets.from(plan, fixture.systemOf(systemId), emulator);
+		launch.variants = BtrEmuRenderVariants.choose(plan, fixture.systemOf(systemId));
+		BtrEmuLauncher.inputContracts(launch, plan, emulator.platform(plan.platform), launch.stateDir, emulator);
 		launch.stateDir = PathTools.join(root, "journal");
-		launch.semuHome = PathTools.join(root, "home");
-		SemuControllerLayouts.prepare(launch.players);  // as the supervisor does when it begins
-		SemuTypedSteps.recording = 1;
-		SemuTypedSteps.count = 0;
+		launch.btremuHome = PathTools.join(root, "home");
+		BtrEmuControllerLayouts.prepare(launch.players);  // as the supervisor does when it begins
+		BtrEmuTypedSteps.recording = 1;
+		BtrEmuTypedSteps.count = 0;
 		return launch;
 	}
 
 	class int downs(int code) {  // presses of CODE the typer recorded
 		int result = 0;
-		for (int index = 0; index < SemuTypedSteps.count; index++) { if (SemuTypedSteps.code[index] == code && SemuTypedSteps.down[index] != 0) { result++; } }
+		for (int index = 0; index < BtrEmuTypedSteps.count; index++) { if (BtrEmuTypedSteps.code[index] == code && BtrEmuTypedSteps.down[index] != 0) { result++; } }
 		return result;
 	}
 
-	class string active(SemuLaunchPlan launch) { return FileSystem.readText(PathTools.join(launch.players.directory, launch.players.active)); }
+	class string active(BtrEmuLaunchPlan launch) { return FileSystem.readText(PathTools.join(launch.players.directory, launch.players.active)); }
 
 	class int firstDown(int code) {  // when the typer first pressed CODE, -1 never
-		for (int index = 0; index < SemuTypedSteps.count; index++) { if (SemuTypedSteps.code[index] == code && SemuTypedSteps.down[index] != 0) { return SemuTypedSteps.offset_ms[index]; } }
+		for (int index = 0; index < BtrEmuTypedSteps.count; index++) { if (BtrEmuTypedSteps.code[index] == code && BtrEmuTypedSteps.down[index] != 0) { return BtrEmuTypedSteps.offset_ms[index]; } }
 		return -1;
 	}
 
 	class int lastUp(int code) {  // when the typer last released CODE, -1 never
 		int result = -1;
-		for (int index = 0; index < SemuTypedSteps.count; index++) { if (SemuTypedSteps.code[index] == code && SemuTypedSteps.down[index] == 0) { result = SemuTypedSteps.offset_ms[index]; } }
+		for (int index = 0; index < BtrEmuTypedSteps.count; index++) { if (BtrEmuTypedSteps.code[index] == code && BtrEmuTypedSteps.down[index] == 0) { result = BtrEmuTypedSteps.offset_ms[index]; } }
 		return result;
 	}
 }
@@ -87,177 +87,177 @@ class LayoutsBed {  // a Wii launch on Dolphin with PADS pads: profiles written 
 class LayoutsTimingSpec {  // the paced timeline and the press count
 	class void run(Contract contract) {
 		Vector<int> chord = [KEY_LEFTALT, KEY_INSERT];
-		Vector<SemuKeyStep> steps = SemuPacedTyper.steps(chord, 3, 40, 40);
+		Vector<BtrEmuKeyStep> steps = BtrEmuPacedTyper.steps(chord, 3, 40, 40);
 		Vector<string> timeline = [];
 		for step in steps { timeline.push(Strings.fromInt(step.offsetMs) + (step.down ? "+" : "-") + (step.code == KEY_INSERT ? "F5" : "Alt")); }
 		contract.expect(timeline.join(" ") == "0+Alt 0+F5 40-F5 40-Alt 80+Alt 80+F5 120-F5 120-Alt 160+Alt 160+F5 200-F5 200-Alt", "each press holds 40 ms and the next waits 40 ms, the modifier around each: " + timeline.join(" "));
-		Vector<SemuKeyStep> linking = SemuPacedTyper.then(SemuPacedTyper.steps(chord, 1, 40, 40), SemuPacedTyper.steps([KEY_LEFTALT, KEY_F11], 1, 40, 40), 40);
+		Vector<BtrEmuKeyStep> linking = BtrEmuPacedTyper.then(BtrEmuPacedTyper.steps(chord, 1, 40, 40), BtrEmuPacedTyper.steps([KEY_LEFTALT, KEY_F11], 1, 40, 40), 40);
 		Vector<string> linked = [];
 		for step in linking { linked.push(Strings.fromInt(step.offsetMs) + (step.down ? "+" : "-") + (step.code == KEY_INSERT ? "F5" : (step.code == KEY_F11 ? "F11" : "Alt"))); }
 		contract.expect(linked.join(" ") == "0+Alt 0+F5 40-F5 40-Alt 80+Alt 80+F11 120-F11 120-Alt", "the link key follows the profile key a whole gap after its release: " + linked.join(" "));
-		Vector<SemuKeyStep> fast = SemuPacedTyper.steps(chord, 2, 5, 0);
+		Vector<BtrEmuKeyStep> fast = BtrEmuPacedTyper.steps(chord, 2, 5, 0);
 		contract.expect(fast.length == 8 && fast.get(2).offsetMs == 30 && fast.get(4).offsetMs == 60, "a press or a gap under 30 ms is lengthened to 30: the emulator would miss it");
-		contract.expect(SemuXTest.keycode(KEY_INSERT) == KEY_INSERT + 8, "XTest types the X keycode, the evdev code plus eight");
-		contract.expect(SemuControllerLayouts.presses(0, 0, 1) == 1 && SemuControllerLayouts.presses(1, 0, 2) == 1 && SemuControllerLayouts.presses(0, 2, 4) == 2 && SemuControllerLayouts.presses(3, 1, 4) == 2 && SemuControllerLayouts.presses(1, 1, 4) == 4, "presses from the shared index wrap the sorted listing; landing where it is takes a full cycle, never none");
+		contract.expect(BtrEmuXTest.keycode(KEY_INSERT) == KEY_INSERT + 8, "XTest types the X keycode, the evdev code plus eight");
+		contract.expect(BtrEmuControllerLayouts.presses(0, 0, 1) == 1 && BtrEmuControllerLayouts.presses(1, 0, 2) == 1 && BtrEmuControllerLayouts.presses(0, 2, 4) == 2 && BtrEmuControllerLayouts.presses(3, 1, 4) == 2 && BtrEmuControllerLayouts.presses(1, 1, 4) == 4, "presses from the shared index wrap the sorted listing; landing where it is takes a full cycle, never none");
 	}
 }
 
 class LayoutsSwitchSpec {  // live switches, the stray, GameCube live with its link, a boot-only layout waiting, Reset
 	class void run(Contract contract, Fixture fixture) {
-		SemuLaunchPlan launch = LayoutsBed.launch(fixture, "switch", "wii", "dolphin", 2);
-		SemuPlayerSet set = launch.players;
-		string retired = PathTools.join(set.directory, "Semu Classic.ini");
+		BtrEmuLaunchPlan launch = LayoutsBed.launch(fixture, "switch", "wii", "dolphin", 2);
+		BtrEmuPlayerSet set = launch.players;
+		string retired = PathTools.join(set.directory, "BTREmu Classic.ini");
 		FileSystem.mkdirp(set.directory);
 		FileSystem.writeText(retired, "[Profile]\nold\n");
-		contract.expect(SemuControllerLayouts.prepare(set) && LayoutsBed.active(launch) == FileSystem.readText(set.storeFile(0, 1)), "at launch Semu's one file holds player 1's layout (Nunchuk)");
-		contract.expect(!FileSystem.exists(retired) && FileSystem.readText(PathTools.join(set.retiredDirectory, "Semu Classic.ini")) == "[Profile]\nold\n" && SemuControllerLayouts.listing(set.directory).length == 1, "an older release's profile moves out of the cycled folder, kept whole");
-		SemuControllerLayouts.select(launch, 0, 2);
+		contract.expect(BtrEmuControllerLayouts.prepare(set) && LayoutsBed.active(launch) == FileSystem.readText(set.storeFile(0, 1)), "at launch BTREmu's one file holds player 1's layout (Nunchuk)");
+		contract.expect(!FileSystem.exists(retired) && FileSystem.readText(PathTools.join(set.retiredDirectory, "BTREmu Classic.ini")) == "[Profile]\nold\n" && BtrEmuControllerLayouts.listing(set.directory).length == 1, "an older release's profile moves out of the cycled folder, kept whole");
+		BtrEmuControllerLayouts.select(launch, 0, 2);
 		contract.expect(LayoutsBed.downs(KEY_INSERT) == 1 && LayoutsBed.downs(KEY_LEFTALT) == 1 && LayoutsBed.active(launch) == FileSystem.readText(set.storeFile(0, 2)), "Classic for player 1: its stored profile copied in, then one paced Alt+Insert");
-		contract.expect(RadialBed.record(launch, 0, SemuActions.layoutSelect(), 2, 0) && set.layouts.get(0) == 2 && set.runningLayouts.get(0) == 2 && SemuJson.textAt(RadialBed.saved(launch), "input.systems.wii.players.1.layout") == "classic", "it journals 83 slot 2 for player 1, applied, and saves the layout for the system");
+		contract.expect(RadialBed.record(launch, 0, BtrEmuActions.layoutSelect(), 2, 0) && set.layouts.get(0) == 2 && set.runningLayouts.get(0) == 2 && BtrEmuJson.textAt(RadialBed.saved(launch), "input.systems.wii.players.1.layout") == "classic", "it journals 83 slot 2 for player 1, applied, and saves the layout for the system");
 		FileSystem.writeText(PathTools.join(set.directory, "Aaa.ini"), "[Profile]\n");  // the owner's own profile sorts first
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.select(launch, 1, 0);
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.select(launch, 1, 0);
 		string second = LayoutsBed.active(launch);
-		contract.expect(LayoutsBed.downs(KEY_HOME) == 1 && second.contains("Device = SDL/0/Xbox Series X Controller\n") && !second.contains("Steam Deck"), "Wii Remote for player 2: Alt+Home once from index 0 to Semu's file at 1, and the profile names only player 2's pad");
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.select(launch, 1, 0);
+		contract.expect(LayoutsBed.downs(KEY_HOME) == 1 && second.contains("Device = SDL/0/Xbox Series X Controller\n") && !second.contains("Steam Deck"), "Wii Remote for player 2: Alt+Home once from index 0 to BTREmu's file at 1, and the profile names only player 2's pad");
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.select(launch, 1, 0);
 		contract.expect(LayoutsBed.downs(KEY_HOME) == 2 && set.sharedIndex == 1, "choosing it again cycles once around the two files: a lost press is redone");
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.select(launch, 0, 3);
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.select(launch, 0, 3);
 		string unbound = FileSystem.readText(set.storeFile(0, 3));
-		contract.expect(LayoutsBed.downs(KEY_INSERT) == 2 && LayoutsBed.downs(KEY_F11) == 1 && LayoutsBed.downs(KEY_LEFTALT) == 3 && LayoutsBed.firstDown(KEY_F11) >= LayoutsBed.lastUp(KEY_INSERT) + 40 && LayoutsBed.active(launch) == unbound && !unbound.contains("Buttons/"), "GameCube (M16 item 6) switches live: the Wii Remote's unbound profile copied in and Alt+Insert (twice: the shared index already names Semu's file beside the owner's), then, 40 ms after the last release, one Alt+F11 (Connect Wii Remote 1) unlinks the remote");
-		contract.expect(RadialBed.record(launch, 3, SemuActions.layoutSelect(), 3, 0) && set.layouts.get(0) == 3 && set.runningLayouts.get(0) == 3 && !set.waiting(0) && !set.linked.get(0) && SemuJson.textAt(RadialBed.saved(launch), "input.systems.wii.players.1.layout") == "gamecube", "it journals 83 slot 3 applied (reserved 0), runs GameCube with the remote unlinked, and saves the layout");
-		contract.expect(SemuSupervisorRuntime.relaunch == 0 && SemuSupervisorRuntime.quit == 0 && !set.pending(), "and the game keeps running with nothing waiting for Restart Game");
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.select(launch, 0, 3);
-		contract.expect(RadialBed.record(launch, 4, SemuActions.layoutSelect(), 3, 0) && LayoutsBed.downs(KEY_INSERT) == 2 && LayoutsBed.downs(KEY_F11) == 0 && !set.linked.get(0), "choosing GameCube again redoes the profile (a full cycle of the two files) and leaves the unlinked remote alone");
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.step(launch, 0, 1);
-		contract.expect(LayoutsBed.downs(KEY_INSERT) > 0 && LayoutsBed.downs(KEY_F11) == 1 && LayoutsBed.firstDown(KEY_F11) > LayoutsBed.lastUp(KEY_INSERT) && RadialBed.record(launch, 5, SemuActions.layoutSelect(), 0, 0) && set.runningLayouts.get(0) == 0 && set.linked.get(0) && LayoutsBed.active(launch) == FileSystem.readText(set.storeFile(0, 0)), "the next step, Wii Remote, loads its bound profile first, then one Alt+F11 links the remote back: the owner cycles through freely");
+		contract.expect(LayoutsBed.downs(KEY_INSERT) == 2 && LayoutsBed.downs(KEY_F11) == 1 && LayoutsBed.downs(KEY_LEFTALT) == 3 && LayoutsBed.firstDown(KEY_F11) >= LayoutsBed.lastUp(KEY_INSERT) + 40 && LayoutsBed.active(launch) == unbound && !unbound.contains("Buttons/"), "GameCube (M16 item 6) switches live: the Wii Remote's unbound profile copied in and Alt+Insert (twice: the shared index already names BTREmu's file beside the owner's), then, 40 ms after the last release, one Alt+F11 (Connect Wii Remote 1) unlinks the remote");
+		contract.expect(RadialBed.record(launch, 3, BtrEmuActions.layoutSelect(), 3, 0) && set.layouts.get(0) == 3 && set.runningLayouts.get(0) == 3 && !set.waiting(0) && !set.linked.get(0) && BtrEmuJson.textAt(RadialBed.saved(launch), "input.systems.wii.players.1.layout") == "gamecube", "it journals 83 slot 3 applied (reserved 0), runs GameCube with the remote unlinked, and saves the layout");
+		contract.expect(BtrEmuSupervisorRuntime.relaunch == 0 && BtrEmuSupervisorRuntime.quit == 0 && !set.pending(), "and the game keeps running with nothing waiting for Restart Game");
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.select(launch, 0, 3);
+		contract.expect(RadialBed.record(launch, 4, BtrEmuActions.layoutSelect(), 3, 0) && LayoutsBed.downs(KEY_INSERT) == 2 && LayoutsBed.downs(KEY_F11) == 0 && !set.linked.get(0), "choosing GameCube again redoes the profile (a full cycle of the two files) and leaves the unlinked remote alone");
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.step(launch, 0, 1);
+		contract.expect(LayoutsBed.downs(KEY_INSERT) > 0 && LayoutsBed.downs(KEY_F11) == 1 && LayoutsBed.firstDown(KEY_F11) > LayoutsBed.lastUp(KEY_INSERT) && RadialBed.record(launch, 5, BtrEmuActions.layoutSelect(), 0, 0) && set.runningLayouts.get(0) == 0 && set.linked.get(0) && LayoutsBed.active(launch) == FileSystem.readText(set.storeFile(0, 0)), "the next step, Wii Remote, loads its bound profile first, then one Alt+F11 links the remote back: the owner cycles through freely");
 		set.runningLayouts.set(0, 3);  // a game booted on GameCube: Dolphin links every emulated remote at boot, unbound here
 		set.layouts.set(0, 3);
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.select(launch, 0, 1);
-		contract.expect(LayoutsBed.downs(KEY_INSERT) > 0 && LayoutsBed.downs(KEY_F11) == 0 && RadialBed.record(launch, 6, SemuActions.layoutSelect(), 1, 0) && !set.waiting(0) && set.linked.get(0), "leaving a GameCube the game booted on is live too: its remote is still linked, so only the bound profile loads");
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.select(launch, 0, 3);
-		contract.expect(LayoutsBed.downs(KEY_F11) == 1 && RadialBed.record(launch, 7, SemuActions.layoutSelect(), 3, 0) && !set.waiting(0) && !set.linked.get(0), "and back to GameCube unlinks it again (83 reserved 0)");
-		SemuControllerLayouts.select(launch, 3, 1);
-		contract.expect(RadialBed.record(launch, 8, SemuActions.layoutSelect(), -1, 3), "a player without a pad has nothing to choose (83 slot -1)");
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.select(launch, 0, 1);
+		contract.expect(LayoutsBed.downs(KEY_INSERT) > 0 && LayoutsBed.downs(KEY_F11) == 0 && RadialBed.record(launch, 6, BtrEmuActions.layoutSelect(), 1, 0) && !set.waiting(0) && set.linked.get(0), "leaving a GameCube the game booted on is live too: its remote is still linked, so only the bound profile loads");
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.select(launch, 0, 3);
+		contract.expect(LayoutsBed.downs(KEY_F11) == 1 && RadialBed.record(launch, 7, BtrEmuActions.layoutSelect(), 3, 0) && !set.waiting(0) && !set.linked.get(0), "and back to GameCube unlinks it again (83 reserved 0)");
+		BtrEmuControllerLayouts.select(launch, 3, 1);
+		contract.expect(RadialBed.record(launch, 8, BtrEmuActions.layoutSelect(), -1, 3), "a player without a pad has nothing to choose (83 slot -1)");
 		set.layoutApply.set(3, "relaunch");  // an emulator that reads a layout only at boot: it waits for Restart Game, typed nothing
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.select(launch, 0, 1);
-		contract.expect(SemuTypedSteps.count == 0 && RadialBed.record(launch, 9, SemuActions.layoutSelect(), 1, 16) && set.waiting(0) && SemuSupervisorRuntime.relaunch == 0, "a layout an emulator reads only at boot still waits for Restart Game (83 reserved 16) and restarts nothing");
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.select(launch, 0, 1);
+		contract.expect(BtrEmuTypedSteps.count == 0 && RadialBed.record(launch, 9, BtrEmuActions.layoutSelect(), 1, 16) && set.waiting(0) && BtrEmuSupervisorRuntime.relaunch == 0, "a layout an emulator reads only at boot still waits for Restart Game (83 reserved 16) and restarts nothing");
 		set.layoutApply.set(3, "live");
 		set.layouts.set(0, 2);
 		set.runningLayouts.set(0, 2);
 		set.linked.set(0, true);
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.pick(launch, "wii.controller.wiimote");
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.pick(launch, "wii.controller.wiimote");
 		contract.expect(set.layouts.get(0) == 0 && LayoutsBed.downs(KEY_INSERT) > 0, "a Wii layer slot picks that layout for player 1");
-		contract.expect(SemuControllerLayouts.stepped(set, 2, 1) == 3 && SemuControllerLayouts.stepped(set, 0, -1) == 3 && SemuControllerLayouts.stepped(set, 3, 1) == 0, "Controller Layout steps through the layouts and wraps");
+		contract.expect(BtrEmuControllerLayouts.stepped(set, 2, 1) == 3 && BtrEmuControllerLayouts.stepped(set, 0, -1) == 3 && BtrEmuControllerLayouts.stepped(set, 3, 1) == 0, "Controller Layout steps through the layouts and wraps");
 		set.layouts.set(1, 2);
 		set.runningLayouts.set(1, 2);
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.reset(launch);
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.reset(launch);
 		contract.expect(set.layouts.get(0) == 1 && set.layouts.get(1) == 1 && LayoutsBed.downs(KEY_INSERT) > 0 && LayoutsBed.downs(KEY_HOME) > 0 && !set.pending(), "Reset switches every player back to Nunchuk live: nothing waits");
-		SemuControllerLayouts.select(launch, 1, 3);
+		BtrEmuControllerLayouts.select(launch, 1, 3);
 		contract.expect(!set.linked.get(1), "player 2 on GameCube has its remote unlinked");
-		SemuTypedSteps.count = 0;
+		BtrEmuTypedSteps.count = 0;
 		int before = InputDeliveryTools.records(launch.stateDir);
-		SemuControllerLayouts.reset(launch);
-		contract.expect(set.layouts.get(1) == 1 && !set.waiting(1) && !set.pending() && set.linked.get(1) && LayoutsBed.downs(KEY_F12) == 1 && RadialBed.record(launch, before, SemuActions.layoutSelect(), 1, 1) && SemuSupervisorRuntime.relaunch == 0, "Reset takes a player off GameCube live too: the Nunchuk profile, then Alt+F12 links player 2's remote back (83 reserved 1), nothing waits");
-		SemuTypedSteps.recording = 0;
+		BtrEmuControllerLayouts.reset(launch);
+		contract.expect(set.layouts.get(1) == 1 && !set.waiting(1) && !set.pending() && set.linked.get(1) && LayoutsBed.downs(KEY_F12) == 1 && RadialBed.record(launch, before, BtrEmuActions.layoutSelect(), 1, 1) && BtrEmuSupervisorRuntime.relaunch == 0, "Reset takes a player off GameCube live too: the Nunchuk profile, then Alt+F12 links player 2's remote back (83 reserved 1), nothing waits");
+		BtrEmuTypedSteps.recording = 0;
 	}
 }
 
 class LayoutsPageSpec {  // the players page as the supervisor runs it
-	class Vector<string> rows(SemuLaunchPlan launch) { return Strings.split(FileSystem.readText(PathTools.join(launch.stateDir, SemuPlayersPage.fileName())).trim(), "\n"); }
+	class Vector<string> rows(BtrEmuLaunchPlan launch) { return Strings.split(FileSystem.readText(PathTools.join(launch.stateDir, BtrEmuPlayersPage.fileName())).trim(), "\n"); }
 
 	class void run(Contract contract, Fixture fixture) {
-		SemuLaunchPlan launch = LayoutsBed.launch(fixture, "page", "wii", "dolphin", 3);
+		BtrEmuLaunchPlan launch = LayoutsBed.launch(fixture, "page", "wii", "dolphin", 3);
 		contract.expect(launch.menuActions.contains("controller.layout.next") && launch.menuActions.contains("ui.players"), "the Wii menu shows CONTROLLER and PLAYERS");
-		SemuSupervisorRuntime.menu_visible = 1;
-		SemuActionExecutor.dispatch(launch, "ui.players", SEMU_SOURCE_X11, SEMU_SOURCE_X11);
-		contract.expect(launch.players.pageOpen && RadialBed.record(launch, 0, SemuActions.menuPage(), 1, 0) && LayoutsPageSpec.rows(launch).join("|") == "P1  PAD 1  NUNCHUK|P2  PAD 2  NUNCHUK|P3  PAD 3  NUNCHUK|P4  NO PAD|RESTART GAME|BACK", "Players opens the page: a row per player, then RESTART GAME and BACK");
-		SemuSupervisorRuntime.menu_selected = 5;
-		SemuActionExecutor.dispatch(launch, "ui.menu.down", SEMU_SOURCE_X11, 900);
-		contract.expect(SemuSupervisorRuntime.menu_selected == 0, "down from BACK wraps to P1 over the page's six rows");
-		SemuSupervisorRuntime.menu_selected = 1;
-		SemuPlayersPage.confirm(launch);
-		contract.expect(launch.players.pads.get(1) == -1 && RadialBed.record(launch, 2, SemuActions.playerAssign(), -1, 1) && LayoutsPageSpec.rows(launch).get(1) == "P2  NO PAD", "confirm on P2 skips the pads P1 and P3 hold and reaches none");
-		SemuPlayersPage.confirm(launch);
-		contract.expect(launch.players.pads.get(1) == 1 && JSONValue.parse(FileSystem.readText(PathTools.join(launch.semuHome, "semu.json"))) != null && SemuJson.intAt(RadialBed.saved(launch), "input.systems.wii.players.2.pad", -9) == 1, "again: back to pad 2, saved for the system");
-		SemuSupervisorRuntime.menu_selected = 4;
-		SemuPlayersPage.confirm(launch);
-		contract.expect(RadialBed.record(launch, 4, SemuActions.restartNotice(), 0, 0) && SemuSupervisorRuntime.relaunch == 0, "RESTART GAME with nothing changed is Restart Game: it says so (87/0) and restarts nothing");
-		SemuSupervisorRuntime.menu_selected = 2;
-		SemuActionExecutor.dispatch(launch, "ui.menu.right", SEMU_SOURCE_X11, 901);
+		BtrEmuSupervisorRuntime.menu_visible = 1;
+		BtrEmuActionExecutor.dispatch(launch, "ui.players", BTREMU_SOURCE_X11, BTREMU_SOURCE_X11);
+		contract.expect(launch.players.pageOpen && RadialBed.record(launch, 0, BtrEmuActions.menuPage(), 1, 0) && LayoutsPageSpec.rows(launch).join("|") == "P1  PAD 1  NUNCHUK|P2  PAD 2  NUNCHUK|P3  PAD 3  NUNCHUK|P4  NO PAD|RESTART GAME|BACK", "Players opens the page: a row per player, then RESTART GAME and BACK");
+		BtrEmuSupervisorRuntime.menu_selected = 5;
+		BtrEmuActionExecutor.dispatch(launch, "ui.menu.down", BTREMU_SOURCE_X11, 900);
+		contract.expect(BtrEmuSupervisorRuntime.menu_selected == 0, "down from BACK wraps to P1 over the page's six rows");
+		BtrEmuSupervisorRuntime.menu_selected = 1;
+		BtrEmuPlayersPage.confirm(launch);
+		contract.expect(launch.players.pads.get(1) == -1 && RadialBed.record(launch, 2, BtrEmuActions.playerAssign(), -1, 1) && LayoutsPageSpec.rows(launch).get(1) == "P2  NO PAD", "confirm on P2 skips the pads P1 and P3 hold and reaches none");
+		BtrEmuPlayersPage.confirm(launch);
+		contract.expect(launch.players.pads.get(1) == 1 && JSONValue.parse(FileSystem.readText(PathTools.join(launch.btremuHome, "btremu.json"))) != null && BtrEmuJson.intAt(RadialBed.saved(launch), "input.systems.wii.players.2.pad", -9) == 1, "again: back to pad 2, saved for the system");
+		BtrEmuSupervisorRuntime.menu_selected = 4;
+		BtrEmuPlayersPage.confirm(launch);
+		contract.expect(RadialBed.record(launch, 4, BtrEmuActions.restartNotice(), 0, 0) && BtrEmuSupervisorRuntime.relaunch == 0, "RESTART GAME with nothing changed is Restart Game: it says so (87/0) and restarts nothing");
+		BtrEmuSupervisorRuntime.menu_selected = 2;
+		BtrEmuActionExecutor.dispatch(launch, "ui.menu.right", BTREMU_SOURCE_X11, 901);
 		contract.expect(launch.players.layouts.get(2) == 2 && LayoutsPageSpec.rows(launch).get(2) == "P3  PAD 3  CLASSIC", "right on P3 steps its layout live and rewrites the row");
-		SemuSupervisorRuntime.menu_selected = 1;
-		SemuPlayersPage.confirm(launch);
-		SemuSupervisorRuntime.menu_selected = 4;
-		SemuPlayersPage.confirm(launch);
-		contract.expect(SemuSupervisorRuntime.relaunch == 1 && RadialBed.record(launch, InputDeliveryTools.records(launch.stateDir) - 1, SemuActions.restartNotice(), 1, 0), "after a pad change RESTART GAME restarts the game (87/1)");
-		SemuSupervisorRuntime.relaunch = 0;
-		SemuSupervisorRuntime.quit = 0;
-		SemuSupervisorRuntime.menu_selected = 5;
-		SemuActionExecutor.dispatch(launch, "ui.menu.confirm", SEMU_SOURCE_X11, 902);
-		contract.expect(!launch.players.pageOpen && SemuSupervisorRuntime.menu_selected == launch.menuActions.indexOf("ui.players"), "BACK returns to the menu on its PLAYERS row");
-		SemuLaunchPlan gba = LayoutsBed.launch(fixture, "page-gba", "gba", "retroarch", 3);
+		BtrEmuSupervisorRuntime.menu_selected = 1;
+		BtrEmuPlayersPage.confirm(launch);
+		BtrEmuSupervisorRuntime.menu_selected = 4;
+		BtrEmuPlayersPage.confirm(launch);
+		contract.expect(BtrEmuSupervisorRuntime.relaunch == 1 && RadialBed.record(launch, InputDeliveryTools.records(launch.stateDir) - 1, BtrEmuActions.restartNotice(), 1, 0), "after a pad change RESTART GAME restarts the game (87/1)");
+		BtrEmuSupervisorRuntime.relaunch = 0;
+		BtrEmuSupervisorRuntime.quit = 0;
+		BtrEmuSupervisorRuntime.menu_selected = 5;
+		BtrEmuActionExecutor.dispatch(launch, "ui.menu.confirm", BTREMU_SOURCE_X11, 902);
+		contract.expect(!launch.players.pageOpen && BtrEmuSupervisorRuntime.menu_selected == launch.menuActions.indexOf("ui.players"), "BACK returns to the menu on its PLAYERS row");
+		BtrEmuLaunchPlan gba = LayoutsBed.launch(fixture, "page-gba", "gba", "retroarch", 3);
 		contract.expect(!gba.menuActions.contains("ui.players") && !gba.menuActions.contains("controller.layout.next") && !gba.menuActions.contains("system.restart"), "a one-player system without layouts shows none of the three rows, RESTART GAME included");
-		SemuSupervisorRuntime.menu_visible = 0;
-		SemuActionExecutor.dispatch(gba, "ui.players", SEMU_SOURCE_X11, 903);
-		contract.expect(RadialBed.record(gba, 0, SemuActions.menuPage(), -1, 0) && SemuSupervisorRuntime.menu_visible == 0, "Players on a one-player game says so (86 slot -1) and opens nothing");
-		SemuLaunchPlan snes = LayoutsBed.launch(fixture, "page-snes", "snes", "retroarch", 2);
+		BtrEmuSupervisorRuntime.menu_visible = 0;
+		BtrEmuActionExecutor.dispatch(gba, "ui.players", BTREMU_SOURCE_X11, 903);
+		contract.expect(RadialBed.record(gba, 0, BtrEmuActions.menuPage(), -1, 0) && BtrEmuSupervisorRuntime.menu_visible == 0, "Players on a one-player game says so (86 slot -1) and opens nothing");
+		BtrEmuLaunchPlan snes = LayoutsBed.launch(fixture, "page-snes", "snes", "retroarch", 2);
 		contract.expect(snes.menuActions.contains("ui.players") && !snes.menuActions.contains("controller.layout.next"), "SNES shows PLAYERS, not CONTROLLER");
-		SemuTypedSteps.recording = 0;
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		BtrEmuTypedSteps.recording = 0;
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
 class LayoutsRulesSpec {  // the written rules the page and Reset keep: player 1 always holds a pad, Dolphin's listing, a padless player
-	class int last(SemuLaunchPlan launch) { return InputDeliveryTools.records(launch.stateDir) - 1; }
+	class int last(BtrEmuLaunchPlan launch) { return InputDeliveryTools.records(launch.stateDir) - 1; }
 
 	class void run(Contract contract, Fixture fixture) {
 		string folder = PathTools.join(fixture.scratch, "layouts/listing");
 		FileSystem.mkdirp(PathTools.join(folder, "Sub"));
-		for name in ["Semu.ini", "Aaa.ini", "Ccc.INI", "Sub/Bbb.ini", "notes.txt"] { FileSystem.writeText(PathTools.join(folder, name), "[Profile]\n"); }
-		Vector<string> listed = SemuControllerLayouts.listing(folder);
-		int semu = listed.indexOf(PathTools.join(folder, "Semu.ini"));
-		contract.expect(listed.length == 4 && semu == 2 && listed.get(1) == PathTools.join(folder, "Ccc.INI") && listed.get(3) == PathTools.join(folder, "Sub/Bbb.ini") && SemuControllerLayouts.presses(semu, 0, listed.length) == 2, f"the press count lists the folder as Dolphin does: subfolders walked and .ini in any case ({listed.length} files, Semu's at {semu})");
-		SemuLaunchPlan launch = LayoutsBed.launch(fixture, "rules", "wii", "dolphin", 2);
-		SemuPlayerSet set = launch.players;
-		SemuSupervisorRuntime.menu_visible = 1;
-		SemuActionExecutor.dispatch(launch, "ui.players", SEMU_SOURCE_X11, SEMU_SOURCE_X11);
-		SemuSupervisorRuntime.menu_selected = 0;
-		SemuPlayersPage.confirm(launch);
-		contract.expect(set.pads.get(0) == 0 && RadialBed.record(launch, LayoutsRulesSpec.last(launch), SemuActions.playerAssign(), -1, 0), "confirm on P1 with every other pad taken keeps its pad (84 slot -1): player 1 is never moved to none");
-		SemuSupervisorRuntime.menu_selected = 0;
-		SemuActionExecutor.dispatch(launch, "ui.menu.right", SEMU_SOURCE_X11, 910);
-		SemuActionExecutor.dispatch(launch, "system.restart", SEMU_SOURCE_X11, 911);
-		contract.expect(set.changed() && !SemuGameRestart.waiting(launch) && SemuSupervisorRuntime.relaunch == 0 && RadialBed.record(launch, LayoutsRulesSpec.last(launch), SemuActions.restartNotice(), 0, 0), "Restart Game from the radial, the Wii layer's centre or its chord after a layout switched live has nothing waiting: it says so (87/0) and restarts nothing, so a stray centre click never reboots");
-		SemuSupervisorRuntime.menu_selected = set.count;
-		SemuPlayersPage.confirm(launch);
-		contract.expect(SemuSupervisorRuntime.relaunch == 1 && RadialBed.record(launch, LayoutsRulesSpec.last(launch), SemuActions.restartNotice(), 1, 0), "a layout already switched live still counts as a change: RESTART GAME restarts, so every file comes from the saved choice (the ruling)");
-		SemuSupervisorRuntime.relaunch = 0;
-		SemuSupervisorRuntime.quit = 0;
-		SemuLaunchPlan padless = LayoutsBed.launch(fixture, "rules-padless", "wii", "dolphin", 2);
-		SemuPlayerSet unplugged = padless.players;
+		for name in ["BTREmu.ini", "Aaa.ini", "Ccc.INI", "Sub/Bbb.ini", "notes.txt"] { FileSystem.writeText(PathTools.join(folder, name), "[Profile]\n"); }
+		Vector<string> listed = BtrEmuControllerLayouts.listing(folder);
+		int btremu = listed.indexOf(PathTools.join(folder, "BTREmu.ini"));
+		contract.expect(listed.length == 4 && btremu == 2 && listed.get(1) == PathTools.join(folder, "Ccc.INI") && listed.get(3) == PathTools.join(folder, "Sub/Bbb.ini") && BtrEmuControllerLayouts.presses(btremu, 0, listed.length) == 2, f"the press count lists the folder as Dolphin does: subfolders walked and .ini in any case ({listed.length} files, BTREmu's at {btremu})");
+		BtrEmuLaunchPlan launch = LayoutsBed.launch(fixture, "rules", "wii", "dolphin", 2);
+		BtrEmuPlayerSet set = launch.players;
+		BtrEmuSupervisorRuntime.menu_visible = 1;
+		BtrEmuActionExecutor.dispatch(launch, "ui.players", BTREMU_SOURCE_X11, BTREMU_SOURCE_X11);
+		BtrEmuSupervisorRuntime.menu_selected = 0;
+		BtrEmuPlayersPage.confirm(launch);
+		contract.expect(set.pads.get(0) == 0 && RadialBed.record(launch, LayoutsRulesSpec.last(launch), BtrEmuActions.playerAssign(), -1, 0), "confirm on P1 with every other pad taken keeps its pad (84 slot -1): player 1 is never moved to none");
+		BtrEmuSupervisorRuntime.menu_selected = 0;
+		BtrEmuActionExecutor.dispatch(launch, "ui.menu.right", BTREMU_SOURCE_X11, 910);
+		BtrEmuActionExecutor.dispatch(launch, "system.restart", BTREMU_SOURCE_X11, 911);
+		contract.expect(set.changed() && !BtrEmuGameRestart.waiting(launch) && BtrEmuSupervisorRuntime.relaunch == 0 && RadialBed.record(launch, LayoutsRulesSpec.last(launch), BtrEmuActions.restartNotice(), 0, 0), "Restart Game from the radial, the Wii layer's centre or its chord after a layout switched live has nothing waiting: it says so (87/0) and restarts nothing, so a stray centre click never reboots");
+		BtrEmuSupervisorRuntime.menu_selected = set.count;
+		BtrEmuPlayersPage.confirm(launch);
+		contract.expect(BtrEmuSupervisorRuntime.relaunch == 1 && RadialBed.record(launch, LayoutsRulesSpec.last(launch), BtrEmuActions.restartNotice(), 1, 0), "a layout already switched live still counts as a change: RESTART GAME restarts, so every file comes from the saved choice (the ruling)");
+		BtrEmuSupervisorRuntime.relaunch = 0;
+		BtrEmuSupervisorRuntime.quit = 0;
+		BtrEmuLaunchPlan padless = LayoutsBed.launch(fixture, "rules-padless", "wii", "dolphin", 2);
+		BtrEmuPlayerSet unplugged = padless.players;
 		unplugged.layouts.set(3, 3);
 		unplugged.launchLayouts.set(3, 3);
 		contract.expect(!unplugged.connected(3) && !unplugged.pending(), "a player without a pad on a stale GameCube layout leaves nothing waiting for Restart Game");
-		SemuTypedSteps.count = 0;
-		SemuControllerLayouts.reset(padless);
-		contract.expect(unplugged.layouts.get(3) == 3 && !unplugged.changed() && SemuTypedSteps.count == 0, "Reset leaves a padless player's layout alone, so RESTART GAME has nothing to restart for it");
-		SemuTypedSteps.recording = 0;
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		BtrEmuTypedSteps.count = 0;
+		BtrEmuControllerLayouts.reset(padless);
+		contract.expect(unplugged.layouts.get(3) == 3 && !unplugged.changed() && BtrEmuTypedSteps.count == 0, "Reset leaves a padless player's layout alone, so RESTART GAME has nothing to restart for it");
+		BtrEmuTypedSteps.recording = 0;
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
 class LayoutsRendererSpec {  // the renderer draws the page from the file and names the layouts
 	class void apply(struct RendererPostUiState* postUi, int action, int slot, int reserved) {  // one fresh record through the post-UI state
-		struct SemuActionRecord record;
+		struct BtrEmuActionRecord record;
 		memset(&record, 0, sizeof(record));
 		record.action = action;
 		record.slot = slot;
@@ -269,51 +269,51 @@ class LayoutsRendererSpec {  // the renderer draws the page from the file and na
 	class void run(Contract contract, Fixture fixture) {
 		string state = PathTools.join(fixture.scratch, "layouts/renderer");
 		FileSystem.mkdirp(state);
-		FileSystem.writeText(PathTools.join(state, "semu-render-players.txt"), "P1  PAD 1  NUNCHUK\nP2  NO PAD\nRESTART GAME\nBACK\n");
-		setenv("SEMU_RENDER_STATE_DIR", state, 1);
-		setenv("SEMU_MENU_ITEMS", fixture.input().menuItems("label").join("|"), 1);
-		setenv("SEMU_MENU_ACTIONS", fixture.input().menuItems("action").join("|"), 1);
-		setenv("SEMU_MENU_TOASTS", fixture.input().toasts(), 1);
-		setenv("SEMU_MENU_LAYOUTS", "WII REMOTE|NUNCHUK|CLASSIC|GAMECUBE", 1);
-		setenv("SEMU_MENU_LAYOUT", "1", 1);
+		FileSystem.writeText(PathTools.join(state, "btremu-render-players.txt"), "P1  PAD 1  NUNCHUK\nP2  NO PAD\nRESTART GAME\nBACK\n");
+		setenv("BTREMU_RENDER_STATE_DIR", state, 1);
+		setenv("BTREMU_MENU_ITEMS", fixture.input().menuItems("label").join("|"), 1);
+		setenv("BTREMU_MENU_ACTIONS", fixture.input().menuItems("action").join("|"), 1);
+		setenv("BTREMU_MENU_TOASTS", fixture.input().toasts(), 1);
+		setenv("BTREMU_MENU_LAYOUTS", "WII REMOTE|NUNCHUK|CLASSIC|GAMECUBE", 1);
+		setenv("BTREMU_MENU_LAYOUT", "1", 1);
 		struct RendererPostUiState ui;
 		memset(&ui, 0, sizeof(struct RendererPostUiState));
 		RendererMenuModel.initialize(&ui);
 		int controller = RendererMenuModel.rowOf(&ui, "controller.layout.next");
 		contract.expect(strcmp(RendererMenuRaster.rowValue(&ui, controller), "NUNCHUK") == 0, "the CONTROLLER row names player 1's layout from the launch");
-		LayoutsRendererSpec.apply(&ui, SemuActions.menuPage(), 1, 0);
+		LayoutsRendererSpec.apply(&ui, BtrEmuActions.menuPage(), 1, 0);
 		contract.expect(ui.visible == 1 && ui.page == 1 && ui.item_count == 4 && strcmp(ui.labels, "P1  PAD 1  NUNCHUK") == 0 && strcmp(ui.labels + 3 * 24, "BACK") == 0, "86 slot 1 shows the page's rows as the supervisor wrote them");
-		LayoutsRendererSpec.apply(&ui, SemuActions.layoutSelect(), 2, 0);
+		LayoutsRendererSpec.apply(&ui, BtrEmuActions.layoutSelect(), 2, 0);
 		contract.expect(ui.layout_shown == 2 && strcmp(ui.toast, "P1: CLASSIC") == 0, "83 for player 1 toasts P1: CLASSIC and the CONTROLLER row follows: ");
-		LayoutsRendererSpec.apply(&ui, SemuActions.layoutSelect(), 3, 17);
+		LayoutsRendererSpec.apply(&ui, BtrEmuActions.layoutSelect(), 3, 17);
 		contract.expect(ui.layout_shown == 2 && strcmp(ui.toast, "P2 GAMECUBE: RESTART TO APPLY") == 0, "a layout waiting for Restart Game names the player and the layout; player 2's leaves the CONTROLLER row alone: ");
-		LayoutsRendererSpec.apply(&ui, SemuActions.menuPage(), 0, 0);
+		LayoutsRendererSpec.apply(&ui, BtrEmuActions.menuPage(), 0, 0);
 		contract.expect(ui.page == 0 && ui.item_count == 14 && ui.selected == RendererMenuModel.rowOf(&ui, "ui.players") && strcmp(RendererMenuRaster.rowValue(&ui, controller), "CLASSIC") == 0, "86 slot 0 brings the menu back on PLAYERS, CONTROLLER now CLASSIC, fourteen rows with SCALE and RESTART GAME");
-		contract.expect(RendererMenuRaster.height(&ui) == 72 + 14 * 43 + 52 && RendererMenuRaster.height(&ui) <= SEMU_RENDER_MENU_HEIGHT && RendererMenuModel.rowOf(&ui, "system.restart") == 11 && RendererMenuModel.rowOf(&ui, "visual.scale.next") == 8, "the whole fourteen-row Wii menu fits the texture, SCALE after ASPECT, RESTART GAME after PLAYERS");
-		LayoutsRendererSpec.apply(&ui, SemuActions.layoutSelect(), 3, 16);
+		contract.expect(RendererMenuRaster.height(&ui) == 72 + 14 * 43 + 52 && RendererMenuRaster.height(&ui) <= BTREMU_RENDER_MENU_HEIGHT && RendererMenuModel.rowOf(&ui, "system.restart") == 11 && RendererMenuModel.rowOf(&ui, "visual.scale.next") == 8, "the whole fourteen-row Wii menu fits the texture, SCALE after ASPECT, RESTART GAME after PLAYERS");
+		LayoutsRendererSpec.apply(&ui, BtrEmuActions.layoutSelect(), 3, 16);
 		contract.expect(ui.layout_shown == 3 && strcmp(RendererMenuRaster.rowValue(&ui, controller), "GAMECUBE") == 0 && strcmp(ui.toast, "P1 GAMECUBE: RESTART TO APPLY") == 0, "player 1's waiting GameCube: the CONTROLLER row names the choice and the toast says it applies at Restart Game");
-		LayoutsRendererSpec.apply(&ui, SemuActions.layoutSelect(), 0, 16);
+		LayoutsRendererSpec.apply(&ui, BtrEmuActions.layoutSelect(), 0, 16);
 		contract.expect(strcmp(ui.toast, "P1 WII REMOTE: RESTART TO APPLY") == 0, "the longest layout toast fits the 31 glyphs: ");
-		LayoutsRendererSpec.apply(&ui, SemuActions.restartNotice(), 1, 0);
+		LayoutsRendererSpec.apply(&ui, BtrEmuActions.restartNotice(), 1, 0);
 		contract.expect(strcmp(ui.toast, "RESTARTING GAME") == 0, "87 slot 1 says the game restarts");
-		LayoutsRendererSpec.apply(&ui, SemuActions.menuPage(), -1, 0);
+		LayoutsRendererSpec.apply(&ui, BtrEmuActions.menuPage(), -1, 0);
 		contract.expect(strcmp(ui.toast, "PLAYERS: ONE PLAYER") == 0, "86 slot -1 says the game takes one player");
-		for name in ["SEMU_RENDER_STATE_DIR", "SEMU_MENU_ITEMS", "SEMU_MENU_ACTIONS", "SEMU_MENU_TOASTS", "SEMU_MENU_LAYOUTS", "SEMU_MENU_LAYOUT"] { unsetenv(name); }
+		for name in ["BTREMU_RENDER_STATE_DIR", "BTREMU_MENU_ITEMS", "BTREMU_MENU_ACTIONS", "BTREMU_MENU_TOASTS", "BTREMU_MENU_LAYOUTS", "BTREMU_MENU_LAYOUT"] { unsetenv(name); }
 	}
 }
 
 class LayoutsLaunchSpec {  // a real launch plan deals the players and hands the supervisor and the renderer their rows
 	class void run(Contract contract) {
 		StandaloneSpecBed bed = StandaloneSpecBed();
-		SemuLaunchPlan wii = bed.launch("dolphin", "wii", "Sports.rvz");
+		BtrEmuLaunchPlan wii = bed.launch("dolphin", "wii", "Sports.rvz");
 		string environment = wii.environment.join("\n");
 		contract.expect(wii.ok() && wii.players.count == 4 && wii.players.pads.length == 4 && wii.players.layoutsAvailable() && wii.players.layouts.get(0) == 1, "a Wii launch on Dolphin deals four players, player 1 on Nunchuk");
-		contract.expect(wii.menuActions.contains("controller.layout.next") && wii.menuActions.contains("ui.players") && wii.menuActions.indexOf("system.restart") == wii.menuActions.indexOf("ui.players") + 1 && environment.contains("SEMU_MENU_LAYOUTS=WII REMOTE|NUNCHUK|CLASSIC|GAMECUBE\nSEMU_MENU_LAYOUT=1"), "its menu has CONTROLLER, PLAYERS and RESTART GAME and the renderer gets the layouts");
-		contract.expect(FileSystem.isFile(PathTools.join(bed.stateRoot("dolphin"), "dolphin-user/Config/Semu Layouts/P1 Classic.ini")) && wii.players.directory == PathTools.join(bed.stateRoot("dolphin"), "dolphin-user/Config/Profiles/Wiimote"), "the launch wrote player 1's stored layouts and names the folder Dolphin cycles");
+		contract.expect(wii.menuActions.contains("controller.layout.next") && wii.menuActions.contains("ui.players") && wii.menuActions.indexOf("system.restart") == wii.menuActions.indexOf("ui.players") + 1 && environment.contains("BTREMU_MENU_LAYOUTS=WII REMOTE|NUNCHUK|CLASSIC|GAMECUBE\nBTREMU_MENU_LAYOUT=1"), "its menu has CONTROLLER, PLAYERS and RESTART GAME and the renderer gets the layouts");
+		contract.expect(FileSystem.isFile(PathTools.join(bed.stateRoot("dolphin"), "dolphin-user/Config/BTREmu Layouts/P1 Classic.ini")) && wii.players.directory == PathTools.join(bed.stateRoot("dolphin"), "dolphin-user/Config/Profiles/Wiimote"), "the launch wrote player 1's stored layouts and names the folder Dolphin cycles");
 		contract.contains(wii.json(), "\"players\": [\n    \"P1  PAD 1  NUNCHUK\",\n    \"P2  NO PAD\"", "--print-plan lists the players as dealt");
-		SemuLaunchPlan cube = bed.launch("dolphin", "gc", "Melee.iso");
+		BtrEmuLaunchPlan cube = bed.launch("dolphin", "gc", "Melee.iso");
 		contract.expect(cube.players.count == 4 && !cube.players.layoutsAvailable() && !cube.menuActions.contains("controller.layout.next") && cube.menuActions.contains("ui.players"), "a GameCube launch has players and no layouts");
-		contract.expect(SemuPlayerSet().row(0) == "P1  PAD 1" && SemuPlayerSet().count == 1, "an undealt set is one player on the default pad");
+		contract.expect(BtrEmuPlayerSet().row(0) == "P1  PAD 1" && BtrEmuPlayerSet().count == 1, "an undealt set is one player on the default pad");
 	}
 }
 
@@ -321,9 +321,9 @@ class ControllerLayoutsSpecContract {
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		LayoutsLaunchSpec.run(contract);
-		contract.expect(SemuActions.layoutSelect() == 83 && SemuActions.playerAssign() == 84 && SemuActions.menuPage() == 86 && SemuActions.restartNotice() == 87, "journal codes: layout select 83, player assign 84, players page 86, restart 87");
+		contract.expect(BtrEmuActions.layoutSelect() == 83 && BtrEmuActions.playerAssign() == 84 && BtrEmuActions.menuPage() == 86 && BtrEmuActions.restartNotice() == 87, "journal codes: layout select 83, player assign 84, players page 86, restart 87");
 		bool owned = true;
-		for code in [83, 84, 86, 87] { owned = owned && SemuActions.rendererOwned(code) && SemuActions.code(SemuActions.id(code)) == code; }
+		for code in [83, 84, 86, 87] { owned = owned && BtrEmuActions.rendererOwned(code) && BtrEmuActions.code(BtrEmuActions.id(code)) == code; }
 		contract.expect(owned, "each round-trips id and code and is the renderer's");
 		LayoutsTimingSpec.run(contract);
 		LayoutsSwitchSpec.run(contract, fixture);

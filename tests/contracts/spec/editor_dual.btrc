@@ -1,8 +1,8 @@
-// Editor dual spec (M15 item 2): config/editor/bezel-renderer.js ports RendererDualShell, so the editor previews a
+// Editor dual spec (M15 item 2): resources/editor/bezel-renderer.js ports RendererDualShell, so the editor previews a
 // DS or 3DS shell framed as the renderer frames it: the canvas, both lanes, the whole-shell step, the second screen's
 // whole step and the opening and lip carried out with a second screen past its picture rectangle (the 3DS touch screen
 // at 1x on the Deck). tests/visual/editor-sync.sh --card test measures the pixels and exits non-zero on any framing or
-// pixel difference; this contract pins the port's source so an edit that bypasses it fails `make test` as well: the
+// pixel difference; this contract pins the port's source so an edit that bypasses it fails the contracts as well: the
 // carry's four sides and its hold, and the picture rectangle it carries from, in both languages (the M15 review found
 // a dropped bottom or right side, or a picture always the opening, moved the editor's 3DS touch lip with tests green).
 

@@ -1,6 +1,6 @@
-// `semu migrate`: brings a library from the old layout (ES-DE/ES-DE/ROMs, RetroArch/config/system, one folder
+// `btremu migrate`: brings a library from the old layout (ES-DE/ES-DE/ROMs, RetroArch/config/system, one folder
 // per emulator, saves in each emulator's own state) to the single-root one, where roms, media, gamelists,
-// themes, bios, mods, saves, states and screenshots are folders of the root. config/migrations/layout.json
+// themes, bios, mods, saves, states and screenshots are folders of the root. resources/migrations/layout.json
 // names every move. Saves an emulator's old state held go first, since they are newer than the folders they
 // were once copied from; a folder merges into one already there, and a file never replaces one: the older copy
 // stays where it was. Whatever else sits at the top of the root afterwards moves under _legacy, for the owner
@@ -17,7 +17,7 @@ import ./lib/paths.btrc;
 #include <stdio.h>
 #include <unistd.h>
 
-class SemuLayoutMigration {
+class BtrEmuLayoutMigration {
 	public string root;
 	public string state;
 	public bool dryRun;
@@ -29,9 +29,9 @@ class SemuLayoutMigration {
 	public int kept;
 	public int failed;
 
-	public SemuLayoutMigration(string root, string state, bool dryRun, JSONValue table) {
-		self.root = SemuPaths.normalize(root);
-		self.state = state.isEmpty() ? "" : SemuPaths.normalize(state);
+	public BtrEmuLayoutMigration(string root, string state, bool dryRun, JSONValue table) {
+		self.root = BtrEmuPaths.normalize(root);
+		self.state = state.isEmpty() ? "" : BtrEmuPaths.normalize(state);
 		self.dryRun = dryRun;
 		self.table = table;
 		self.lines = [];
@@ -42,14 +42,14 @@ class SemuLayoutMigration {
 		self.failed = 0;
 	}
 
-	class JSONValue load(string configRoot) { return SemuJson.readFile(PathTools.join(configRoot, "migrations/layout.json")); }
+	class JSONValue load(string configRoot) { return BtrEmuJson.readFile(PathTools.join(configRoot, "migrations/layout.json")); }
 
-	public string marker() { return PathTools.join(self.root, SemuJson.textAt(self.table, "marker")); }
+	public string marker() { return PathTools.join(self.root, BtrEmuJson.textAt(self.table, "marker")); }
 
 	public string refusal() {  // "" when there is a library to rearrange
-		if (self.table == null || self.table.isError() || !self.table.isObject() || SemuJson.textAt(self.table, "marker").isEmpty() || SemuJson.textAt(self.table, "legacy").isEmpty()) { return "config/migrations/layout.json is missing or malformed"; }
+		if (self.table == null || self.table.isError() || !self.table.isObject() || BtrEmuJson.textAt(self.table, "marker").isEmpty() || BtrEmuJson.textAt(self.table, "legacy").isEmpty()) { return "resources/migrations/layout.json is missing or malformed"; }
 		if (self.root.isEmpty() || !PathTools.isAbsolute(self.root)) { return "the library root must be an absolute path"; }
-		if (FileSystem.isSymlink(self.root)) { return self.root + " is a link; Semu never rearranges a library through it"; }
+		if (FileSystem.isSymlink(self.root)) { return self.root + " is a link; BTREmu never rearranges a library through it"; }
 		if (!FileSystem.isDir(self.root)) { return self.root + " is not there (is the card or drive mounted?); nothing moved"; }
 		if (!self.state.isEmpty() && !FileSystem.isDir(self.state)) { return self.state + " is not a folder; name the old state root or leave --state out"; }
 		return "";
@@ -85,7 +85,7 @@ class SemuLayoutMigration {
 			self.note(f"failed: rename error {code}", source, destination);
 			return;
 		}
-		string partial = destination + ".semu-partial";
+		string partial = destination + ".btremu-partial";
 		ChildProcess.run("rm", ["-rf", partial]);
 		ExecResult copy = ChildProcess.run("cp", ["-a", source, partial]);
 		if (copy.ok() && rename(partial, destination) == 0) {
@@ -120,10 +120,10 @@ class SemuLayoutMigration {
 	}
 
 	public void entry(string base, JSONValue move) {
-		string source = PathTools.join(base, SemuJson.textAt(move, "from"));
-		string destination = PathTools.join(self.root, SemuJson.textAt(move, "to"));
-		string containing = SemuJson.textAt(move, "containing");
-		string ending = SemuJson.textAt(move, "ending");
+		string source = PathTools.join(base, BtrEmuJson.textAt(move, "from"));
+		string destination = PathTools.join(self.root, BtrEmuJson.textAt(move, "to"));
+		string containing = BtrEmuJson.textAt(move, "containing");
+		string ending = BtrEmuJson.textAt(move, "ending");
 		if (containing.isEmpty() && ending.isEmpty()) {
 			self.carry(source, destination);
 			return;
@@ -141,9 +141,9 @@ class SemuLayoutMigration {
 	}
 
 	public void sweep() {  // everything else at the top of the root is the old layout's: under _legacy, for the owner to look through
-		Vector<string> staying = SemuJson.strings(self.table.get("keep"));
-		string legacyName = SemuJson.textAt(self.table, "legacy");
-		string markerName = SemuJson.textAt(self.table, "marker");
+		Vector<string> staying = BtrEmuJson.strings(self.table.get("keep"));
+		string legacyName = BtrEmuJson.textAt(self.table, "legacy");
+		string markerName = BtrEmuJson.textAt(self.table, "marker");
 		for name in FileSystem.listDir(self.root).sorted() {
 			if (staying.contains(name) || name == legacyName || name == markerName) { continue; }
 			self.carry(PathTools.join(self.root, name), PathTools.join(PathTools.join(self.root, legacyName), name));
@@ -155,7 +155,7 @@ class SemuLayoutMigration {
 		self.entries(self.root, "library");
 		self.sweep();
 		if (self.failed > 0 || self.dryRun) { return self.failed == 0; }
-		return FileSystem.writeText(self.marker(), Strings.fromInt(SemuJson.intAt(self.table, "layout", 2)) + "\n");
+		return FileSystem.writeText(self.marker(), Strings.fromInt(BtrEmuJson.intAt(self.table, "layout", 2)) + "\n");
 	}
 
 	public string summary() {
@@ -164,10 +164,10 @@ class SemuLayoutMigration {
 	}
 
 	class int command(string configRoot, string root, string state, bool dryRun) {
-		SemuLayoutMigration migration = SemuLayoutMigration(root, state, dryRun, SemuLayoutMigration.load(configRoot));
+		BtrEmuLayoutMigration migration = BtrEmuLayoutMigration(root, state, dryRun, BtrEmuLayoutMigration.load(configRoot));
 		string refusal = migration.refusal();
 		if (!refusal.isEmpty()) {
-			Console.error("semu: " + refusal);
+			Console.error("btremu: " + refusal);
 			return 1;
 		}
 		if (migration.done()) {
@@ -177,7 +177,7 @@ class SemuLayoutMigration {
 		bool clean = migration.run();
 		for line in migration.lines { Console.log(line); }
 		Console.log(migration.summary());
-		if (!clean) { Console.error("semu: the migration did not finish; fix what failed and run it again"); }
+		if (!clean) { Console.error("btremu: the migration did not finish; fix what failed and run it again"); }
 		return clean ? 0 : 1;
 	}
 }

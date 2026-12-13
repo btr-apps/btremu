@@ -1,8 +1,8 @@
 // Reset to Default takes a confirming press: the first press arms a short window and says what the
 // second will do, a second press of the same choice inside it acts. A choice the emulator reads only
 // at boot (a Wii game's 4:3 or 16:9 output, a GameCube pad on the Wii) is saved at once and waits
-// for Restart Game (SemuGameRestart), the one action that restarts: the supervisor stops the
-// emulator as it does on quit, waits for its group, and `semu launch` plans the same game again.
+// for Restart Game (BtrEmuGameRestart), the one action that restarts: the supervisor stops the
+// emulator as it does on quit, waits for its group, and `btremu launch` plans the same game again.
 
 import ../lib/settings.btrc;
 import ../emit/rendering.btrc;
@@ -12,47 +12,47 @@ import ./input_state.btrc;
 import ./journal.btrc;
 import ./plan.btrc;
 
-class SemuRelaunch {
+class BtrEmuRelaunch {
 	class long long windowMs() { return 3000LL; }  // a second press later than this prompts again
 
 	class void arm(int action, int slot, long long now) {
-		SemuSupervisorRuntime.confirm_action = action;
-		SemuSupervisorRuntime.confirm_slot = slot;
-		SemuSupervisorRuntime.confirm_until_ms = now + SemuRelaunch.windowMs();
+		BtrEmuSupervisorRuntime.confirm_action = action;
+		BtrEmuSupervisorRuntime.confirm_slot = slot;
+		BtrEmuSupervisorRuntime.confirm_until_ms = now + BtrEmuRelaunch.windowMs();
 	}
 
 	class bool confirmed(int action, int slot, long long now) {  // the press that completes an armed choice; any other press re-arms
-		return SemuSupervisorRuntime.confirm_action == action && SemuSupervisorRuntime.confirm_slot == slot && now <= SemuSupervisorRuntime.confirm_until_ms;
+		return BtrEmuSupervisorRuntime.confirm_action == action && BtrEmuSupervisorRuntime.confirm_slot == slot && now <= BtrEmuSupervisorRuntime.confirm_until_ms;
 	}
 
 	class void disarm() {
-		SemuSupervisorRuntime.confirm_action = 0;
-		SemuSupervisorRuntime.confirm_slot = 0;
-		SemuSupervisorRuntime.confirm_until_ms = 0LL;
+		BtrEmuSupervisorRuntime.confirm_action = 0;
+		BtrEmuSupervisorRuntime.confirm_slot = 0;
+		BtrEmuSupervisorRuntime.confirm_until_ms = 0LL;
 	}
 
 	class void request() {  // stop the emulator as on quit, then start the same game again
-		SemuRelaunch.disarm();
-		SemuSupervisorRuntime.relaunch = 1;
-		SemuSupervisorRuntime.quit = 1;
+		BtrEmuRelaunch.disarm();
+		BtrEmuSupervisorRuntime.relaunch = 1;
+		BtrEmuSupervisorRuntime.quit = 1;
 	}
 }
 
-class SemuOutputSwitch {  // Aspect: saved for this game only, so one 16:9 title never stretches the 4:3 ones
-	class Vector<string> path(SemuLaunchPlan launch) { return ["visual", "games", launch.system, SemuRenderEnvironment.gameKeyOf(launch.rom), "output"]; }
+class BtrEmuOutputSwitch {  // Aspect: saved for this game only, so one 16:9 title never stretches the 4:3 ones
+	class Vector<string> path(BtrEmuLaunchPlan launch) { return ["visual", "games", launch.system, BtrEmuRenderEnvironment.gameKeyOf(launch.rom), "output"]; }
 
-	class bool pending(SemuVariantChoice choice) { return choice.available() && choice.index != choice.launched; }  // the chosen output is not the one the game booted on
+	class bool pending(BtrEmuVariantChoice choice) { return choice.available() && choice.index != choice.launched; }  // the chosen output is not the one the game booted on
 
-	class void choose(SemuLaunchPlan launch, SemuVariantChoice choice, int target) {  // follow TARGET in the launch and journal it: 82, reserved 1 while it waits for Restart Game
+	class void choose(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int target) {  // follow TARGET in the launch and journal it: 82, reserved 1 while it waits for Restart Game
 		choice.index = target;
 		choice.lastReal = target;
-		SemuActionJournal.appendWith(launch, SemuActions.outputSelect(), target, SemuOutputSwitch.pending(choice) ? 1 : 0);
+		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.outputSelect(), target, BtrEmuOutputSwitch.pending(choice) ? 1 : 0);
 	}
 
-	class void press(SemuLaunchPlan launch, SemuVariantChoice choice, int target) {  // every press steps on and saves; the game draws it from the next boot
-		if (!launch.semuHome.isEmpty() && !launch.system.isEmpty() && !launch.rom.isEmpty()) {
-			SemuSettingsStore.putPath(launch.semuHome, SemuOutputSwitch.path(launch), JSONValue.makeString(choice.ids.get(target)));
+	class void press(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int target) {  // every press steps on and saves; the game draws it from the next boot
+		if (!launch.btremuHome.isEmpty() && !launch.system.isEmpty() && !launch.rom.isEmpty()) {
+			BtrEmuSettingsStore.putPath(launch.btremuHome, BtrEmuOutputSwitch.path(launch), JSONValue.makeString(choice.ids.get(target)));
 		}
-		SemuOutputSwitch.choose(launch, choice, target);
+		BtrEmuOutputSwitch.choose(launch, choice, target);
 	}
 }

@@ -1,0 +1,211 @@
+//! Pure-BTRC automated verification for BTREmu's declarative `.ui.toml` adaptive layouts,
+//! continuous pan/pinch density gestures, and unified context-action dispatch.
+
+import Library.Core.Math;
+import Library.System.FileSystem;
+import Library.System.Platform;
+import Library.System.Terminal.Console;
+import Library.Testing.ResponsiveMatrix;
+import Library.UI.Declarative;
+import Library.UI.Declarative.AdaptiveLayout;
+import Library.UI.Declarative.AdaptivePresets;
+import Library.UI.Native.App;
+import Library.UI.Native.ContextInteraction;
+import Library.UI.Native.ContinuousGesture;
+import Library.UI.Native.ViewportMetrics;
+
+import ../../src/ui/BtrEmuAdaptiveUi.btrc;
+import ../../src/ui/BtrEmuUiInteractions.btrc;
+import ../../src/ui/BtrEmuUiState.btrc;
+
+/// End-to-end verification suite for BTREmu's adaptive UI layer.
+class BtrEmuAdaptiveUiVerification {
+	private int _passed = 0;
+	private int _failed = 0;
+
+	private void expect(bool condition, string message) {
+		if (condition) {
+			self._passed++;
+		} else {
+			self._failed++;
+			Console.error(f"FAIL: {message}");
+		}
+	}
+
+	private void testSevenScreenAndSteamDeckAudits(BtrEmuAdaptiveUi adaptiveUi) {
+		BtrEmuLayoutAuditSummary gameplayAudit = adaptiveUi.auditTemplate(adaptiveUi.gameplayTemplatePath);
+		self.expect(gameplayAudit.passed(), f"src/ui/btremu.ui.toml passes all 7 canonical profiles + Steam Deck + 3 modals ({gameplayAudit.passedChecks}/{gameplayAudit.totalChecks})");
+		self.expect(gameplayAudit.totalChecks == 32, f"src/ui/btremu.ui.toml ran 8 screens x 4 views = 32 checks (got {gameplayAudit.totalChecks})");
+
+		BtrEmuLayoutAuditSummary libraryAudit = adaptiveUi.auditTemplate(adaptiveUi.libraryTemplatePath);
+		self.expect(libraryAudit.passed(), f"src/ui/library.ui.toml passes all 7 canonical profiles + Steam Deck + 2 modals ({libraryAudit.passedChecks}/{libraryAudit.totalChecks})");
+		self.expect(libraryAudit.totalChecks == 24, f"src/ui/library.ui.toml ran 8 screens x 3 views = 24 checks (got {libraryAudit.totalChecks})");
+
+		// Confirm UITemplateCache serves repeated loads from cache and hot-reloads on file edits.
+		int parsesBefore = adaptiveUi.templateCache.parseCount();
+		int hitsBefore = adaptiveUi.templateCache.hitCount();
+		UITemplate cachedGameplay = adaptiveUi.loadGameplayTemplate();
+		UITemplate cachedLibrary = adaptiveUi.loadLibraryTemplate();
+		self.expect(cachedGameplay.isToml() && cachedGameplay.presetName() == "stage_hud", "src/ui/btremu.ui.toml resolves as stage_hud");
+		self.expect(cachedLibrary.isToml() && cachedLibrary.presetName() == "gallery", "src/ui/library.ui.toml resolves as gallery");
+		self.expect(adaptiveUi.templateCache.parseCount() == parsesBefore && adaptiveUi.templateCache.hitCount() == hitsBefore + 2, "UITemplateCache hits on unchanged .ui.toml files");
+
+		string tempDir = FileSystem.tempDir("btremu-ui-hotreload-");
+		self.expect(!tempDir.isEmpty(), "created temporary directory for .ui.toml hot-reload verification");
+		if (!tempDir.isEmpty()) {
+			try {
+				string livePath = PathTools.join(tempDir, "live.ui.toml");
+				FileSystem.writeAtomic(livePath, "schema = 1\n[window]\ntitle = \"BTREmu V1\"\ntheme = \"studio-dark\"\n[layout]\npreset = \"gallery\"\nmin_card_width = 160\n", 0o600);
+				UITemplate firstLoad = adaptiveUi.templateCache.loadToml(livePath);
+				int parsesAfterFirst = adaptiveUi.templateCache.parseCount();
+				FileSystem.writeAtomic(livePath, "schema = 1\n[window]\ntitle = \"BTREmu V2\"\ntheme = \"studio-light\"\n[layout]\npreset = \"stage_hud\"\n[slots.primary_canvas]\npreset = \"gpu_canvas\"\n", 0o600);
+				UITemplate secondLoad = adaptiveUi.templateCache.loadToml(livePath);
+				self.expect(firstLoad.presetName() == "gallery" && secondLoad.presetName() == "stage_hud" && adaptiveUi.templateCache.parseCount() == parsesAfterFirst + 1, "UITemplateCache auto-invalidates and hot-reloads modified .ui.toml files");
+			} finally {
+				FileSystem.removeRecursive(tempDir);
+			}
+		}
+	}
+
+	private void testResponsiveColumnDensityAndCanvasShare(BtrEmuAdaptiveUi adaptiveUi) {
+		UITemplate libraryTemplate = adaptiveUi.loadLibraryTemplate();
+		ViewportMetrics phoneMetrics = BtrEmuAdaptiveUi.profileMetrics(ResponsiveLayoutMatrix.phonePortrait());
+		ViewportMetrics tabletMetrics = BtrEmuAdaptiveUi.profileMetrics(ResponsiveLayoutMatrix.tabletPortrait());
+		ViewportMetrics deckMetrics = BtrEmuAdaptiveUi.steamDeckMetrics();
+		ViewportMetrics studioMetrics = BtrEmuAdaptiveUi.profileMetrics(ResponsiveLayoutMatrix.wideStudio());
+
+		AdaptiveLayoutSnapshot phoneSnap = libraryTemplate.solveLayout(phoneMetrics);
+		AdaptiveLayoutSnapshot tabletSnap = libraryTemplate.solveLayout(tabletMetrics);
+		AdaptiveLayoutSnapshot deckSnap = libraryTemplate.solveLayout(deckMetrics);
+		AdaptiveLayoutSnapshot studioSnap = libraryTemplate.solveLayout(studioMetrics);
+
+		self.expect(phoneSnap.resolvedColumns == 2, f"phone portrait library uses 2 columns (got {phoneSnap.resolvedColumns})");
+		self.expect(tabletSnap.resolvedColumns >= 3 && tabletSnap.resolvedColumns <= 4, f"tablet portrait library uses 3-4 columns (got {tabletSnap.resolvedColumns})");
+		self.expect(deckSnap.resolvedColumns >= 4 && deckSnap.resolvedColumns <= 6, f"Steam Deck 1280x800 library uses 4-6 controller-friendly columns (got {deckSnap.resolvedColumns})");
+		self.expect(studioSnap.resolvedColumns >= 8, f"wide 4K/studio library expands to >= 8 columns (got {studioSnap.resolvedColumns})");
+		self.expect(deckMetrics.minHitTargetPt() == 44.0, "Steam Deck hybrid modality enforces >= 44 pt touch targets");
+
+		// Confirm gameplay stage_hud preserves >= 92% stage share and never clips phone top_hud items.
+		UITemplate gameplayTemplate = adaptiveUi.loadGameplayTemplate();
+		AdaptiveLayoutSnapshot gameplayPhone = gameplayTemplate.solveLayout(phoneMetrics);
+		AdaptiveLayoutSnapshot gameplayDeck = gameplayTemplate.solveLayout(deckMetrics);
+		self.expect(gameplayPhone.canvasShare >= 0.92 && gameplayDeck.canvasShare >= 0.92, "stage_hud preserves >= 92% viewport share on phone and Steam Deck");
+		self.expect(gameplayPhone.overflowItems.length >= 1, "phone top_hud gracefully overflows low-priority items into '...' without truncation");
+		self.expect(gameplayDeck.overflowItems.length == 0, "Steam Deck 1280x800 top_hud displays all items without overflow");
+
+		// Confirm Settings inspector_form adapts between 1-col touch (44 pt) and 2-col desktop.
+		AdaptiveLayoutSnapshot settingsPhone = gameplayTemplate.solveModal("settings", phoneMetrics);
+		AdaptiveLayoutSnapshot settingsStudio = gameplayTemplate.solveModal("settings", studioMetrics);
+		self.expect(settingsPhone.resolvedColumns == 1, "settings modal stacks to 1 column on compact phone touch");
+		self.expect(settingsStudio.resolvedColumns == 2, "settings modal aligns to 2 columns on wide desktop");
+	}
+
+	private void testContinuousLibraryPanAndPinchDensity(BtrEmuAdaptiveUi adaptiveUi) {
+		UIGallery gallery = UI.gallery(156.0, 0.75).minColumns(AdaptiveInt().compact(2).medium(3).regular(4).wide(6).ultrawide(8)).maxColumns(AdaptiveInt().compact(2).medium(4).regular(6).wide(8).ultrawide(10)).itemTitles(adaptiveUi.state.libraryGames);
+		ViewportMetrics studioMetrics = BtrEmuAdaptiveUi.profileMetrics(ResponsiveLayoutMatrix.wideStudio());
+		int columnsBefore = gallery.solve(studioMetrics).resolvedColumns;
+
+		BtrEmuLibraryTransformHandler handler = BtrEmuLibraryTransformHandler(gallery);
+		handler.setViewportMetrics(studioMetrics);
+		ContinuousTransformSolver solver = ContinuousTransformSolver(handler, 2);
+
+		// Drive raw 2-finger simultaneous pan (+30, +20) AND pinch outward (1.8x spread) with zero axis locking.
+		Vector<AppTouch> startTouches = [
+			AppTouch(1LL, APP_TOUCH_BEGAN, 0.45, 0.50, 350.0, 300.0, APP_TOUCH_DIRECT),
+			AppTouch(2LL, APP_TOUCH_BEGAN, 0.55, 0.50, 450.0, 300.0, APP_TOUCH_DIRECT),
+		];
+		solver.touches(AppTouchEvent(1.000, startTouches, 1280.0, 800.0));
+
+		Vector<AppTouch> moveTouches = [
+			AppTouch(1LL, APP_TOUCH_MOVED, 0.41, 0.525, 340.0, 320.0, APP_TOUCH_DIRECT),
+			AppTouch(2LL, APP_TOUCH_MOVED, 0.61, 0.525, 520.0, 320.0, APP_TOUCH_DIRECT),
+		];
+		solver.touches(AppTouchEvent(1.016, moveTouches, 1280.0, 800.0));
+
+		Vector<AppTouch> endTouches = [
+			AppTouch(1LL, APP_TOUCH_ENDED, 0.41, 0.525, 340.0, 320.0, APP_TOUCH_DIRECT),
+			AppTouch(2LL, APP_TOUCH_ENDED, 0.61, 0.525, 520.0, 320.0, APP_TOUCH_DIRECT),
+		];
+		solver.touches(AppTouchEvent(1.032, endTouches, 1280.0, 800.0));
+
+		int columnsAfter = gallery.solve(studioMetrics).resolvedColumns;
+		self.expect(handler.transformFrameCount >= 2, f"ContinuousTransformSolver emitted continuous frames ({handler.transformFrameCount})");
+		self.expect(handler.densityScale() > 1.5, f"outward pinch scaled gallery density > 1.5x (got {handler.densityScale()})");
+		self.expect(Math.absDouble(handler.camera.panX) > 1.0 && Math.absDouble(handler.camera.panY) > 1.0, "simultaneous 2D pan and pinch zoom updated both axes without axis lock");
+		self.expect(columnsAfter < columnsBefore, f"larger pinched cards reduced column count ({columnsBefore} -> {columnsAfter})");
+	}
+
+	private void testUnifiedContextActions(BtrEmuAdaptiveUi adaptiveUi) {
+		BtrEmuUiState uiState = adaptiveUi.state;
+		BtrEmuContextActionHandler contextHandler = adaptiveUi.contextHandler;
+
+		// 1. Secondary right-click -> context menu
+		AppPointerEvent rightClick = AppPointerEvent(APP_POINTER_PRESSED, APP_POINTER_BUTTON_SECONDARY, 240.0, 180.0, AppKeyModifiers(false, false, false, false), 1, 1000ULL, false);
+		self.expect(contextHandler.handlePointerEvent(rightClick, false), "mouse right-click triggers context action");
+		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_SECONDARY_CLICK, "right-click opens context menu with secondary-click source");
+		uiState.closeContextMenu();
+
+		// 2. Control+Click -> same context menu
+		AppPointerEvent controlClick = AppPointerEvent(APP_POINTER_PRESSED, APP_POINTER_BUTTON_PRIMARY, 280.0, 210.0, AppKeyModifiers(false, true, false, false), 1, 1500ULL, false);
+		self.expect(contextHandler.handlePointerEvent(controlClick, true), "Control+Click triggers context action");
+		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_CONTROL_CLICK, "Control+Click opens context menu with control-click source");
+		uiState.closeContextMenu();
+
+		// 3. 500 ms direct-touch stationary long-press -> same context menu
+		AppTouch fingerDown = AppTouch(7LL, APP_TOUCH_BEGAN, 0.3, 0.4, 320.0, 260.0, APP_TOUCH_DIRECT);
+		self.expect(!contextHandler.handleTouchEvent(AppTouchEvent(2.0, [fingerDown], 1280.0, 800.0)), "initial touch down arms long-press without immediate trigger");
+		self.expect(!contextHandler.pollLongPressTimer(2.4), "400 ms hold does not fire prematurely");
+		self.expect(contextHandler.pollLongPressTimer(2.55), "550 ms stationary direct-touch hold triggers context action");
+		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_TOUCH_LONG_PRESS && uiState.contextAnchorX == 320.0, "touch long-press opens context menu at finger anchor");
+		uiState.closeContextMenu();
+
+		// 4. Keyboard Shift+F10 accessibility menu -> same context menu
+		AppKeyboardEvent shiftF10 = AppKeyboardEvent(APP_KEY_PRESSED, APP_KEY_F10, AppKeyModifiers(true, false, false, false));
+		self.expect(contextHandler.handleKeyboardEvent(shiftF10, 400.0, 300.0), "keyboard Shift+F10 triggers context action");
+		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_KEYBOARD_MENU, "Shift+F10 opens context menu with keyboard source");
+		uiState.closeContextMenu();
+
+		// 5. Controller context button -> exact same context menu
+		self.expect(contextHandler.triggerFromController(640.0, 400.0), "controller context button triggers context action");
+		self.expect(uiState.contextMenuOpen && uiState.lastContextSource == BTREMU_CONTEXT_CONTROLLER_BUTTON && uiState.contextAnchorX == 640.0, "controller context button opens identical context menu at focused card");
+		self.expect(uiState.contextTriggerCount == 5, f"all 5 modalities routed through one unified context handler (count={uiState.contextTriggerCount})");
+	}
+
+	private void testWindowSpecBuildingAndReactiveBindings(BtrEmuAdaptiveUi adaptiveUi) {
+		UIWindowSpec librarySpec = adaptiveUi.buildLibraryWindowSpec();
+		UIWindowSpec gameplaySpec = adaptiveUi.buildGameplayWindowSpec();
+		self.expect(librarySpec.title() == "BTREmu — Game Library", f"library window interpolates reactive title (got '{librarySpec.title()}')");
+		self.expect(gameplaySpec.title() == "BTREmu — Chrono Trigger (SNES)", f"gameplay window interpolates reactive title (got '{gameplaySpec.title()}')");
+		self.expect(librarySpec.isDark() && gameplaySpec.isDark(), "studio-dark theme sets dark native window appearance");
+		self.expect(librarySpec.gestureMode() == "continuous_n_finger" && gameplaySpec.gestureMode() == "continuous_n_finger", "both windows enable continuous N-finger gesture policy");
+
+		UITemplateBindings bindings = adaptiveUi.buildBindings();
+		IUIAction? toggleAction = bindings.action("quick_menu.toggle");
+		self.expect(bindings.stringListCell("library.gallery") != null, "the gallery and its gestures share the layout binding");
+		IUIAction? saveAction = bindings.action("state.save");
+		self.expect(toggleAction != null && saveAction != null, "declarative actions bind cleanly");
+		if (toggleAction != null) { toggleAction.invoke(); }
+		if (saveAction != null) { saveAction.invoke(); }
+		self.expect(adaptiveUi.state.quickMenuOpen, "invoking the bound toggle opens the Quick Menu");
+	}
+
+	/// Runs all verification checks and returns 0 on full pass.
+	public int run() {
+		string projectRoot = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
+		BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot);
+		self.testSevenScreenAndSteamDeckAudits(adaptiveUi);
+		self.testResponsiveColumnDensityAndCanvasShare(adaptiveUi);
+		self.testContinuousLibraryPanAndPinchDensity(adaptiveUi);
+		self.testUnifiedContextActions(adaptiveUi);
+		self.testWindowSpecBuildingAndReactiveBindings(adaptiveUi);
+
+		if (self._failed > 0) {
+			Console.error(f"FAIL: {self._failed} failed, {self._passed} passed");
+			return 1;
+		}
+		Console.log(f"PASS: {self._passed} adaptive UI checks");
+		return 0;
+	}
+}
+
+int main() { return BtrEmuAdaptiveUiVerification().run(); }

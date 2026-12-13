@@ -1,6 +1,6 @@
 // The render scale as the renderer sees it: how many times its native size the emulator renders
-// (SEMU_RENDER_SCALE, 1 when unset) and whether its frames report the scaled picture's size
-// (SEMU_RENDER_SURFACE_SCALED=1: RetroArch's single-screen cores, PCSX2's hook). A scaled frame's
+// (BTREMU_RENDER_SCALE, 1 when unset) and whether its frames report the scaled picture's size
+// (BTREMU_RENDER_SURFACE_SCALED=1: RetroArch's single-screen cores, PCSX2's hook). A scaled frame's
 // reported size is brought back to the game's own before anything crops or places it, so the whole
 // steps stay steps of the native picture. Above native the lane keeps the picture as the emulator
 // drew it (its scaled size) beside the native one: every shader reads native lines (scanlines, masks
@@ -22,9 +22,9 @@ class RendererRenderScaling {
 
 	class void load(struct RendererRenderScale* scale) {  // from the launch's environment
 		if (scale == null) { return; }
-		char* value = getenv("SEMU_RENDER_SCALE");
+		char* value = getenv("BTREMU_RENDER_SCALE");
 		scale->scale = RendererRenderScaling.clamped(value == null ? 1 : atoi(value));
-		char* scaled = getenv("SEMU_RENDER_SURFACE_SCALED");
+		char* scaled = getenv("BTREMU_RENDER_SURFACE_SCALED");
 		scale->frames_scaled = scaled != null && strcmp(scaled, "1") == 0 ? 1 : 0;
 	}
 
@@ -33,16 +33,16 @@ class RendererRenderScaling {
 		return native < 1 ? 1 : native;
 	}
 
-	class void normalize(struct SemuRenderFrameGl* frame, struct RendererRenderScale* scale) {  // once per frame, before the crop: a scaled frame's size back to the game's
+	class void normalize(struct BtrEmuRenderFrameGl* frame, struct RendererRenderScale* scale) {  // once per frame, before the crop: a scaled frame's size back to the game's
 		if (frame == null || scale == null || scale->frames_scaled == 0 || scale->scale < 2) { return; }
 		for (int index = 0; index < frame->surface_count && index < 2; index++) {
-			struct SemuRenderSurfaceGl* surface = &frame->surfaces[index];
+			struct BtrEmuRenderSurfaceGl* surface = &frame->surfaces[index];
 			surface->native_width = RendererRenderScaling.divided(surface->native_width, scale->scale);
 			surface->native_height = RendererRenderScaling.divided(surface->native_height, scale->scale);
 		}
 	}
 
-	class void apply(struct SemuRenderFrameGl* frame, struct RendererRenderScale* scale, int live) {  // the game phase, before the crop: a scale the emulator switched to live (LIVE, Dolphin's own Increase IR and Decrease IR) replaces the launch's, then a scaled frame's size goes back to the game's
+	class void apply(struct BtrEmuRenderFrameGl* frame, struct RendererRenderScale* scale, int live) {  // the game phase, before the crop: a scale the emulator switched to live (LIVE, Dolphin's own Increase IR and Decrease IR) replaces the launch's, then a scaled frame's size goes back to the game's
 		if (scale == null) { return; }
 		if (live > 0) { scale->scale = RendererRenderScaling.clamped(live); }
 		RendererRenderScaling.normalize(frame, scale);

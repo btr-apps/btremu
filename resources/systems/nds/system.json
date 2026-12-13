@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "name": "Nintendo DS",
+  "es_de": {
+    "platforms": [
+      "nds"
+    ],
+    "theme": "nds"
+  },
+  "rom": {
+    "dir": "nds",
+    "extensions": [
+      ".bin",
+      ".nds",
+      ".7z",
+      ".zip"
+    ]
+  },
+  "emulators": [
+    {
+      "emulator": "retroarch",
+      "label": "melonDS (libretro)",
+      "core": "melonds",
+      "platforms": [
+        "linux",
+        "macos"
+      ]
+    },
+    {
+      "emulator": "retroarch",
+      "label": "DeSmuME",
+      "core": "desmume",
+      "platforms": [
+        "linux",
+        "macos"
+      ]
+    },
+    {
+      "emulator": "melonds",
+      "platforms": [
+        "linux"
+      ]
+    }
+  ],
+  "display": {
+    "scaling": {
+      "mode": "integer_preferred",
+      "basis": "native_game_surface",
+      "fit": "contain",
+      "fallback": "fractional_downscale",
+      "lanes": "independent"
+    },
+    "screens": [
+      {
+        "id": "top",
+        "native": {
+          "w": 256,
+          "h": 192
+        },
+        "aspect": {
+          "w": 4,
+          "h": 3
+        }
+      },
+      {
+        "id": "bottom",
+        "native": {
+          "w": 256,
+          "h": 192
+        },
+        "aspect": {
+          "w": 4,
+          "h": 3
+        }
+      }
+    ],
+    "arrangement": "vertical",
+    "surface_mapping": {
+      "mode": "by_screen_id",
+      "history": "independent",
+      "touch_screen": "bottom"
+    },
+    "refresh_hz": 59.8261,
+    "render_scale": {
+      "choices": [
+        1,
+        2,
+        3
+      ],
+      "default": 1,
+      "doc": "melonDS renders the DS's 3D at 2x or 3x on its OpenGL renderer for little GPU; the 2D layers stay native. RetroArch draws both screens at whole steps, so 3x (768x1152) is not offered at 800 lines."
+    }
+  },
+  "doc": {
+    "hardware": "dual 256x192 resistive LCDs",
+    "intent": "Expose both screens with independent LCD processing; BTREmu owns the dual-screen presentation contract.",
+    "core": "RetroArch cores are hooked by the BTREmu renderer, so the default is the libretro melonDS build; standalone melonDS stays as an unhooked alternate.",
+    "extensions": "Only what a bound emulator declares it opens: DeSmuME takes .bin, both melonDS builds .nds, and RetroArch and melonDS open archives. A DSiWare .app is opened by none, so it was dropped; it does not occur in the library."
+  }
+}

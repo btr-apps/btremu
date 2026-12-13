@@ -32,10 +32,10 @@ class DualFitSpecGeometry {
 		PlacementSpecGeometry.load(PlacementSpecEnvironment.compile(fixture, systemId, variantId), &variant);
 		memset(geometry, 0, sizeof(struct RendererCompositionGeometry));
 		geometry->lane_count = 2;
-		JSONValue screens = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens");
+		JSONValue screens = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens");
 		for (int index = 0; index < 2; index++) {
-			geometry->lanes[index].native_width = SemuJson.intAt(screens.at(index), "native.w", 0);
-			geometry->lanes[index].native_height = SemuJson.intAt(screens.at(index), "native.h", 0);
+			geometry->lanes[index].native_width = BtrEmuJson.intAt(screens.at(index), "native.w", 0);
+			geometry->lanes[index].native_height = BtrEmuJson.intAt(screens.at(index), "native.h", 0);
 		}
 		return RendererDualShell.place(&variant, geometry, placement, variant.canvas_width, variant.canvas_height, areaWidth, areaHeight, canvas);
 	}
@@ -79,25 +79,25 @@ class DualFitSpecGeometry {
 	class void check(Contract contract, Fixture fixture, string systemId, string variantId, int areaWidth, int areaHeight, bool strict) {  // the two integer states at one size; STRICT: no fractional fallback (the Deck, 1080p, 4K)
 		struct RendererCanvasRect bezelCanvas;
 		struct RendererCompositionGeometry bezel;
-		bool placed = DualFitSpecGeometry.place(fixture, systemId, variantId, SEMU_PLACEMENT_BEZEL, areaWidth, areaHeight, &bezelCanvas, &bezel);
+		bool placed = DualFitSpecGeometry.place(fixture, systemId, variantId, BTREMU_PLACEMENT_BEZEL, areaWidth, areaHeight, &bezelCanvas, &bezel);
 		string label = systemId + ":" + variantId + f" at {areaWidth}x{areaHeight}";
 		int bezelStep = DualFitSpecGeometry.step(&bezel.lanes[0]);
 		float grown = bezelStep < 1 ? 0.0f : (float)(bezelStep + 1) / (float)bezelStep;
 		bool whole = bezelCanvas.width <= (float)areaWidth * 1.01f + 0.5f && bezelCanvas.height <= (float)areaHeight * 1.01f + 0.5f;
 		bool largest = bezelCanvas.width * grown > (float)areaWidth * 1.01f || bezelCanvas.height * grown > (float)areaHeight * 1.01f;
 		contract.expect(placed && whole && largest && DualFitSpecGeometry.balanced(bezelCanvas.x, bezelCanvas.x + bezelCanvas.width, areaWidth) && DualFitSpecGeometry.balanced(bezelCanvas.y, bezelCanvas.y + bezelCanvas.height, areaHeight), label + ", integer bezel: the whole shell on the display at the largest step that keeps it (1% may leave it), centred: " + DualFitSpecGeometry.text(&bezel, &bezelCanvas));
-		for (int placement = SEMU_PLACEMENT_GAME; placement <= SEMU_PLACEMENT_BEZEL; placement++) {
+		for (int placement = BTREMU_PLACEMENT_GAME; placement <= BTREMU_PLACEMENT_BEZEL; placement++) {
 			struct RendererCanvasRect canvas;
 			struct RendererCompositionGeometry geometry;
 			bool drawn = DualFitSpecGeometry.place(fixture, systemId, variantId, placement, areaWidth, areaHeight, &canvas, &geometry);
-			string name = placement == SEMU_PLACEMENT_GAME ? "integer game" : "integer bezel";
+			string name = placement == BTREMU_PLACEMENT_GAME ? "integer game" : "integer bezel";
 			string shown = label + ", " + name + ": " + DualFitSpecGeometry.text(&geometry, &canvas);
 			contract.expect(drawn && canvas.width > 0.0f && DualFitSpecGeometry.within(&geometry.lanes[0], &canvas) && DualFitSpecGeometry.within(&geometry.lanes[1], &canvas), shown + ": the shell is drawn round both screens, never dropped");
 			bool fallback = !strict && DualFitSpecGeometry.step(&geometry.lanes[1]) == 0 && geometry.lanes[1].output_width < geometry.lanes[1].native_width && geometry.lanes[1].output_height < geometry.lanes[1].native_height;  // a touch window under half of 1x, filled
 			contract.expect(DualFitSpecGeometry.step(&geometry.lanes[0]) >= 1 && (DualFitSpecGeometry.step(&geometry.lanes[1]) >= 1 || fallback), shown + (strict ? ": both screens at whole multiples of their native size" : ": whole multiples, or a second screen under half of 1x filling its window (the fractional fallback)"));
 			contract.expect(DualFitSpecGeometry.inside(&geometry.lanes[0], areaWidth, areaHeight) && DualFitSpecGeometry.inside(&geometry.lanes[1], areaWidth, areaHeight) && DualFitSpecGeometry.held(&geometry.lanes[0]) && DualFitSpecGeometry.held(&geometry.lanes[1]), shown + ": both screens on the display, no pixel masked by their openings");
 			bool larger = DualFitSpecGeometry.step(&geometry.lanes[0]) > bezelStep;
-			if (placement != SEMU_PLACEMENT_GAME || !larger) { contract.expect(DualFitSpecGeometry.identical(&geometry, &canvas, &bezel, &bezelCanvas), shown + ": the bezel's picture, so Fit never jumps where the screen cannot be larger"); }
+			if (placement != BTREMU_PLACEMENT_GAME || !larger) { contract.expect(DualFitSpecGeometry.identical(&geometry, &canvas, &bezel, &bezelCanvas), shown + ": the bezel's picture, so Fit never jumps where the screen cannot be larger"); }
 			else { contract.expect(DualFitSpecGeometry.pairCentred(&geometry, areaWidth, areaHeight), shown + ": a larger step than the bezel's, the two screens centred as a pair"); }
 		}
 	}
@@ -107,7 +107,7 @@ class DualFitSpecGeometry {
 		Vector<string> size = Strings.split(fields[2], "x");
 		struct RendererCanvasRect canvas;
 		struct RendererCompositionGeometry geometry;
-		DualFitSpecGeometry.place(fixture, fields[0], fields[1], fields[3] == "game" ? SEMU_PLACEMENT_GAME : SEMU_PLACEMENT_BEZEL, Strings.toInt(size[0]), Strings.toInt(size[1]), &canvas, &geometry);
+		DualFitSpecGeometry.place(fixture, fields[0], fields[1], fields[3] == "game" ? BTREMU_PLACEMENT_GAME : BTREMU_PLACEMENT_BEZEL, Strings.toInt(size[0]), Strings.toInt(size[1]), &canvas, &geometry);
 		int top = DualFitSpecGeometry.step(&geometry.lanes[0]);
 		int bottom = DualFitSpecGeometry.step(&geometry.lanes[1]);
 		contract.expect(top == Strings.toInt(fields[4]) && bottom == Strings.toInt(fields[5]), row + f": top {top}x, bottom {bottom}x (" + DualFitSpecGeometry.text(&geometry, &canvas) + ")");
@@ -140,19 +140,19 @@ class DualFitSpecWiring {  // the compositor's two-screen shells and the interna
 		string shell = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_dual_shell.btrc"));
 		contract.contains(shell.substring(Strings.find(shell, "class void opening(", 0), 900), "RendererLayout.carry(&tube, &picture, lane);", "a two-screen shell's opening is carried out with its whole-step picture as the lip is, so the lip is never masked off");
 		string settings = "{\"visual\":{\"display\":{\"width\":1280,\"height\":800},\"systems\":{\"nds\":{\"bezel_variant\":\"vertical\"}}}}";
-		SemuDiagnostics diagnostics = SemuDiagnostics();
-		SemuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.semuHome, fixture.plan.assetRoot, settings, diagnostics);
-		int deck = SemuComposedScale.of(plan, fixture.systemOf("nds"), "retroarch");
-		plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.semuHome, fixture.plan.assetRoot, "{\"visual\":{\"display\":{\"width\":3840,\"height\":2160},\"systems\":{\"nds\":{\"placement\":\"game\"}}}}", diagnostics);
-		int wide = SemuComposedScale.of(plan, fixture.systemOf("nds"), "retroarch");
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+		BtrEmuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.btremuHome, fixture.plan.assetRoot, settings, diagnostics);
+		int deck = BtrEmuComposedScale.of(plan, fixture.systemOf("nds"), "retroarch");
+		plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.btremuHome, fixture.plan.assetRoot, "{\"visual\":{\"display\":{\"width\":3840,\"height\":2160},\"systems\":{\"nds\":{\"placement\":\"game\"}}}}", diagnostics);
+		int wide = BtrEmuComposedScale.of(plan, fixture.systemOf("nds"), "retroarch");
 		contract.expect(deck == 1 && wide == 7, f"the internal resolution follows the shell's whole step: the DS vertical shell 1x at 1280x800 ({deck}), the DS shell's screen placement 7x at 4K where its bezel is 6x ({wide})");
 	}
 }
 
 class DualFitSpecNotice {  // FIT: INTEGER GAME (SAME) once the geometry shows the state the press left; with no art Fit steps the two game states
 	class void select(struct RendererPostUiState* post, int slot, unsigned long long sequence, long long now) {  // the radial's Fit select, as the menu model takes it
-		struct SemuActionRecord record;
-		LiveVariantTools.fill(&record, SemuActions.placementSelect(), slot, now, sequence);
+		struct BtrEmuActionRecord record;
+		LiveVariantTools.fill(&record, BtrEmuActions.placementSelect(), slot, now, sequence);
 		RendererMenuModel.apply(post, &record, now);
 	}
 
@@ -174,7 +174,7 @@ class DualFitSpecNotice {  // FIT: INTEGER GAME (SAME) once the geometry shows t
 
 	class void toast(Contract contract, Fixture fixture) {
 		string state = PathTools.join(fixture.scratch, "dual-fit/nds");
-		SemuRenderVariantSet set = SemuRenderVariants.write(fixture.plan, fixture.systemOf("nds"), "retroarch", state);
+		BtrEmuRenderVariantSet set = BtrEmuRenderVariants.write(fixture.plan, fixture.systemOf("nds"), "retroarch", state);
 		LiveVariantTools.environment(fixture, state, set.token);
 		struct RendererPostUiState post;
 		memset(&post, 0, sizeof(struct RendererPostUiState));
@@ -185,10 +185,10 @@ class DualFitSpecNotice {  // FIT: INTEGER GAME (SAME) once the geometry shows t
 		struct RendererCanvasRect canvas;
 		struct RendererCompositionGeometry before;
 		struct RendererCompositionGeometry after;
-		DualFitSpecGeometry.place(fixture, "nds", "vertical", SEMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &before);
+		DualFitSpecGeometry.place(fixture, "nds", "vertical", BTREMU_PLACEMENT_BEZEL, 1280, 800, &canvas, &before);
 		before.bezel_x = canvas.x;
 		before.bezel_width = canvas.width;
-		DualFitSpecGeometry.place(fixture, "nds", "vertical", SEMU_PLACEMENT_GAME, 1280, 800, &canvas, &after);
+		DualFitSpecGeometry.place(fixture, "nds", "vertical", BTREMU_PLACEMENT_GAME, 1280, 800, &canvas, &after);
 		after.bezel_x = canvas.x;
 		after.bezel_width = canvas.width;
 		struct RendererLiveChoice live;
@@ -210,17 +210,17 @@ class DualFitSpecNotice {  // FIT: INTEGER GAME (SAME) once the geometry shows t
 		struct RendererCompositionGeometry deckGame;
 		struct RendererCompositionGeometry deckBezel;
 		struct RendererCompositionGeometry deckFill;
-		DualFitSpecNotice.room(&game, fixture, SEMU_PLACEMENT_GAME, 1920, 1080);  // before the menu's environment: placing a variant sets and clears the launch's variables
-		DualFitSpecNotice.room(&bezel, fixture, SEMU_PLACEMENT_BEZEL, 1920, 1080);
-		DualFitSpecNotice.room(&deckGame, fixture, SEMU_PLACEMENT_GAME, 1280, 800);
-		DualFitSpecNotice.room(&deckBezel, fixture, SEMU_PLACEMENT_BEZEL, 1280, 800);
-		DualFitSpecNotice.room(&deckFill, fixture, SEMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800);
+		DualFitSpecNotice.room(&game, fixture, BTREMU_PLACEMENT_GAME, 1920, 1080);  // before the menu's environment: placing a variant sets and clears the launch's variables
+		DualFitSpecNotice.room(&bezel, fixture, BTREMU_PLACEMENT_BEZEL, 1920, 1080);
+		DualFitSpecNotice.room(&deckGame, fixture, BTREMU_PLACEMENT_GAME, 1280, 800);
+		DualFitSpecNotice.room(&deckBezel, fixture, BTREMU_PLACEMENT_BEZEL, 1280, 800);
+		DualFitSpecNotice.room(&deckFill, fixture, BTREMU_PLACEMENT_GAME_FRACTIONAL, 1280, 800);
 		bool premise = !RendererPlacementNotice.same(&bezel, &game) && game.lanes[0].output_height == 896 && bezel.lanes[0].output_height == 448;
 		bool deckPremise = RendererPlacementNotice.same(&deckBezel, &deckGame) && deckGame.lanes[0].output_height == 448 && deckFill.lanes[0].output_height == 800;
 		string state = PathTools.join(fixture.scratch, "dual-fit/ps2");
-		SemuRenderVariantSet set = SemuRenderVariants.write(fixture.plan, fixture.systemOf("ps2"), "pcsx2", state);
+		BtrEmuRenderVariantSet set = BtrEmuRenderVariants.write(fixture.plan, fixture.systemOf("ps2"), "pcsx2", state);
 		LiveVariantTools.environment(fixture, state, set.token);
-		setenv("SEMU_RENDER_SYSTEM_ID", "ps2", 1);  // the catalog answers for the system it was written for (game|bezel|game_fractional|bezel_fractional)
+		setenv("BTREMU_RENDER_SYSTEM_ID", "ps2", 1);  // the catalog answers for the system it was written for (game|bezel|game_fractional|bezel_fractional)
 		struct RendererPostUiState post;
 		memset(&post, 0, sizeof(struct RendererPostUiState));
 		RendererMenuModel.initialize(&post);
@@ -244,33 +244,33 @@ class DualFitSpecNotice {  // FIT: INTEGER GAME (SAME) once the geometry shows t
 	}
 
 	class void wiring(Contract contract, Fixture fixture) {  // every live path's frame compares with the geometry of the state the press left
-		string library = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/libsemurenderer.btrc"));
-		int game = Strings.find(library, "status = RendererCompositor.game(&SemuRenderer.gl,", 0);
-		int notice = Strings.find(library, "SemuRendererLiveVariants.notice(frame);", 0);
-		contract.expect(game > 0 && notice > game, "semu_render_game_gl asks for the Fit notice once this frame's geometry is resolved and drawn");
+		string library = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/libbtremurenderer.btrc"));
+		int game = Strings.find(library, "status = RendererCompositor.game(&BtrEmuRenderer.gl,", 0);
+		int notice = Strings.find(library, "BtrEmuRendererLiveVariants.notice(frame);", 0);
+		contract.expect(game > 0 && notice > game, "btremu_render_game_gl asks for the Fit notice once this frame's geometry is resolved and drawn");
 		string applied = library.substring(Strings.find(library, "contextGeneration) {  // in the game phase", 0), 2400);
-		contract.contains(applied, "RendererPlacementNotice.remember(&SemuRenderer.live);", "an applied placement select arms the notice");
-		string noticed = library.substring(Strings.find(library, "class void notice(struct SemuRenderFrameGl* frame) {", 0), 1400);
-		contract.contains(noticed, "SemuRenderer.config.placement = SemuRenderer.live.placement_before;", "the notice resolves the same frame in the state the press left");
-		contract.contains(noticed, "placed = RendererGeometry.resolve(frame, &SemuRenderer.config, &SemuRenderer.resources, &before);", "with the compositor's own geometry");
-		contract.contains(noticed, "RendererPlacementNotice.after(&SemuRenderer.post_ui, &SemuRenderer.live, resolved ? &SemuRenderer.geometry : null, placed ? &before : null, RendererClock.milliseconds());", "and compares the drawn geometry with it");
+		contract.contains(applied, "RendererPlacementNotice.remember(&BtrEmuRenderer.live);", "an applied placement select arms the notice");
+		string noticed = library.substring(Strings.find(library, "class void notice(struct BtrEmuRenderFrameGl* frame) {", 0), 1400);
+		contract.contains(noticed, "BtrEmuRenderer.config.placement = BtrEmuRenderer.live.placement_before;", "the notice resolves the same frame in the state the press left");
+		contract.contains(noticed, "placed = RendererGeometry.resolve(frame, &BtrEmuRenderer.config, &BtrEmuRenderer.resources, &before);", "with the compositor's own geometry");
+		contract.contains(noticed, "RendererPlacementNotice.after(&BtrEmuRenderer.post_ui, &BtrEmuRenderer.live, resolved ? &BtrEmuRenderer.geometry : null, placed ? &before : null, RendererClock.milliseconds());", "and compares the drawn geometry with it");
 		string live = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_live_switch.btrc"));
 		contract.contains(live.substring(Strings.find(live, "class int applyPlacement(", 0), 900), "live->placement_before = config->placement;", "applying a placement remembers the state it leaves");
 	}
 
 	class void computed(Contract contract, Fixture fixture) {  // the large-main, side-by-side and stacked layouts have no art: Fit steps whole steps or not, the two game states
 		for variantId in ["main_right", "main_left", "side_by_side", "stacked"] {
-			SemuLaunchPlan launch = RadialBed.launch(fixture, "nds", "fit-" + variantId, "{\"visual\":{\"systems\":{\"nds\":{\"bezel_variant\":\"" + variantId + "\"}}}}", "Mario.nds");
-			SemuActionExecutor.execute(launch, "visual.placement.next", SEMU_SOURCE_X11);
-			bool fractional = RadialBed.record(launch, 0, SemuActions.placementSelect(), 2, 0) && SemuJson.textAt(RadialBed.saved(launch), "visual.systems.nds.placement") == "game_fractional";
-			SemuActionExecutor.execute(launch, "visual.placement.next", SEMU_SOURCE_X11);
-			bool integer = RadialBed.record(launch, 1, SemuActions.placementSelect(), 0, 0) && SemuJson.textAt(RadialBed.saved(launch), "visual.systems.nds.placement") == "game";
+			BtrEmuLaunchPlan launch = RadialBed.launch(fixture, "nds", "fit-" + variantId, "{\"visual\":{\"systems\":{\"nds\":{\"bezel_variant\":\"" + variantId + "\"}}}}", "Mario.nds");
+			BtrEmuActionExecutor.execute(launch, "visual.placement.next", BTREMU_SOURCE_X11);
+			bool fractional = RadialBed.record(launch, 0, BtrEmuActions.placementSelect(), 2, 0) && BtrEmuJson.textAt(RadialBed.saved(launch), "visual.systems.nds.placement") == "game_fractional";
+			BtrEmuActionExecutor.execute(launch, "visual.placement.next", BTREMU_SOURCE_X11);
+			bool integer = RadialBed.record(launch, 1, BtrEmuActions.placementSelect(), 0, 0) && BtrEmuJson.textAt(RadialBed.saved(launch), "visual.systems.nds.placement") == "game";
 			contract.expect(fractional && integer, "nds:" + variantId + ": Fit steps from integer bezel to non-integer game (81/2) and back to integer game (81/0), saving each");
 		}
-		SemuLaunchPlan shell = RadialBed.launch(fixture, "nds", "fit-vertical", "{\"visual\":{\"systems\":{\"nds\":{\"bezel_variant\":\"vertical\"}}}}", "Mario.nds");
-		SemuActionExecutor.execute(shell, "visual.placement.next", SEMU_SOURCE_X11);
-		contract.expect(RadialBed.record(shell, 0, SemuActions.placementSelect(), 2, 0), "nds:vertical, a shell: Fit steps from integer bezel to non-integer game (81/2), the next of the four states");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		BtrEmuLaunchPlan shell = RadialBed.launch(fixture, "nds", "fit-vertical", "{\"visual\":{\"systems\":{\"nds\":{\"bezel_variant\":\"vertical\"}}}}", "Mario.nds");
+		BtrEmuActionExecutor.execute(shell, "visual.placement.next", BTREMU_SOURCE_X11);
+		contract.expect(RadialBed.record(shell, 0, BtrEmuActions.placementSelect(), 2, 0), "nds:vertical, a shell: Fit steps from integer bezel to non-integer game (81/2), the next of the four states");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 

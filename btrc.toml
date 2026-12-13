@@ -1,10 +1,10 @@
 manifest-version = 1
 
 [package]
-name = "semu"
+name = "btremu"
 
-# Steam's shortcut file is the Steam package of schiffy91/steam-cli. It is not in this repository:
-# `make` links it at build/steam-cli from the steam-cli flake input, and a Nix build places it there.
+# Steam's shortcut file is the Steam package of schiffy-gaming/steam-cli. It is not in this repository:
+# `btrc-build task steam-cli` links it at build/steam-cli from the steam-cli flake input, and a Nix build places it there.
 [dependencies]
 Steam = { path = "build/steam-cli" }
 
@@ -19,7 +19,7 @@ path = "src/renderer"
 
 [[native.bindings]]
 module = "src.launch.gamepad"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -48,7 +48,7 @@ symbols = [
 
 [[native.bindings]]
 module = "src.launch.input_devices"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -77,7 +77,7 @@ symbols = [
 
 [[native.bindings]]
 module = "src.launch.input_state"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -106,7 +106,7 @@ symbols = [
 
 [[native.bindings]]
 module = "src.launch.supervisor"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -135,7 +135,7 @@ symbols = [
 
 [[native.bindings]]
 module = "src.launch.pad_roster"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -164,7 +164,7 @@ symbols = [
 
 [[native.bindings]]
 module = "tests.contracts.main"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -193,7 +193,7 @@ symbols = [
 
 [[native.bindings]]
 module = "tests.contracts.spec.input_delivery"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -222,7 +222,7 @@ symbols = [
 
 [[native.bindings]]
 module = "tests.contracts.spec.input_devices"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -251,7 +251,7 @@ symbols = [
 
 [[native.bindings]]
 module = "tests.contracts.spec.menu_modal"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -280,7 +280,7 @@ symbols = [
 
 [[native.bindings]]
 module = "tests.contracts.spec.visual_cycle"
-header = "input_codes_abi.h"
+header = "src/input_codes_abi.h"
 language = "c"
 standard = "c11"
 symbols = [
@@ -321,11 +321,17 @@ module_units = false
 jobs = "auto"
 target = "host"
 
-[bin.semu]
-entry = "src/semu.btrc"
+[bin.btremu]
+entry = "src/btremu.btrc"
 
 # A design prototype (audit G9): no emulator, launch or save behind it yet.
-[bin.semu-ui]
+[bin.btremu-contracts]
+entry = "tests/contracts/main.btrc"
+
+[bin.btremu-library-qa]
+entry = "tests/integration/library_qa.btrc"
+
+[bin.btremu-ui]
 entry = "src/ui/Main.btrc"
 
 [tests.ui]
@@ -333,7 +339,7 @@ glob = "tests/ui/Test*.btrc"
 timeout_seconds = 120
 
 [tests.ui-audit]
-run = "semu-ui"
+run = "btremu-ui"
 args = ["--audit"]
 timeout_seconds = 60
 
@@ -367,21 +373,65 @@ pure_allow_paths = [
 ]
 
 [task.ui-audit]
-description = "Audit ui/semu.ui.toml and ui/library.ui.toml across all 7 canonical screen profiles and modals"
-cmd = ["/bin/sh", "-c", "build/tools/btrc-ui-preview ui/semu.ui.toml --audit && build/tools/btrc-ui-preview ui/library.ui.toml --audit"]
+description = "Audit src/ui/btremu.ui.toml and src/ui/library.ui.toml across all 7 canonical screen profiles and modals"
+cmd = ["/bin/sh", "-c", "build/tools/btrc-ui-preview src/ui/btremu.ui.toml --audit && build/tools/btrc-ui-preview src/ui/library.ui.toml --audit"]
 
 [task.repo-check]
 description = "Verify repository content policy (no unreviewed media, keys, or generated payloads)"
 cmd = ["tests/integration/repository-content.sh"]
 
+[task.steam-cli]
+description = "Link the pinned Steam BTRC package at build/steam-cli (run once before building)"
+cmd = ["/bin/sh", "-c", "mkdir -p build && ln -sfn \"$(nix eval --raw --no-warn-dirty .#lib.steamPackage)\" build/steam-cli"]
+
+[task.bezel-tree]
+description = "Link the pinned Mega Bezel tree (slang shaders and packs) at build/bezel-tree"
+cmd = ["nix", "build", "--no-warn-dirty", "--out-link", "build/bezel-tree", ".#bezel-tree"]
+
 [task.contracts]
-description = "Run all host contract checks against the real config tree"
-cmd = ["make", "test"]
+description = "Run the contract tests against the real resources tree (needs task bezel-tree)"
+cmd = ["/bin/sh", "-c", "BTREMU_PROJECT=\"$PWD\" BTREMU_BEZEL_TREE=\"$PWD/build/bezel-tree/share/btremu/bezel/shaders\" build/bin/btremu-contracts"]
+
+[task.configs]
+description = "Emit ES-DE documents and emulator profiles for linux-desktop into build/targets"
+cmd = ["/bin/sh", "-c", "build/bin/btremu build configs --target \"${TARGET:-linux-desktop}\" --project \"$PWD\" --asset-root \"$PWD/build/nix/result\" --output \"$PWD/build/targets/${TARGET:-linux-desktop}\""]
+
+[task.doctor]
+description = "Show resolved paths and what is missing for TARGET (default linux-desktop)"
+cmd = ["/bin/sh", "-c", "build/bin/btremu doctor --target \"${TARGET:-linux-desktop}\" --project \"$PWD\" --asset-root \"$PWD/build/nix/result\""]
+
+[task.bundle]
+description = "Build the composed bundle (CLI, ES-DE, emulators) at build/nix/result"
+cmd = ["nix", "build", "--no-warn-dirty", "--out-link", "build/nix/result", ".#btremu"]
+
+[task.prepare]
+description = "Install ES-DE documents and settings for TARGET using the built bundle (needs task bundle)"
+cmd = ["/bin/sh", "-c", "build/nix/result/bin/btremu prepare --target \"${TARGET:-linux-desktop}\""]
+
+[task.nix-eval]
+description = "Evaluate every flake output without building"
+cmd = ["nix", "flake", "check", "--no-warn-dirty", "--no-build"]
+
+[task.cache]
+description = "Build this host's .github/ci/targets.nix attrs, sign them, and add them to the flat-file cache"
+cmd = ["src/tools/publish-cache.sh"]
+
+[task.cache-all]
+description = "The same for the whole product (the composed bundle and the Deck release)"
+cmd = ["src/tools/publish-cache.sh", "--all"]
+
+[task.cache-serve]
+description = "Serve ~/.cache/nix-cache over HTTP on port 8080 for the other machines"
+cmd = ["/bin/sh", "-c", "build/bin/btremu cache serve --port \"${PORT:-8080}\" --dir \"${CACHE_DIR:-$HOME/.cache/nix-cache}\""]
 
 [task.nix-build]
-description = "Build semu-renderer and semu-cli Nix packages"
-cmd = ["nix", "build", "--no-warn-dirty", "--no-link", ".#semu-renderer", ".#semu-cli"]
+description = "Build btremu-renderer and btremu-cli Nix packages"
+cmd = ["nix", "build", "--no-warn-dirty", "--no-link", ".#btremu-renderer", ".#btremu-cli"]
 
 [task.nix-check]
 description = "Run every Nix flake check for the host system"
 cmd = ["nix", "flake", "check", "--no-warn-dirty"]
+
+[task.render-host]
+description = "Build the real renderer offscreen for macOS (build/render-host), used by the bezel editor and tests/visual/render.sh"
+cmd = ["/bin/sh", "-c", "set -e; mkdir -p build; btrcpy --strict-imports --no-cache --no-dce \"$PWD/tests/visual/render_host.btrc\" -o \"$PWD/build/render-host.c\"; librashader=\"$(nix build --no-warn-dirty --no-link --print-out-paths \"path:$PWD/src/renderer#librashader\")\"; cc -std=c11 -O2 -w -DGL_SILENCE_DEPRECATION -DLIBRA_RUNTIME_OPENGL=1 -DSTB_IMAGE_IMPLEMENTATION -DSTBI_ONLY_PNG -DSTBI_ONLY_JPEG -I\"$PWD/src/renderer\" -I\"$librashader/include\" \"$PWD/build/render-host.c\" -o \"$PWD/build/render-host\" -L\"$librashader/lib\" -Wl,-rpath,\"$librashader/lib\" -lrashader -framework OpenGL -lm"]

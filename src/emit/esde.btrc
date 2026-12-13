@@ -6,7 +6,7 @@ import ../model.btrc;
 import ../resolve.btrc;
 import ./settings_ui.btrc;
 
-class SemuXml {
+class BtrEmuXml {
 	class string escape(string value) { return value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;"); }
 
 	class string extensions(Vector<string> values) {  // ES-DE matches case-sensitively, so emit both cases
@@ -21,11 +21,11 @@ class SemuXml {
 	}
 }
 
-class SemuEsDeTemplates {
+class BtrEmuEsDeTemplates {
 	public string root;
-	public SemuDiagnostics diagnostics;
+	public BtrEmuDiagnostics diagnostics;
 
-	public SemuEsDeTemplates(string configRoot, SemuDiagnostics diagnostics) {
+	public BtrEmuEsDeTemplates(string configRoot, BtrEmuDiagnostics diagnostics) {
 		self.root = PathTools.join(configRoot, "assets/esde/templates");
 		self.diagnostics = diagnostics;
 	}
@@ -46,54 +46,54 @@ class SemuEsDeTemplates {
 	}
 }
 
-class SemuEsDeDocuments {
-	class string shim(string emulatorId) { return "semu-" + emulatorId; }
+class BtrEmuEsDeDocuments {
+	class string shim(string emulatorId) { return "btremu-" + emulatorId; }
 
-	class string command(SemuSystem system, SemuSystemBinding binding) {
+	class string command(BtrEmuSystem system, BtrEmuSystemBinding binding) {
 		string core = binding.core.isEmpty() ? "" : " --core " + binding.core;
 		return f"%EMULATOR_{binding.emulator.toUpper()}% --system {system.id}{core} --rom %ROM%";
 	}
 
-	class string label(SemuModel model, SemuSystemBinding binding) {
+	class string label(BtrEmuModel model, BtrEmuSystemBinding binding) {
 		if (!binding.label.isEmpty()) { return binding.label; }
-		SemuEmulator? emulator = model.emulator(binding.emulator);
+		BtrEmuEmulator? emulator = model.emulator(binding.emulator);
 		return emulator == null ? binding.emulator : emulator.name;
 	}
 
-	class string systemEntry(SemuModel model, SemuPlan plan, SemuSystem system, SemuEsDeTemplates templates) {
+	class string systemEntry(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system, BtrEmuEsDeTemplates templates) {
 		string commands = "";
 		for binding in system.bindingsFor(plan.platform) {
-			Vector<string> labels = [SemuEsDeDocuments.label(model, binding)];
+			Vector<string> labels = [BtrEmuEsDeDocuments.label(model, binding)];
 			for alias in binding.labelAliases { if (!labels.contains(alias)) { labels.push(alias); } }  // gamelists may pin an alias
 			for label in labels {
-				commands = commands + templates.complete("command", templates.read("command").replace("${LABEL}", SemuXml.escape(label)).replace("${COMMAND}", SemuXml.escape(SemuEsDeDocuments.command(system, binding))));
+				commands = commands + templates.complete("command", templates.read("command").replace("${LABEL}", BtrEmuXml.escape(label)).replace("${COMMAND}", BtrEmuXml.escape(BtrEmuEsDeDocuments.command(system, binding))));
 			}
 		}
-		return templates.complete("es_system", templates.read("es_system").replace("${NAME}", SemuXml.escape(system.id)).replace("${FULLNAME}", SemuXml.escape(system.name)).replace("${ROM_DIRECTORY}", SemuXml.escape(system.romDir)).replace("${EXTENSIONS}", SemuXml.escape(SemuXml.extensions(system.extensions))).replace("${COMMANDS}", commands).replace("${PLATFORMS}", SemuXml.escape(system.esPlatforms.join(", "))).replace("${THEME}", SemuXml.escape(system.theme)));
+		return templates.complete("es_system", templates.read("es_system").replace("${NAME}", BtrEmuXml.escape(system.id)).replace("${FULLNAME}", BtrEmuXml.escape(system.name)).replace("${ROM_DIRECTORY}", BtrEmuXml.escape(system.romDir)).replace("${EXTENSIONS}", BtrEmuXml.escape(BtrEmuXml.extensions(system.extensions))).replace("${COMMANDS}", commands).replace("${PLATFORMS}", BtrEmuXml.escape(system.esPlatforms.join(", "))).replace("${THEME}", BtrEmuXml.escape(system.theme)));
 	}
 
-	class string systems(SemuModel model, SemuPlan plan, SemuDiagnostics diagnostics) {
-		SemuEsDeTemplates templates = SemuEsDeTemplates(plan.configRoot, diagnostics);
+	class string systems(BtrEmuModel model, BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
+		BtrEmuEsDeTemplates templates = BtrEmuEsDeTemplates(plan.configRoot, diagnostics);
 		string entries = "";
 		for systemId in plan.systems {
-			SemuSystem? system = model.system(systemId);  // plan.systems came from the model
-			if (system != null) { entries = entries + SemuEsDeDocuments.systemEntry(model, plan, system, templates); }
+			BtrEmuSystem? system = model.system(systemId);  // plan.systems came from the model
+			if (system != null) { entries = entries + BtrEmuEsDeDocuments.systemEntry(model, plan, system, templates); }
 		}
 		return templates.complete("es_systems", templates.read("es_systems").replace("${SYSTEMS}", entries));
 	}
 
-	class string findRules(SemuPlan plan, SemuDiagnostics diagnostics) {
-		SemuEsDeTemplates templates = SemuEsDeTemplates(plan.configRoot, diagnostics);
+	class string findRules(BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
+		BtrEmuEsDeTemplates templates = BtrEmuEsDeTemplates(plan.configRoot, diagnostics);
 		string rules = "";
 		for emulatorId in plan.emulators {
-			rules = rules + templates.complete("es_find_rule", templates.read("es_find_rule").replace("${NAME}", SemuXml.escape(emulatorId.toUpper())).replace("${SHIM}", SemuXml.escape(SemuEsDeDocuments.shim(emulatorId))));
+			rules = rules + templates.complete("es_find_rule", templates.read("es_find_rule").replace("${NAME}", BtrEmuXml.escape(emulatorId.toUpper())).replace("${SHIM}", BtrEmuXml.escape(BtrEmuEsDeDocuments.shim(emulatorId))));
 		}
 		return templates.complete("es_find_rules", templates.read("es_find_rules").replace("${RULES}", rules));
 	}
 
 	class string upsert(string document, string kind, string name, string value) {  // replace or append one ES-DE setting
 		string marker = f"name=\"{name}\"";
-		string replacement = f"<{kind} name=\"{name}\" value=\"{SemuXml.escape(value)}\" />";
+		string replacement = f"<{kind} name=\"{name}\" value=\"{BtrEmuXml.escape(value)}\" />";
 		Vector<string> result = [];
 		bool replaced = false;
 		for line in Strings.split(document, "\n") {
@@ -107,30 +107,30 @@ class SemuEsDeDocuments {
 		return result.join("\n") + "\n";
 	}
 
-	class string settings(string existing, SemuPlan plan) {
+	class string settings(string existing, BtrEmuPlan plan) {
 		string result = existing.trim().isEmpty() ? "<?xml version=\"1.0\"?>\n" : existing;
-		result = SemuEsDeDocuments.upsert(result, "string", "ROMDirectory", plan.romsRoot());
-		result = SemuEsDeDocuments.upsert(result, "bool", "CreatePlaceholderSystemDirectories", "false");
-		string theme = SemuJson.textAt(plan.settings, "ui.theme");
-		if (!theme.isEmpty()) { result = SemuEsDeDocuments.upsert(result, "string", "Theme", theme); }
+		result = BtrEmuEsDeDocuments.upsert(result, "string", "ROMDirectory", plan.romsRoot());
+		result = BtrEmuEsDeDocuments.upsert(result, "bool", "CreatePlaceholderSystemDirectories", "false");
+		string theme = BtrEmuJson.textAt(plan.settings, "ui.theme");
+		if (!theme.isEmpty()) { result = BtrEmuEsDeDocuments.upsert(result, "string", "Theme", theme); }
 		string media = plan.path("media");
-		if (!media.isEmpty()) { result = SemuEsDeDocuments.upsert(result, "string", "MediaDirectory", media); }
-		return SemuEsDeDocuments.upsert(result, "int", "DisplayIndex", Strings.fromInt(SemuJson.intAt(plan.settings, "ui.display_index", 0)));
+		if (!media.isEmpty()) { result = BtrEmuEsDeDocuments.upsert(result, "string", "MediaDirectory", media); }
+		return BtrEmuEsDeDocuments.upsert(result, "int", "DisplayIndex", Strings.fromInt(BtrEmuJson.intAt(plan.settings, "ui.display_index", 0)));
 	}
 
 	class bool gamelistsOnly(string esDeHome, bool complete) {  // ES-DE skips its ROM scan only when the gamelists name every game
 		string settingsFile = PathTools.join(esDeHome, "settings/es_settings.xml");
 		string existing = FileSystem.isFile(settingsFile) ? FileSystem.readText(settingsFile) : "<?xml version=\"1.0\"?>\n";
-		string updated = SemuEsDeDocuments.upsert(existing, "bool", "ParseGamelistOnly", complete ? "true" : "false");
-		return updated == existing || SemuPaths.writeOwned(esDeHome, settingsFile, updated);
+		string updated = BtrEmuEsDeDocuments.upsert(existing, "bool", "ParseGamelistOnly", complete ? "true" : "false");
+		return updated == existing || BtrEmuPaths.writeOwned(esDeHome, settingsFile, updated);
 	}
 
-	class bool emit(SemuModel model, SemuPlan plan, string outputRoot, SemuDiagnostics diagnostics) {
-		string systems = SemuEsDeDocuments.systems(model, plan, diagnostics);
-		string rules = SemuEsDeDocuments.findRules(plan, diagnostics);
+	class bool emit(BtrEmuModel model, BtrEmuPlan plan, string outputRoot, BtrEmuDiagnostics diagnostics) {
+		string systems = BtrEmuEsDeDocuments.systems(model, plan, diagnostics);
+		string rules = BtrEmuEsDeDocuments.findRules(plan, diagnostics);
 		if (systems.isEmpty() || rules.isEmpty()) { return false; }
 		string directory = PathTools.join(outputRoot, "es-de/custom_systems");
-		if (!SemuPaths.writeOwned(outputRoot, PathTools.join(directory, "es_systems.xml"), systems) || !SemuPaths.writeOwned(outputRoot, PathTools.join(directory, "es_find_rules.xml"), rules)) {
+		if (!BtrEmuPaths.writeOwned(outputRoot, PathTools.join(directory, "es_systems.xml"), systems) || !BtrEmuPaths.writeOwned(outputRoot, PathTools.join(directory, "es_find_rules.xml"), rules)) {
 			diagnostics.add(directory, "output", "could not write ES-DE documents");
 			return false;
 		}
@@ -140,18 +140,18 @@ class SemuEsDeDocuments {
 	// The ES-DE home is generated and per machine; what the user owns in it (gamelists, themes, collections) is a
 	// link into the library. Nothing is linked while the library is away (a card not mounted), and a real folder
 	// holding files is left alone and reported.
-	class bool shelve(SemuPlan plan, string esDeHome, SemuDiagnostics diagnostics) {
+	class bool shelve(BtrEmuPlan plan, string esDeHome, BtrEmuDiagnostics diagnostics) {
 		if (!FileSystem.isDir(plan.path("root"))) { return true; }
 		for name in ["gamelists", "themes", "collections"] {
-			string library = SemuPaths.normalize(plan.path(name));
+			string library = BtrEmuPaths.normalize(plan.path(name));
 			string place = PathTools.join(esDeHome, name);
-			if (library.isEmpty() || library == SemuPaths.normalize(place)) { continue; }
+			if (library.isEmpty() || library == BtrEmuPaths.normalize(place)) { continue; }
 			if (FileSystem.isSymlink(place) && FileSystem.readLink(place) == library) { continue; }
-			if (!FileSystem.isSymlink(place) && FileSystem.isDir(place) && !SemuPaths.removeEmptyDirectory(esDeHome, place)) {
-				diagnostics.add(place, "install", "holds files from before the library took them: run 'semu migrate', or move them into " + library);
+			if (!FileSystem.isSymlink(place) && FileSystem.isDir(place) && !BtrEmuPaths.removeEmptyDirectory(esDeHome, place)) {
+				diagnostics.add(place, "install", "holds files from before the library took them: run 'btremu migrate', or move them into " + library);
 				return false;
 			}
-			if (!SemuPaths.prepareDirectory(library) || !SemuPaths.linkOwned(esDeHome, place, library)) {
+			if (!BtrEmuPaths.prepareDirectory(library) || !BtrEmuPaths.linkOwned(esDeHome, place, library)) {
 				diagnostics.add(place, "install", "could not link to " + library);
 				return false;
 			}
@@ -159,24 +159,24 @@ class SemuEsDeDocuments {
 		return true;
 	}
 
-	class bool install(SemuModel model, SemuPlan plan, string esDeHome, SemuDiagnostics diagnostics) {  // ~/ES-DE
-		string systems = SemuEsDeDocuments.systems(model, plan, diagnostics);
-		string rules = SemuEsDeDocuments.findRules(plan, diagnostics);
+	class bool install(BtrEmuModel model, BtrEmuPlan plan, string esDeHome, BtrEmuDiagnostics diagnostics) {  // ~/ES-DE
+		string systems = BtrEmuEsDeDocuments.systems(model, plan, diagnostics);
+		string rules = BtrEmuEsDeDocuments.findRules(plan, diagnostics);
 		if (systems.isEmpty() || rules.isEmpty()) { return false; }
 		string custom = PathTools.join(esDeHome, "custom_systems");
 		string settingsFile = PathTools.join(esDeHome, "settings/es_settings.xml");
 		string existing = FileSystem.isFile(settingsFile) ? FileSystem.readText(settingsFile) : "";
-		if (!SemuPaths.writeOwned(esDeHome, PathTools.join(custom, "es_systems.xml"), systems) || !SemuPaths.writeOwned(esDeHome, PathTools.join(custom, "es_find_rules.xml"), rules) || !SemuPaths.writeOwned(esDeHome, settingsFile, SemuEsDeDocuments.settings(existing, plan))) {
+		if (!BtrEmuPaths.writeOwned(esDeHome, PathTools.join(custom, "es_systems.xml"), systems) || !BtrEmuPaths.writeOwned(esDeHome, PathTools.join(custom, "es_find_rules.xml"), rules) || !BtrEmuPaths.writeOwned(esDeHome, settingsFile, BtrEmuEsDeDocuments.settings(existing, plan))) {
 			diagnostics.add(esDeHome, "install", "could not write into the ES-DE home");
 			return false;
 		}
-		if (!SemuEsDeDocuments.shelve(plan, esDeHome, diagnostics)) { return false; }
-		string launcher = SemuSettingsUi.launcher(plan);
-		string manifest = PathTools.join(esDeHome, "settings/semu_settings.json");
+		if (!BtrEmuEsDeDocuments.shelve(plan, esDeHome, diagnostics)) { return false; }
+		string launcher = BtrEmuSettingsUi.launcher(plan);
+		string manifest = PathTools.join(esDeHome, "settings/btremu_settings.json");
 		if (launcher.isEmpty()) {  // no trusted CLI in this asset root: ES-DE hides the menu entry
-			SemuPaths.removeFile(manifest);
+			BtrEmuPaths.removeFile(manifest);
 			return true;
 		}
-		return SemuPaths.writeOwned(esDeHome, manifest, SemuSettingsUi.manifest(launcher).stringifyPretty(2) + "\n");
+		return BtrEmuPaths.writeOwned(esDeHome, manifest, BtrEmuSettingsUi.manifest(launcher).stringifyPretty(2) + "\n");
 	}
 }

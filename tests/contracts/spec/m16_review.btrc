@@ -1,7 +1,7 @@
 // M16 review spec (2026-10-06): the round's Deck checks, so they outlive the review that asked for them. m16-check.cases
 // measures a dropped frame (a 33 ms gap at 59.94 Hz) as one, carries the render scale's melonDS, Azahar and Reset
 // cases, Fit through the Vulkan layer with taps, the Wii's single pointer and GDV-NTSC on the four 480-line consoles
-// with its pass bar; m16-docked.cases runs the docked sizes at 1920x1080 (input-check.sh's SEMU_CHECK_SIZE);
+// with its pass bar; m16-docked.cases runs the docked sizes at 1920x1080 (input-check.sh's BTREMU_CHECK_SIZE);
 // system-matrix.cases runs Sonic Adventure for item 8's isolation; PLAN.md M16 records the round and its open Deck steps.
 
 import Library.System.FileSystem;
@@ -54,19 +54,19 @@ class M16ReviewSpecContract {
 		for start in ["psx retroarch mednafen_psx 45 key:ctrl+shift+f", "ps2 pcsx2 - 60 key:ctrl+shift+f", "nes retroarch mesen 20 key:ctrl+shift+f", "wiiu cemu - 60 key:ctrl+shift+f"] {
 			contract.contains(dockedText, "\n" + start, "m16-docked.cases runs " + start.substring(0, start.indexOf(" ")) + " at 1920x1080");
 		}
-		contract.contains(dockedText, "SEMU_CHECK_SIZE=1920x1080 input-check.sh", "and says how to run it docked");
+		contract.contains(dockedText, "BTREMU_CHECK_SIZE=1920x1080 input-check.sh", "and says how to run it docked");
 		string matrix = FileSystem.readText(PathTools.join(project, "tests/deck/system-matrix.cases"));
 		for line in ["dreamcast flycast - 30 60 90 -- Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd", "dreamcast retroarch flycast 30 60 90 -- Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd"] {
 			contract.contains(matrix, "\n" + line + "\n", "system-matrix.cases measures item 8 on " + line.substring(0, line.indexOf(" 30")));
 		}
-		contract.expect(matrix.contains("SEMU_MATRIX_SETTINGS='{\"visual\":{\"crt_shaders\":false}}'") && matrix.contains("SEMU_MATRIX_SETTINGS='{\"visual\":{\"bezels\":false,\"crt_shaders\":false}}'") && matrix.contains("SEMU_MATRIX_LAUNCH_ARGS='--project TRIAL'"), "and writes down the isolation runs: the shader off, both off, and Semu's renderer not loaded");
-		contract.contains(FileSystem.readText(PathTools.join(project, "tests/deck/system-matrix.sh")), "\"$core_argument\" \"${SEMU_MATRIX_LAUNCH_ARGS:-}\"", "system-matrix.sh launches a trial config tree when asked");
+		contract.expect(matrix.contains("BTREMU_MATRIX_SETTINGS='{\"visual\":{\"crt_shaders\":false}}'") && matrix.contains("BTREMU_MATRIX_SETTINGS='{\"visual\":{\"bezels\":false,\"crt_shaders\":false}}'") && matrix.contains("BTREMU_MATRIX_LAUNCH_ARGS='--project TRIAL'"), "and writes down the isolation runs: the shader off, both off, and BTREmu's renderer not loaded");
+		contract.contains(FileSystem.readText(PathTools.join(project, "tests/deck/system-matrix.sh")), "\"$core_argument\" \"${BTREMU_MATRIX_LAUNCH_ARGS:-}\"", "system-matrix.sh launches a trial config tree when asked");
 	}
 
 	class void tools(Contract contract, string project) {  // the harness and the visual tools the round's checks run on
 		string injector = FileSystem.readText(PathTools.join(project, "tests/deck/inject.sh"));
 		string check = FileSystem.readText(PathTools.join(project, "tests/deck/input-check.sh"));
-		contract.expect(injector.contains("[0-9]*x[0-9]*) echo \"0 0 ${SEMU_INJECT_SCREEN%x*} ${SEMU_INJECT_SCREEN#*x} ${SEMU_INJECT_SCREEN%x*} ${SEMU_INJECT_SCREEN#*x} screen\"; return 0 ;;") && check.contains("SEMU_INJECT_EVIDENCE_FROM=\"$from\" SEMU_INJECT_SCREEN=\"$size\""), "a move or tap on an emulator Semu does not compose (standalone melonDS, C5) lands at fractions of the whole screen the case's gamescope draws, docked or not, instead of being skipped");
+		contract.expect(injector.contains("[0-9]*x[0-9]*) echo \"0 0 ${BTREMU_INJECT_SCREEN%x*} ${BTREMU_INJECT_SCREEN#*x} ${BTREMU_INJECT_SCREEN%x*} ${BTREMU_INJECT_SCREEN#*x} screen\"; return 0 ;;") && check.contains("BTREMU_INJECT_EVIDENCE_FROM=\"$from\" BTREMU_INJECT_SCREEN=\"$size\""), "a move or tap on an emulator BTREmu does not compose (standalone melonDS, C5) lands at fractions of the whole screen the case's gamescope draws, docked or not, instead of being skipped");
 		string gallery = FileSystem.readText(PathTools.join(project, "tests/visual/gallery.sh"));
 		contract.expect(gallery.contains("states=\"${GALLERY_STATES:-game bezel game_fractional bezel_fractional}\"") && gallery.contains("white \"$screen\" \"$state\"") && gallery.contains("canvas=\"$(grep -a -o 'bezelrect ") && gallery.contains("expected \"$package\" \"$screen\" \"$height\" \"$canvas\" \"$aspect\"") && !gallery.contains("rm -rf"), "the gallery measures the flat card in each of the four Fit states on the canvas the renderer placed (never a re-derived contain or cover), and leaves its scratch behind");
 		contract.expect(gallery.contains("whole=\"\"; [ \"$count\" = 2 ] && case \"$state\" in game|bezel) whole=\"$native\" ;; esac") && gallery.contains("step = int(held * 1.01); if (step < 1) step = held >= 0.5 ? 1 : 0") && gallery.contains("-bordercolor black -border 1 -trim"), "and it expects a DS or 3DS shell's screen in an integer state at its own whole step centred on its rectangle (RendererDualShell.secondStep), and measures a picture that covers the whole screen (the Wii's 16:9 TV at 4K)");
@@ -79,7 +79,7 @@ class M16ReviewSpecContract {
 		int end = start < 0 ? -1 : Strings.find(text, "\n## ", start);
 		string section = start < 0 ? "" : text.substring(start, (end < 0 ? text.length : end) - start);
 		for needle in ["\n- Review round (2026-10-06, the M16 review): ", "  - Item 8 for the owner, in plain words: ", "  - Item 8's decision table: ",
-			"`semu-deck-cli steam input` with Steam stopped", "`tests/deck/m16-docked.cases`", "pointer Semu draws (DS, 3DS) is a crosshair"] {
+			"`btremu-deck-cli steam input` with Steam stopped", "`tests/deck/m16-docked.cases`", "pointer BTREmu draws (DS, 3DS) is a crosshair"] {
 			contract.contains(section, needle, "PLAN.md M16 records the review round");
 		}
 		int status = text.indexOf("\n## Status\n");
@@ -90,7 +90,7 @@ class M16ReviewSpecContract {
 	}
 
 	class void run(Contract contract) {
-		string project = Environment.get("SEMU_PROJECT", Platform.currentDirectory());
+		string project = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
 		M16ReviewSpecContract.cases(contract, project);
 		M16ReviewSpecContract.tools(contract, project);
 		M16ReviewSpecContract.plan(contract, project);

@@ -1,0 +1,38 @@
+{
+  "schema_version": 2,
+  "id": "steam-deck",
+  "platform": "linux",
+  "nix_systems": [
+    "x86_64-linux"
+  ],
+  "backend": "native",
+  "input": "steam-deck",
+  "settings": {
+    "paths": {
+      "root": "${home}/Games/Emulation",
+      "state_root": "${home}/.cache/btremu"
+    },
+    "ui": {
+      "display_index": 0
+    },
+    "visual": {
+      "display": {
+        "width": 1280,
+        "height": 800
+      }
+    },
+    "input": {
+      "systems": {
+        "switch": {
+          "play_mode": "handheld"
+        }
+      }
+    }
+  },
+  "steam": {
+    "name": "BTREmu",
+    "launcher": "${home}/Applications/BTREmu/bin/btremu-deck",
+    "start_dir": "${home}",
+    "input": "input/steam/steam_input.json"
+  }
+}

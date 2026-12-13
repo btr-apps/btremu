@@ -9,10 +9,10 @@ import ./rendering.btrc;
 import ./fit_states.btrc;
 import ./render_scale.btrc;
 
-class SemuSettingsUi {  // the semu-settings-v2 document ES-DE renders as SEMU SETTINGS
-	class string protocol() { return "semu-settings-v2"; }
+class BtrEmuSettingsUi {  // the btremu-settings-v2 document ES-DE renders as BTREMU SETTINGS
+	class string protocol() { return "btremu-settings-v2"; }
 
-	class string title() { return "SEMU SETTINGS"; }
+	class string title() { return "BTREMU SETTINGS"; }
 
 	class string upper(string value) {
 		char* buffer = (char*)malloc(value.length + 1);
@@ -41,15 +41,15 @@ class SemuSettingsUi {  // the semu-settings-v2 document ES-DE renders as SEMU S
 		return result;
 	}
 
-	class JSONValue boolean(JSONValue settings, string key, string label, bool fallback) { return SemuSettingsUi.field(key, label, "boolean", JSONValue.makeBool(SemuJson.boolAt(settings, key, fallback))); }
+	class JSONValue boolean(JSONValue settings, string key, string label, bool fallback) { return BtrEmuSettingsUi.field(key, label, "boolean", JSONValue.makeBool(BtrEmuJson.boolAt(settings, key, fallback))); }
 
-	class JSONValue integer(JSONValue settings, string key, string label, int fallback) { return SemuSettingsUi.field(key, label, "integer", JSONValue.makeInt(SemuJson.intAt(settings, key, fallback))); }
+	class JSONValue integer(JSONValue settings, string key, string label, int fallback) { return BtrEmuSettingsUi.field(key, label, "integer", JSONValue.makeInt(BtrEmuJson.intAt(settings, key, fallback))); }
 
 	class JSONValue choice(JSONValue settings, string key, string label, Vector<string> choices, string fallback) {
-		string current = SemuJson.textAt(settings, key);
+		string current = BtrEmuJson.textAt(settings, key);
 		if (current.isEmpty() || !choices.contains(current)) { current = choices.contains(fallback) ? fallback : choices.get(0); }
-		JSONValue result = SemuSettingsUi.field(key, label, "choice", JSONValue.makeString(current));
-		result.set("choices", SemuSettingsUi.strings(choices));
+		JSONValue result = BtrEmuSettingsUi.field(key, label, "choice", JSONValue.makeString(current));
+		result.set("choices", BtrEmuSettingsUi.strings(choices));
 		return result;
 	}
 
@@ -66,7 +66,7 @@ class SemuSettingsUi {  // the semu-settings-v2 document ES-DE renders as SEMU S
 		JSONValue result = JSONValue.makeObject();
 		result.set("id", JSONValue.makeString(identifier));
 		result.set("label", JSONValue.makeString(label));
-		result.set("argv", SemuSettingsUi.strings(argv));
+		result.set("argv", BtrEmuSettingsUi.strings(argv));
 		return result;
 	}
 
@@ -75,47 +75,47 @@ class SemuSettingsUi {  // the semu-settings-v2 document ES-DE renders as SEMU S
 		JSONValue? variants = manifest == null ? null : manifest.get("variants");
 		if (variants == null || !variants.isArray()) { return result; }
 		for (int index = 0; index < variants.length; index++) {
-			string identifier = SemuJson.textAt(variants.at(index), "id");
+			string identifier = BtrEmuJson.textAt(variants.at(index), "id");
 			if (!identifier.isEmpty() && !result.contains(identifier)) { result.push(identifier); }
 		}
 		return result;
 	}
 
-	class Vector<string> renderScales(SemuSystem system) {  // the system's declared render scales as the settings save them: 1x, 2x
+	class Vector<string> renderScales(BtrEmuSystem system) {  // the system's declared render scales as the settings save them: 1x, 2x
 		Vector<string> result = [];
-		JSONValue declared = SemuJson.get(system.definition, "display.render_scale.choices");
+		JSONValue declared = BtrEmuJson.get(system.definition, "display.render_scale.choices");
 		for (int index = 0; declared.isArray() && index < declared.length; index++) {
 			JSONValue entry = declared.at(index);
-			if (entry.isInt() && entry.asInt() >= 1) { result.push(SemuRenderScale.id(entry.asInt())); }
+			if (entry.isInt() && entry.asInt() >= 1) { result.push(BtrEmuRenderScale.id(entry.asInt())); }
 		}
 		return result;
 	}
 
-	class JSONValue? systemPage(JSONValue settings, SemuSystem system) {  // null when the system has nothing to choose
-		Vector<string> shaders = SemuSettingsUi.variantIds(system.shaders);
-		Vector<string> bezels = SemuSettingsUi.variantIds(system.bezels);
+	class JSONValue? systemPage(JSONValue settings, BtrEmuSystem system) {  // null when the system has nothing to choose
+		Vector<string> shaders = BtrEmuSettingsUi.variantIds(system.shaders);
+		Vector<string> bezels = BtrEmuSettingsUi.variantIds(system.bezels);
 		if (shaders.isEmpty() && bezels.isEmpty()) { return null; }
 		if (!shaders.isEmpty()) { shaders.push("none"); }  // every system can turn its own look off
 		if (!bezels.isEmpty()) { bezels.push("none"); }
 		JSONValue fields = JSONValue.makeArray();
 		if (bezels.length >= 2) {
-			fields.push(SemuSettingsUi.choice(settings, "visual.systems." + system.id + ".bezel_variant", "BEZEL", bezels, SemuRenderEnvironment.chosenId(settings, system, system.bezels, "bezel", "visual.bezels")));  // unset: what the launch draws, the global switch deciding
-			fields.push(SemuSettingsUi.choice(settings, "visual.systems." + system.id + ".placement", "FIT", SemuFitStates.all(), SemuFitStates.fallback(settings, system)));  // the four Fit states, as the radial cycles them
+			fields.push(BtrEmuSettingsUi.choice(settings, "visual.systems." + system.id + ".bezel_variant", "BEZEL", bezels, BtrEmuRenderEnvironment.chosenId(settings, system, system.bezels, "bezel", "visual.bezels")));  // unset: what the launch draws, the global switch deciding
+			fields.push(BtrEmuSettingsUi.choice(settings, "visual.systems." + system.id + ".placement", "FIT", BtrEmuFitStates.all(), BtrEmuFitStates.fallback(settings, system)));  // the four Fit states, as the radial cycles them
 		}
 		if (shaders.length >= 2) {
-			fields.push(SemuSettingsUi.choice(settings, "visual.systems." + system.id + ".shader_variant", "SHADER", shaders, SemuRenderEnvironment.chosenId(settings, system, system.shaders, "shader", "visual.crt_shaders")));
+			fields.push(BtrEmuSettingsUi.choice(settings, "visual.systems." + system.id + ".shader_variant", "SHADER", shaders, BtrEmuRenderEnvironment.chosenId(settings, system, system.shaders, "shader", "visual.crt_shaders")));
 		}
-		Vector<string> scales = SemuSettingsUi.renderScales(system);
+		Vector<string> scales = BtrEmuSettingsUi.renderScales(system);
 		if (scales.length >= 2) {  // as the radial's Render Scale saves it; a launch whose emulator cannot take the choice renders at the default
-			fields.push(SemuSettingsUi.choice(settings, SemuRenderScale.settingKey(system.id), "RENDER SCALE", scales, SemuRenderScale.id(SemuRenderScale.defaultScale(system))));
+			fields.push(BtrEmuSettingsUi.choice(settings, BtrEmuRenderScale.settingKey(system.id), "RENDER SCALE", scales, BtrEmuRenderScale.id(BtrEmuRenderScale.defaultScale(system))));
 		}
-		return SemuSettingsUi.page(system.id.replace("_", "-"), SemuSettingsUi.upper(system.name), fields);
+		return BtrEmuSettingsUi.page(system.id.replace("_", "-"), BtrEmuSettingsUi.upper(system.name), fields);
 	}
 
-	class Vector<string> themes(SemuPlan plan) {
+	class Vector<string> themes(BtrEmuPlan plan) {
 		Vector<string> result = [];
 		for root in [PathTools.join(plan.assetRoot, "share/es-de/themes"), plan.path("themes")] {
-			for name in SemuModel.sortedEntries(root) {
+			for name in BtrEmuModel.sortedEntries(root) {
 				if (FileSystem.isFile(PathTools.join(PathTools.join(root, name), "theme.xml")) && !result.contains(name)) { result.push(name); }
 			}
 		}
@@ -123,43 +123,43 @@ class SemuSettingsUi {  // the semu-settings-v2 document ES-DE renders as SEMU S
 		return result;
 	}
 
-	class JSONValue controllerFields(SemuModel model, SemuPlan plan) {  // one choice per system declaring controller layouts: player 1's, as the radial and the menu save it
+	class JSONValue controllerFields(BtrEmuModel model, BtrEmuPlan plan) {  // one choice per system declaring controller layouts: player 1's, as the radial and the menu save it
 		JSONValue fields = JSONValue.makeArray();
 		for systemId in plan.systems {
-			SemuSystem? system = model.system(systemId);
+			BtrEmuSystem? system = model.system(systemId);
 			if (system == null) { continue; }  // plan.systems came from the model
-			JSONValue layouts = SemuJson.get(system.definition, "controllers.layouts");
+			JSONValue layouts = BtrEmuJson.get(system.definition, "controllers.layouts");
 			Vector<string> ids = [];
-			for (int index = 0; layouts != null && layouts.isArray() && index < layouts.length; index++) { ids.push(SemuJson.textAt(layouts.at(index), "id")); }
+			for (int index = 0; layouts != null && layouts.isArray() && index < layouts.length; index++) { ids.push(BtrEmuJson.textAt(layouts.at(index), "id")); }
 			if (ids.length < 2) { continue; }
 			string setting = "input.systems." + systemId + ".players.1.layout";
-			fields.push(SemuSettingsUi.choice(plan.settings, setting, SemuSettingsUi.upper(system.name) + " P1 CONTROLLER", ids, SemuJson.textAt(system.definition, "controllers.default")));
+			fields.push(BtrEmuSettingsUi.choice(plan.settings, setting, BtrEmuSettingsUi.upper(system.name) + " P1 CONTROLLER", ids, BtrEmuJson.textAt(system.definition, "controllers.default")));
 		}
 		return fields;
 	}
 
-	class JSONValue document(SemuModel model, SemuPlan plan) {
+	class JSONValue document(BtrEmuModel model, BtrEmuPlan plan) {
 		JSONValue settings = plan.settings;
 		JSONValue visuals = JSONValue.makeArray();
-		visuals.push(SemuSettingsUi.boolean(settings, "visual.crt_shaders", "CRT SHADERS (UNLESS A SYSTEM CHOOSES)", true));  // only the default: a system's own SHADER wins
-		visuals.push(SemuSettingsUi.boolean(settings, "visual.bezels", "BEZELS (UNLESS A SYSTEM CHOOSES)", true));
-		visuals.push(SemuSettingsUi.choice(settings, "visual.placement", "FIT (UNLESS A SYSTEM CHOOSES)", SemuFitStates.all(), "bezel"));  // integer or not, picture or whole bezel first; with the bezel off its integer half still holds
-		visuals.push(SemuSettingsUi.boolean(settings, "visual.performance_overlay", "SPEED OVERLAY AND FRAME LOG", false));  // each emulator profile that binds it shows its speed and logs frame times
+		visuals.push(BtrEmuSettingsUi.boolean(settings, "visual.crt_shaders", "CRT SHADERS (UNLESS A SYSTEM CHOOSES)", true));  // only the default: a system's own SHADER wins
+		visuals.push(BtrEmuSettingsUi.boolean(settings, "visual.bezels", "BEZELS (UNLESS A SYSTEM CHOOSES)", true));
+		visuals.push(BtrEmuSettingsUi.choice(settings, "visual.placement", "FIT (UNLESS A SYSTEM CHOOSES)", BtrEmuFitStates.all(), "bezel"));  // integer or not, picture or whole bezel first; with the bezel off its integer half still holds
+		visuals.push(BtrEmuSettingsUi.boolean(settings, "visual.performance_overlay", "SPEED OVERLAY AND FRAME LOG", false));  // each emulator profile that binds it shows its speed and logs frame times
 		JSONValue systems = JSONValue.makeArray();
 		for systemId in plan.systems {
-			SemuSystem? system = model.system(systemId);
-			JSONValue? page = system == null ? null : SemuSettingsUi.systemPage(settings, system);
+			BtrEmuSystem? system = model.system(systemId);
+			JSONValue? page = system == null ? null : BtrEmuSettingsUi.systemPage(settings, system);
 			if (page != null) { systems.push(page); }
 		}
 		JSONValue interfaceFields = JSONValue.makeArray();
-		interfaceFields.push(SemuSettingsUi.choice(settings, "ui.theme", "THEME", SemuSettingsUi.themes(plan), "horizon-es-de"));
-		interfaceFields.push(SemuSettingsUi.integer(settings, "ui.display_index", "DISPLAY INDEX", 0));
+		interfaceFields.push(BtrEmuSettingsUi.choice(settings, "ui.theme", "THEME", BtrEmuSettingsUi.themes(plan), "horizon-es-de"));
+		interfaceFields.push(BtrEmuSettingsUi.integer(settings, "ui.display_index", "DISPLAY INDEX", 0));
 		JSONValue library = JSONValue.makeArray();  // where the games and firmware live; a link to an external drive is fine
-		library.push(SemuSettingsUi.field("paths.roms", "ROM FOLDER", "path", JSONValue.makeString(plan.romsRoot())));
-		library.push(SemuSettingsUi.field("paths.bios", "BIOS FOLDER", "path", JSONValue.makeString(plan.path("bios"))));
+		library.push(BtrEmuSettingsUi.field("paths.roms", "ROM FOLDER", "path", JSONValue.makeString(plan.romsRoot())));
+		library.push(BtrEmuSettingsUi.field("paths.bios", "BIOS FOLDER", "path", JSONValue.makeString(plan.path("bios"))));
 		JSONValue sections = JSONValue.makeArray();
-		sections.push(SemuSettingsUi.page("visuals", "VISUALS", visuals));
-		sections.push(SemuSettingsUi.page("library", "LIBRARY", library));
+		sections.push(BtrEmuSettingsUi.page("visuals", "VISUALS", visuals));
+		sections.push(BtrEmuSettingsUi.page("library", "LIBRARY", library));
 		if (systems.length > 0) {
 			JSONValue menu = JSONValue.makeObject();
 			menu.set("kind", JSONValue.makeString("menu"));
@@ -168,50 +168,50 @@ class SemuSettingsUi {  // the semu-settings-v2 document ES-DE renders as SEMU S
 			menu.set("sections", systems);
 			sections.push(menu);
 		}
-		JSONValue input = SemuSettingsUi.controllerFields(model, plan);
-		if (input.length > 0) { sections.push(SemuSettingsUi.page("input", "INPUT", input)); }
-		JSONValue general = SemuSettingsUi.page("interface", "INTERFACE", interfaceFields);
+		JSONValue input = BtrEmuSettingsUi.controllerFields(model, plan);
+		if (input.length > 0) { sections.push(BtrEmuSettingsUi.page("input", "INPUT", input)); }
+		JSONValue general = BtrEmuSettingsUi.page("interface", "INTERFACE", interfaceFields);
 		JSONValue generalCommands = JSONValue.makeArray();
-		generalCommands.push(SemuSettingsUi.command("reset-settings", "RESET ALL SETTINGS", ["settings", "reset"]));
+		generalCommands.push(BtrEmuSettingsUi.command("reset-settings", "RESET ALL SETTINGS", ["settings", "reset"]));
 		general.set("commands", generalCommands);
 		sections.push(general);
 		JSONValue commands = JSONValue.makeArray();
 		commands.push(generalCommands.at(0));
 		JSONValue save = JSONValue.makeObject();
 		save.set("strategy", JSONValue.makeString("apply_last_changed_write"));
-		save.set("write_argv", SemuSettingsUi.strings(["settings", "put"]));
+		save.set("write_argv", BtrEmuSettingsUi.strings(["settings", "put"]));
 		save.set("apply_flag", JSONValue.makeString("--apply"));
 		JSONValue result = JSONValue.makeObject();
 		result.set("schema_version", JSONValue.makeInt(2));
-		result.set("protocol", JSONValue.makeString(SemuSettingsUi.protocol()));
-		result.set("id", JSONValue.makeString("semu-settings"));
-		result.set("title", JSONValue.makeString(SemuSettingsUi.title()));
+		result.set("protocol", JSONValue.makeString(BtrEmuSettingsUi.protocol()));
+		result.set("id", JSONValue.makeString("btremu-settings"));
+		result.set("title", JSONValue.makeString(BtrEmuSettingsUi.title()));
 		result.set("save", save);
 		result.set("sections", sections);
 		result.set("commands", commands);
 		return result;
 	}
 
-	class string launcher(SemuPlan plan) {  // ES-DE only trusts a regular executable file ending in /bin/semu
-		string path = PathTools.join(plan.assetRoot, "bin/semu");
+	class string launcher(BtrEmuPlan plan) {  // ES-DE only trusts a regular executable file ending in /bin/btremu
+		string path = PathTools.join(plan.assetRoot, "bin/btremu");
 		string real = plan.assetRoot.isEmpty() ? "" : FileSystem.realPath(path);
 		int mode = X_OK;
 		int permitted = real.isEmpty() ? -1 : access(real, mode);
 		bool executable = permitted == 0;
-		return real.endsWith("/bin/semu") && FileSystem.isFile(real) && executable ? real : "";
+		return real.endsWith("/bin/btremu") && FileSystem.isFile(real) && executable ? real : "";
 	}
 
 	class JSONValue manifest(string launcher) {
 		JSONValue actions = JSONValue.makeObject();
-		actions.set("read", SemuSettingsUi.strings(["settings", "ui"]));
-		actions.set("write", SemuSettingsUi.strings(["settings", "put"]));
+		actions.set("read", BtrEmuSettingsUi.strings(["settings", "ui"]));
+		actions.set("write", BtrEmuSettingsUi.strings(["settings", "put"]));
 		JSONValue commands = JSONValue.makeArray();
-		commands.push(SemuSettingsUi.strings(["settings", "reset"]));
+		commands.push(BtrEmuSettingsUi.strings(["settings", "reset"]));
 		actions.set("commands", commands);
 		JSONValue entry = JSONValue.makeObject();
-		entry.set("id", JSONValue.makeString("semu-settings"));
-		entry.set("label", JSONValue.makeString(SemuSettingsUi.title()));
-		entry.set("protocol", JSONValue.makeString(SemuSettingsUi.protocol()));
+		entry.set("id", JSONValue.makeString("btremu-settings"));
+		entry.set("label", JSONValue.makeString(BtrEmuSettingsUi.title()));
+		entry.set("protocol", JSONValue.makeString(BtrEmuSettingsUi.protocol()));
 		entry.set("launcher", JSONValue.makeString(launcher));
 		entry.set("actions", actions);
 		JSONValue result = JSONValue.makeObject();

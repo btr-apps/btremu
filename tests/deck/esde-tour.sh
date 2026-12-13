@@ -3,14 +3,14 @@
 # (with Steam's overlay preloaded) inside a private headless gamescope at 1280x800 with the sound
 # cut, driven by keys sent only to that gamescope's X display. Captures the start (where a broken
 # configuration shows its popup), a system's game list, a game launched from it, ES-DE after the
-# game quits the way Semu quits it, and ES-DE moving after that. PIDs only; nothing is removed.
+# game quits the way BTREmu quits it, and ES-DE moving after that. PIDs only; nothing is removed.
 #
 #   esde-tour.sh OUT [SYSTEM-STEPS]   # SYSTEM-STEPS: Right presses from the first system (default 0)
 set -u
 out="$1"; steps="${2:-0}"
-cli="${SEMU_CLI:-$(command -v semu 2>/dev/null || echo "$HOME/Applications/Semu/bin/semu-deck-cli")}"
-esde_bin="${SEMU_ESDE:-$(command -v semu-es-de 2>/dev/null || echo "$HOME/Applications/Semu/bin/semu-deck")}"
-esde_home="${SEMU_ESDE_HOME:-$("$cli" path esde_home --target steam-deck 2>/dev/null || echo "$HOME/.cache/semu/es-de")}"
+cli="${BTREMU_CLI:-$(command -v btremu 2>/dev/null || echo "$HOME/Applications/BTREmu/bin/btremu-deck-cli")}"
+esde_bin="${BTREMU_ESDE:-$(command -v btremu-es-de 2>/dev/null || echo "$HOME/Applications/BTREmu/bin/btremu-deck")}"
+esde_home="${BTREMU_ESDE_HOME:-$("$cli" path esde_home --target steam-deck 2>/dev/null || echo "$HOME/.cache/btremu/es-de")}"
 steam="$HOME/.local/share/Steam"; esde_log="$esde_home/ES-DE/logs/es_log.txt"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 mkdir -p "$out"; : > "$out/result"
@@ -24,7 +24,7 @@ exec "$esde_bin"
 INNER
 chmod +x "$out/inner.sh"
 start=$(date +%s)
-PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=semu-none SEMU_MATRIX_ROM=esde-tour \
+PULSE_SERVER=unix:/nonexistent PIPEWIRE_REMOTE=btremu-none BTREMU_MATRIX_ROM=esde-tour \
   gamescope --backend headless -W 1280 -H 800 -w 1280 -h 800 -- "$out/inner.sh" > "$out/run.log" 2>&1 &
 headless=$!
 esde=""; for _ in $(seq 1 90); do
@@ -53,15 +53,15 @@ shoot 3-gamelist
 lines=$(wc -l < "$esde_log")
 key Return  # launch the selected game
 game=""; for _ in $(seq 1 60); do
-  for pid in $(descendants "$headless"); do [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = semu-btrc ] && game=$pid; done
+  for pid in $(descendants "$headless"); do [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = btremu-btrc ] && game=$pid; done
   [ -n "$game" ] && break; sleep 1
 done
 tail -n +$((lines + 1)) "$esde_log" | grep -E "Launching|Expanded|Warn|Error" | cut -c17-240 | head -4 | sed 's/^/es_log: /' >> "$out/result"
 if [ -n "$game" ]; then
-  note "game: semu-btrc pid $game"
+  note "game: btremu-btrc pid $game"
   sleep 40; shoot 4-game
   kill -TERM "$game"; for _ in $(seq 1 40); do kill -0 "$game" 2>/dev/null || break; sleep 0.5; done
-  kill -0 "$game" 2>/dev/null && note "quit: semu-btrc still running 20 s after SIGTERM" || note "quit: clean"
+  kill -0 "$game" 2>/dev/null && note "quit: btremu-btrc still running 20 s after SIGTERM" || note "quit: clean"
 else
   note "game: none started"
 fi

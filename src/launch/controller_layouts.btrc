@@ -1,13 +1,13 @@
 // Controller layouts per player. Controller Layout steps player 1's (the radial, the menu's
 // CONTROLLER row), a Wii layer slot picks one for player 1, the players page steps any player's. A
 // layout the emulator switches live goes through its own profile cycle: the player's stored profile
-// is copied over Semu's one file in the cycled folder and the player's Next Profile key is typed,
+// is copied over BTREmu's one file in the cycled folder and the player's Next Profile key is typed,
 // paced, as many times as the folder's sorted listing needs from the emulator's one shared index
-// (with Semu's file alone there, always once). A layout the game sees as its controller gone
+// (with BTREmu's file alone there, always once). A layout the game sees as its controller gone
 // (Dolphin's GameCube: a Wii Remote with nothing bound, unlinked; the GameCube pad plays) types the
 // player's link key once after its profile, and once more after the next bound profile, so the
 // link follows the layout live. A layout read only at boot, or leaving one, never
-// restarts the game by itself: it is saved and waits for Restart Game (SemuGameRestart), so every
+// restarts the game by itself: it is saved and waits for Restart Game (BtrEmuGameRestart), so every
 // press steps on and the owner can cycle through freely. A choice is saved for the system
 // (input.systems.<id>.players.<n>.layout) and journaled as 83: slot the layout, reserved the player
 // plus 16 times the kind (0 applied, 1 waiting for Restart Game); slot -1 when there is nothing to
@@ -27,7 +27,7 @@ import ./paced_keys.btrc;
 import ./plan.btrc;
 import ./player_set.btrc;
 
-class SemuControllerLayouts {
+class BtrEmuControllerLayouts {
 	class int presses(int position, int shared, int count) {  // Next presses from SHARED to POSITION: one to COUNT, never none (a press is what loads the file)
 		if (count < 1) { return 0; }
 		return ((position - shared - 1) % count + count) % count + 1;
@@ -38,7 +38,7 @@ class SemuControllerLayouts {
 		for name in FileSystem.listDir(directory) {
 			string path = PathTools.join(directory, name);
 			if (FileSystem.isDir(path) && !FileSystem.isSymlink(path)) {
-				SemuControllerLayouts.collect(files, path);
+				BtrEmuControllerLayouts.collect(files, path);
 			} else if (FileSystem.isFile(path) && name.toLower().endsWith(".ini")) {
 				files.push(path);
 			}
@@ -47,78 +47,78 @@ class SemuControllerLayouts {
 
 	class Vector<string> listing(string directory) {  // the emulator's order: whole paths, sorted bytewise
 		Vector<string> files = [];
-		SemuControllerLayouts.collect(files, directory);
+		BtrEmuControllerLayouts.collect(files, directory);
 		files.sort();
 		return files;
 	}
 
-	class void retire(SemuPlayerSet set) {  // the files older releases generated in the cycled folder move out once, never over anything
+	class void retire(BtrEmuPlayerSet set) {  // the files older releases generated in the cycled folder move out once, never over anything
 		for name in set.retired {
 			string source = PathTools.join(set.directory, name);
 			string target = PathTools.join(set.retiredDirectory, name);
 			if (!FileSystem.isFile(source) || FileSystem.isSymlink(source) || FileSystem.exists(target)) { continue; }
-			if (!SemuPaths.prepareDirectory(set.retiredDirectory) || rename(source, target) != 0) { Console.error("semu: could not move " + source + " out of the profile folder"); }
+			if (!BtrEmuPaths.prepareDirectory(set.retiredDirectory) || rename(source, target) != 0) { Console.error("btremu: could not move " + source + " out of the profile folder"); }
 		}
 	}
 
-	class bool prepare(SemuPlayerSet set) {  // at launch: Semu's file holds player 1's live layout, so the folder has one Semu profile from the start
+	class bool prepare(BtrEmuPlayerSet set) {  // at launch: BTREmu's file holds player 1's live layout, so the folder has one BTREmu profile from the start
 		if (set.directory.isEmpty() || set.active.isEmpty()) { return false; }
-		SemuControllerLayouts.retire(set);
+		BtrEmuControllerLayouts.retire(set);
 		int layout = set.layouts.isEmpty() ? -1 : set.layouts.get(0);
 		if (!set.live(layout)) {
 			for (int index = 0; index < set.layoutApply.length && !set.live(layout); index++) { layout = index; }
 		}
 		if (!set.live(layout) || !FileSystem.isFile(set.storeFile(0, layout))) { return false; }
-		return SemuPaths.prepareDirectory(set.directory) && SemuPaths.replace(PathTools.join(set.directory, set.active), FileSystem.readText(set.storeFile(0, layout)));
+		return BtrEmuPaths.prepareDirectory(set.directory) && BtrEmuPaths.replace(PathTools.join(set.directory, set.active), FileSystem.readText(set.storeFile(0, layout)));
 	}
 
 	class int reserved(int player0, int kind) { return player0 + 16 * kind; }
 
-	class bool switchLive(SemuPlayerSet set, int player0, int layout) {  // copy the stored profile in, type the player's Next Profile key, paced, then its link key once where the link changes
+	class bool switchLive(BtrEmuPlayerSet set, int player0, int layout) {  // copy the stored profile in, type the player's Next Profile key, paced, then its link key once where the link changes
 		string source = set.storeFile(player0, layout);
 		string active = PathTools.join(set.directory, set.active);
 		bool relink = set.relinks(player0, layout);  // after the profile: an unbound remote unlinks, a bound one links back
-		if (player0 >= set.chords.length || (relink && player0 >= set.linkChords.length) || !FileSystem.isFile(source) || !SemuPaths.replace(active, FileSystem.readText(source))) { return false; }
-		Vector<string> files = SemuControllerLayouts.listing(set.directory);
+		if (player0 >= set.chords.length || (relink && player0 >= set.linkChords.length) || !FileSystem.isFile(source) || !BtrEmuPaths.replace(active, FileSystem.readText(source))) { return false; }
+		Vector<string> files = BtrEmuControllerLayouts.listing(set.directory);
 		int position = files.indexOf(active);
 		if (position < 0) { return false; }
-		int count = SemuControllerLayouts.presses(position, set.sharedIndex, files.length);
-		string route = SemuPacedTyper.route();
-		Vector<SemuKeyStep> steps = SemuPacedTyper.steps(SemuKeyNames.chord(set.chords.get(player0)), count, set.pressMs, set.gapMs);
-		if (relink) { steps = SemuPacedTyper.then(steps, SemuPacedTyper.steps(SemuKeyNames.chord(set.linkChords.get(player0)), 1, set.pressMs, set.gapMs), set.gapMs); }
-		bool typed = SemuPacedTyper.play(steps);
-		if (typed) { set.sharedIndex = position; }  // the emulator's index now names Semu's file
+		int count = BtrEmuControllerLayouts.presses(position, set.sharedIndex, files.length);
+		string route = BtrEmuPacedTyper.route();
+		Vector<BtrEmuKeyStep> steps = BtrEmuPacedTyper.steps(BtrEmuKeyNames.chord(set.chords.get(player0)), count, set.pressMs, set.gapMs);
+		if (relink) { steps = BtrEmuPacedTyper.then(steps, BtrEmuPacedTyper.steps(BtrEmuKeyNames.chord(set.linkChords.get(player0)), 1, set.pressMs, set.gapMs), set.gapMs); }
+		bool typed = BtrEmuPacedTyper.play(steps);
+		if (typed) { set.sharedIndex = position; }  // the emulator's index now names BTREmu's file
 		if (typed && relink) { set.linked.set(player0, set.links(layout)); }
 		string linking = relink ? ", then " + set.linkChords.get(player0) + (set.links(layout) ? " to link it" : " to unlink it") : "";
-		if (getenv("SEMU_RENDER_DEBUG") != null) { Console.error("semu: P" + Strings.fromInt(player0 + 1) + " layout " + set.layoutIds.get(layout) + ": " + Strings.fromInt(count) + " press(es) of " + set.chords.get(player0) + linking + " via " + route + (typed ? "" : " failed")); }
+		if (getenv("BTREMU_RENDER_DEBUG") != null) { Console.error("btremu: P" + Strings.fromInt(player0 + 1) + " layout " + set.layoutIds.get(layout) + ": " + Strings.fromInt(count) + " press(es) of " + set.chords.get(player0) + linking + " via " + route + (typed ? "" : " failed")); }
 		return typed;
 	}
 
-	class void save(SemuLaunchPlan launch, int player0, int layout) {
-		if (launch.semuHome.isEmpty() || launch.system.isEmpty()) { return; }
-		SemuSettingsStore.putPath(launch.semuHome, ["input", "systems", launch.system, "players", Strings.fromInt(player0 + 1), "layout"], JSONValue.makeString(launch.players.layoutIds.get(layout)));
+	class void save(BtrEmuLaunchPlan launch, int player0, int layout) {
+		if (launch.btremuHome.isEmpty() || launch.system.isEmpty()) { return; }
+		BtrEmuSettingsStore.putPath(launch.btremuHome, ["input", "systems", launch.system, "players", Strings.fromInt(player0 + 1), "layout"], JSONValue.makeString(launch.players.layoutIds.get(layout)));
 	}
 
-	class void select(SemuLaunchPlan launch, int player0, int layout) {  // LAYOUT for player PLAYER0: live where both ends switch live, else saved for Restart Game
-		SemuPlayerSet set = launch.players;
+	class void select(BtrEmuLaunchPlan launch, int player0, int layout) {  // LAYOUT for player PLAYER0: live where both ends switch live, else saved for Restart Game
+		BtrEmuPlayerSet set = launch.players;
 		if (!set.layoutsAvailable() || !set.connected(player0) || player0 >= set.count || layout < 0 || layout >= set.layoutApply.length || set.layoutApply.get(layout).isEmpty()) {
-			SemuActionJournal.appendWith(launch, SemuActions.layoutSelect(), -1, player0);
+			BtrEmuActionJournal.appendWith(launch, BtrEmuActions.layoutSelect(), -1, player0);
 			return;
 		}
 		int running = set.runningLayouts.get(player0);
-		if (set.live(layout) && (running < 0 || set.live(running)) && SemuPacedTyper.available()) {  // a lost press is redone by choosing again: the copy and the one press resync it; with no way to type (macOS) it waits for Restart Game
-			if (!SemuControllerLayouts.switchLive(set, player0, layout)) {
-				SemuActionJournal.appendWith(launch, SemuActions.layoutSelect(), -1, player0);
+		if (set.live(layout) && (running < 0 || set.live(running)) && BtrEmuPacedTyper.available()) {  // a lost press is redone by choosing again: the copy and the one press resync it; with no way to type (macOS) it waits for Restart Game
+			if (!BtrEmuControllerLayouts.switchLive(set, player0, layout)) {
+				BtrEmuActionJournal.appendWith(launch, BtrEmuActions.layoutSelect(), -1, player0);
 				return;
 			}
 			set.runningLayouts.set(player0, layout);
 		}
 		set.layouts.set(player0, layout);
-		SemuControllerLayouts.save(launch, player0, layout);
-		SemuActionJournal.appendWith(launch, SemuActions.layoutSelect(), layout, SemuControllerLayouts.reserved(player0, set.waiting(player0) ? 1 : 0));
+		BtrEmuControllerLayouts.save(launch, player0, layout);
+		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.layoutSelect(), layout, BtrEmuControllerLayouts.reserved(player0, set.waiting(player0) ? 1 : 0));
 	}
 
-	class int stepped(SemuPlayerSet set, int from, int delta) {  // the next layout this emulator can apply, wrapping
+	class int stepped(BtrEmuPlayerSet set, int from, int delta) {  // the next layout this emulator can apply, wrapping
 		int count = set.layoutApply.length;
 		int index = from < 0 ? -1 : from;
 		for (int tries = 0; tries < count; tries++) {
@@ -128,30 +128,30 @@ class SemuControllerLayouts {
 		return -1;
 	}
 
-	class void step(SemuLaunchPlan launch, int player0, int delta) {  // left and right on a CONTROLLER or player row
-		SemuPlayerSet set = launch.players;
+	class void step(BtrEmuLaunchPlan launch, int player0, int delta) {  // left and right on a CONTROLLER or player row
+		BtrEmuPlayerSet set = launch.players;
 		int current = player0 >= 0 && player0 < set.layouts.length ? set.layouts.get(player0) : -1;
-		SemuControllerLayouts.select(launch, player0, set.layoutApply.isEmpty() ? -1 : SemuControllerLayouts.stepped(set, current, delta));
+		BtrEmuControllerLayouts.select(launch, player0, set.layoutApply.isEmpty() ? -1 : BtrEmuControllerLayouts.stepped(set, current, delta));
 	}
 
-	class void reset(SemuLaunchPlan launch) {  // Reset to Default: every player back to the system's default, live where it can be, else waiting for Restart Game (the settings are already gone)
-		SemuPlayerSet set = launch.players;
+	class void reset(BtrEmuLaunchPlan launch) {  // Reset to Default: every player back to the system's default, live where it can be, else waiting for Restart Game (the settings are already gone)
+		BtrEmuPlayerSet set = launch.players;
 		for (int player0 = 0; player0 < set.count && set.defaultLayout >= 0; player0++) {
 			int layout = set.layouts.get(player0);
 			int running = set.runningLayouts.get(player0);
 			if (!set.connected(player0) || (layout == set.defaultLayout && running == set.defaultLayout)) { continue; }
-			if (running != set.defaultLayout && set.live(running) && set.live(set.defaultLayout) && SemuControllerLayouts.switchLive(set, player0, set.defaultLayout)) { set.runningLayouts.set(player0, set.defaultLayout); }
+			if (running != set.defaultLayout && set.live(running) && set.live(set.defaultLayout) && BtrEmuControllerLayouts.switchLive(set, player0, set.defaultLayout)) { set.runningLayouts.set(player0, set.defaultLayout); }
 			set.layouts.set(player0, set.defaultLayout);
-			SemuActionJournal.appendWith(launch, SemuActions.layoutSelect(), set.defaultLayout, SemuControllerLayouts.reserved(player0, set.waiting(player0) ? 1 : 0));
+			BtrEmuActionJournal.appendWith(launch, BtrEmuActions.layoutSelect(), set.defaultLayout, BtrEmuControllerLayouts.reserved(player0, set.waiting(player0) ? 1 : 0));
 		}
 	}
 
-	class void next(SemuLaunchPlan launch) { SemuControllerLayouts.step(launch, 0, 1); }  // Controller Layout: player 1's next
+	class void next(BtrEmuLaunchPlan launch) { BtrEmuControllerLayouts.step(launch, 0, 1); }  // Controller Layout: player 1's next
 
-	class void pick(SemuLaunchPlan launch, string action) {  // <system>.controller.<layout>: that layout for player 1
+	class void pick(BtrEmuLaunchPlan launch, string action) {  // <system>.controller.<layout>: that layout for player 1
 		int dot = action.length - 1;
 		while (dot >= 0 && action.charAt(dot) != '.') { dot--; }
 		string layout = action.substring(dot + 1, action.length - dot - 1);
-		SemuControllerLayouts.select(launch, 0, launch.players.layoutIds.indexOf(layout));
+		BtrEmuControllerLayouts.select(launch, 0, launch.players.layoutIds.indexOf(layout));
 	}
 }

@@ -1,4 +1,4 @@
-// What the launch asked the renderer to draw: SEMU_RENDER_* parsed into the two variants (A, and B for
+// What the launch asked the renderer to draw: BTREMU_RENDER_* parsed into the two variants (A, and B for
 // 16:9 pictures) and the global switches. A live bezel or shader choice re-parses the variant keys from
 // the variants file's section instead of the environment. No GL, so the contracts parse it directly.
 
@@ -17,14 +17,14 @@ import ./renderer_render_scale.btrc;
 
 struct RendererVariantConfig {
 	int declared;
-	struct RendererPath bezel_id;  // SEMU_RENDER_BEZEL_ID: the package name, for the debug line
+	struct RendererPath bezel_id;  // BTREMU_RENDER_BEZEL_ID: the package name, for the debug line
 	struct RendererPath shader_preset;
 	struct RendererPath art;
 	struct RendererPath background;
-	int canvas_width;   // SEMU_RENDER_CANVAS: the pixel grid the layers and screens are addressed in
-	int canvas_cover;   // SEMU_RENDER_CANVAS_FIT=cover: a scene fills the screen instead of letterboxing
+	int canvas_width;   // BTREMU_RENDER_CANVAS: the pixel grid the layers and screens are addressed in
+	int canvas_cover;   // BTREMU_RENDER_CANVAS_FIT=cover: a scene fills the screen instead of letterboxing
 	int canvas_height;
-	struct RendererNormalizedHole canvas_shell;  // SEMU_RENDER_CANVAS_SHELL: the device's silhouette on the canvas, unset when it is all plate
+	struct RendererNormalizedHole canvas_shell;  // BTREMU_RENDER_CANVAS_SHELL: the device's silhouette on the canvas, unset when it is all plate
 	int layer_count;
 	struct RendererLayerConfig layers[8];
 	int layout;
@@ -34,7 +34,7 @@ struct RendererVariantConfig {
 	float frame_g;
 	float frame_b;
 	struct RendererScreenConfig screens[2];
-	int nominal_lines;  // SEMU_RENDER_SURFACE_0_NATIVE's lines less its crop: the frame a single screen's set is sized for (RendererNominalFrame), 0 the reported height
+	int nominal_lines;  // BTREMU_RENDER_SURFACE_0_NATIVE's lines less its crop: the frame a single screen's set is sized for (RendererNominalFrame), 0 the reported height
 	int shader_available;  // the preset file is there to read: a stat, never a read of the file on the frame path
 };
 
@@ -42,37 +42,37 @@ struct RendererConfig {
 	int loaded;
 	int shaders_enabled;
 	int bezels_enabled;
-	int placement;  // SEMU_RENDER_PLACEMENT, a SEMU_PLACEMENT_* Fit state; with no bezel only whole or not counts
+	int placement;  // BTREMU_RENDER_PLACEMENT, a BTREMU_PLACEMENT_* Fit state; with no bezel only whole or not counts
 	int active_variant;
 	float display_aspect;
 	float frames_per_second;
 	unsigned int frame_delta_ms;
 	int frame_direction;  // 1 forward, -1 while rewinding (forwarded to shader chain frame options)
-	float dual_screen_gap;  // SEMU_RENDER_DUAL_GAP: space between two screens, fraction of width
+	float dual_screen_gap;  // BTREMU_RENDER_DUAL_GAP: space between two screens, fraction of width
 	struct RendererPath system_id;
 	struct RendererPath emulator_id;
-	struct RendererSurfaceCrop surface_crops[2];  // SEMU_RENDER_SURFACE_<n>_CROP: what the emulator hands over that is no picture
-	struct RendererRenderScale render_scale;  // SEMU_RENDER_SCALE and SEMU_RENDER_SURFACE_SCALED
+	struct RendererSurfaceCrop surface_crops[2];  // BTREMU_RENDER_SURFACE_<n>_CROP: what the emulator hands over that is no picture
+	struct RendererRenderScale render_scale;  // BTREMU_RENDER_SCALE and BTREMU_RENDER_SURFACE_SCALED
 	struct RendererVariantConfig variants[4];  // A and B are emitted; C and D stay undeclared
 };
 
-int SEMU_PLACEMENT_GAME = 1;  // integer game: the picture at the largest whole step, the bezel round it cropped by the display
-int SEMU_PLACEMENT_BEZEL = 2;  // integer bezel: the whole bezel on screen (1% may leave it), the picture at the largest whole step that allows it
-int SEMU_PLACEMENT_GAME_FRACTIONAL = 3;  // non-integer game: the picture as large as the display allows at its aspect
-int SEMU_PLACEMENT_BEZEL_FRACTIONAL = 4;  // non-integer bezel: the whole bezel as large as the display allows, the picture in its opening
+int BTREMU_PLACEMENT_GAME = 1;  // integer game: the picture at the largest whole step, the bezel round it cropped by the display
+int BTREMU_PLACEMENT_BEZEL = 2;  // integer bezel: the whole bezel on screen (1% may leave it), the picture at the largest whole step that allows it
+int BTREMU_PLACEMENT_GAME_FRACTIONAL = 3;  // non-integer game: the picture as large as the display allows at its aspect
+int BTREMU_PLACEMENT_BEZEL_FRACTIONAL = 4;  // non-integer bezel: the whole bezel as large as the display allows, the picture in its opening
 
 class RendererConfiguration {
-	class int placementCode(char* value) {  // SEMU_RENDER_PLACEMENT and the variants file's placement ids; anything else (the retired fit) is integer bezel
-		if (value == null) { return SEMU_PLACEMENT_BEZEL; }
-		if (strcmp(value, "game") == 0) { return SEMU_PLACEMENT_GAME; }
-		if (strcmp(value, "game_fractional") == 0) { return SEMU_PLACEMENT_GAME_FRACTIONAL; }
-		if (strcmp(value, "bezel_fractional") == 0) { return SEMU_PLACEMENT_BEZEL_FRACTIONAL; }
-		return SEMU_PLACEMENT_BEZEL;
+	class int placementCode(char* value) {  // BTREMU_RENDER_PLACEMENT and the variants file's placement ids; anything else (the retired fit) is integer bezel
+		if (value == null) { return BTREMU_PLACEMENT_BEZEL; }
+		if (strcmp(value, "game") == 0) { return BTREMU_PLACEMENT_GAME; }
+		if (strcmp(value, "game_fractional") == 0) { return BTREMU_PLACEMENT_GAME_FRACTIONAL; }
+		if (strcmp(value, "bezel_fractional") == 0) { return BTREMU_PLACEMENT_BEZEL_FRACTIONAL; }
+		return BTREMU_PLACEMENT_BEZEL;
 	}
 
-	class bool wholeSteps(int placement) { return placement != SEMU_PLACEMENT_GAME_FRACTIONAL && placement != SEMU_PLACEMENT_BEZEL_FRACTIONAL; }  // the integer states: every native pixel k by k
+	class bool wholeSteps(int placement) { return placement != BTREMU_PLACEMENT_GAME_FRACTIONAL && placement != BTREMU_PLACEMENT_BEZEL_FRACTIONAL; }  // the integer states: every native pixel k by k
 
-	class bool pictureFirst(int placement) { return placement == SEMU_PLACEMENT_GAME || placement == SEMU_PLACEMENT_GAME_FRACTIONAL; }  // the game states: the picture sized by the display, the bezel round it
+	class bool pictureFirst(int placement) { return placement == BTREMU_PLACEMENT_GAME || placement == BTREMU_PLACEMENT_GAME_FRACTIONAL; }  // the game states: the picture sized by the display, the bezel round it
 
 	class void reloadVariants(struct RendererConfig* config, struct RendererVariantOverlay* overlay) {  // A and B from one section; C and D stay undeclared
 		if (config == null || overlay == null) { return; }
@@ -80,8 +80,8 @@ class RendererConfiguration {
 		RendererConfiguration.loadVariant(&config->variants[0], "");
 		RendererConfiguration.loadVariant(&config->variants[1], "_B");
 		memset(&config->variants[2], 0, sizeof(struct RendererVariantConfig) * (size_t)2);
-		config->shaders_enabled = RendererConfigKeys.enabled("SEMU_RENDER_SHADERS") ? 1 : 0;
-		config->bezels_enabled = RendererConfigKeys.enabled("SEMU_RENDER_BEZELS") ? 1 : 0;
+		config->shaders_enabled = RendererConfigKeys.enabled("BTREMU_RENDER_SHADERS") ? 1 : 0;
+		config->bezels_enabled = RendererConfigKeys.enabled("BTREMU_RENDER_BEZELS") ? 1 : 0;
 		RendererLookup.overlay = null;
 	}
 
@@ -105,37 +105,37 @@ class RendererConfiguration {
 	class void loadVariant(struct RendererVariantConfig* variant, char* suffix) {
 		char name[128];
 		memset(variant, 0, sizeof(struct RendererVariantConfig));
-		snprintf(name, sizeof(name), "SEMU_RENDER_BEZEL_ID%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_BEZEL_ID%s", suffix);
 		RendererConfigKeys.copyEnvironment(&variant->bezel_id, name);
-		snprintf(name, sizeof(name), "SEMU_RENDER_SHADER_PRESET%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_SHADER_PRESET%s", suffix);
 		RendererConfigKeys.copyEnvironment(&variant->shader_preset, name);
-		snprintf(name, sizeof(name), "SEMU_RENDER_ART%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_ART%s", suffix);
 		RendererConfigKeys.copyEnvironment(&variant->art, name);
-		snprintf(name, sizeof(name), "SEMU_RENDER_BACKGROUND%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_BACKGROUND%s", suffix);
 		RendererConfigKeys.copyEnvironment(&variant->background, name);
-		snprintf(name, sizeof(name), "SEMU_RENDER_LAYOUT%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_LAYOUT%s", suffix);
 		variant->layout = RendererConfigKeys.parseLayout(RendererConfigKeys.lookup(name));
-		snprintf(name, sizeof(name), "SEMU_RENDER_CANVAS%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_CANVAS%s", suffix);
 		char* canvas = RendererConfigKeys.lookup(name);
 		if (canvas == null || sscanf(canvas, "%d,%d", &variant->canvas_width, &variant->canvas_height) != 2 || variant->canvas_width < 1 || variant->canvas_height < 1) {
 			variant->canvas_width = 0;
 			variant->canvas_height = 0;
 		}
-		snprintf(name, sizeof(name), "SEMU_RENDER_CANVAS_FIT%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_CANVAS_FIT%s", suffix);
 		char* canvasFit = RendererConfigKeys.lookup(name);
 		variant->canvas_cover = canvasFit != null && strcmp(canvasFit, "cover") == 0 ? 1 : 0;
-		snprintf(name, sizeof(name), "SEMU_RENDER_CANVAS_SHELL%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_CANVAS_SHELL%s", suffix);
 		RendererConfigKeys.parseHole(&variant->canvas_shell, name);
-		snprintf(name, sizeof(name), "SEMU_RENDER_LAYER_COUNT%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_LAYER_COUNT%s", suffix);
 		char* countText = RendererConfigKeys.lookup(name);
 		int declaredLayers = countText == null ? 0 : atoi(countText);
 		if (declaredLayers > 8) { declaredLayers = 8; }
 		variant->layer_count = 0;
 		for (int index = 0; index < declaredLayers; index++) {
-			snprintf(name, sizeof(name), "SEMU_RENDER_LAYER_%d%s", index, suffix);
+			snprintf(name, sizeof(name), "BTREMU_RENDER_LAYER_%d%s", index, suffix);
 			if (RendererConfigKeys.parseLayer(&variant->layers[variant->layer_count], RendererConfigKeys.lookup(name))) { variant->layer_count++; }
 		}
-		snprintf(name, sizeof(name), "SEMU_RENDER_FRAME%s", suffix);
+		snprintf(name, sizeof(name), "BTREMU_RENDER_FRAME%s", suffix);
 		char* frame = RendererConfigKeys.lookup(name);
 		int parsed = frame == null ? 0 : sscanf(frame, "%f,%f,%f,%f", &variant->frame_width, &variant->frame_r, &variant->frame_g, &variant->frame_b);  // width, r, g, b: the frame rounds concentric with its opening
 		if (parsed == 4 && variant->frame_width > 0.0f) { variant->frame_set = 1; }
@@ -144,7 +144,7 @@ class RendererConfiguration {
 		}
 		variant->nominal_lines = RendererNominalFrame.load();  // the system's, the same in every variant
 		variant->shader_available = RendererFileProbe.readable(variant->shader_preset.value) ? 1 : 0;
-		variant->declared = (variant->art.value[0] != 0 || variant->layer_count > 0 || variant->shader_preset.value[0] != 0 || variant->layout != SEMU_LAYOUT_FIXED || variant->screens[0].tube.set != 0) ? 1 : 0;
+		variant->declared = (variant->art.value[0] != 0 || variant->layer_count > 0 || variant->shader_preset.value[0] != 0 || variant->layout != BTREMU_LAYOUT_FIXED || variant->screens[0].tube.set != 0) ? 1 : 0;
 	}
 
 	class struct RendererVariantConfig* active(struct RendererConfig* config) { return &config->variants[config->active_variant]; }
@@ -178,9 +178,9 @@ class RendererConfiguration {
 		return (standard + widescreen) * 0.5f;
 	}
 
-	class int select(struct RendererConfig* config, struct SemuRenderFrameGl* frame) {
+	class int select(struct RendererConfig* config, struct BtrEmuRenderFrameGl* frame) {
 		int selected = 0;
-		if (frame->layout_variant >= (unsigned int)SEMU_RENDER_LAYOUT_DEFAULT && frame->layout_variant <= (unsigned int)SEMU_RENDER_LAYOUT_VARIANT_D) {
+		if (frame->layout_variant >= (unsigned int)BTREMU_RENDER_LAYOUT_DEFAULT && frame->layout_variant <= (unsigned int)BTREMU_RENDER_LAYOUT_VARIANT_D) {
 			int explicitVariant = (int)frame->layout_variant - 1;
 			if (config->variants[explicitVariant].declared != 0) {
 				selected = explicitVariant;
@@ -200,13 +200,13 @@ class RendererConfiguration {
 		config->bezels_enabled = 1;
 		config->frames_per_second = 60.0f;
 		config->frame_delta_ms = 17;
-		char* value = getenv("SEMU_RENDER_SHADERS");
+		char* value = getenv("BTREMU_RENDER_SHADERS");
 		if (value != null && value[0] == '0') { config->shaders_enabled = 0; }
-		value = getenv("SEMU_RENDER_BEZELS");
+		value = getenv("BTREMU_RENDER_BEZELS");
 		if (value != null && value[0] == '0') { config->bezels_enabled = 0; }
-		value = getenv("SEMU_RENDER_PLACEMENT");
+		value = getenv("BTREMU_RENDER_PLACEMENT");
 		config->placement = RendererConfiguration.placementCode(value);
-		value = getenv("SEMU_RENDER_ASPECT");
+		value = getenv("BTREMU_RENDER_ASPECT");
 		if (value != null) {
 			float width = 0.0f;
 			float height = 0.0f;
@@ -216,18 +216,18 @@ class RendererConfiguration {
 				config->display_aspect = (float)atof(value);
 			}
 		}
-		value = getenv("SEMU_RENDER_FPS");
+		value = getenv("BTREMU_RENDER_FPS");
 		if (value != null && atof(value) > 0.0) {
 			config->frames_per_second = (float)atof(value);
 		}
-		value = getenv("SEMU_RENDER_FRAME_DELTA_MS");
+		value = getenv("BTREMU_RENDER_FRAME_DELTA_MS");
 		if (value != null && atoi(value) > 0) {
 			config->frame_delta_ms = (unsigned int)atoi(value);
 		}
-		value = getenv("SEMU_RENDER_DUAL_GAP");
+		value = getenv("BTREMU_RENDER_DUAL_GAP");
 		if (value != null) { config->dual_screen_gap = RendererConfigKeys.clamp01((float)atof(value)); }
-		RendererConfigKeys.copyEnvironment(&config->system_id, "SEMU_RENDER_SYSTEM_ID");
-		RendererConfigKeys.copyEnvironment(&config->emulator_id, "SEMU_RENDER_EMULATOR_ID");
+		RendererConfigKeys.copyEnvironment(&config->system_id, "BTREMU_RENDER_SYSTEM_ID");
+		RendererConfigKeys.copyEnvironment(&config->emulator_id, "BTREMU_RENDER_EMULATOR_ID");
 		RendererSurfaceCropping.load(config->surface_crops);
 		RendererRenderScaling.load(&config->render_scale);
 		char* suffixes[2] = {"", "_B"};

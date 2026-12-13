@@ -3,7 +3,7 @@ import Library.System.FileSystem;
 import ./json.btrc;
 import ./paths.btrc;
 
-class SemuSettingsChange {
+class BtrEmuSettingsChange {
 	private string home;
 	private string stateRoot;
 	private string file;
@@ -11,17 +11,17 @@ class SemuSettingsChange {
 	private bool existed;
 	private string before;
 
-	public SemuSettingsChange(string home, string stateRoot, string target) {
+	public BtrEmuSettingsChange(string home, string stateRoot, string target) {
 		self.home = home;
 		self.stateRoot = stateRoot;
-		self.file = PathTools.join(home, "semu.json");
+		self.file = PathTools.join(home, "btremu.json");
 		self.history = PathTools.join(stateRoot, "settings-undo-" + target + ".json");
 		self.existed = FileSystem.isFile(self.file);
 		self.before = self.existed && !FileSystem.isSymlink(self.file) ? FileSystem.readText(self.file) : "";
 	}
 
 	public bool remember() {
-		if (!SemuPaths.ownedPlace(self.stateRoot, self.history) || FileSystem.isSymlink(self.history)) { return false; }
+		if (!BtrEmuPaths.ownedPlace(self.stateRoot, self.history) || FileSystem.isSymlink(self.history)) { return false; }
 		bool exists = FileSystem.isFile(self.file);
 		string after = exists ? FileSystem.readText(self.file) : "";
 		if (self.existed == exists && self.before == after) { return true; }
@@ -31,27 +31,27 @@ class SemuSettingsChange {
 		record.set("before", JSONValue.makeString(self.before));
 		record.set("exists", JSONValue.makeBool(exists));
 		record.set("after", JSONValue.makeString(after));
-		return SemuPaths.prepareDirectory(self.stateRoot) && FileSystem.writeAtomicPrivate(self.history, record.stringify());
+		return BtrEmuPaths.prepareDirectory(self.stateRoot) && FileSystem.writeAtomicPrivate(self.history, record.stringify());
 	}
 
 	public bool undo() {
-		if (!SemuPaths.ownedPlace(self.home, self.file) || FileSystem.isSymlink(self.file) || FileSystem.isDir(self.file)) { return false; }
-		if (!SemuPaths.ownedPlace(self.stateRoot, self.history) || FileSystem.isSymlink(self.history) || !FileSystem.isFile(self.history)) { return false; }
-		JSONValue record = SemuJson.readFile(self.history);
-		if (!record.isObject() || SemuJson.textAt(record, "home") != self.home) { return false; }
-		if (!SemuJson.get(record, "existed").isBool() || !SemuJson.get(record, "exists").isBool()
-			|| !SemuJson.get(record, "before").isString() || !SemuJson.get(record, "after").isString()) { return false; }
-		if (FileSystem.isFile(self.file) != SemuJson.boolAt(record, "exists", false)) { return false; }
-		if (FileSystem.isFile(self.file) && FileSystem.readText(self.file) != SemuJson.textAt(record, "after")) { return false; }
-		if (SemuJson.boolAt(record, "existed", false)) {
-			if (!SemuPaths.prepareDirectory(self.home) || !FileSystem.writeAtomicPrivate(self.file, SemuJson.textAt(record, "before"))) { return false; }
-		} else if (!SemuPaths.removeFile(self.file)) { return false; }
-		SemuPaths.removeFile(self.history);
+		if (!BtrEmuPaths.ownedPlace(self.home, self.file) || FileSystem.isSymlink(self.file) || FileSystem.isDir(self.file)) { return false; }
+		if (!BtrEmuPaths.ownedPlace(self.stateRoot, self.history) || FileSystem.isSymlink(self.history) || !FileSystem.isFile(self.history)) { return false; }
+		JSONValue record = BtrEmuJson.readFile(self.history);
+		if (!record.isObject() || BtrEmuJson.textAt(record, "home") != self.home) { return false; }
+		if (!BtrEmuJson.get(record, "existed").isBool() || !BtrEmuJson.get(record, "exists").isBool()
+			|| !BtrEmuJson.get(record, "before").isString() || !BtrEmuJson.get(record, "after").isString()) { return false; }
+		if (FileSystem.isFile(self.file) != BtrEmuJson.boolAt(record, "exists", false)) { return false; }
+		if (FileSystem.isFile(self.file) && FileSystem.readText(self.file) != BtrEmuJson.textAt(record, "after")) { return false; }
+		if (BtrEmuJson.boolAt(record, "existed", false)) {
+			if (!BtrEmuPaths.prepareDirectory(self.home) || !FileSystem.writeAtomicPrivate(self.file, BtrEmuJson.textAt(record, "before"))) { return false; }
+		} else if (!BtrEmuPaths.removeFile(self.file)) { return false; }
+		BtrEmuPaths.removeFile(self.history);
 		return true;
 	}
 }
 
-class SemuSettingsStore {  // $SEMU_HOME/semu.json: the one user-owned settings file
+class BtrEmuSettingsStore {  // $BTREMU_HOME/btremu.json: the one user-owned settings file
 	class JSONValue withPath(JSONValue root, Vector<string> path, int index, JSONValue value) {  // immutable deep set
 		JSONValue result = JSONValue.makeObject();
 		if (root != null && root.isObject()) { for key in root.keys() { result.set(key, root.get(key)); } }
@@ -60,7 +60,7 @@ class SemuSettingsStore {  // $SEMU_HOME/semu.json: the one user-owned settings 
 			return result;
 		}
 		JSONValue child = result.has(path.get(index)) ? result.get(path.get(index)) : JSONValue.makeObject();
-		result.set(path.get(index), SemuSettingsStore.withPath(child.isObject() ? child : JSONValue.makeObject(), path, index + 1, value));
+		result.set(path.get(index), BtrEmuSettingsStore.withPath(child.isObject() ? child : JSONValue.makeObject(), path, index + 1, value));
 		return result;
 	}
 
@@ -72,54 +72,54 @@ class SemuSettingsStore {  // $SEMU_HOME/semu.json: the one user-owned settings 
 			if (key != name) {
 				result.set(key, root.get(key));
 			} else if (index < path.length - 1 && root.get(key).isObject()) {
-				result.set(key, SemuSettingsStore.withoutPath(root.get(key), path, index + 1));
+				result.set(key, BtrEmuSettingsStore.withoutPath(root.get(key), path, index + 1));
 			}
 		}
 		return result;
 	}
 
-	class bool readable(string semuHome) {  // absent, or a JSON object; malformed files are never replaced
-		string file = PathTools.join(semuHome, "semu.json");
+	class bool readable(string btremuHome) {  // absent, or a JSON object; malformed files are never replaced
+		string file = PathTools.join(btremuHome, "btremu.json");
 		if (!FileSystem.exists(file)) { return true; }
-		JSONValue? current = FileSystem.isFile(file) ? SemuJson.readFile(file) : null;
+		JSONValue? current = FileSystem.isFile(file) ? BtrEmuJson.readFile(file) : null;
 		return current != null && !current.isError() && current.isObject();
 	}
 
-	class JSONValue current(string semuHome) {  // the file's object, or an empty one when there is none, brought to M16's Fit states so every save writes them (SemuSettingsMigration)
-		string file = PathTools.join(semuHome, "semu.json");
-		return SemuSettingsMigration.fitStates(FileSystem.isFile(file) ? SemuJson.readFile(file) : JSONValue.makeObject());
+	class JSONValue current(string btremuHome) {  // the file's object, or an empty one when there is none, brought to M16's Fit states so every save writes them (BtrEmuSettingsMigration)
+		string file = PathTools.join(btremuHome, "btremu.json");
+		return BtrEmuSettingsMigration.fitStates(FileSystem.isFile(file) ? BtrEmuJson.readFile(file) : JSONValue.makeObject());
 	}
 
-	class bool put(string semuHome, string path, JSONValue value) {  // false, file untouched, when semu.json is malformed
-		return SemuSettingsStore.putPath(semuHome, Strings.split(path, "."), value);
+	class bool put(string btremuHome, string path, JSONValue value) {  // false, file untouched, when btremu.json is malformed
+		return BtrEmuSettingsStore.putPath(btremuHome, Strings.split(path, "."), value);
 	}
 
-	class bool putPath(string semuHome, Vector<string> path, JSONValue value) {  // the path's parts may hold dots, e.g. a game's file name
-		if (path.isEmpty() || !SemuSettingsStore.readable(semuHome)) { return false; }
-		JSONValue updated = SemuSettingsStore.withPath(SemuSettingsStore.current(semuHome), path, 0, value);
-		return SemuPaths.writeOwned(semuHome, PathTools.join(semuHome, "semu.json"), updated.stringifyPretty(2) + "\n");
+	class bool putPath(string btremuHome, Vector<string> path, JSONValue value) {  // the path's parts may hold dots, e.g. a game's file name
+		if (path.isEmpty() || !BtrEmuSettingsStore.readable(btremuHome)) { return false; }
+		JSONValue updated = BtrEmuSettingsStore.withPath(BtrEmuSettingsStore.current(btremuHome), path, 0, value);
+		return BtrEmuPaths.writeOwned(btremuHome, PathTools.join(btremuHome, "btremu.json"), updated.stringifyPretty(2) + "\n");
 	}
 
-	class bool remove(string semuHome, string path) {  // false, file untouched, when semu.json is malformed; nothing to remove is fine
-		return SemuSettingsStore.removePath(semuHome, Strings.split(path, "."));
+	class bool remove(string btremuHome, string path) {  // false, file untouched, when btremu.json is malformed; nothing to remove is fine
+		return BtrEmuSettingsStore.removePath(btremuHome, Strings.split(path, "."));
 	}
 
-	class bool removePath(string semuHome, Vector<string> path) {
-		if (path.isEmpty() || !SemuSettingsStore.readable(semuHome)) { return false; }
-		if (!FileSystem.isFile(PathTools.join(semuHome, "semu.json"))) { return true; }
-		JSONValue updated = SemuSettingsStore.withoutPath(SemuSettingsStore.current(semuHome), path, 0);
-		return SemuPaths.writeOwned(semuHome, PathTools.join(semuHome, "semu.json"), updated.stringifyPretty(2) + "\n");
+	class bool removePath(string btremuHome, Vector<string> path) {
+		if (path.isEmpty() || !BtrEmuSettingsStore.readable(btremuHome)) { return false; }
+		if (!FileSystem.isFile(PathTools.join(btremuHome, "btremu.json"))) { return true; }
+		JSONValue updated = BtrEmuSettingsStore.withoutPath(BtrEmuSettingsStore.current(btremuHome), path, 0);
+		return BtrEmuPaths.writeOwned(btremuHome, PathTools.join(btremuHome, "btremu.json"), updated.stringifyPretty(2) + "\n");
 	}
 }
 
-// A semu.json saved before M16's four Fit states (the review round of M16 item 7). Until M16 the four 480-line consoles
+// A btremu.json saved before M16's four Fit states (the review round of M16 item 7). Until M16 the four 480-line consoles
 // (wii, gc, ps2 and dreamcast) carried display.scaling.game_fractional_below: 2, so a saved Fit: Screen ("game"), or
 // the global placement "game" they inherited, filled the Deck's 800 rows (1067x800); M16 reads "game" as integer game,
 // 1x there, a third smaller than what the owner chose. Once, a file without the marker visual.fit_states takes those
 // systems' "game" as non-integer game and gains the marker with its next save (every save goes through
-// SemuSettingsStore.current), so a "game" saved under M16 stays integer game. Docked at 1920x1080 the old "game" drew
-// 2x (1280x960), the migrated state 1440x1080. Reversible: drop the two calls (SemuSettingsStore.current, SemuResolver.plan).
-class SemuSettingsMigration {
+// BtrEmuSettingsStore.current), so a "game" saved under M16 stays integer game. Docked at 1920x1080 the old "game" drew
+// 2x (1280x960), the migrated state 1440x1080. Reversible: drop the two calls (BtrEmuSettingsStore.current, BtrEmuResolver.plan).
+class BtrEmuSettingsMigration {
 	class Vector<string> fractionalGame() { return ["wii", "gc", "ps2", "dreamcast"]; }  // the systems that carried game_fractional_below until M16 (a frozen fact of the old builds, not a setting)
 
 	class int fitStatesMarker() { return 4; }
@@ -129,13 +129,13 @@ class SemuSettingsMigration {
 		JSONValue visual = settings.get("visual");
 		if (visual != null && visual.isObject() && visual.has("fit_states")) { return settings; }
 		JSONValue result = settings;
-		bool inherited = SemuJson.textAt(settings, "visual.placement") == "game";
-		for system in SemuSettingsMigration.fractionalGame() {
-			string saved = SemuJson.textAt(settings, "visual.systems." + system + ".placement");
+		bool inherited = BtrEmuJson.textAt(settings, "visual.placement") == "game";
+		for system in BtrEmuSettingsMigration.fractionalGame() {
+			string saved = BtrEmuJson.textAt(settings, "visual.systems." + system + ".placement");
 			if (saved == "game" || (saved.isEmpty() && inherited)) {
-				result = SemuSettingsStore.withPath(result, ["visual", "systems", system, "placement"], 0, JSONValue.makeString("game_fractional"));
+				result = BtrEmuSettingsStore.withPath(result, ["visual", "systems", system, "placement"], 0, JSONValue.makeString("game_fractional"));
 			}
 		}
-		return SemuSettingsStore.withPath(result, ["visual", "fit_states"], 0, JSONValue.makeInt(SemuSettingsMigration.fitStatesMarker()));
+		return BtrEmuSettingsStore.withPath(result, ["visual", "fit_states"], 0, JSONValue.makeInt(BtrEmuSettingsMigration.fitStatesMarker()));
 	}
 }

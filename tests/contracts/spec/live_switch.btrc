@@ -14,11 +14,11 @@ import ../../../src/renderer/renderer_live_switch.btrc;
 
 class LiveVariantSwitchSpec {  // the GL-free core of the renderer's live switch, against the launch's nds file
 	class void select(struct RendererPostUiState* state, int action, int slot, unsigned long long sequence) {
-		struct SemuActionRecord record;
+		struct BtrEmuActionRecord record;
 		long long now = RendererClock.milliseconds();
-		memset(&record, 0, sizeof(struct SemuActionRecord));  // as the supervisor appends it
+		memset(&record, 0, sizeof(struct BtrEmuActionRecord));  // as the supervisor appends it
 		record.abi = (unsigned int)RendererActionJournal.abi();
-		record.size = (unsigned int)sizeof(struct SemuActionRecord);
+		record.size = (unsigned int)sizeof(struct BtrEmuActionRecord);
 		record.sequence = sequence;
 		record.monotonic_ms = now;
 		record.action = action;
@@ -29,7 +29,7 @@ class LiveVariantSwitchSpec {  // the GL-free core of the renderer's live switch
 	class int frames(struct RendererPostUiState* state, struct RendererConfig* config, struct RendererLiveChoice* live, int* stale) {  // two game frames: the first waits, the second applies
 		int first = RendererLiveSwitch.apply(state, config, live, stale);
 		int second = RendererLiveSwitch.apply(state, config, live, stale);
-		return first == SEMU_RENDER_SWITCH_NONE ? second : -9;
+		return first == BTREMU_RENDER_SWITCH_NONE ? second : -9;
 	}
 
 	class void run(Contract contract) {
@@ -41,19 +41,19 @@ class LiveVariantSwitchSpec {  // the GL-free core of the renderer's live switch
 		struct RendererLiveChoice live;
 		RendererLiveSwitch.reset(&live);
 		int stale = 0;
-		contract.expect(RendererLiveSwitch.apply(&state, &config, &live, &stale) == SEMU_RENDER_SWITCH_NONE && live.bezel == -1 && live.shader == -1, "switch: nothing requested, nothing applied");
-		LiveVariantSwitchSpec.select(&state, SemuActions.bezelSelect(), 1, 1ULL);
+		contract.expect(RendererLiveSwitch.apply(&state, &config, &live, &stale) == BTREMU_RENDER_SWITCH_NONE && live.bezel == -1 && live.shader == -1, "switch: nothing requested, nothing applied");
+		LiveVariantSwitchSpec.select(&state, BtrEmuActions.bezelSelect(), 1, 1ULL);
 		int applied = LiveVariantSwitchSpec.frames(&state, &config, &live, &stale);
-		contract.expect(applied == SEMU_RENDER_SWITCH_APPLIED && config.variants[0].layout == SEMU_LAYOUT_MAIN_RIGHT && live.bezel == 1 && live.shader == 0 && stale == 0, "switch: a bezel select applies section [1,0] (main_right) and becomes the live choice; plain screens on black load no image");
+		contract.expect(applied == BTREMU_RENDER_SWITCH_APPLIED && config.variants[0].layout == BTREMU_LAYOUT_MAIN_RIGHT && live.bezel == 1 && live.shader == 0 && stale == 0, "switch: a bezel select applies section [1,0] (main_right) and becomes the live choice; plain screens on black load no image");
 		stale = 0;
-		contract.expect(RendererLiveSwitch.apply(&state, &config, &live, &stale) == SEMU_RENDER_SWITCH_NONE && stale == 0 && live.bezel == 1, "switch: the next frame applies nothing again");
-		LiveVariantSwitchSpec.select(&state, SemuActions.shaderSelect(), 1, 2ULL);
+		contract.expect(RendererLiveSwitch.apply(&state, &config, &live, &stale) == BTREMU_RENDER_SWITCH_NONE && stale == 0 && live.bezel == 1, "switch: the next frame applies nothing again");
+		LiveVariantSwitchSpec.select(&state, BtrEmuActions.shaderSelect(), 1, 2ULL);
 		applied = LiveVariantSwitchSpec.frames(&state, &config, &live, &stale);
-		contract.expect(applied == SEMU_RENDER_SWITCH_APPLIED && live.bezel == 1 && live.shader == 1 && stale == 0, "switch: a shader-only change applies [1,1] and leaves the images alone");
-		LiveVariantSwitchSpec.select(&state, SemuActions.bezelSelect(), 0, 3ULL);
+		contract.expect(applied == BTREMU_RENDER_SWITCH_APPLIED && live.bezel == 1 && live.shader == 1 && stale == 0, "switch: a shader-only change applies [1,1] and leaves the images alone");
+		LiveVariantSwitchSpec.select(&state, BtrEmuActions.bezelSelect(), 0, 3ULL);
 		applied = LiveVariantSwitchSpec.frames(&state, &config, &live, &stale);
 		unsigned long long images = RendererConfiguration.imageSignature(&config);
-		contract.expect(applied == SEMU_RENDER_SWITCH_APPLIED && live.bezel == 0 && live.shader == 1 && stale == 1 && config.variants[0].art.value[0] != 0, "switch: back to the launch's bezel from a live one applies [0,1], measured against the live choice");
+		contract.expect(applied == BTREMU_RENDER_SWITCH_APPLIED && live.bezel == 0 && live.shader == 1 && stale == 1 && config.variants[0].art.value[0] != 0, "switch: back to the launch's bezel from a live one applies [0,1], measured against the live choice");
 		memset(&config, 0, sizeof(struct RendererConfig));
 		RendererLiveSwitch.reapply(&config, &live);
 		contract.expect(RendererConfiguration.imageSignature(&config) == images && config.variants[0].art.value[0] != 0, "switch: a freshly loaded config (a context reset) starts on the live section");
@@ -62,19 +62,19 @@ class LiveVariantSwitchSpec {  // the GL-free core of the renderer's live switch
 		snprintf(state.toast, sizeof(state.toast), "%s", "BEZEL: ARCTIC");
 		long long now = RendererClock.milliseconds();
 		state.toast_until_ms = now + 1000LL;
-		bool toast = RendererToast.mode(&state, now) == SEMU_RENDER_POST_TOAST;
+		bool toast = RendererToast.mode(&state, now) == BTREMU_RENDER_POST_TOAST;
 		state.toast_until_ms = now - 1LL;
-		bool gone = RendererToast.mode(&state, now) == SEMU_RENDER_POST_NOTHING;
+		bool gone = RendererToast.mode(&state, now) == BTREMU_RENDER_POST_NOTHING;
 		state.visible = 1;
-		contract.expect(toast && gone && RendererToast.mode(&state, now) == SEMU_RENDER_POST_MENU && RendererToast.mode(null, now) == SEMU_RENDER_POST_NOTHING, "toast: a closed menu draws a live toast alone, nothing once it expires, and the open menu draws the menu");
+		contract.expect(toast && gone && RendererToast.mode(&state, now) == BTREMU_RENDER_POST_MENU && RendererToast.mode(null, now) == BTREMU_RENDER_POST_NOTHING, "toast: a closed menu draws a live toast alone, nothing once it expires, and the open menu draws the menu");
 		struct RendererConfig next;
 		memset(&next, 0, sizeof(struct RendererConfig));
 		unsigned long long drawn = RendererConfiguration.imageSignature(&config);
-		LiveVariantSwitchSpec.select(&state, SemuActions.bezelSelect(), 1, 4ULL);
+		LiveVariantSwitchSpec.select(&state, BtrEmuActions.bezelSelect(), 1, 4ULL);
 		stale = 0;
 		int waited = RendererLiveSwitch.stage(&state, &config, &next, &live, &stale);
 		int staged = RendererLiveSwitch.stage(&state, &config, &next, &live, &stale);
-		contract.expect(waited == SEMU_RENDER_SWITCH_NONE && staged == SEMU_RENDER_SWITCH_APPLIED && RendererConfiguration.imageSignature(&config) == drawn && next.variants[0].layout == SEMU_LAYOUT_MAIN_RIGHT && live.bezel == 1 && stale == 1, "switch: a staged select writes its section into the copy and leaves the config that draws now as it was");
+		contract.expect(waited == BTREMU_RENDER_SWITCH_NONE && staged == BTREMU_RENDER_SWITCH_APPLIED && RendererConfiguration.imageSignature(&config) == drawn && next.variants[0].layout == BTREMU_LAYOUT_MAIN_RIGHT && live.bezel == 1 && stale == 1, "switch: a staged select writes its section into the copy and leaves the config that draws now as it was");
 		RendererVariantFile.discard(&live.overlay);
 		free(state.menu_pixels);
 	}

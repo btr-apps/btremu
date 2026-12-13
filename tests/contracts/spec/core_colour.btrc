@@ -21,7 +21,7 @@ class CoreColourSpecCorrections {  // RetroArch cores that correct colour themse
 	class string off(string core) { return core == "mgba" ? "OFF" : "disabled"; }
 }
 
-class CoreColourSpecPipeline {  // the passes a Semu screen preset runs, as paths inside the pinned slang tree
+class CoreColourSpecPipeline {  // the passes a BTREmu screen preset runs, as paths inside the pinned slang tree
 	class bool shaderKey(string key) { return key.startsWith("shader") && key.length > 6 && key.substring(6, key.length - 6).isDigit(); }
 
 	class void add(JSONValue manifest, string slang, string logical, Vector<string> into) {  // a pipeline's own passes, or a wrapper's upstream preset and its #reference chain
@@ -30,11 +30,11 @@ class CoreColourSpecPipeline {  // the passes a Semu screen preset runs, as path
 		if (recipe == null || !recipe.isObject()) { return; }
 		JSONValue passes = recipe.get("passes");
 		if (passes != null && passes.isArray()) {
-			for (int index = 0; index < passes.length; index++) { into.push(SemuJson.textAt(passes.at(index), "path")); }
+			for (int index = 0; index < passes.length; index++) { into.push(BtrEmuJson.textAt(passes.at(index), "path")); }
 			return;
 		}
 		Vector<string> files = [];
-		MegaBezelPreset.gather(PathTools.join(slang, SemuJson.textAt(recipe, "reference.path")), 0, files);
+		MegaBezelPreset.gather(PathTools.join(slang, BtrEmuJson.textAt(recipe, "reference.path")), 0, files);
 		for file in files {
 			Map<string, string> values = MegaBezelPreset.fileValues(file);
 			for key in values.keys() {
@@ -46,10 +46,10 @@ class CoreColourSpecPipeline {  // the passes a Semu screen preset runs, as path
 
 	class Vector<string> passes(JSONValue manifest, string slang, JSONValue variant) {  // the screen preset and any per-screen presets
 		Vector<string> found = [];
-		CoreColourSpecPipeline.add(manifest, slang, SemuJson.textAt(variant, "screen"), found);
+		CoreColourSpecPipeline.add(manifest, slang, BtrEmuJson.textAt(variant, "screen"), found);
 		JSONValue screens = variant.get("screens");
 		if (screens != null && screens.isObject()) {
-			for name in screens.keys().sorted() { CoreColourSpecPipeline.add(manifest, slang, SemuJson.text(screens.get(name)), found); }
+			for name in screens.keys().sorted() { CoreColourSpecPipeline.add(manifest, slang, BtrEmuJson.text(screens.get(name)), found); }
 		}
 		return found;
 	}
@@ -62,26 +62,26 @@ class CoreColourSpecPipeline {  // the passes a Semu screen preset runs, as path
 
 class CoreColourSpecContract {
 	class string options(Fixture fixture, string systemId, string core, string overlay) {
-		SemuDiagnostics diagnostics = SemuDiagnostics();
-		SemuPlan plan = Fixture.resolved(fixture.model, fixture.plan.target.id, fixture.plan.semuHome, fixture.plan.assetRoot, overlay, diagnostics);
-		return SemuLauncher.coreOptions(plan, fixture.emulatorOf("retroarch").platform("linux"), core, fixture.systemOf(systemId));
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+		BtrEmuPlan plan = Fixture.resolved(fixture.model, fixture.plan.target.id, fixture.plan.btremuHome, fixture.plan.assetRoot, overlay, diagnostics);
+		return BtrEmuLauncher.coreOptions(plan, fixture.emulatorOf("retroarch").platform("linux"), core, fixture.systemOf(systemId));
 	}
 
 	class void bundle(Fixture fixture, string logical) {  // a stand-in preset, so the variant counts as drawn
-		string path = PathTools.join(fixture.plan.assetRoot, "share/libretro/shaders/semu/" + logical);
+		string path = PathTools.join(fixture.plan.assetRoot, "share/libretro/shaders/btremu/" + logical);
 		FileSystem.mkdirp(PathTools.dirname(path));
 		FileSystem.writeText(path, "#reference x\n");
 	}
 
 	class void variants(Contract contract, Fixture fixture, string slang) {  // every variant: a colour matrix turns the core's correction off, no matrix leaves it alone
-		JSONValue manifest = SemuJson.readFile(PathTools.join(fixture.project, "config/assets/shaders.json"));
+		JSONValue manifest = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/assets/shaders.json"));
 		int matrices = 0;
 		for systemId in fixture.model.systemIds() {
-			SemuSystem system = fixture.systemOf(systemId);
+			BtrEmuSystem system = fixture.systemOf(systemId);
 			JSONValue variants = system.shaders.get("variants");
 			for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
 				JSONValue variant = variants.at(index);
-				string label = systemId + "/" + SemuJson.textAt(variant, "id");
+				string label = systemId + "/" + BtrEmuJson.textAt(variant, "id");
 				Vector<string> passes = CoreColourSpecPipeline.passes(manifest, slang, variant);
 				contract.expect(!passes.isEmpty(), label + ": its presets resolve to passes in the pinned slang tree");
 				bool matrix = CoreColourSpecPipeline.colourMatrix(passes);
@@ -89,7 +89,7 @@ class CoreColourSpecContract {
 				for binding in system.bindings {
 					string key = CoreColourSpecCorrections.key(binding.core);
 					if (binding.emulator != "retroarch" || key.isEmpty()) { continue; }
-					string value = SemuJson.textAt(declared, binding.core + "." + key);
+					string value = BtrEmuJson.textAt(declared, binding.core + "." + key);
 					string off = CoreColourSpecCorrections.off(binding.core);
 					if (matrix) {
 						matrices++;
@@ -120,16 +120,16 @@ class CoreColourSpecContract {
 		contract.contains(CoreColourSpecContract.options(fixture, "gba", "mgba", "{}"), "mgba_color_correction = \"OFF\"", "the default GBA preset's NSO matrix pins mGBA's correction off");
 		contract.lacks(CoreColourSpecContract.options(fixture, "gba", "mgba", "{\"visual\":{\"systems\":{\"gba\":{\"shader_variant\":\"agb001\"}}}}"), "mgba_color_correction", "the AGB-001 preset has no colour matrix, so mGBA keeps its own setting");
 		JSONValue platform = JSONValue.parse("{\"retroarch\":{\"core_options\":{\"gambatte\":[{\"key\":\"gambatte_gbc_color_correction\",\"source\":{\"kind\":\"literal\",\"value\":\"GBC only\"}},{\"key\":\"gambatte_gb_colorization\",\"source\":{\"kind\":\"literal\",\"value\":\"auto\"}}]}}}");
-		string merged = SemuLauncher.coreOptions(fixture.plan, platform, "gambatte", fixture.systemOf("gbc"));
+		string merged = BtrEmuLauncher.coreOptions(fixture.plan, platform, "gambatte", fixture.systemOf("gbc"));
 		contract.expect(merged == "gambatte_gbc_color_correction = \"disabled\"\ngambatte_gb_colorization = \"auto\"\n", "the drawn variant's value replaces an emulator literal for the same key in place: " + merged);
 	}
 
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string root = MegaBezelTree.locate(fixture.plan.configRoot, "");
-		string slang = SemuPaths.normalize(PathTools.join(root, "shaders_slang"));
+		string slang = BtrEmuPaths.normalize(PathTools.join(root, "shaders_slang"));
 		if (root.isEmpty() || !FileSystem.isDir(PathTools.join(slang, "handheld/shaders/color"))) {
-			contract.skip("core colour correction", "no pinned slang tree (build it with `make bezel-tree` or set SEMU_BEZEL_TREE)");
+			contract.skip("core colour correction", "no pinned slang tree (build it with `btrc-build task bezel-tree` or set BTREMU_BEZEL_TREE)");
 		} else {
 			CoreColourSpecContract.variants(contract, fixture, slang);
 		}

@@ -22,11 +22,11 @@ class RendererPassthrough {
 
 	class bool pendingAction(struct RendererPostUiState* postUi, struct RendererLiveChoice* live) { return postUi->bezels_toggles != 0 || postUi->shaders_toggles != 0 || postUi->bezel_request >= 0 || postUi->shader_request >= 0 || postUi->placement_request >= 0 || live->placement_compare != 0 || live->staging != 0; }
 
-	class bool sameBareGeometry(struct SemuRenderFrameGl* frame, struct RendererConfig* config, int liveScale) {  // true when bare placement leaves the drawn picture pixel-identical
-		struct SemuRenderFrameGl scaled;
-		memcpy(&scaled, frame, sizeof(struct SemuRenderFrameGl));
+	class bool sameBareGeometry(struct BtrEmuRenderFrameGl* frame, struct RendererConfig* config, int liveScale) {  // true when bare placement leaves the drawn picture pixel-identical
+		struct BtrEmuRenderFrameGl scaled;
+		memcpy(&scaled, frame, sizeof(struct BtrEmuRenderFrameGl));
 		RendererRenderScaling.apply(&scaled, &config->render_scale, liveScale);
-		struct SemuRenderSurfaceGl* surface = &scaled.surfaces[0];
+		struct BtrEmuRenderSurfaceGl* surface = &scaled.surfaces[0];
 		struct RendererVariantConfig* variant = RendererConfiguration.active(config);
 		struct RendererPixelRect area;
 		area.x = 0;
@@ -41,10 +41,10 @@ class RendererPassthrough {
 		return output.x == surface->x && output.y == sourceY && output.width == surface->width && output.height == surface->height;
 	}
 
-	class bool canBypass(struct SemuRenderFrameGl* frame, struct RendererConfig* config, struct RendererPostUiState* postUi, struct RendererLiveChoice* live, bool cursorVisible, long long now) {
+	class bool canBypass(struct BtrEmuRenderFrameGl* frame, struct RendererConfig* config, struct RendererPostUiState* postUi, struct RendererLiveChoice* live, bool cursorVisible, long long now) {
 		if (frame == null || config == null || postUi == null || live == null) { return false; }
 		if (frame->surface_count != 1) { return false; }  // two-screen layouts (3DS, DS) always compose
-		struct SemuRenderSurfaceGl* surface = &frame->surfaces[0];
+		struct BtrEmuRenderSurfaceGl* surface = &frame->surfaces[0];
 		if (frame->framebuffer_width < 1 || frame->framebuffer_height < 1 || surface->width < 1 || surface->height < 1 || surface->rotation != 0) { return false; }
 		if (cursorVisible || RendererEvidencePolicy.needsGlAt(postUi, frame, now)) { return false; }
 		if (RendererPassthrough.pendingAction(postUi, live)) { return false; }

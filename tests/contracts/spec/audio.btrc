@@ -1,5 +1,5 @@
-// Audio spec: every emulator Semu launches plays through the session's sound server (PipeWire's
-// pulse server on the Deck), and nothing Semu writes, exports or sandboxes silences one (M15 item 6).
+// Audio spec: every emulator BTREmu launches plays through the session's sound server (PipeWire's
+// pulse server on the Deck), and nothing BTREmu writes, exports or sandboxes silences one (M15 item 6).
 
 import Library.System.FileSystem;
 
@@ -9,13 +9,13 @@ import ../../../src/lib/paths.btrc;
 import ../../../src/model.btrc;
 
 class AudioSpecTable {
-	// emulator | platform | rendered file | the line Semu writes so the emulator plays to the session | the backend it selects
+	// emulator | platform | rendered file | the line BTREmu writes so the emulator plays to the session | the backend it selects
 	class Vector<string> pinned() { return ["retroarch|linux|retroarch.cfg|audio_driver = \"pulse\"|PulseAudio (PipeWire's pulse server on the Deck)", "retroarch|macos|retroarch.cfg|audio_driver = \"coreaudio\"|Core Audio", "cemu|linux|config/Cemu/settings.xml|\t\t<api>3</api>|Cubeb (IAudioAPI::Cubeb)", "cemu|linux|config/Cemu/settings.xml|\t\t<TVDevice>default</TVDevice>|Cubeb's default output device", "cemu|linux|config/Cemu/settings.xml|\t\t<TVVolume>100</TVVolume>|the TV at unity gain", "ryujinx|linux|config/Ryujinx/Config.json|\"audio_backend\": \"SDL2\",|SDL2 audio", "ryujinx|linux|config/Ryujinx/Config.json|\"audio_volume\": 1,|unity gain", "ryujinx|macos|config/Ryujinx/Config.json|\"audio_backend\": \"SDL2\",|SDL2 audio", "ryujinx|macos|config/Ryujinx/Config.json|\"audio_volume\": 1,|unity gain"]; }
 
-	// emulator | rendered file | the audio section Semu never writes, so the pinned upstream default plays | that default, as observed on the Deck
+	// emulator | rendered file | the audio section BTREmu never writes, so the pinned upstream default plays | that default, as observed on the Deck
 	class Vector<string> upstreamDefaults() { return ["pcsx2|config/PCSX2/inis/PCSX2.ini|[SPU2|Cubeb on the default device (Deck emulog: Creating Cubeb audio stream)", "dolphin|dolphin-user/Config/Dolphin.ini|[DSP]|Cubeb (AudioCommon.cpp:95-109 at 2606a; Deck stream Dolphin Emulator)", "azahar|config/azahar-emu/qt-config.ini|[Audio]|output_type 0, auto, Cubeb (Deck log: Cubeb Audio Stream Started)", "melonds|config/melonDS/melonDS.toml|Audio]|SDL audio at Volume 256 (Deck stream melonDS)", "flycast|config/flycast/emu.cfg|[audio]|auto, which prefers SDL2 (audiostream.cpp:22-40 at v2.7; Deck stream .flycast-wrapped)", "ppsspp|config/ppsspp/PSP/SYSTEM/ppsspp.ini|[Sound]|SDL audio, GameVolume 100 (Deck stream PPSSPPSDL)"]; }
 
-	// what reroutes or silences a client of the session's sound server: none may come from Semu
+	// what reroutes or silences a client of the session's sound server: none may come from BTREmu
 	class Vector<string> serverVariables() { return ["PULSE_SERVER", "PULSE_SINK", "PULSE_CLIENTCONFIG", "PULSE_COOKIE", "PIPEWIRE_REMOTE", "PIPEWIRE_RUNTIME_DIR", "XDG_RUNTIME_DIR", "SDL_AUDIODRIVER", "SDL_AUDIO_DRIVER", "ALSA_CONFIG_PATH", "AUDIODEV"]; }
 
 	class Vector<string> fields(string row) { return Strings.split(row, "|"); }
@@ -24,7 +24,7 @@ class AudioSpecTable {
 class AudioSpecContract {
 	class string platformOf(string target) { return target == "macos" ? "macos" : "linux"; }
 
-	class void pinnedContract(Contract contract, string target) {  // the lines Semu writes reach the rendered files
+	class void pinnedContract(Contract contract, string target) {  // the lines BTREmu writes reach the rendered files
 		Fixture fixture = Fixture(target);
 		string platform = AudioSpecContract.platformOf(target);
 		for row in AudioSpecTable.pinned() {
@@ -50,9 +50,9 @@ class AudioSpecContract {
 
 	class void environmentContract(Contract contract, Fixture fixture) {  // no launch reroutes the sound server
 		for identifier in fixture.model.emulatorIds() {
-			SemuEmulator emulator = fixture.emulatorOf(identifier);
+			BtrEmuEmulator emulator = fixture.emulatorOf(identifier);
 			for platform in ["linux", "macos"] {
-				JSONValue set = SemuJson.get(emulator.platform(platform), "env.set");
+				JSONValue set = BtrEmuJson.get(emulator.platform(platform), "env.set");
 				if (!set.isObject()) { continue; }
 				for name in AudioSpecTable.serverVariables() {
 					contract.expect(!set.has(name), identifier + " on " + platform + " leaves " + name + " to the session");
@@ -62,7 +62,7 @@ class AudioSpecContract {
 	}
 
 	class void sandboxContract(Contract contract, string project) {  // the Deck's bubblewrap launcher keeps the server reachable
-		string launcher = FileSystem.readText(PathTools.join(project, "packaging/nix/release.nix"));
+		string launcher = FileSystem.readText(PathTools.join(project, "nix/release.nix"));
 		contract.contains(launcher, "for entry in /usr /etc /home /run ", "the release launcher binds /run, which holds $XDG_RUNTIME_DIR/pulse/native and pipewire-0");
 		contract.contains(launcher, "binds=\"$binds --bind $entry $entry\"", "the release launcher binds each host directory read-write at its own path");
 		for word in ["--clearenv", "--unsetenv", "--setenv", "PULSE_", "PIPEWIRE_", "XDG_RUNTIME_DIR"] {
@@ -78,7 +78,7 @@ class AudioSpecContract {
 		}
 		string proof = FileSystem.readText(PathTools.join(project, "tests/integration/audio.sh"));
 		contract.contains(proof, "unset WAYLAND_DISPLAY PULSE_SERVER SDL_AUDIODRIVER SDL_AUDIO_DRIVER ALSA_CONFIG_PATH", "the audio proof finds its server the Deck's way, through XDG_RUNTIME_DIR");
-		contract.contains(proof, "module-null-sink sink_name=semu_null", "the audio proof plays into a null sink");
+		contract.contains(proof, "module-null-sink sink_name=btremu_null", "the audio proof plays into a null sink");
 		contract.contains(proof, "pactl\" list sink-inputs", "the audio proof lists the streams the emulator opened");
 	}
 

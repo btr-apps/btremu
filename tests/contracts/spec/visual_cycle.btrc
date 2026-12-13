@@ -23,17 +23,17 @@ import ./input_delivery.btrc;
 import ./launch.btrc;
 import ./render_variants.btrc;
 
-class VisualCycleBed {  // a scratch nds launch: its own journal and semu.json, the real nds choices
-	class SemuLaunchPlan launch(Fixture fixture, string name, string settings) {
+class VisualCycleBed {  // a scratch nds launch: its own journal and btremu.json, the real nds choices
+	class BtrEmuLaunchPlan launch(Fixture fixture, string name, string settings) {
 		string root = PathTools.join(fixture.scratch, "cycle/" + name);
 		InputDeliveryTools.fresh();
-		SemuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(root, "state"), ["visual.bezel.next=Ctrl+Shift+B", "visual.shader.next=Ctrl+Shift+V", "ui.menu=Ctrl+M"], InputDeliveryTools.none());
+		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(root, "state"), ["visual.bezel.next=Ctrl+Shift+B", "visual.shader.next=Ctrl+Shift+V", "ui.menu=Ctrl+M"], InputDeliveryTools.none());
 		launch.system = "nds";
-		launch.semuHome = PathTools.join(root, "home");
-		FileSystem.mkdirp(launch.semuHome);
-		if (!settings.isEmpty()) { FileSystem.writeText(PathTools.join(launch.semuHome, "semu.json"), settings); }
-		SemuPlan plan = RenderVariantTools.plan(fixture, settings.isEmpty() ? "{}" : settings);
-		launch.variants = SemuRenderVariants.choose(plan, fixture.systemOf("nds"));
+		launch.btremuHome = PathTools.join(root, "home");
+		FileSystem.mkdirp(launch.btremuHome);
+		if (!settings.isEmpty()) { FileSystem.writeText(PathTools.join(launch.btremuHome, "btremu.json"), settings); }
+		BtrEmuPlan plan = RenderVariantTools.plan(fixture, settings.isEmpty() ? "{}" : settings);
+		launch.variants = BtrEmuRenderVariants.choose(plan, fixture.systemOf("nds"));
 		Vector<string> shown = launch.variants.shown();
 		launch.menuLabels = fixture.input().menuItemsShown("label", shown);
 		launch.menuActions = fixture.input().menuItemsShown("action", shown);
@@ -41,127 +41,127 @@ class VisualCycleBed {  // a scratch nds launch: its own journal and semu.json, 
 		return launch;
 	}
 
-	class JSONValue saved(SemuLaunchPlan launch) { return SemuJson.readFile(PathTools.join(launch.semuHome, "semu.json")); }
+	class JSONValue saved(BtrEmuLaunchPlan launch) { return BtrEmuJson.readFile(PathTools.join(launch.btremuHome, "btremu.json")); }
 }
 
 class VisualCycleAbi {  // two journal codes past state.prev; every older code keeps its number
 	class void run(Contract contract) {
-		contract.expect(SemuActions.stateNext() == 77 && SemuActions.statePrev() == 78 && SemuActions.bezelSelect() == 79 && SemuActions.shaderSelect() == 80, "journal codes: state.next 77, state.prev 78, bezel select 79, shader select 80");
-		contract.expect(SemuActions.code("visual.bezel.select") == 79 && SemuActions.id(79) == "visual.bezel.select" && SemuActions.code("visual.shader.select") == 80 && SemuActions.id(80) == "visual.shader.select", "the select codes round-trip through code() and id()");
-		contract.expect(SemuActions.rendererOwned(79) && SemuActions.rendererOwned(80), "the renderer keeps both select records");
-		contract.expect(SemuActions.code("visual.bezel.next") == SemuActions.none() && SemuActions.code("visual.shader.next") == SemuActions.none(), "the cycle actions journal only their outcome, a select");
-		contract.expect(SemuActions.toastAction(79) == "visual.bezel.next" && SemuActions.toastAction(80) == "visual.shader.next" && SemuActions.toastAction(SemuActions.stateSave()) == "state.save", "a select shows the cycle action's toast, every other record its own");
-		contract.expect(RendererActionJournal.variantsFileName() == "semu-render-variants.env" && RendererActionJournal.abi() == 1, "the variants file name is shared and the record ABI stays 1");
+		contract.expect(BtrEmuActions.stateNext() == 77 && BtrEmuActions.statePrev() == 78 && BtrEmuActions.bezelSelect() == 79 && BtrEmuActions.shaderSelect() == 80, "journal codes: state.next 77, state.prev 78, bezel select 79, shader select 80");
+		contract.expect(BtrEmuActions.code("visual.bezel.select") == 79 && BtrEmuActions.id(79) == "visual.bezel.select" && BtrEmuActions.code("visual.shader.select") == 80 && BtrEmuActions.id(80) == "visual.shader.select", "the select codes round-trip through code() and id()");
+		contract.expect(BtrEmuActions.rendererOwned(79) && BtrEmuActions.rendererOwned(80), "the renderer keeps both select records");
+		contract.expect(BtrEmuActions.code("visual.bezel.next") == BtrEmuActions.none() && BtrEmuActions.code("visual.shader.next") == BtrEmuActions.none(), "the cycle actions journal only their outcome, a select");
+		contract.expect(BtrEmuActions.toastAction(79) == "visual.bezel.next" && BtrEmuActions.toastAction(80) == "visual.shader.next" && BtrEmuActions.toastAction(BtrEmuActions.stateSave()) == "state.save", "a select shows the cycle action's toast, every other record its own");
+		contract.expect(RendererActionJournal.variantsFileName() == "btremu-render-variants.env" && RendererActionJournal.abi() == 1, "the variants file name is shared and the record ABI stays 1");
 	}
 }
 
 class VisualCycleSteps {  // next, wrap, the global switch untouched, nothing to choose
 	class void run(Contract contract, Fixture fixture) {
-		SemuLaunchPlan launch = VisualCycleBed.launch(fixture, "next", "");
-		SemuActionExecutor.execute(launch, "visual.bezel.next", SEMU_SOURCE_X11);
+		BtrEmuLaunchPlan launch = VisualCycleBed.launch(fixture, "next", "");
+		BtrEmuActionExecutor.execute(launch, "visual.bezel.next", BTREMU_SOURCE_X11);
 		JSONValue saved = VisualCycleBed.saved(launch);
-		contract.expect(InputDeliveryTools.records(launch.stateDir) == 1 && InputDeliveryTools.record(launch.stateDir, 0, SemuActions.bezelSelect(), 1), "Next Bezel on nds journals one 56-byte select of index 1");
-		contract.expect(SemuJson.textAt(saved, "visual.systems.nds.bezel_variant") == "main_right" && SemuJson.get(saved, "visual.bezels").isNull(), "it saves visual.systems.nds.bezel_variant=main_right and never the global switch");
-		SemuActionExecutor.execute(launch, "visual.shader.next", SEMU_SOURCE_GAMEPAD);
-		contract.expect(InputDeliveryTools.record(launch.stateDir, 1, SemuActions.shaderSelect(), 1) && SemuJson.textAt(VisualCycleBed.saved(launch), "visual.systems.nds.shader_variant") == "grid", "Next Shader journals code 80 with index 1 and saves grid");
-		SemuLaunchPlan off = VisualCycleBed.launch(fixture, "wrap", "{\"visual\":{\"bezels\":false}}");
+		contract.expect(InputDeliveryTools.records(launch.stateDir) == 1 && InputDeliveryTools.record(launch.stateDir, 0, BtrEmuActions.bezelSelect(), 1), "Next Bezel on nds journals one 56-byte select of index 1");
+		contract.expect(BtrEmuJson.textAt(saved, "visual.systems.nds.bezel_variant") == "main_right" && BtrEmuJson.get(saved, "visual.bezels").isNull(), "it saves visual.systems.nds.bezel_variant=main_right and never the global switch");
+		BtrEmuActionExecutor.execute(launch, "visual.shader.next", BTREMU_SOURCE_GAMEPAD);
+		contract.expect(InputDeliveryTools.record(launch.stateDir, 1, BtrEmuActions.shaderSelect(), 1) && BtrEmuJson.textAt(VisualCycleBed.saved(launch), "visual.systems.nds.shader_variant") == "grid", "Next Shader journals code 80 with index 1 and saves grid");
+		BtrEmuLaunchPlan off = VisualCycleBed.launch(fixture, "wrap", "{\"visual\":{\"bezels\":false}}");
 		contract.expect(off.variants.bezel.off() && off.variants.bezel.index == 6, "under the global off nds starts on none, the last entry");
-		SemuActionExecutor.execute(off, "visual.bezel.next", SEMU_SOURCE_X11);
+		BtrEmuActionExecutor.execute(off, "visual.bezel.next", BTREMU_SOURCE_X11);
 		JSONValue wrapped = VisualCycleBed.saved(off);
-		contract.expect(InputDeliveryTools.record(off.stateDir, 0, SemuActions.bezelSelect(), 0) && SemuJson.textAt(wrapped, "visual.systems.nds.bezel_variant") == "shell", "from none, the last entry, Next Bezel wraps to the shell");
-		contract.expect(!SemuJson.boolAt(wrapped, "visual.bezels", true), "leaving none keeps the global switch off: nds's own choice wins");
-		SemuLaunchPlan bare = VisualCycleBed.launch(fixture, "bare", "");
-		bare.variants = SemuRenderVariantSet();
-		SemuActionExecutor.execute(bare, "visual.bezel.next", SEMU_SOURCE_X11);
-		contract.expect(InputDeliveryTools.records(bare.stateDir) == 1 && InputDeliveryTools.record(bare.stateDir, 0, SemuActions.bezelSelect(), -1) && !FileSystem.isFile(PathTools.join(bare.semuHome, "semu.json")), "with nothing to choose Next Bezel journals slot -1, for the renderer's BEZEL: NONE HERE, and saves nothing");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		contract.expect(InputDeliveryTools.record(off.stateDir, 0, BtrEmuActions.bezelSelect(), 0) && BtrEmuJson.textAt(wrapped, "visual.systems.nds.bezel_variant") == "shell", "from none, the last entry, Next Bezel wraps to the shell");
+		contract.expect(!BtrEmuJson.boolAt(wrapped, "visual.bezels", true), "leaving none keeps the global switch off: nds's own choice wins");
+		BtrEmuLaunchPlan bare = VisualCycleBed.launch(fixture, "bare", "");
+		bare.variants = BtrEmuRenderVariantSet();
+		BtrEmuActionExecutor.execute(bare, "visual.bezel.next", BTREMU_SOURCE_X11);
+		contract.expect(InputDeliveryTools.records(bare.stateDir) == 1 && InputDeliveryTools.record(bare.stateDir, 0, BtrEmuActions.bezelSelect(), -1) && !FileSystem.isFile(PathTools.join(bare.btremuHome, "btremu.json")), "with nothing to choose Next Bezel journals slot -1, for the renderer's BEZEL: NONE HERE, and saves nothing");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
 class VisualCycleSwitches {  // the On/Off chords: none, then back to the last real choice, for this system only
 	class void run(Contract contract, Fixture fixture) {
-		SemuLaunchPlan launch = VisualCycleBed.launch(fixture, "toggle", "{\"visual\":{\"systems\":{\"nds\":{\"bezel_variant\":\"stacked\"}}}}");
-		SemuActionExecutor.execute(launch, "visual.bezels.toggle", SEMU_SOURCE_X11);
-		contract.expect(InputDeliveryTools.record(launch.stateDir, 0, SemuActions.bezelSelect(), 6) && SemuJson.textAt(VisualCycleBed.saved(launch), "visual.systems.nds.bezel_variant") == "none", "Bezel On/Off from stacked journals a select to none and saves none");
-		SemuActionExecutor.execute(launch, "visual.bezels.toggle", SEMU_SOURCE_X11);
+		BtrEmuLaunchPlan launch = VisualCycleBed.launch(fixture, "toggle", "{\"visual\":{\"systems\":{\"nds\":{\"bezel_variant\":\"stacked\"}}}}");
+		BtrEmuActionExecutor.execute(launch, "visual.bezels.toggle", BTREMU_SOURCE_X11);
+		contract.expect(InputDeliveryTools.record(launch.stateDir, 0, BtrEmuActions.bezelSelect(), 6) && BtrEmuJson.textAt(VisualCycleBed.saved(launch), "visual.systems.nds.bezel_variant") == "none", "Bezel On/Off from stacked journals a select to none and saves none");
+		BtrEmuActionExecutor.execute(launch, "visual.bezels.toggle", BTREMU_SOURCE_X11);
 		JSONValue saved = VisualCycleBed.saved(launch);
-		contract.expect(InputDeliveryTools.record(launch.stateDir, 1, SemuActions.bezelSelect(), 4) && SemuJson.textAt(saved, "visual.systems.nds.bezel_variant") == "stacked", "a second On/Off returns to stacked");
-		contract.expect(SemuJson.get(saved, "visual.bezels").isNull() && launch.bezelsOn, "the On/Off chord never writes the global switch while the system has choices");
-		SemuLaunchPlan cycled = VisualCycleBed.launch(fixture, "toggle-after-next", "");
-		SemuActionExecutor.execute(cycled, "visual.bezel.next", SEMU_SOURCE_X11);  // from the shell to main_right, index 1
-		SemuActionExecutor.execute(cycled, "visual.bezels.toggle", SEMU_SOURCE_X11);
-		SemuActionExecutor.execute(cycled, "visual.bezels.toggle", SEMU_SOURCE_X11);  // one source: two presses, never a duplicate
-		contract.expect(InputDeliveryTools.records(cycled.stateDir) == 3 && InputDeliveryTools.record(cycled.stateDir, 1, SemuActions.bezelSelect(), 6) && InputDeliveryTools.record(cycled.stateDir, 2, SemuActions.bezelSelect(), 1), "On/Off after Next Bezel goes to none, then back to the bezel Next chose, not the launch's");
-		contract.expect(SemuJson.textAt(VisualCycleBed.saved(cycled), "visual.systems.nds.bezel_variant") == "main_right", "and saves that bezel again");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		contract.expect(InputDeliveryTools.record(launch.stateDir, 1, BtrEmuActions.bezelSelect(), 4) && BtrEmuJson.textAt(saved, "visual.systems.nds.bezel_variant") == "stacked", "a second On/Off returns to stacked");
+		contract.expect(BtrEmuJson.get(saved, "visual.bezels").isNull() && launch.bezelsOn, "the On/Off chord never writes the global switch while the system has choices");
+		BtrEmuLaunchPlan cycled = VisualCycleBed.launch(fixture, "toggle-after-next", "");
+		BtrEmuActionExecutor.execute(cycled, "visual.bezel.next", BTREMU_SOURCE_X11);  // from the shell to main_right, index 1
+		BtrEmuActionExecutor.execute(cycled, "visual.bezels.toggle", BTREMU_SOURCE_X11);
+		BtrEmuActionExecutor.execute(cycled, "visual.bezels.toggle", BTREMU_SOURCE_X11);  // one source: two presses, never a duplicate
+		contract.expect(InputDeliveryTools.records(cycled.stateDir) == 3 && InputDeliveryTools.record(cycled.stateDir, 1, BtrEmuActions.bezelSelect(), 6) && InputDeliveryTools.record(cycled.stateDir, 2, BtrEmuActions.bezelSelect(), 1), "On/Off after Next Bezel goes to none, then back to the bezel Next chose, not the launch's");
+		contract.expect(BtrEmuJson.textAt(VisualCycleBed.saved(cycled), "visual.systems.nds.bezel_variant") == "main_right", "and saves that bezel again");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
 class VisualCycleNothing {  // Wii U (M14 item 5): no bezel and no shader to choose, so every Bezel and Shader press toasts NONE HERE and changes nothing
 	class void run(Contract contract, Fixture fixture) {
-		SemuLaunchPlan wiiu = VisualCycleBed.launch(fixture, "nothing-wiiu", "");
+		BtrEmuLaunchPlan wiiu = VisualCycleBed.launch(fixture, "nothing-wiiu", "");
 		wiiu.system = "wiiu";
-		wiiu.variants = SemuRenderVariants.write(fixture.plan, fixture.systemOf("wiiu"), "cemu", wiiu.stateDir);  // as the launch plan writes it
+		wiiu.variants = BtrEmuRenderVariants.write(fixture.plan, fixture.systemOf("wiiu"), "cemu", wiiu.stateDir);  // as the launch plan writes it
 		contract.expect(wiiu.variants.written && !wiiu.variants.bezel.available() && !wiiu.variants.shader.available(), "wiiu's launch writes its variants file, with no bezel and no shader to choose");
 		bool bezelsBefore = wiiu.bezelsOn;
 		bool shadersBefore = wiiu.shadersOn;
-		for action in ["visual.bezel.next", "visual.bezels.toggle", "visual.shader.next", "visual.shaders.toggle"] { SemuActionExecutor.execute(wiiu, action, SEMU_SOURCE_X11); }
-		bool unavailable = InputDeliveryTools.records(wiiu.stateDir) == 4 && InputDeliveryTools.record(wiiu.stateDir, 0, SemuActions.bezelSelect(), -1) && InputDeliveryTools.record(wiiu.stateDir, 1, SemuActions.bezelSelect(), -1) && InputDeliveryTools.record(wiiu.stateDir, 2, SemuActions.shaderSelect(), -1) && InputDeliveryTools.record(wiiu.stateDir, 3, SemuActions.shaderSelect(), -1);
+		for action in ["visual.bezel.next", "visual.bezels.toggle", "visual.shader.next", "visual.shaders.toggle"] { BtrEmuActionExecutor.execute(wiiu, action, BTREMU_SOURCE_X11); }
+		bool unavailable = InputDeliveryTools.records(wiiu.stateDir) == 4 && InputDeliveryTools.record(wiiu.stateDir, 0, BtrEmuActions.bezelSelect(), -1) && InputDeliveryTools.record(wiiu.stateDir, 1, BtrEmuActions.bezelSelect(), -1) && InputDeliveryTools.record(wiiu.stateDir, 2, BtrEmuActions.shaderSelect(), -1) && InputDeliveryTools.record(wiiu.stateDir, 3, BtrEmuActions.shaderSelect(), -1);
 		contract.expect(unavailable, "on wiiu Next Bezel, Bezel On/Off, Next Shader and Shader On/Off each journal one select with slot -1, the renderer's BEZEL: NONE HERE and SHADER: NONE HERE");
-		contract.expect(wiiu.bezelsOn == bezelsBefore && wiiu.shadersOn == shadersBefore && !FileSystem.isFile(PathTools.join(wiiu.semuHome, "semu.json")), "and flip nothing live and save nothing: the global switches the other systems default to stay as they were");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		contract.expect(wiiu.bezelsOn == bezelsBefore && wiiu.shadersOn == shadersBefore && !FileSystem.isFile(PathTools.join(wiiu.btremuHome, "btremu.json")), "and flip nothing live and save nothing: the global switches the other systems default to stay as they were");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
 class VisualCycleMenu {  // the BEZEL and SHADER rows: confirm or right steps on, left steps back, the menu stays open
 	class void run(Contract contract, Fixture fixture) {
-		SemuLaunchPlan launch = VisualCycleBed.launch(fixture, "menu", "");
+		BtrEmuLaunchPlan launch = VisualCycleBed.launch(fixture, "menu", "");
 		contract.expect(launch.menuActions.length == 9 && launch.menuActions.get(4) == "visual.bezel.next" && launch.menuActions.get(5) == "visual.shader.next" && launch.menuLabels.get(4) == "BEZEL" && launch.menuLabels.get(5) == "SHADER" && launch.menuLabels.get(6) == "FIT" && launch.menuLabels.get(7) == "RESET TO DEFAULT", "the nds menu's fifth to eighth rows are BEZEL, SHADER, FIT and RESET TO DEFAULT, nine rows in all (no ASPECT: one output)");
-		struct SemuInputDevice pad;
+		struct BtrEmuInputDevice pad;
 		memset(&pad, 0, sizeof(pad));
 		pad.gamepad = 1;
-		pad.source = SEMU_SOURCE_GAMEPAD;
-		SemuActionExecutor.execute(launch, "ui.menu", SEMU_SOURCE_GAMEPAD);
-		for (int row = 0; row < 4; row++) { SemuActionExecutor.execute(launch, "ui.menu.down", SEMU_SOURCE_GAMEPAD); }
-		SemuActionExecutor.execute(launch, "ui.menu.confirm", SEMU_SOURCE_GAMEPAD);
+		pad.source = BTREMU_SOURCE_GAMEPAD;
+		BtrEmuActionExecutor.execute(launch, "ui.menu", BTREMU_SOURCE_GAMEPAD);
+		for (int row = 0; row < 4; row++) { BtrEmuActionExecutor.execute(launch, "ui.menu.down", BTREMU_SOURCE_GAMEPAD); }
+		BtrEmuActionExecutor.execute(launch, "ui.menu.confirm", BTREMU_SOURCE_GAMEPAD);
 		int records = InputDeliveryTools.records(launch.stateDir);
-		contract.expect(SemuSupervisorRuntime.menu_visible == 1 && launch.variants.bezel.index == 1 && InputDeliveryTools.record(launch.stateDir, records - 1, SemuActions.bezelSelect(), 1), "confirm on BEZEL steps to the next bezel and keeps the menu open");
-		contract.expect(SemuInputEvents.gamepadAction(launch, &pad, BTN_DPAD_LEFT) == "ui.menu.left" && SemuInputEvents.gamepadAction(launch, &pad, BTN_DPAD_RIGHT) == "ui.menu.right", "with the menu open the d-pad's left and right are menu left and right");
-		SemuInputEvents.key(launch, &pad, BTN_DPAD_LEFT, 1, 5000LL);
-		SemuInputEvents.key(launch, &pad, BTN_DPAD_LEFT, 0, 5010LL);
-		contract.expect(launch.variants.bezel.index == 0 && InputDeliveryTools.record(launch.stateDir, records, SemuActions.bezelSelect(), 0), "d-pad left on BEZEL steps back to the shell");
-		SemuInputEvents.key(launch, &pad, BTN_DPAD_LEFT, 1, 5400LL);
-		contract.expect(launch.variants.bezel.index == 6 && InputDeliveryTools.record(launch.stateDir, records + 1, SemuActions.bezelSelect(), 6), "left again wraps back to none");
-		SemuActionExecutor.execute(launch, "ui.menu.down", SEMU_SOURCE_GAMEPAD);
-		struct SemuInputDevice* keyboard = &SemuSupervisorRuntime.x11_keyboard;
-		SemuInputEvents.key(launch, keyboard, KEY_RIGHT, 1, 6000LL);
-		contract.expect(launch.variants.shader.index == 1 && InputDeliveryTools.record(launch.stateDir, records + 3, SemuActions.shaderSelect(), 1), "the Right key on SHADER steps to the next shader");
-		SemuActionExecutor.execute(launch, "ui.menu.up", SEMU_SOURCE_GAMEPAD);
-		SemuActionExecutor.execute(launch, "ui.menu.up", SEMU_SOURCE_GAMEPAD);
+		contract.expect(BtrEmuSupervisorRuntime.menu_visible == 1 && launch.variants.bezel.index == 1 && InputDeliveryTools.record(launch.stateDir, records - 1, BtrEmuActions.bezelSelect(), 1), "confirm on BEZEL steps to the next bezel and keeps the menu open");
+		contract.expect(BtrEmuInputEvents.gamepadAction(launch, &pad, BTN_DPAD_LEFT) == "ui.menu.left" && BtrEmuInputEvents.gamepadAction(launch, &pad, BTN_DPAD_RIGHT) == "ui.menu.right", "with the menu open the d-pad's left and right are menu left and right");
+		BtrEmuInputEvents.key(launch, &pad, BTN_DPAD_LEFT, 1, 5000LL);
+		BtrEmuInputEvents.key(launch, &pad, BTN_DPAD_LEFT, 0, 5010LL);
+		contract.expect(launch.variants.bezel.index == 0 && InputDeliveryTools.record(launch.stateDir, records, BtrEmuActions.bezelSelect(), 0), "d-pad left on BEZEL steps back to the shell");
+		BtrEmuInputEvents.key(launch, &pad, BTN_DPAD_LEFT, 1, 5400LL);
+		contract.expect(launch.variants.bezel.index == 6 && InputDeliveryTools.record(launch.stateDir, records + 1, BtrEmuActions.bezelSelect(), 6), "left again wraps back to none");
+		BtrEmuActionExecutor.execute(launch, "ui.menu.down", BTREMU_SOURCE_GAMEPAD);
+		struct BtrEmuInputDevice* keyboard = &BtrEmuSupervisorRuntime.x11_keyboard;
+		BtrEmuInputEvents.key(launch, keyboard, KEY_RIGHT, 1, 6000LL);
+		contract.expect(launch.variants.shader.index == 1 && InputDeliveryTools.record(launch.stateDir, records + 3, BtrEmuActions.shaderSelect(), 1), "the Right key on SHADER steps to the next shader");
+		BtrEmuActionExecutor.execute(launch, "ui.menu.up", BTREMU_SOURCE_GAMEPAD);
+		BtrEmuActionExecutor.execute(launch, "ui.menu.up", BTREMU_SOURCE_GAMEPAD);
 		int before = InputDeliveryTools.records(launch.stateDir);
-		SemuActionExecutor.execute(launch, "ui.menu.right", SEMU_SOURCE_X11);  // the Right key's source, so the dedupe lets it through
+		BtrEmuActionExecutor.execute(launch, "ui.menu.right", BTREMU_SOURCE_X11);  // the Right key's source, so the dedupe lets it through
 		contract.expect(InputDeliveryTools.records(launch.stateDir) == before, "right on another row does nothing");
-		SemuActionExecutor.execute(launch, "ui.menu.back", SEMU_SOURCE_GAMEPAD);
-		contract.expect(SemuSupervisorRuntime.menu_visible == 0 && SemuInputEvents.gamepadAction(launch, &pad, BTN_DPAD_LEFT).isEmpty(), "with the menu closed the d-pad is the game's again");
+		BtrEmuActionExecutor.execute(launch, "ui.menu.back", BTREMU_SOURCE_GAMEPAD);
+		contract.expect(BtrEmuSupervisorRuntime.menu_visible == 0 && BtrEmuInputEvents.gamepadAction(launch, &pad, BTN_DPAD_LEFT).isEmpty(), "with the menu closed the d-pad is the game's again");
 		memset(&pad, 0, sizeof(pad));
 		pad.gamepad = 1;
 		pad.down[(int)BTN_SELECT] = 1;
 		launch.chordButtons = ["dpad_left"];
 		launch.chordActions = ["state.prev"];
-		contract.expect(SemuInputEvents.gamepadAction(launch, &pad, BTN_DPAD_LEFT) == "state.prev", "Select plus left stays the previous slot");
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		contract.expect(BtrEmuInputEvents.gamepadAction(launch, &pad, BTN_DPAD_LEFT) == "state.prev", "Select plus left stays the previous slot");
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
 class VisualCycleSeam {  // Ctrl, Shift, B as XI raw keys through one real pollDevices tick journal the select
 	class void run(Contract contract, Fixture fixture) {
-		SemuLaunchPlan launch = VisualCycleBed.launch(fixture, "seam", "");
+		BtrEmuLaunchPlan launch = VisualCycleBed.launch(fixture, "seam", "");
 		int pair[2];
 		if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) {
 			contract.expect(false, "a socketpair for the key-source seam");
 			return;
 		}
-		SemuX11KeyListener.attachWire(&SemuSupervisorRuntime.key_source, pair[0], 131);
+		BtrEmuX11KeyListener.attachWire(&BtrEmuSupervisorRuntime.key_source, pair[0], 131);
 		unsigned char events[192];
 		InputDeliveryTools.rawKey(events, 131, 13, KEY_LEFTCTRL + 8);
 		InputDeliveryTools.rawKey(events + 32, 131, 13, KEY_LEFTSHIFT + 8);
@@ -170,11 +170,11 @@ class VisualCycleSeam {  // Ctrl, Shift, B as XI raw keys through one real pollD
 		InputDeliveryTools.rawKey(events + 128, 131, 14, KEY_LEFTSHIFT + 8);
 		InputDeliveryTools.rawKey(events + 160, 131, 14, KEY_LEFTCTRL + 8);
 		bool written = write(pair[1], events, sizeof(events)) == (ssize_t)sizeof(events);
-		SemuSupervisor.pollDevices(launch);
-		contract.expect(written && InputDeliveryTools.records(launch.stateDir) == 1 && InputDeliveryTools.record(launch.stateDir, 0, SemuActions.bezelSelect(), 1), "the radial's Ctrl+Shift+B through the X key source journals one bezel select of index 1");
-		SemuX11KeyListener.disconnect(&SemuSupervisorRuntime.key_source);
+		BtrEmuSupervisor.pollDevices(launch);
+		contract.expect(written && InputDeliveryTools.records(launch.stateDir) == 1 && InputDeliveryTools.record(launch.stateDir, 0, BtrEmuActions.bezelSelect(), 1), "the radial's Ctrl+Shift+B through the X key source journals one bezel select of index 1");
+		BtrEmuX11KeyListener.disconnect(&BtrEmuSupervisorRuntime.key_source);
 		close(pair[1]);
-		memset(&SemuSupervisorRuntime, 0, sizeof(SemuSupervisorRuntime));
+		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
@@ -182,7 +182,7 @@ class VisualCycleToasts {  // input.json's toast templates reach the renderer; t
 	class void run(Contract contract, Fixture fixture) {
 		string toasts = fixture.input().toasts();
 		for action in ["state.save", "state.load", "state.next", "state.prev", "ui.screenshot", "visual.bezel.next", "visual.shader.next"] {
-			string pattern = SemuJson.textAt(fixture.input().definition.get("actions").get(action), "toast");
+			string pattern = BtrEmuJson.textAt(fixture.input().definition.get("actions").get(action), "toast");
 			bool clean = !pattern.isEmpty() && !pattern.contains("|") && pattern.replace("{slot}", "").replace("{label}", "").indexOf("{") < 0;
 			contract.expect(clean && toasts.contains(action + "=" + pattern), "toasts: " + action + " declares a template with only {slot} and {label}: " + pattern);
 		}
@@ -190,19 +190,19 @@ class VisualCycleToasts {  // input.json's toast templates reach the renderer; t
 		char buffer[48];
 		char list[160];
 		snprintf(list, sizeof(list), "%s", "state.saves=WRONG|state.save=SAVE STATE: {slot}|visual.bezel.next=BEZEL: {label}");
-		contract.expect(SemuToastText.find(list, "state.save", buffer, 48) && strcmp(buffer, "SAVE STATE: {slot}") == 0, "toasts: find picks the exact action, not a longer one sharing its prefix");
-		contract.expect(!SemuToastText.find(list, "ui.menu", buffer, 48) && buffer[0] == 0 && !SemuToastText.find(null, "state.save", buffer, 48), "toasts: an action without a template finds none");
-		SemuToastText.compose(buffer, 32, "SAVE STATE: {slot}", "SLOT 3", "");
+		contract.expect(BtrEmuToastText.find(list, "state.save", buffer, 48) && strcmp(buffer, "SAVE STATE: {slot}") == 0, "toasts: find picks the exact action, not a longer one sharing its prefix");
+		contract.expect(!BtrEmuToastText.find(list, "ui.menu", buffer, 48) && buffer[0] == 0 && !BtrEmuToastText.find(null, "state.save", buffer, 48), "toasts: an action without a template finds none");
+		BtrEmuToastText.compose(buffer, 32, "SAVE STATE: {slot}", "SLOT 3", "");
 		contract.expect(strcmp(buffer, "SAVE STATE: SLOT 3") == 0, "toasts: {slot} becomes the emulator's slot label");
-		SemuToastText.compose(buffer, 32, "SAVE STATE: {slot}", "", "");
+		BtrEmuToastText.compose(buffer, 32, "SAVE STATE: {slot}", "", "");
 		contract.expect(strcmp(buffer, "SAVE STATE") == 0, "toasts: one fixed slot drops the slot and its separator");
-		SemuToastText.compose(buffer, 32, "BEZEL: {label}", "", "LARGE MAIN, SECOND RIGHT");
+		BtrEmuToastText.compose(buffer, 32, "BEZEL: {label}", "", "LARGE MAIN, SECOND RIGHT");
 		contract.expect(strcmp(buffer, "BEZEL: LARGE MAIN, SECOND RIGHT") == 0, "toasts: {label} becomes the variant's label");
-		SemuToastText.compose(buffer, 32, "SHADER: {label}", "", "SHARP CRT (EASYMODE + HALATION)");
+		BtrEmuToastText.compose(buffer, 32, "SHADER: {label}", "", "SHARP CRT (EASYMODE + HALATION)");
 		contract.expect((int)strlen(buffer) == 31 && strncmp(buffer, "SHADER: SHARP CRT (EASYMODE + H", 31) == 0, "toasts: the composed text is cut to the toast's width, not the label alone");
-		SemuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
-		contract.expect(launch.environment.contains("SEMU_MENU_ACTIONS=" + launch.menuActions.join("|")) && launch.environment.contains("SEMU_MENU_ITEMS=" + launch.menuLabels.join("|")), "the renderer gets the menu's labels and actions in the same order");
-		contract.expect(launch.environment.contains("SEMU_MENU_TOASTS=" + toasts), "the renderer gets every toast template");
+		BtrEmuLaunchPlan launch = LaunchSpecTools.retroarchPlan(fixture);
+		contract.expect(launch.environment.contains("BTREMU_MENU_ACTIONS=" + launch.menuActions.join("|")) && launch.environment.contains("BTREMU_MENU_ITEMS=" + launch.menuLabels.join("|")), "the renderer gets the menu's labels and actions in the same order");
+		contract.expect(launch.environment.contains("BTREMU_MENU_TOASTS=" + toasts), "the renderer gets every toast template");
 		contract.expect(launch.variants.written && launch.variants.bezel.ids.length == 2 && launch.variants.bezel.current() == "dmg" && launch.variants.shader.current() == "dmg", "a RetroArch gb launch carries its choices: dmg, none");
 		contract.expect(FileSystem.isFile(PathTools.join(launch.stateDir, RendererActionJournal.variantsFileName())), "the launch writes the variants file beside the action journal");
 	}

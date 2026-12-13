@@ -237,8 +237,8 @@ class TvCutoutChecks {
 		for systemId in fixture.model.systemIds() {
 			JSONValue variants = fixture.systemOf(systemId).bezels.get("variants");
 			for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
-				string variantId = SemuJson.textAt(variants.at(index), "id");
-				JSONValue package = SemuBezelPackage.load(fixture.plan, SemuJson.textAt(variants.at(index), "bezel"));
+				string variantId = BtrEmuJson.textAt(variants.at(index), "id");
+				JSONValue package = BtrEmuBezelPackage.load(fixture.plan, BtrEmuJson.textAt(variants.at(index), "bezel"));
 				struct RendererVariantConfig variant;
 				PlacementSpecGeometry.load(PlacementSpecEnvironment.compile(fixture, systemId, variantId), &variant);
 				int loaded[8] = {1, 1, 1, 1, 1, 1, 1, 1};
@@ -247,10 +247,10 @@ class TvCutoutChecks {
 				bool night = ambient != null && ambient.isObject();
 				string cell = systemId + ":" + variantId;
 				if (!night) { if (chosen != -1) { wrong.push(cell + " lights its lip with no night plate"); } continue; }
-				double lift = 1.0 - atof(SemuJson.textAt(ambient, "opacity"));
+				double lift = 1.0 - atof(BtrEmuJson.textAt(ambient, "opacity"));
 				bool right = chosen >= 0 && variant.layers[chosen].blend == 2 && variant.layers[chosen].above == 0 && fabs((double)variant.layers[chosen].lift - lift) < 0.001 && strstr(variant.layers[chosen].file.value, "ambient") != null;
 				if (!right) { wrong.push(f"{cell} chose layer {chosen}"); continue; }
-				string bevel = SemuJson.textAt(SemuBezelPackage.screen(package, "main"), "ring.bevel");
+				string bevel = BtrEmuJson.textAt(BtrEmuBezelPackage.screen(package, "main"), "ring.bevel");
 				if (bevel != "0") { wrong.push(cell + " still draws the lit chamfer (ring.bevel " + bevel + ")"); continue; }
 				lit.push(cell);
 			}
@@ -258,7 +258,7 @@ class TvCutoutChecks {
 		contract.expect(wrong.isEmpty() && lit.length >= 19, f"every TV's lip stands in its night plate's light with no lit chamfer ({lit.length} variants), and no other package lights one: " + wrong.join(" | "));
 		string compositor = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_compositor.btrc"));
 		int light = Strings.find(compositor, "RendererCompositor.roomLight(gl, resources, variant, geometry, variantIndex, frame, layered);", 0);
-		int game = Strings.find(compositor, "SEMU_RENDER_PASS_GAME, true);  // alpha carries the screen shape mask", 0);
+		int game = Strings.find(compositor, "BTREMU_RENDER_PASS_GAME, true);  // alpha carries the screen shape mask", 0);
 		bool placed = compositor.contains("RendererLayerPlacement.rect(layer, &canvas, frame->framebuffer_width, frame->framebuffer_height,") && compositor.contains("RendererLayerPlacement.rect(&variant->layers[index], &canvas, frame->framebuffer_width, frame->framebuffer_height,");
 		contract.expect(light >= 0 && game > light && placed && compositor.contains("gl->uniform_1i(resources->uniform_light, 9);"), "the compositor binds the room light on unit 9 before the screen pass, placed by the same rule as the plate it dims");
 		string editor = FileSystem.readText(PathTools.join(fixture.plan.configRoot, "editor/bezel-renderer.js"));

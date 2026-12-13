@@ -1,0 +1,261 @@
+// DYLD_INSERT_LIBRARIES shim for macOS standalone emulators: a game window
+// appears the way ES-DE's own window does. Native fullscreen moves a window
+// into a new Space, so a launch showed a small window, a slide to a black
+// Space, and the window growing. Here fullscreen is a borderless window
+// covering the screen on the current Space, the Dock and menu bar hidden, and
+// every titled window stays transparent until it is fullscreen, then fades in
+// over the frontend beneath it. A window that never asks for fullscreen (a
+// dialog) is revealed after a moment. AppKit is reached through the
+// Objective-C runtime's C interface; nothing else in the app changes.
+// An OpenGL emulator (Dolphin) is also composed here when the launcher asks for it
+// (BTREMU_WINDOW_COMPOSE, only for render_preload emulators): at -[NSOpenGLContext flushBuffer]
+// the back buffer goes through libbtremurenderer before it is shown, as the Linux preload does at the GL swap.
+import ./btremu_compose.btrc;
+#include <dlfcn.h>
+#include <objc/runtime.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <CoreFoundation/CoreFoundation.h>
+
+struct BtrEmuWindowRect {  // CGRect: four doubles, returned and passed in floating-point registers on arm64
+	double x;
+	double y;
+	double width;
+	double height;
+};
+
+struct BtrEmuWindowEntry {
+	void* window;
+	bool fullscreen;
+	bool revealed;
+	unsigned long windowedStyle;
+	struct BtrEmuWindowRect windowedFrame;
+};
+
+struct BtrEmuWindowState {
+	bool installed;
+	bool debug;
+	int count;
+	struct BtrEmuWindowEntry entries[32];
+	__fn_ptr<void*, void*, void*> sendObject;
+	__fn_ptr<void*, void*, void*, unsigned long> sendObjectIndex;
+	__fn_ptr<unsigned long, void*, void*> sendUnsigned;
+	__fn_ptr<double, void*, void*> sendDouble;
+	__fn_ptr<struct BtrEmuWindowRect, void*, void*> sendRect;
+	__fn_ptr<void, void*, void*, unsigned long> setUnsigned;
+	__fn_ptr<void, void*, void*, double> setDouble;
+	__fn_ptr<void, void*, void*, void*> setObject;
+	__fn_ptr<void, void*, void*, signed char> setBoolean;
+	__fn_ptr<void, void*, void*, struct BtrEmuWindowRect, signed char> setFrame;
+	__fn_ptr<signed char, void*, void*, void*> predicate;  // isKindOfClass:, respondsToSelector:
+	__fn_ptr<void, void*, void*, void*> toggle;
+	__fn_ptr<void, void*, void*, long, long> order;
+	__fn_ptr<void, void*, void*, unsigned long> style;
+	__fn_ptr<void, void*, void*> flush;
+	__fn_ptr<struct BtrEmuWindowRect, void*, void*, struct BtrEmuWindowRect> convertRect;
+};
+
+struct BtrEmuWindowState BtrEmuWindow;
+
+class BtrEmuWindowShim {
+	class void bind(void* slot, void* symbol) {  // C11 forbids casting void* to a function pointer
+		memcpy(slot, &symbol, sizeof(symbol));
+	}
+
+	class void* selector(const char* name) { return (void*)sel_registerName(name); }
+
+	class void* send(void* receiver, const char* name) { return BtrEmuWindow.sendObject(receiver, BtrEmuWindowShim.selector(name)); }
+
+	class void* application() { return BtrEmuWindow.sendObject((void*)objc_lookUpClass("NSApplication"), BtrEmuWindowShim.selector("sharedApplication")); }
+
+	class struct BtrEmuWindowEntry* entry(void* window, bool create) {
+		int reusable = -1;
+		for (int index = 0; index < BtrEmuWindow.count; index++) {
+			if (BtrEmuWindow.entries[index].window == window) { return &BtrEmuWindow.entries[index]; }
+			if (create && reusable < 0 && (BtrEmuWindow.entries[index].window == null || !BtrEmuWindowShim.isLive(BtrEmuWindow.entries[index].window))) {
+				reusable = index;
+			}
+		}
+		if (!create) { return null; }
+		struct BtrEmuWindowEntry* added = null;
+		if (reusable >= 0) {
+			added = &BtrEmuWindow.entries[reusable];
+		} else {
+			if (BtrEmuWindow.count >= 32) { return null; }
+			added = &BtrEmuWindow.entries[BtrEmuWindow.count];
+			BtrEmuWindow.count = BtrEmuWindow.count + 1;
+		}
+		memset(added, 0, sizeof(struct BtrEmuWindowEntry));
+		added->window = window;
+		return added;
+	}
+
+	class bool isGameWindow(void* window) {  // a titled document window, not a panel, menu, or tooltip
+		unsigned long style = BtrEmuWindow.sendUnsigned(window, BtrEmuWindowShim.selector("styleMask"));
+		void* panel = (void*)objc_lookUpClass("NSPanel");
+		if ((style & 1ul) == 0ul) { return false; }  // NSWindowStyleMaskTitled
+		if (panel != null && BtrEmuWindow.predicate(window, BtrEmuWindowShim.selector("isKindOfClass:"), panel) != 0) { return false; }
+		return true;
+	}
+
+	class bool isLive(void* window) {  // still one of the application's windows
+		void* windows = BtrEmuWindowShim.send(BtrEmuWindowShim.application(), "windows");
+		unsigned long count = BtrEmuWindow.sendUnsigned(windows, BtrEmuWindowShim.selector("count"));
+		for (unsigned long index = 0ul; index < count; index++) {
+			if (BtrEmuWindow.sendObjectIndex(windows, BtrEmuWindowShim.selector("objectAtIndex:"), index) == window) { return true; }
+		}
+		return false;
+	}
+
+	class void schedule(double delay, double interval, __fn_ptr<void, void*, void*> callback) { btremu_cf_schedule_timer(delay, interval, callback); }
+
+	class void fade(void* timer, void* info) {  // fullscreen windows step to opaque over about 160 ms
+		bool fading = false;
+		for (int index = 0; index < BtrEmuWindow.count; index++) {
+			struct BtrEmuWindowEntry* entry = &BtrEmuWindow.entries[index];
+			if (!entry->fullscreen || entry->revealed || !BtrEmuWindowShim.isLive(entry->window)) { continue; }
+			double alpha = BtrEmuWindow.sendDouble(entry->window, BtrEmuWindowShim.selector("alphaValue")) + 0.1;
+			if (alpha >= 1.0) {
+				alpha = 1.0;
+				entry->revealed = true;
+			} else {
+				fading = true;
+			}
+			BtrEmuWindow.setDouble(entry->window, BtrEmuWindowShim.selector("setAlphaValue:"), alpha);
+		}
+		if (!fading) { CFRunLoopTimerInvalidate(timer); }
+	}
+
+	class void revealRemaining(void* timer, void* info) {  // a window that never went fullscreen is shown as it is
+		for (int index = 0; index < BtrEmuWindow.count; index++) {
+			struct BtrEmuWindowEntry* entry = &BtrEmuWindow.entries[index];
+			if (entry->fullscreen || entry->revealed || !BtrEmuWindowShim.isLive(entry->window)) { continue; }
+			entry->revealed = true;
+			BtrEmuWindow.setDouble(entry->window, BtrEmuWindowShim.selector("setAlphaValue:"), 1.0);
+		}
+	}
+
+	class void enterFullscreen(void* window, struct BtrEmuWindowEntry* entry) {
+		void* screen = BtrEmuWindowShim.send(window, "screen");
+		if (screen == null) { screen = BtrEmuWindowShim.send((void*)objc_lookUpClass("NSScreen"), "mainScreen"); }
+		if (screen == null) { return; }
+		entry->windowedStyle = BtrEmuWindow.sendUnsigned(window, BtrEmuWindowShim.selector("styleMask"));
+		entry->windowedFrame = BtrEmuWindow.sendRect(window, BtrEmuWindowShim.selector("frame"));
+		entry->fullscreen = true;
+		void* application = BtrEmuWindowShim.application();
+		if (BtrEmuWindow.predicate(application, BtrEmuWindowShim.selector("respondsToSelector:"), BtrEmuWindowShim.selector("activate")) != 0) {  // macOS 14 and later
+			BtrEmuWindow.sendObject(application, BtrEmuWindowShim.selector("activate"));
+		} else {
+			BtrEmuWindow.setBoolean(application, BtrEmuWindowShim.selector("activateIgnoringOtherApps:"), (signed char)1);
+		}
+		BtrEmuWindow.setUnsigned(application, BtrEmuWindowShim.selector("setPresentationOptions:"), (1ul << 1) | (1ul << 3));  // hide Dock and menu bar
+		BtrEmuWindow.style(window, BtrEmuWindowShim.selector("setStyleMask:"), 0ul);  // borderless
+		BtrEmuWindow.setFrame(window, BtrEmuWindowShim.selector("setFrame:display:"), BtrEmuWindow.sendRect(screen, BtrEmuWindowShim.selector("frame")), (signed char)1);
+		BtrEmuWindow.setObject(window, BtrEmuWindowShim.selector("makeKeyAndOrderFront:"), null);
+		if (!entry->revealed) { BtrEmuWindowShim.schedule(0.12, 0.016, BtrEmuWindowShim.fade); }  // the app redraws at the new size first
+		if (BtrEmuWindow.debug) { fprintf(stderr, "btremu-window: fullscreen %p\n", window); }
+	}
+
+	class void leaveFullscreen(void* window, struct BtrEmuWindowEntry* entry) {
+		entry->fullscreen = false;
+		BtrEmuWindow.setUnsigned(BtrEmuWindowShim.application(), BtrEmuWindowShim.selector("setPresentationOptions:"), 0ul);
+		BtrEmuWindow.style(window, BtrEmuWindowShim.selector("setStyleMask:"), entry->windowedStyle);
+		BtrEmuWindow.setFrame(window, BtrEmuWindowShim.selector("setFrame:display:"), entry->windowedFrame, (signed char)1);
+		entry->revealed = true;
+		BtrEmuWindow.setDouble(window, BtrEmuWindowShim.selector("setAlphaValue:"), 1.0);
+	}
+
+	class void toggle(void* window, void* command, void* sender) {
+		unsigned long style = BtrEmuWindow.sendUnsigned(window, BtrEmuWindowShim.selector("styleMask"));
+		struct BtrEmuWindowEntry* entry = BtrEmuWindowShim.entry(window, true);
+		if ((style & (1ul << 14)) != 0ul || entry == null) {  // already in a native fullscreen Space: let AppKit leave it
+			BtrEmuWindow.toggle(window, command, sender);
+			return;
+		}
+		if (entry->fullscreen) {
+			BtrEmuWindowShim.leaveFullscreen(window, entry);
+		} else {
+			BtrEmuWindowShim.enterFullscreen(window, entry);
+		}
+	}
+
+	class void restyle(void* window, void* command, unsigned long style) {  // a fullscreen window keeps no title bar; the app's style returns when it leaves
+		struct BtrEmuWindowEntry* entry = BtrEmuWindowShim.entry(window, false);
+		if (entry != null && entry->fullscreen) {
+			entry->windowedStyle = style;
+			return;
+		}
+		BtrEmuWindow.style(window, command, style);
+	}
+
+	class void order(void* window, void* command, long place, long relative) {
+		if (place != 0l && BtrEmuWindowShim.entry(window, false) == null && BtrEmuWindowShim.isGameWindow(window)) {
+			BtrEmuWindowShim.entry(window, true);
+			BtrEmuWindow.setDouble(window, BtrEmuWindowShim.selector("setAlphaValue:"), 0.0);  // hidden until fullscreen
+			BtrEmuWindowShim.schedule(1.5, 0.0, BtrEmuWindowShim.revealRemaining);
+		}
+		BtrEmuWindow.order(window, command, place, relative);
+	}
+
+	class void* glProc(const char* name) {
+		void* everywhere = RTLD_DEFAULT;
+		return dlsym(everywhere, name);
+	}
+
+	class void flushBuffer(void* context, void* command) {  // the back buffer, composed, then shown
+		void* view = BtrEmuWindowShim.send(context, "view");
+		if (view != null) {
+			struct BtrEmuWindowRect bounds = BtrEmuWindow.sendRect(view, BtrEmuWindowShim.selector("bounds"));
+			struct BtrEmuWindowRect pixels = BtrEmuWindow.convertRect(view, BtrEmuWindowShim.selector("convertRectToBacking:"), bounds);
+			BtrEmuCompose.compose((int)pixels.width, (int)pixels.height, BtrEmuWindowShim.glProc, 0u, 0x0405u);  // GL_BACK
+		}
+		BtrEmuWindow.flush(context, command);
+	}
+
+	class void install() {
+		void* windowClass = (void*)objc_lookUpClass("NSWindow");
+		if (BtrEmuWindow.installed || windowClass == null) { return; }
+		BtrEmuWindow.installed = true;
+		BtrEmuWindow.debug = getenv("BTREMU_WINDOW_DEBUG") != null;
+		void* send = dlsym(RTLD_DEFAULT, "objc_msgSend");
+		BtrEmuWindowShim.bind(&BtrEmuWindow.sendObject, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.sendObjectIndex, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.sendUnsigned, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.sendDouble, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.sendRect, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.setUnsigned, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.setDouble, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.setObject, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.setBoolean, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.setFrame, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.predicate, send);
+		BtrEmuWindowShim.bind(&BtrEmuWindow.convertRect, send);
+		void* toggleMethod = (void*)class_getInstanceMethod(windowClass, sel_registerName("toggleFullScreen:"));
+		void* orderMethod = (void*)class_getInstanceMethod(windowClass, sel_registerName("orderWindow:relativeTo:"));
+		void* styleMethod = (void*)class_getInstanceMethod(windowClass, sel_registerName("setStyleMask:"));
+		if (toggleMethod != null) {
+			__fn_ptr<void, void*, void*, void*> replacement = BtrEmuWindowShim.toggle;
+			btremu_objc_swizzle(toggleMethod, &replacement, &BtrEmuWindow.toggle);
+		}
+		if (orderMethod != null) {
+			__fn_ptr<void, void*, void*, long, long> replacement = BtrEmuWindowShim.order;
+			btremu_objc_swizzle(orderMethod, &replacement, &BtrEmuWindow.order);
+		}
+		if (styleMethod != null) {
+			__fn_ptr<void, void*, void*, unsigned long> replacement = BtrEmuWindowShim.restyle;
+			btremu_objc_swizzle(styleMethod, &replacement, &BtrEmuWindow.style);
+		}
+		void* openGlContext = (void*)objc_lookUpClass("NSOpenGLContext");
+		void* flushMethod = openGlContext != null ? (void*)class_getInstanceMethod(openGlContext, sel_registerName("flushBuffer")) : null;
+		if (flushMethod != null && getenv("BTREMU_WINDOW_COMPOSE") != null && BtrEmuCompose.enabled()) {  // a Vulkan emulator's toolkit may flush GL contexts of its own
+			__fn_ptr<void, void*, void*> replacement = BtrEmuWindowShim.flushBuffer;
+			btremu_objc_swizzle(flushMethod, &replacement, &BtrEmuWindow.flush);
+		}
+		if (BtrEmuWindow.debug) { fprintf(stderr, "btremu-window: installed (toggle %d, order %d)\n", toggleMethod != null, orderMethod != null); }
+	}
+}
+
+void btremu_window_load() {  // the dylib initializer (-init); the shim links AppKit, so its classes are loaded here even in apps that open it later
+	BtrEmuWindowShim.install();
+}

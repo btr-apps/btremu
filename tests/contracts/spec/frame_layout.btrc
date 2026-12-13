@@ -8,7 +8,7 @@
 import ../support.btrc;
 import ../../../src/lib/json.btrc;
 import ../../../src/model.btrc;
-import ../../../src/renderer/preload/semu_frame_layout.btrc;
+import ../../../src/renderer/preload/btremu_frame_layout.btrc;
 
 // Dolphin 2606a's Presenter::UpdateDrawRectangle (Source/Core/VideoCommon/Present.cpp) with its
 // defaults besides the aspect: Crop off, no stereo, no widescreen hack. Stretch and Raw are not
@@ -26,7 +26,7 @@ class FrameLayoutDolphin {
 
 	// FindClosestIntegerResolution: of the floored and ceiled sides, the pair nearest the aspect,
 	// ceiled first, the first of equals kept.
-	class void closest(float width, float height, float aspect, struct SemuComposeRect* rect) {
+	class void closest(float width, float height, float aspect, struct BtrEmuComposeRect* rect) {
 		int flooredWidth = (int)width;
 		int flooredHeight = (int)height;
 		Vector<int> widths = [(float)flooredWidth < width ? flooredWidth + 1 : flooredWidth, flooredWidth];
@@ -47,7 +47,7 @@ class FrameLayoutDolphin {
 
 	// UpdateDrawRectangle: the picture fitted to the window, made whole, never larger than the
 	// window, and centered with std::round (the offsets are never negative, so +0.5 truncated).
-	class void draw(int windowWidth, int windowHeight, float aspect, struct SemuComposeRect* rect) {
+	class void draw(int windowWidth, int windowHeight, float aspect, struct BtrEmuComposeRect* rect) {
 		float width = (float)windowWidth;
 		float height = (float)windowHeight;
 		float scale = width / height >= aspect ? height : width / aspect;  // the window is flatter than the picture, or skinnier
@@ -62,9 +62,9 @@ class FrameLayoutDolphin {
 }
 
 class FrameLayoutSpecContract {
-	class bool at(struct SemuComposeRect rect, int x, int y, int width, int height) { return rect.x == x && rect.y == y && rect.width == width && rect.height == height; }
+	class bool at(struct BtrEmuComposeRect rect, int x, int y, int width, int height) { return rect.x == x && rect.y == y && rect.width == width && rect.height == height; }
 
-	class string text(struct SemuComposeRect rect) { return f"{rect.x},{rect.y} {rect.width}x{rect.height}"; }
+	class string text(struct BtrEmuComposeRect rect) { return f"{rect.x},{rect.y} {rect.width}x{rect.height}"; }
 
 	class string iniValue(string text, string key) {  // "key = value" in a rendered INI, "" when absent
 		string prefix = key + " = ";
@@ -75,9 +75,9 @@ class FrameLayoutSpecContract {
 	}
 
 	class void dolphinScreen(Contract contract, int width, int height, float drawAspect, float aspect, int expectedWidth) {
-		struct SemuComposeRect cut;
-		struct SemuComposeRect drawn;
-		SemuFrameLayout.letterboxed(width, height, aspect, &cut);
+		struct BtrEmuComposeRect cut;
+		struct BtrEmuComposeRect drawn;
+		BtrEmuFrameLayout.letterboxed(width, height, aspect, &cut);
 		FrameLayoutDolphin.draw(width, height, drawAspect, &drawn);
 		bool inside = cut.x >= drawn.x && cut.x + cut.width <= drawn.x + drawn.width && cut.y >= drawn.y && cut.y + cut.height <= drawn.y + drawn.height;
 		contract.expect(drawn.width == expectedWidth && inside && drawn.width - cut.width <= 1 && drawn.height - cut.height <= 1, f"{width}x{height}: pinned Dolphin draws {expectedWidth} wide and the compositor's cut lies wholly inside it, at most a pixel short (no column of Dolphin's clear colour): drawn " + FrameLayoutSpecContract.text(drawn) + ", cut " + FrameLayoutSpecContract.text(cut));
@@ -94,26 +94,26 @@ class FrameLayoutSpecContract {
 		contract.expect(graphics.startsWith("[Settings]\n") && mode == 5 && customWidth > 0 && customHeight > 0, f"Dolphin's GFX.ini pins AspectRatio = 5, CustomStretch, the one mode that draws its custom ratio without the VI's analog aspect: mode {mode}, {customWidth}:{customHeight}");
 		Vector<string> systems = [];
 		for systemId in fixture.model.systemIds() {
-			SemuSystem system = fixture.systemOf(systemId);
+			BtrEmuSystem system = fixture.systemOf(systemId);
 			for binding in system.bindings {
 				if (binding.emulator != "dolphin" || systems.contains(systemId)) { continue; }
 				systems.push(systemId);
 				JSONValue display = system.definition.get("display");
-				contract.expect(SemuJson.intAt(display, "aspect.w", 0) == customWidth && SemuJson.intAt(display, "aspect.h", 0) == customHeight, systemId + ": display.aspect, the SEMU_RENDER_ASPECT the compositor cuts at, is Dolphin's pinned custom ratio");
+				contract.expect(BtrEmuJson.intAt(display, "aspect.w", 0) == customWidth && BtrEmuJson.intAt(display, "aspect.h", 0) == customHeight, systemId + ": display.aspect, the BTREMU_RENDER_ASPECT the compositor cuts at, is Dolphin's pinned custom ratio");
 			}
 		}
 		contract.expect(systems.contains("gc") && systems.contains("wii"), "the Dolphin aspect pin is checked against gc and wii: " + systems.join(","));
 		if (customHeight < 1) { return; }
-		float aspect = (float)customWidth / (float)customHeight;  // as the compositor reads SEMU_RENDER_ASPECT
+		float aspect = (float)customWidth / (float)customHeight;  // as the compositor reads BTREMU_RENDER_ASPECT
 		float videoAspect = 1.26f;  // a GameCube VI's analog aspect (Wind Waker), what Auto drew on the Deck
 		float pinned = FrameLayoutDolphin.drawAspect(mode, videoAspect, false, aspect);
 		FrameLayoutSpecContract.dolphinScreen(contract, 1280, 800, pinned, aspect, 1067);
 		FrameLayoutSpecContract.dolphinScreen(contract, 1920, 1080, pinned, aspect, 1440);
 		FrameLayoutSpecContract.dolphinScreen(contract, 3840, 2160, pinned, aspect, 2880);
 		FrameLayoutSpecContract.dolphinScreen(contract, 3024, 1964, pinned, aspect, 2619);  // a Retina window: Dolphin at x=203
-		struct SemuComposeRect cut;
-		struct SemuComposeRect drawn;
-		SemuFrameLayout.letterboxed(1280, 800, aspect, &cut);
+		struct BtrEmuComposeRect cut;
+		struct BtrEmuComposeRect drawn;
+		BtrEmuFrameLayout.letterboxed(1280, 800, aspect, &cut);
 		for unpinned in [0, 2] {  // Auto and Force 4:3
 			FrameLayoutDolphin.draw(1280, 800, FrameLayoutDolphin.drawAspect(unpinned, videoAspect, false, aspect), &drawn);
 			int left = drawn.x - cut.x;
@@ -123,27 +123,27 @@ class FrameLayoutSpecContract {
 	}
 
 	class void run(Contract contract) {
-		struct SemuComposeRect top;
-		struct SemuComposeRect bottom;
-		SemuFrameLayout.stacked(1280, 800, 400, 240, 320, 240, true, &top, &bottom);
+		struct BtrEmuComposeRect top;
+		struct BtrEmuComposeRect bottom;
+		BtrEmuFrameLayout.stacked(1280, 800, 400, 240, 320, 240, true, &top, &bottom);
 		contract.expect(FrameLayoutSpecContract.at(top, 440, 160, 400, 240) && FrameLayoutSpecContract.at(bottom, 480, 400, 320, 240), "Deck 1280x800, integer: both screens at 1x, centered (measured on the Deck): " + FrameLayoutSpecContract.text(top) + " / " + FrameLayoutSpecContract.text(bottom));
-		SemuFrameLayout.stacked(1280, 800, 400, 240, 320, 240, false, &top, &bottom);
+		BtrEmuFrameLayout.stacked(1280, 800, 400, 240, 320, 240, false, &top, &bottom);
 		contract.expect(FrameLayoutSpecContract.at(top, 307, 0, 666, 400) && FrameLayoutSpecContract.at(bottom, 374, 400, 533, 400), "Deck 1280x800, fitted: Azahar's truncating arithmetic: " + FrameLayoutSpecContract.text(top) + " / " + FrameLayoutSpecContract.text(bottom));
-		SemuFrameLayout.stacked(3024, 1964, 400, 240, 320, 240, true, &top, &bottom);
+		BtrEmuFrameLayout.stacked(3024, 1964, 400, 240, 320, 240, true, &top, &bottom);
 		contract.expect(FrameLayoutSpecContract.at(top, 712, 22, 1600, 960) && FrameLayoutSpecContract.at(bottom, 872, 982, 1280, 960), "a 3024x1964 Mac screen, integer: 4x, centered: " + FrameLayoutSpecContract.text(top) + " / " + FrameLayoutSpecContract.text(bottom));
-		SemuFrameLayout.stacked(320, 400, 400, 240, 320, 240, true, &top, &bottom);
+		BtrEmuFrameLayout.stacked(320, 400, 400, 240, 320, 240, true, &top, &bottom);
 		contract.expect(top.width < 400 && top.height + bottom.height <= 400, "integer scaling never floors below 1x: a small window still fits both screens");
 		Fixture fixture = Fixture("steam-deck");
-		SemuEmulator azahar = fixture.emulatorOf("azahar");
+		BtrEmuEmulator azahar = fixture.emulatorOf("azahar");
 		for platform in ["linux", "macos"] {
 			JSONValue settings = azahar.platform(platform);
 			bool pinned = false;
-			JSONValue pins = SemuJson.get(azahar.definition, "platforms." + platform + ".graphics.extra_pins");
+			JSONValue pins = BtrEmuJson.get(azahar.definition, "platforms." + platform + ".graphics.extra_pins");
 			if (pins == null || !pins.isArray()) { pins = JSONValue.makeArray(); }
 			for (int index = 0; index < pins.length; index++) {
-				if (SemuJson.textAt(pins.at(index), "key") == "use_integer_scaling") { pinned = SemuJson.textAt(pins.at(index), "value") == "true"; }
+				if (BtrEmuJson.textAt(pins.at(index), "key") == "use_integer_scaling") { pinned = BtrEmuJson.textAt(pins.at(index), "value") == "true"; }
 			}
-			contract.expect(pinned == SemuJson.boolAt(settings, "render_frame_integer", false), platform + ": Azahar's pinned use_integer_scaling and render_frame_integer agree, so the compositor models the frame Azahar draws");
+			contract.expect(pinned == BtrEmuJson.boolAt(settings, "render_frame_integer", false), platform + ": Azahar's pinned use_integer_scaling and render_frame_integer agree, so the compositor models the frame Azahar draws");
 		}
 		FrameLayoutSpecContract.dolphin(contract, fixture);
 
@@ -151,10 +151,10 @@ class FrameLayoutSpecContract {
 		// The lane's width comes from the presentation aspect, which must be the declared one: the
 		// cut's rounded 1280x724 made the lane 962 wide and beat the LCD grid (seen on the Deck).
 		JSONValue display = fixture.systemOf("psp").definition.get("display");
-		float pspAspect = (float)SemuJson.intAt(display, "aspect.w", 0) / (float)SemuJson.intAt(display, "aspect.h", 1);
-		struct SemuComposeRect picture;
-		SemuFrameLayout.letterboxed(1280, 800, pspAspect, &picture);
-		int laneWidth = (int)(544.0f * SemuFrameLayout.presentationAspect(pspAspect, &picture) + 0.5f);
+		float pspAspect = (float)BtrEmuJson.intAt(display, "aspect.w", 0) / (float)BtrEmuJson.intAt(display, "aspect.h", 1);
+		struct BtrEmuComposeRect picture;
+		BtrEmuFrameLayout.letterboxed(1280, 800, pspAspect, &picture);
+		int laneWidth = (int)(544.0f * BtrEmuFrameLayout.presentationAspect(pspAspect, &picture) + 0.5f);
 		int roundedWidth = (int)(544.0f * (float)picture.width / (float)picture.height + 0.5f);
 		contract.expect(laneWidth == 960, f"Deck 1280x800, PSP at 2x: the lane is {laneWidth} wide from the declared aspect (the cut " + FrameLayoutSpecContract.text(picture) + f" alone would give {roundedWidth})");
 	}

@@ -1,4 +1,4 @@
-// RetroArch keyboard spec: a Semu chord never also fires one of RetroArch's own keys.
+// RetroArch keyboard spec: a BTREmu chord never also fires one of RetroArch's own keys.
 
 import Library.System.FileSystem;
 
@@ -20,41 +20,41 @@ class RetroArchKeyboardTools {
 
 	class JSONValue profile(Fixture fixture) { return fixture.emulatorOf("retroarch").profile; }
 
-	class Vector<string> chordKeys(Fixture fixture) {  // every config/input chord as RetroArch's keymap encodes it
-		JSONValue encoding = SemuJson.get(RetroArchKeyboardTools.profile(fixture), "compiler.line_groups.keymap_hotkeys.chord_encoding");
-		return SemuChords.keys(fixture.input().definition, encoding);
+	class Vector<string> chordKeys(Fixture fixture) {  // every resources/input chord as RetroArch's keymap encodes it
+		JSONValue encoding = BtrEmuJson.get(RetroArchKeyboardTools.profile(fixture), "compiler.line_groups.keymap_hotkeys.chord_encoding");
+		return BtrEmuChords.keys(fixture.input().definition, encoding);
 	}
 }
 
 class RetroArchKeyboardTable {  // the vendored 69a4f0e Linux defaults
 	class void run(Contract contract, Fixture fixture) {
-		JSONValue defaults = SemuJson.get(RetroArchKeyboardTools.profile(fixture), "keyboard_defaults");
+		JSONValue defaults = BtrEmuJson.get(RetroArchKeyboardTools.profile(fixture), "keyboard_defaults");
 		JSONValue hotkeys = defaults.get("hotkeys");
 		JSONValue players = defaults.get("player1");
 		contract.expect(hotkeys.isArray() && hotkeys.length == 30 && players.isArray() && players.length == 14, "every keyed default of retro_keybinds_1 is vendored: 30 hotkeys, 14 player-1 keys");
-		contract.contains(SemuJson.textAt(defaults, "source"), "69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576 config.def.keybinds.h", "the table names the pinned header");
+		contract.contains(BtrEmuJson.textAt(defaults, "source"), "69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576 config.def.keybinds.h", "the table names the pinned header");
 		Vector<string> rows = [];
 		for (int index = 0; index < hotkeys.length; index++) {
-			string setting = SemuJson.textAt(hotkeys.at(index), "setting");
-			contract.expect(setting.startsWith("input_") && !setting.startsWith("input_player") && !SemuJson.textAt(hotkeys.at(index), "key").isEmpty(), "hotkey row " + setting + " names a setting and a key");
-			rows.push(setting + "=" + SemuJson.textAt(hotkeys.at(index), "key"));
+			string setting = BtrEmuJson.textAt(hotkeys.at(index), "setting");
+			contract.expect(setting.startsWith("input_") && !setting.startsWith("input_player") && !BtrEmuJson.textAt(hotkeys.at(index), "key").isEmpty(), "hotkey row " + setting + " names a setting and a key");
+			rows.push(setting + "=" + BtrEmuJson.textAt(hotkeys.at(index), "key"));
 		}
 		for (int index = 0; index < players.length; index++) {
-			string setting = SemuJson.textAt(players.at(index), "setting");
-			contract.expect(setting.startsWith("input_player1_") && !SemuJson.textAt(players.at(index), "key").isEmpty(), "player row " + setting + " names a setting and a key");
-			rows.push(setting + "=" + SemuJson.textAt(players.at(index), "key"));
+			string setting = BtrEmuJson.textAt(players.at(index), "setting");
+			contract.expect(setting.startsWith("input_player1_") && !BtrEmuJson.textAt(players.at(index), "key").isEmpty(), "player row " + setting + " names a setting and a key");
+			rows.push(setting + "=" + BtrEmuJson.textAt(players.at(index), "key"));
 		}
 		for expected in ["input_frame_advance=k", "input_reset=h", "input_shader_next=m", "input_shader_prev=n", "input_audio_mute=f9", "input_grab_mouse_toggle=f11", "input_volume_up=add", "input_volume_down=subtract",
 			"input_player1_a=x", "input_player1_b=z", "input_player1_x=s", "input_player1_y=a", "input_player1_l=q", "input_player1_r=w", "input_player1_start=enter", "input_player1_select=rshift", "input_player1_up=up", "input_player1_down=down"] {
 			contract.expect(rows.contains(expected), "the vendored defaults hold " + expected);
 		}
-		Vector<string> keymap = SemuKeyCollisions.settings(SemuJson.get(RetroArchKeyboardTools.profile(fixture), "hotkeys.keymap"), fixture.plan.platform, fixture.emulatorOf("retroarch").actions);
+		Vector<string> keymap = BtrEmuKeyCollisions.settings(BtrEmuJson.get(RetroArchKeyboardTools.profile(fixture), "hotkeys.keymap"), fixture.plan.platform, fixture.emulatorOf("retroarch").actions);
 		Vector<string> none = [];
 		Vector<string> newKey = ["l"];
-		string added = SemuKeyCollisions.lines(hotkeys, newKey, keymap, none, "${setting} = \"nul\"").join("\n");
+		string added = BtrEmuKeyCollisions.lines(hotkeys, newKey, keymap, none, "${setting} = \"nul\"").join("\n");
 		contract.contains(added, "input_hold_fast_forward = \"nul\"", "a future chord on L clears RetroArch's hold fast-forward by itself");
 		Vector<string> ownKey = ["p"];
-		contract.expect(SemuKeyCollisions.lines(hotkeys, ownKey, keymap, none, "${setting} = \"nul\"").isEmpty(), "Semu's own keymap rows are never cleared as collisions");
+		contract.expect(BtrEmuKeyCollisions.lines(hotkeys, ownKey, keymap, none, "${setting} = \"nul\"").isEmpty(), "BTREmu's own keymap rows are never cleared as collisions");
 	}
 }
 
@@ -71,30 +71,30 @@ class RetroArchKeyboardTargets {  // Linux nul's the keymap and the colliding pl
 			}
 			for setting in ["input_player1_a", "input_player1_x", "input_player1_y", "input_player1_l", "input_player1_start", "input_player1_up", "input_player1_down", "input_player1_gun_start"] {
 				string value = RetroArchKeyboardTools.value(retroarchConfig, setting);
-				contract.expect((linux && value == "nul") || (!linux && value.isEmpty()), targetId + ": " + setting + (linux ? " is cleared, its key belongs to a Semu chord" : " keeps RetroArch's default on macOS"));
+				contract.expect((linux && value == "nul") || (!linux && value.isEmpty()), targetId + ": " + setting + (linux ? " is cleared, its key belongs to a BTREmu chord" : " keeps RetroArch's default on macOS"));
 			}
 			contract.expect(RetroArchKeyboardTools.value(retroarchConfig, "input_player1_b").isEmpty() && RetroArchKeyboardTools.value(retroarchConfig, "input_hold_fast_forward").isEmpty(), targetId + ": defaults no chord uses stay RetroArch's");
 			contract.expect(RetroArchKeyboardTools.value(retroarchConfig, "input_save_state") == (linux ? "nul" : "s"), targetId + ": RetroArch's own save key is " + (linux ? "off; the supervisor drives saves" : "Ctrl+S's s, macOS has no keyboard source"));
-			JSONValue keymap = SemuJson.get(RetroArchKeyboardTools.profile(fixture), "hotkeys.keymap");
-			Vector<string> keymapSettings = SemuKeyCollisions.settings(keymap, fixture.plan.platform, fixture.emulatorOf("retroarch").actions);
+			JSONValue keymap = BtrEmuJson.get(RetroArchKeyboardTools.profile(fixture), "hotkeys.keymap");
+			Vector<string> keymapSettings = BtrEmuKeyCollisions.settings(keymap, fixture.plan.platform, fixture.emulatorOf("retroarch").actions);
 			for setting in keymapSettings {
 				string value = RetroArchKeyboardTools.value(retroarchConfig, setting);
 				contract.expect((linux && value == "nul") || (!linux && !value.isEmpty() && value != "nul"), targetId + ": keymap row " + setting + (linux ? " is nul" : " keeps its chord key"));
 			}
-			for line in Strings.split(retroarchConfig, "\n") {  // no line but Semu's own macOS keymap binds a key a Semu chord uses
+			for line in Strings.split(retroarchConfig, "\n") {  // no line but BTREmu's own macOS keymap binds a key a BTREmu chord uses
 				int separator = line.indexOf(" = \"");
 				if (!line.startsWith("input_") || separator < 0 || !line.endsWith("\"")) { continue; }
 				string setting = line.substring(0, separator);
 				string value = line.substring(separator + 4, line.length - separator - 5);
 				if (!chordKeys.contains(value)) { continue; }
-				contract.expect(!linux && keymapSettings.contains(setting), targetId + ": " + setting + " binds the chord key " + value + " outside Semu's keymap");
+				contract.expect(!linux && keymapSettings.contains(setting), targetId + ": " + setting + " binds the chord key " + value + " outside BTREmu's keymap");
 			}
-			JSONValue defaults = SemuJson.get(RetroArchKeyboardTools.profile(fixture), "keyboard_defaults");
+			JSONValue defaults = BtrEmuJson.get(RetroArchKeyboardTools.profile(fixture), "keyboard_defaults");
 			for group in ["hotkeys", "player1"] {
 				JSONValue rows = defaults.get(group);
 				for (int index = 0; index < rows.length; index++) {
-					string setting = SemuJson.textAt(rows.at(index), "setting");
-					bool colliding = chordKeys.contains(SemuJson.textAt(rows.at(index), "key")) && !keymapSettings.contains(setting);
+					string setting = BtrEmuJson.textAt(rows.at(index), "setting");
+					bool colliding = chordKeys.contains(BtrEmuJson.textAt(rows.at(index), "key")) && !keymapSettings.contains(setting);
 					if (!colliding || (group == "player1" && !linux)) { continue; }
 					contract.expect(RetroArchKeyboardTools.value(retroarchConfig, setting) == "nul", targetId + ": the colliding default " + setting + " is nul");
 				}

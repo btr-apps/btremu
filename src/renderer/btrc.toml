@@ -1,7 +1,7 @@
 manifest-version = 1
 
 [package]
-name = "semu_renderer"
+name = "btremu_renderer"
 
 # btrc after c959dd0e resolves C declarations only through a declared native
 # binding; an #include alone no longer surfaces the header's symbols. Macros
@@ -24,28 +24,28 @@ symbols = [
 ]
 
 [[native.bindings]]
-module = "preload.semu_preload"
+module = "preload.btremu_preload"
 header = "dlfcn_abi.h"
 language = "c"
 standard = "c11"
 symbols = ["dlsym", "RTLD_DEFAULT", "RTLD_NEXT"]
 
 [[native.bindings]]
-module = "preload.semu_cursor_preload"
+module = "preload.btremu_cursor_preload"
 header = "dlfcn_abi.h"
 language = "c"
 standard = "c11"
 symbols = ["dlsym", "RTLD_DEFAULT", "RTLD_NEXT"]
 
 [[native.bindings]]
-module = "preload.semu_window"
+module = "preload.btremu_window"
 header = "dlfcn_abi.h"
 language = "c"
 standard = "c11"
 symbols = ["dlsym", "RTLD_DEFAULT"]
 
 [[native.bindings]]
-module = "preload.semu_window"
+module = "preload.btremu_window"
 header = "macos_window_abi.h"
 language = "c"
 standard = "c11"
@@ -53,27 +53,27 @@ symbols = [
 	"objc_lookUpClass",
 	"sel_registerName",
 	"class_getInstanceMethod",
-	"semu_objc_swizzle",
-	"semu_cf_schedule_timer",
+	"btremu_objc_swizzle",
+	"btremu_cf_schedule_timer",
 	"CFRunLoopTimerInvalidate"
 ]
 
 [[native.bindings]]
-module = "vulkan.semu_vulkan_layer"
+module = "vulkan.btremu_vulkan_layer"
 header = "dlfcn_abi.h"
 language = "c"
 standard = "c11"
 symbols = ["dlopen", "dlsym", "RTLD_DEFAULT", "RTLD_NOLOAD"]
 
 [[native.bindings]]
-module = "vulkan.semu_vulkan_metal"
+module = "vulkan.btremu_vulkan_metal"
 header = "dlfcn_abi.h"
 language = "c"
 standard = "c11"
 symbols = ["dlopen", "dlsym", "dladdr", "Dl_info", "RTLD_DEFAULT", "RTLD_NOLOAD", "RTLD_NOW"]
 
 [[native.bindings]]
-module = "vulkan.semu_vulkan_metal"
+module = "vulkan.btremu_vulkan_metal"
 header = "vulkan_metal_abi.h"
 language = "c"
 standard = "c11"
@@ -88,7 +88,7 @@ symbols = [
 ]
 
 [[native.bindings]]
-module = "vulkan.semu_vulkan_core"
+module = "vulkan.btremu_vulkan_core"
 header = "vulkan_abi.h"
 language = "c"
 standard = "c11"

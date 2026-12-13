@@ -72,12 +72,12 @@ class SteamInputRules {  // what a definition must satisfy before it becomes VDF
 		}
 		for page in document.pageNames() {
 			if (document.action(page).length > 0) { problems.push("radial.pages." + page + " is also an action: a slot either types a chord or switches a preset"); }
-			if (!SteamInputRules.safeText(document.label(page)) || !SteamInputRules.safeText(document.icon(page)) || !document.icon(page).endsWith(".png")) { problems.push("radial.pages." + page + " needs a semantic Semu icon and label"); }
+			if (!SteamInputRules.safeText(document.label(page)) || !SteamInputRules.safeText(document.icon(page)) || !document.icon(page).endsWith(".png")) { problems.push("radial.pages." + page + " needs a semantic BTREmu icon and label"); }
 			if (document.pagePreset(page).isEmpty()) { problems.push("radial.pages." + page + " names no preset to switch to"); }
 		}
 		JSONValue layers = document.layers();
 		for (int index = 0; layers.isArray() && index < layers.length; index++) {
-			SteamInputRules.radial(problems, document, SemuJson.strings(layers.at(index).get("slots")), SemuJson.textAt(layers.at(index), "center"), "radial.system_layers");
+			SteamInputRules.radial(problems, document, BtrEmuJson.strings(layers.at(index).get("slots")), BtrEmuJson.textAt(layers.at(index), "center"), "radial.system_layers");
 		}
 		for action in document.boundActions() {
 			if (!document.label(action).isEmpty() && !SteamInputChordNames.modified(document.chord(action))) {
@@ -92,9 +92,9 @@ class SteamInputRules {  // what a definition must satisfy before it becomes VDF
 		int defaults = 0;
 		for (int index = 0; index < templates.length; index++) {
 			JSONValue template = templates.at(index);
-			string where = "template " + SemuJson.textAt(template, "id");
-			SteamInputController controller = SteamInputController(document, SemuJson.textAt(template, "controller"));
-			if (SemuJson.boolAt(template, "default", false)) {
+			string where = "template " + BtrEmuJson.textAt(template, "id");
+			SteamInputController controller = SteamInputController(document, BtrEmuJson.textAt(template, "controller"));
+			if (BtrEmuJson.boolAt(template, "default", false)) {
 				defaults++;
 				if (controller.file("controller_file").isEmpty() || controller.file("configset_file").isEmpty()) { problems.push(where + " is the default, so its controller must name controller_file and configset_file"); }
 			}
@@ -118,7 +118,7 @@ class SteamInputRules {  // what a definition must satisfy before it becomes VDF
 
 	class Vector<string> problems(SteamInputDocument document) {
 		Vector<string> problems = [];
-		int window = SemuJson.intAt(document.root, "quit_chord.window_ms", 250);
+		int window = BtrEmuJson.intAt(document.root, "quit_chord.window_ms", 250);
 		if (window < 50 || window > 1000) { problems.push("quit_chord.window_ms must be within 50..1000 ms"); }
 		JSONValue actions = document.root.get("actions");
 		if (actions == null || !actions.isObject() || actions.length == 0) {
@@ -128,8 +128,8 @@ class SteamInputRules {  // what a definition must satisfy before it becomes VDF
 		for identifier in actions.keys() {
 			if (!SteamInputRules.safeChord(document.chord(identifier))) { problems.push(identifier + ": chord is not a safe key chord"); }
 			string label = document.label(identifier);
-			if (!SteamInputRules.safeText(label) || SteamInputRules.modifierLabel(label)) { problems.push(identifier + ": needs a semantic Semu icon and label"); }
-			if (!SteamInputRules.safeText(document.icon(identifier)) || !document.icon(identifier).endsWith(".png")) { problems.push(identifier + ": needs a semantic Semu icon and label"); }
+			if (!SteamInputRules.safeText(label) || SteamInputRules.modifierLabel(label)) { problems.push(identifier + ": needs a semantic BTREmu icon and label"); }
+			if (!SteamInputRules.safeText(document.icon(identifier)) || !document.icon(identifier).endsWith(".png")) { problems.push(identifier + ": needs a semantic BTREmu icon and label"); }
 		}
 		SteamInputRules.radials(problems, document);
 		SteamInputRules.templates(problems, document);

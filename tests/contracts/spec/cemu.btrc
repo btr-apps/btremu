@@ -86,91 +86,91 @@ class CemuSpecContract {
 	}
 
 	class bool hasAction(JSONValue profile, string group, string action, string chord) {
-		JSONValue rows = SemuJson.get(profile, "actions." + group);
+		JSONValue rows = BtrEmuJson.get(profile, "actions." + group);
 		if (!rows.isArray()) { return false; }
 		for (int index = 0; index < rows.length; index++) {
 			JSONValue row = rows.at(index);
-			bool reason = group != "unsupported" || !SemuJson.textAt(row, "reason").isEmpty();
-			if (SemuJson.textAt(row, "action") == action && SemuJson.textAt(row, "chord") == chord && reason) { return true; }
+			bool reason = group != "unsupported" || !BtrEmuJson.textAt(row, "reason").isEmpty();
+			if (BtrEmuJson.textAt(row, "action") == action && BtrEmuJson.textAt(row, "chord") == chord && reason) { return true; }
 		}
 		return false;
 	}
 
 	class void sourceContract(Contract contract, string project) {  // the exact Cemu 2.6 release commit
-		string directory = PathTools.join(project, "config/emulators/cemu");
-		JSONValue lock = SemuJson.readFile(PathTools.join(directory, "flake.lock"));
+		string directory = PathTools.join(project, "resources/emulators/cemu");
+		JSONValue lock = BtrEmuJson.readFile(PathTools.join(directory, "flake.lock"));
 		string flake = FileSystem.readText(PathTools.join(directory, "flake.nix"));
-		contract.expect(SemuJson.textAt(lock, "nodes.source.locked.rev") == "a6fb0a48eb437a8a41c13b782ac8ae0433bf8f98", "cemu pins the v2.6 release commit");
-		contract.expect(SemuJson.textAt(lock, "nodes.source.locked.narHash") == "sha256-YO3rMhlBZ5fGu0ceAFB0R3owFuSobx39faWL9EUFwAM=", "cemu pins the v2.6 source hash");
+		contract.expect(BtrEmuJson.textAt(lock, "nodes.source.locked.rev") == "a6fb0a48eb437a8a41c13b782ac8ae0433bf8f98", "cemu pins the v2.6 release commit");
+		contract.expect(BtrEmuJson.textAt(lock, "nodes.source.locked.narHash") == "sha256-YO3rMhlBZ5fGu0ceAFB0R3owFuSobx39faWL9EUFwAM=", "cemu pins the v2.6 source hash");
 		contract.contains(flake, "version = \"2.6\";", "cemu flake builds version 2.6");
 		contract.contains(flake, "platforms = { linux = true; macos = false;", "cemu is built for linux only");
 		contract.contains(flake, "allowSubstitutes = false", "cemu is compiled, never substituted");
 	}
 
 	class void declarativeContract(Contract contract, Fixture fixture) {
-		SemuEmulator cemu = fixture.emulatorOf("cemu");
+		BtrEmuEmulator cemu = fixture.emulatorOf("cemu");
 		JSONValue linux = cemu.platform("linux");
-		contract.expect(SemuJson.textAt(linux, "executable") == "${asset_root}/bin/Cemu", "cemu runs the bundled executable");
-		contract.expect(SemuJson.strings(linux.get("args")).join(" ") == "-f -m ${state_root}/data/Cemu/mlc01 -g", "cemu args are -f, -m <owned mlc01>, -g");
+		contract.expect(BtrEmuJson.textAt(linux, "executable") == "${asset_root}/bin/Cemu", "cemu runs the bundled executable");
+		contract.expect(BtrEmuJson.strings(linux.get("args")).join(" ") == "-f -m ${state_root}/data/Cemu/mlc01 -g", "cemu args are -f, -m <owned mlc01>, -g");
 		contract.expect(!cemu.supports("macos"), "cemu declares no macOS slice");
-		contract.expect(SemuJson.textAt(linux, "state.config_home") == "xdg" && SemuJson.textAt(linux, "state.data_home") == "xdg", "cemu config and data follow XDG");
-		contract.expect(SemuJson.textAt(linux, "state.config_subdir") == "Cemu" && SemuJson.textAt(linux, "state.data_subdir") == "Cemu", "cemu XDG subdirectories are Cemu");
-		SemuSystem wiiu = fixture.systemOf("wiiu");
-		contract.expect(SemuJson.strings(SemuJson.get(wiiu.definition, "rom.extensions")).join(" ") == ".rpx .wua .wud .wux", "wiiu ROM extensions are exact");
+		contract.expect(BtrEmuJson.textAt(linux, "state.config_home") == "xdg" && BtrEmuJson.textAt(linux, "state.data_home") == "xdg", "cemu config and data follow XDG");
+		contract.expect(BtrEmuJson.textAt(linux, "state.config_subdir") == "Cemu" && BtrEmuJson.textAt(linux, "state.data_subdir") == "Cemu", "cemu XDG subdirectories are Cemu");
+		BtrEmuSystem wiiu = fixture.systemOf("wiiu");
+		contract.expect(BtrEmuJson.strings(BtrEmuJson.get(wiiu.definition, "rom.extensions")).join(" ") == ".rpx .wua .wud .wux", "wiiu ROM extensions are exact");
 		contract.expect(wiiu.bindingFor("linux", "cemu", "") != null && wiiu.bindingFor("macos", "cemu", "") == null, "wiiu binds cemu on linux only");
-		JSONValue seeds = SemuJson.get(linux, "state.seeds");
+		JSONValue seeds = BtrEmuJson.get(linux, "state.seeds");
 		JSONValue keys = JSONValue.makeObject();
 		for (int index = 0; index < seeds.length; index++) {
-			if (SemuJson.textAt(seeds.at(index), "purpose") == "wiiu_disc_and_title_keys") { keys = seeds.at(index); }
+			if (BtrEmuJson.textAt(seeds.at(index), "purpose") == "wiiu_disc_and_title_keys") { keys = seeds.at(index); }
 		}
-		contract.expect(SemuJson.textAt(keys, "target") == "${state_root}/data/Cemu/keys.txt", "cemu keys land in its data directory");
-		contract.expect(SemuJson.strings(keys.get("sources")).join(" ") == "${bios}/wiiu/keys.txt ${bios}/keys.txt", "cemu keys come from the library's bios folder");
-		string definition = FileSystem.readText(PathTools.join(fixture.project, "config/emulators/cemu/emulator.json"));
+		contract.expect(BtrEmuJson.textAt(keys, "target") == "${state_root}/data/Cemu/keys.txt", "cemu keys land in its data directory");
+		contract.expect(BtrEmuJson.strings(keys.get("sources")).join(" ") == "${bios}/wiiu/keys.txt ${bios}/keys.txt", "cemu keys come from the library's bios folder");
+		string definition = FileSystem.readText(PathTools.join(fixture.project, "resources/emulators/cemu/emulator.json"));
 		contract.lacks(definition, "${paths.project_bios}", "cemu uses no legacy BIOS token");
 	}
 
 	class void actionContract(Contract contract, Fixture fixture) {
-		SemuEmulator cemu = fixture.emulatorOf("cemu");
+		BtrEmuEmulator cemu = fixture.emulatorOf("cemu");
 		contract.expect(cemu.actions.join(" ") == "app.quit screen.swap", "cemu declares exactly quit and swap");
 		contract.expect(CemuSpecContract.hasAction(cemu.profile, "native", "app.quit", "Ctrl+Q"), "cemu quits natively on Ctrl+Q");
 		contract.expect(CemuSpecContract.hasAction(cemu.profile, "native", "screen.swap", "Ctrl+Tab"), "cemu swaps TV and GamePad on Ctrl+Tab");
 		contract.expect(CemuSpecContract.hasAction(cemu.profile, "unsupported", "state.save", ""), "cemu declares save state unsupported");
 		contract.expect(CemuSpecContract.hasAction(cemu.profile, "unsupported", "state.load", ""), "cemu declares load state unsupported");
 		contract.expect(fixture.input().chord("app.quit") == "Ctrl+Q" && fixture.input().chord("screen.swap") == "Ctrl+Tab", "the target sends the chords cemu consumes");
-		JSONValue mappings = SemuJson.get(cemu.profile, "controller.mappings");
+		JSONValue mappings = BtrEmuJson.get(cemu.profile, "controller.mappings");
 		Vector<string> rows = [];
 		bool unbound = true;
 		for (int index = 0; index < mappings.length; index++) {
 			JSONValue row = mappings.at(index);
-			rows.push(Strings.fromInt(SemuJson.intAt(row, "mapping", -1)) + ":" + SemuJson.textAt(row, "control") + ":" + SemuJson.textAt(row, "source") + ":" + Strings.fromInt(SemuJson.intAt(row, "button", -1)));
+			rows.push(Strings.fromInt(BtrEmuJson.intAt(row, "mapping", -1)) + ":" + BtrEmuJson.textAt(row, "control") + ":" + BtrEmuJson.textAt(row, "source") + ":" + Strings.fromInt(BtrEmuJson.intAt(row, "button", -1)));
 			if (row.has("action")) { unbound = false; }
 		}
 		contract.expect(rows.join(" ") == CemuSpecContract.expectedMappings().join(" "), "the VPAD-to-SDL mapping table is exact: " + rows.join(" "));
-		contract.expect(unbound, "controller mappings carry no Semu action");
-		contract.expect(SemuJson.intAt(cemu.profile, "controller.guid_index", -1) == 0, "cemu controller uses duplicate-GUID index zero");
+		contract.expect(unbound, "controller mappings carry no BTREmu action");
+		contract.expect(BtrEmuJson.intAt(cemu.profile, "controller.guid_index", -1) == 0, "cemu controller uses duplicate-GUID index zero");
 	}
 
 	class void steamDeckPolicy(Contract contract, string project) {  // Start+Select and the radial reach cemu's quit
-		JSONValue steam = SemuJson.readFile(PathTools.join(project, "config/input/steam/steam_input.json"));
+		JSONValue steam = BtrEmuJson.readFile(PathTools.join(project, "resources/input/steam/steam_input.json"));
 		JSONValue actions = steam.get("actions");
-		contract.expect(SemuJson.strings(SemuJson.get(steam, "quit_chord.buttons")).join(" ") == "select start", "Deck quit chord is Select+Start");
-		contract.expect(SemuJson.intAt(steam, "quit_chord.window_ms", 0) == 250, "Deck quit chord window is 250 ms");
-		contract.expect(actions.isObject() && SemuJson.textAt(actions.get("app.quit"), "chord") == "Ctrl+Q", "Deck radial quit sends Ctrl+Q");
-		contract.expect(SemuJson.strings(SemuJson.get(steam, "radial.quick_slots")).contains("app.quit"), "Deck quick radial offers quit");
+		contract.expect(BtrEmuJson.strings(BtrEmuJson.get(steam, "quit_chord.buttons")).join(" ") == "select start", "Deck quit chord is Select+Start");
+		contract.expect(BtrEmuJson.intAt(steam, "quit_chord.window_ms", 0) == 250, "Deck quit chord window is 250 ms");
+		contract.expect(actions.isObject() && BtrEmuJson.textAt(actions.get("app.quit"), "chord") == "Ctrl+Q", "Deck radial quit sends Ctrl+Q");
+		contract.expect(BtrEmuJson.strings(BtrEmuJson.get(steam, "radial.quick_slots")).contains("app.quit"), "Deck quick radial offers quit");
 	}
 
 	class void renderedProfile(Contract contract, string target) {
 		Fixture fixture = Fixture(target);
 		string controller = fixture.profile("cemu", "config/Cemu/controllerProfiles/controller0.xml");
 		string settings = fixture.profile("cemu", "config/Cemu/settings.xml");
-		JSONValue identities = SemuJson.get(fixture.input().definition, "device_identities");
-		string guid = SemuJson.textAt(identities, "azahar_controller_guid");
-		string uuid = SemuJson.textAt(identities, "cemu_uuid");
+		JSONValue identities = BtrEmuJson.get(fixture.input().definition, "device_identities");
+		string guid = BtrEmuJson.textAt(identities, "azahar_controller_guid");
+		string uuid = BtrEmuJson.textAt(identities, "cemu_uuid");
 		contract.expect(CemuSpecText.lowerHex(guid) && uuid == "0_" + guid, target + " cemu UUID is 0_<target pad SDL GUID>: " + uuid);
 		contract.contains(controller, "<type>Wii U GamePad</type>", target + " cemu emulates the GamePad");
 		contract.contains(controller, "<api>SDLController</api>", target + " cemu reads SDL");
 		contract.contains(controller, "<uuid>" + uuid + "</uuid>", target + " cemu binds the target pad");
-		contract.contains(controller, "<display_name>" + SemuJson.textAt(identities, "cemu_display_name") + "</display_name>", target + " cemu pad display name");
+		contract.contains(controller, "<display_name>" + BtrEmuJson.textAt(identities, "cemu_display_name") + "</display_name>", target + " cemu pad display name");
 		Vector<string> entries = [];
 		for mapping in CemuSpecContract.expectedMappings() {
 			int first = mapping.indexOf(":");
@@ -178,7 +178,7 @@ class CemuSpecContract {
 		}
 		contract.expect(CemuSpecText.occurrences(controller, "<entry>") == entries.length && CemuSpecText.ordered(controller, entries), target + " controller0.xml carries every mapping in order");
 		contract.lacks(controller, "${", target + " controller0.xml is fully resolved");
-		contract.contains(settings, "\t\t<api>1</api>", target + " cemu runs Vulkan for VK_LAYER_SEMU_compositor");
+		contract.contains(settings, "\t\t<api>1</api>", target + " cemu runs Vulkan for VK_LAYER_BTREMU_compositor");
 		contract.contains(settings, "\t<fullscreen>true</fullscreen>", target + " cemu fullscreen");
 		contract.contains(settings, "\t<open_pad>false</open_pad>", target + " cemu keeps one game window");
 		contract.contains(settings, "\t\t\t<ControllerProfiles>false</ControllerProfiles>", target + " cemu hides controller notifications");
@@ -209,7 +209,7 @@ class CemuSpecContract {
 		FileSystem.mkdirp(PathTools.dirname(owned));
 		FileSystem.writeText(owned, "owned");
 		FileSystem.writeText(PathTools.join(bios, "keys.txt"), "loose");
-		SemuLaunchPlan launch = SemuLauncher.plan(fixture.model, fixture.plan, "cemu", "wiiu", "", "Kart.wua", SemuDiagnostics());
+		BtrEmuLaunchPlan launch = BtrEmuLauncher.plan(fixture.model, fixture.plan, "cemu", "wiiu", "", "Kart.wua", BtrEmuDiagnostics());
 		string stateRoot = PathTools.join(fixture.plan.stateRoot(), "cemu");
 		contract.expect(launch.ok(), "cemu launch plan resolves: " + launch.error);
 		Vector<string> expected = [executable, "-f", "-m", PathTools.join(stateRoot, "data/Cemu/mlc01"), "-g", PathTools.join(roms, "wiiu/Kart.wua")];
@@ -220,19 +220,19 @@ class CemuSpecContract {
 		string keys = PathTools.join(stateRoot, "data/Cemu/keys.txt");
 		contract.expect(FileSystem.isFile(keys) && FileSystem.readText(keys) == "owned", "cemu keys come from bios/wiiu before a loose keys.txt");
 		FileSystem.writeText(owned, "newer");
-		SemuLauncher.plan(fixture.model, fixture.plan, "cemu", "wiiu", "", "Kart.wua", SemuDiagnostics());
+		BtrEmuLauncher.plan(fixture.model, fixture.plan, "cemu", "wiiu", "", "Kart.wua", BtrEmuDiagnostics());
 		contract.expect(FileSystem.readText(keys) == "owned", "seeded cemu keys are never overwritten");
 		contract.expect(launch.chordWindowMs == 250, "the quit chord window reaches the supervisor");
 	}
 
 	class void processGroupContract(Contract contract) {  // quit kills the whole emulator process group
 		Vector<string> environment = [];
-		int child = SemuProcessGroup.start(["/bin/sh", "-c", "sleep 30 & sleep 30"], environment);
+		int child = BtrEmuProcessGroup.start(["/bin/sh", "-c", "sleep 30 & sleep 30"], environment);
 		contract.expect(child > 0, "a child process group starts");
 		if (child <= 0) { return; }
-		contract.expect(SemuProcessGroup.groupAlive(child), "the child group is alive before terminate");
-		SemuProcessGroup.terminate(child);
-		contract.expect(!SemuProcessGroup.groupAlive(child), "terminate leaves no process in the group");
+		contract.expect(BtrEmuProcessGroup.groupAlive(child), "the child group is alive before terminate");
+		BtrEmuProcessGroup.terminate(child);
+		contract.expect(!BtrEmuProcessGroup.groupAlive(child), "terminate leaves no process in the group");
 	}
 
 	class void run(Contract contract) {

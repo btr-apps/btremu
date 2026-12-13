@@ -1,4 +1,4 @@
-// Bezel emit spec: `semu bezel emit` over a copy of the committed packages writes every one back byte for byte,
+// Bezel emit spec: `btremu bezel emit` over a copy of the committed packages writes every one back byte for byte,
 // so the committed files are its output, and what a person set by hand survives it: a ring's bevel and painted
 // band, bowed tube edges, an edited reflection on the second emit, a recolour's parent's ring and its silhouette
 // (`shell`, which sets the recolour's Fit: Bezel step). The writer once
@@ -31,7 +31,7 @@ class BezelEmitSpecContract {
 		JSONValue screens = committed.get("screens");
 		for (int index = 0; screens != null && screens.isArray() && index < screens.length; index++) {
 			JSONValue ring = screens.at(index).get("ring");
-			JSONValue kept = SemuJson.get(emitted, f"screens.{index}.ring");
+			JSONValue kept = BtrEmuJson.get(emitted, f"screens.{index}.ring");
 			if (ring == null || !ring.isObject()) { continue; }
 			for key in ring.keys() { if (kept == null || !kept.isObject() || !kept.has(key)) { dropped.push(f"screens.{index}.ring.{key}"); } }
 		}
@@ -50,7 +50,7 @@ class BezelEmitSpecContract {
 		BezelRepository repository = BezelRepository(copy);
 		BezelPackageWriter writer = BezelPackageWriter(repository, MegaBezelTree(copy, root));
 		writer.emitAll(wanted);
-		contract.expect(writer.tree.ready && writer.failed.isEmpty() && writer.written.length > 0, label + ": semu bezel emit writes every package: " + Strings.join(writer.failed, "; ") + writer.tree.failure);
+		contract.expect(writer.tree.ready && writer.failed.isEmpty() && writer.written.length > 0, label + ": btremu bezel emit writes every package: " + Strings.join(writer.failed, "; ") + writer.tree.failure);
 		return writer;
 	}
 
@@ -64,45 +64,45 @@ class BezelEmitSpecContract {
 			string before = FileSystem.readText(committed.packagePath(packageId));
 			string after = FileSystem.readText(writer.repository.packagePath(packageId));
 			string dropped = BezelEmitSpecContract.droppedRingFields(JSONValue.parse(before), JSONValue.parse(after));
-			contract.expect(dropped.isEmpty(), f"semu bezel emit keeps every ring field of {packageId}: dropped " + dropped);
+			contract.expect(dropped.isEmpty(), f"btremu bezel emit keeps every ring field of {packageId}: dropped " + dropped);
 			if (before == after) { same++; }
-			else { contract.expect(false, f"semu bezel emit writes config/bezels/{packageId}/bezel.json back byte for byte (run it and commit what it writes); first difference at " + BezelEmitSpecContract.firstDifference(before, after)); }
+			else { contract.expect(false, f"btremu bezel emit writes resources/bezels/{packageId}/bezel.json back byte for byte (run it and commit what it writes); first difference at " + BezelEmitSpecContract.firstDifference(before, after)); }
 		}
-		contract.expect(same == packageIds.length && same > 0, f"semu bezel emit reproduces {same} of {packageIds.length} committed packages");
+		contract.expect(same == packageIds.length && same > 0, f"btremu bezel emit reproduces {same} of {packageIds.length} committed packages");
 	}
 
 	class void handSet(Contract contract, Fixture fixture, string configRoot, string root) {  // what a person sets survives two emits, and the recolour takes its parent's ring
 		string copy = BezelEmitSpecContract.stage(contract, fixture, configRoot, "emit-hand-set");
 		BezelRepository repository = BezelRepository(copy);
 		JSONValue package = BezelEmitSpecContract.packageOf(repository, "gba-shell");
-		JSONValue screen = SemuJson.get(package, "screens.0");
+		JSONValue screen = BtrEmuJson.get(package, "screens.0");
 		screen.get("ring").set("bevel", JSONValue.makeFloat(0.25));
 		screen.get("ring").set("color", JSONValue.makeString("none"));
 		screen.set("tube", JSONValue.parse("{\"x\":0,\"y\":0,\"w\":10,\"h\":10}"));  // holds no bezel: the opening and its shape are worked out again
 		screen.get("shape").set("bulge", JSONValue.parse("{\"x\":3,\"y\":2}"));
 		screen.set("reflection", JSONValue.parse("{\"strength\":0.5,\"blur\":0.25,\"fade\":0.75}"));
-		screen.get("provenance").set("edited", JSONValue.parse("{\"tool\":\"semu bezel edit\",\"when\":\"contract\"}"));
+		screen.get("provenance").set("edited", JSONValue.parse("{\"tool\":\"btremu bezel edit\",\"when\":\"contract\"}"));
 		contract.expect(repository.save("gba-shell", package), "the hand-set gba-shell is staged");
 		Vector<string> wanted = ["gba-shell"];
 		BezelEmitSpecContract.emit(contract, copy, root, wanted, "the hand-set gba-shell, first emit");
 		JSONValue opened = BezelEmitSpecContract.packageOf(repository, "gba-shell");
-		contract.expect(SemuJson.textAt(opened, "screens.0.provenance.opening") == "bezel_outer" && SemuJson.intAt(opened, "screens.0.shape.bulge.x", 0) == 3 && SemuJson.intAt(opened, "screens.0.shape.bulge.y", 0) == 2, "a shape worked out for a new opening keeps the bowed edges: " + SemuJson.get(opened, "screens.0.shape").stringify());
+		contract.expect(BtrEmuJson.textAt(opened, "screens.0.provenance.opening") == "bezel_outer" && BtrEmuJson.intAt(opened, "screens.0.shape.bulge.x", 0) == 3 && BtrEmuJson.intAt(opened, "screens.0.shape.bulge.y", 0) == 2, "a shape worked out for a new opening keeps the bowed edges: " + BtrEmuJson.get(opened, "screens.0.shape").stringify());
 		BezelEmitSpecContract.emit(contract, copy, root, wanted, "the hand-set gba-shell, second emit");
 		JSONValue shell = BezelEmitSpecContract.packageOf(repository, "gba-shell");
 		JSONValue arctic = BezelEmitSpecContract.packageOf(repository, "gba-arctic");
-		contract.expect(SemuJson.textAt(shell, "screens.0.ring.bevel") == "0.25" && SemuJson.textAt(shell, "screens.0.ring.color") == "none", "emit keeps a ring's bevel and its painted band: bevel " + SemuJson.textAt(shell, "screens.0.ring.bevel") + ", colour " + SemuJson.textAt(shell, "screens.0.ring.color"));
-		contract.expect(SemuJson.intAt(shell, "screens.0.shape.bulge.x", 0) == 3, "the bowed edges survive the second emit: " + SemuJson.get(shell, "screens.0.shape").stringify());
-		contract.expect(BezelNumber.of(SemuJson.get(shell, "screens.0.reflection.strength")) == 0.5 && SemuJson.textAt(shell, "screens.0.provenance.edited.when") == "contract", "an edited reflection survives a second emit, the editor's mark with it: " + SemuJson.get(shell, "screens.0.reflection").stringify());
-		contract.expect(SemuJson.textAt(arctic, "screens.0.ring.bevel") == "0.25" && SemuJson.textAt(arctic, "screens.0.ring.color") == "none", "the arctic recolour inherits its parent's ring, bevel and band included: " + SemuJson.get(arctic, "screens.0.ring").stringify());
+		contract.expect(BtrEmuJson.textAt(shell, "screens.0.ring.bevel") == "0.25" && BtrEmuJson.textAt(shell, "screens.0.ring.color") == "none", "emit keeps a ring's bevel and its painted band: bevel " + BtrEmuJson.textAt(shell, "screens.0.ring.bevel") + ", colour " + BtrEmuJson.textAt(shell, "screens.0.ring.color"));
+		contract.expect(BtrEmuJson.intAt(shell, "screens.0.shape.bulge.x", 0) == 3, "the bowed edges survive the second emit: " + BtrEmuJson.get(shell, "screens.0.shape").stringify());
+		contract.expect(BezelNumber.of(BtrEmuJson.get(shell, "screens.0.reflection.strength")) == 0.5 && BtrEmuJson.textAt(shell, "screens.0.provenance.edited.when") == "contract", "an edited reflection survives a second emit, the editor's mark with it: " + BtrEmuJson.get(shell, "screens.0.reflection").stringify());
+		contract.expect(BtrEmuJson.textAt(arctic, "screens.0.ring.bevel") == "0.25" && BtrEmuJson.textAt(arctic, "screens.0.ring.color") == "none", "the arctic recolour inherits its parent's ring, bevel and band included: " + BtrEmuJson.get(arctic, "screens.0.ring").stringify());
 		JSONValue fresh = BezelEmitSpecContract.packageOf(repository, "tv-soqueroeu-nes");
-		SemuJson.get(fresh, "screens.0").set("ring", JSONValue.makeNull());
+		BtrEmuJson.get(fresh, "screens.0").set("ring", JSONValue.makeNull());
 		JSONValue lens = BezelEmitSpecContract.packageOf(repository, "gb-dmg-shell");
-		SemuJson.get(lens, "screens.0").set("ring", JSONValue.makeNull());
+		BtrEmuJson.get(lens, "screens.0").set("ring", JSONValue.makeNull());
 		contract.expect(repository.save("tv-soqueroeu-nes", fresh) && repository.save("gb-dmg-shell", lens), "two packages without a ring are staged");
 		Vector<string> fresher = ["tv-soqueroeu-nes", "gb-dmg-shell"];
 		BezelEmitSpecContract.emit(contract, copy, root, fresher, "packages without a ring");
-		string television = SemuJson.textAt(BezelEmitSpecContract.packageOf(repository, "tv-soqueroeu-nes"), "screens.0.ring.bevel");
-		string handheld = SemuJson.textAt(BezelEmitSpecContract.packageOf(repository, "gb-dmg-shell"), "screens.0.ring.bevel");
+		string television = BtrEmuJson.textAt(BezelEmitSpecContract.packageOf(repository, "tv-soqueroeu-nes"), "screens.0.ring.bevel");
+		string handheld = BtrEmuJson.textAt(BezelEmitSpecContract.packageOf(repository, "gb-dmg-shell"), "screens.0.ring.bevel");
 		contract.expect(television == "0" && handheld == "0", "a new ring says its bevel, and it is 0 on a TV as on a Duimon lens: the plate draws its own opening, and the lit chamfer read as a light bar round the PS1's screen (M16 item 10); wrote " + television + " and " + handheld);
 	}
 
@@ -115,7 +115,7 @@ class BezelEmitSpecContract {
 	class string visibility(JSONValue package, string layerId) {  // "true", "false" or "missing"
 		JSONValue? layers = package == null ? null : package.get("layers");
 		for (int index = 0; layers != null && layers.isArray() && index < layers.length; index++) {
-			if (SemuJson.textAt(layers.at(index), "id") == layerId) { return SemuJson.boolAt(layers.at(index), "visible", true) ? "true" : "false"; }
+			if (BtrEmuJson.textAt(layers.at(index), "id") == layerId) { return BtrEmuJson.boolAt(layers.at(index), "visible", true) ? "true" : "false"; }
 		}
 		return "missing";
 	}
@@ -126,7 +126,7 @@ class BezelEmitSpecContract {
 		JSONValue shell = BezelEmitSpecContract.packageOf(repository, "nds-shell");
 		JSONValue layers = shell.get("layers");
 		for (int index = 0; layers != null && layers.isArray() && index < layers.length; index++) {
-			if (SemuJson.textAt(layers.at(index), "id") == "background") { layers.at(index).set("visible", JSONValue.makeBool(false)); }
+			if (BtrEmuJson.textAt(layers.at(index), "id") == "background") { layers.at(index).set("visible", JSONValue.makeBool(false)); }
 		}
 		contract.expect(repository.save("nds-shell", shell), "nds-shell with its backdrop hidden by hand is staged");
 		Vector<string> wanted = ["psp-e1000", "gb-dmg-shell", "gbc-shell", "gba-shell", "nds-shell"];
@@ -148,7 +148,7 @@ class BezelEmitSpecContract {
 			JSONValue retouched = JSONValue.parse("{\"x\":11,\"y\":12,\"w\":1300,\"h\":1400}");  // a silhouette no package carries
 			base.set("shell", retouched);
 			string failure = repository.save(names[0], base) ? writer.inherit(names[1]) : "the retouched base was not staged";
-			string inherited = SemuJson.get(BezelEmitSpecContract.packageOf(repository, names[1]), "shell") == null ? "none" : SemuJson.get(BezelEmitSpecContract.packageOf(repository, names[1]), "shell").stringify();
+			string inherited = BtrEmuJson.get(BezelEmitSpecContract.packageOf(repository, names[1]), "shell") == null ? "none" : BtrEmuJson.get(BezelEmitSpecContract.packageOf(repository, names[1]), "shell").stringify();
 			if (!failure.isEmpty() || inherited != retouched.stringify()) { drifted.push(f"{names[1]} kept {inherited} after {names[0]} became {retouched.stringify()} {failure}"); }
 		}
 		contract.expect(drifted.isEmpty(), "a recolour inherits its base's shell (BezelPackageWriter.inherit), so gbc-berry, psp-red and gba-arctic step and centre as their base does: " + drifted.join("; "));
@@ -156,9 +156,9 @@ class BezelEmitSpecContract {
 
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
-		string configRoot = PathTools.join(fixture.project, "config");
+		string configRoot = PathTools.join(fixture.project, "resources");
 		string root = MegaBezelTree.locate(configRoot, "");
-		if (root.isEmpty()) { contract.skip("bezel emit", "no pinned slang tree (build it with `make bezel-tree` or set SEMU_BEZEL_TREE)"); return; }
+		if (root.isEmpty()) { contract.skip("bezel emit", "no pinned slang tree (build it with `btrc-build task bezel-tree` or set BTREMU_BEZEL_TREE)"); return; }
 		BezelEmitSpecContract.fixedPoint(contract, fixture, configRoot, root);
 		BezelEmitSpecContract.handSet(contract, fixture, configRoot, root);
 		BezelEmitSpecContract.hiddenLayers(contract, fixture, configRoot, root);

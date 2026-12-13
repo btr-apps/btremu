@@ -4,12 +4,12 @@
 
 #include <dlfcn.h>
 #include <string.h>
-#include "semu_evdev.h"
-#include "semu_gamecontroller_block.h"
+#include "btremu_evdev.h"
+#include "btremu_gamecontroller_block.h"
 
-#define SEMU_GAMEPAD_BUTTONS 17
+#define BTREMU_GAMEPAD_BUTTONS 17
 
-struct SemuGameControllerRuntime {
+struct BtrEmuGameControllerRuntime {
 	int attempted;
 	int ready;
 	void* getClass;       // objc_getClass
@@ -21,75 +21,75 @@ struct SemuGameControllerRuntime {
 	void** defaultMode;   // &kCFRunLoopDefaultMode
 };
 
-struct SemuGameControllerRuntime SemuGameControllerLoaded;
-void* SemuGameControllerHooked[16];  // pads whose valueChangedHandler is Semu's block
-unsigned long SemuGameControllerHookedTotal = 0UL;  // the controller count they were hooked at
+struct BtrEmuGameControllerRuntime BtrEmuGameControllerLoaded;
+void* BtrEmuGameControllerHooked[16];  // pads whose valueChangedHandler is BTREmu's block
+unsigned long BtrEmuGameControllerHookedTotal = 0UL;  // the controller count they were hooked at
 
-class SemuGameControllerFramework {
+class BtrEmuGameControllerFramework {
 	class void* selector(char* name) {
 		__fn_ptr<void*, const char*> call;
-		memcpy(&call, &SemuGameControllerLoaded.registerName, sizeof(call));
+		memcpy(&call, &BtrEmuGameControllerLoaded.registerName, sizeof(call));
 		return call(name);
 	}
 
 	class void* named(char* name) {
 		__fn_ptr<void*, const char*> call;
-		memcpy(&call, &SemuGameControllerLoaded.getClass, sizeof(call));
+		memcpy(&call, &BtrEmuGameControllerLoaded.getClass, sizeof(call));
 		return call(name);
 	}
 
 	class void* message(void* receiver, char* name) {  // an object-returning message with no arguments
 		if (receiver == null) { return null; }
 		__fn_ptr<void*, void*, void*> call;
-		memcpy(&call, &SemuGameControllerLoaded.send, sizeof(call));
-		return call(receiver, SemuGameControllerFramework.selector(name));
+		memcpy(&call, &BtrEmuGameControllerLoaded.send, sizeof(call));
+		return call(receiver, BtrEmuGameControllerFramework.selector(name));
 	}
 
 	class bool pressed(void* element) {
 		if (element == null) { return false; }
 		__fn_ptr<unsigned char, void*, void*> call;
-		memcpy(&call, &SemuGameControllerLoaded.send, sizeof(call));
-		return call(element, SemuGameControllerFramework.selector("isPressed")) != 0;
+		memcpy(&call, &BtrEmuGameControllerLoaded.send, sizeof(call));
+		return call(element, BtrEmuGameControllerFramework.selector("isPressed")) != 0;
 	}
 
 	class unsigned long count(void* array) {
 		__fn_ptr<unsigned long, void*, void*> call;
-		memcpy(&call, &SemuGameControllerLoaded.send, sizeof(call));
-		return call(array, SemuGameControllerFramework.selector("count"));
+		memcpy(&call, &BtrEmuGameControllerLoaded.send, sizeof(call));
+		return call(array, BtrEmuGameControllerFramework.selector("count"));
 	}
 
 	class void* item(void* array, unsigned long index) {
 		__fn_ptr<void*, void*, void*, unsigned long> call;
-		memcpy(&call, &SemuGameControllerLoaded.send, sizeof(call));
-		return call(array, SemuGameControllerFramework.selector("objectAtIndex:"), index);
+		memcpy(&call, &BtrEmuGameControllerLoaded.send, sizeof(call));
+		return call(array, BtrEmuGameControllerFramework.selector("objectAtIndex:"), index);
 	}
 
 	class void pump(double seconds) {  // controllers connect and update on the run loop
 		__fn_ptr<int, const void*, double, unsigned char> call;
-		memcpy(&call, &SemuGameControllerLoaded.runLoop, sizeof(call));
-		call(*SemuGameControllerLoaded.defaultMode, seconds, (unsigned char)1);
+		memcpy(&call, &BtrEmuGameControllerLoaded.runLoop, sizeof(call));
+		call(*BtrEmuGameControllerLoaded.defaultMode, seconds, (unsigned char)1);
 	}
 
 	class bool wait(int milliseconds) {  // the supervisor's idle wait on the run loop: a pad's change handler ends it at once
-		if (SemuGameControllerLoaded.ready == 0) { return false; }
+		if (BtrEmuGameControllerLoaded.ready == 0) { return false; }
 		__fn_ptr<int, const void*, double, unsigned char> call;
-		memcpy(&call, &SemuGameControllerLoaded.runLoop, sizeof(call));
-		call(*SemuGameControllerLoaded.defaultMode, (double)milliseconds / 1000.0, (unsigned char)1);
+		memcpy(&call, &BtrEmuGameControllerLoaded.runLoop, sizeof(call));
+		call(*BtrEmuGameControllerLoaded.defaultMode, (double)milliseconds / 1000.0, (unsigned char)1);
 		return true;
 	}
 
-	class void hook(void* pad) {  // once per pad: GameController calls Semu's block on every change
+	class void hook(void* pad) {  // once per pad: GameController calls BTREmu's block on every change
 		for (int index = 0; index < 16; index++) {
-			if (SemuGameControllerHooked[index] == pad) { return; }
+			if (BtrEmuGameControllerHooked[index] == pad) { return; }
 		}
-		void* handler = semu_gamecontroller_handler();
+		void* handler = btremu_gamecontroller_handler();
 		if (handler == null) { return; }
 		__fn_ptr<void, void*, void*, void*> call;
-		memcpy(&call, &SemuGameControllerLoaded.send, sizeof(call));
-		call(pad, SemuGameControllerFramework.selector("setValueChangedHandler:"), handler);
+		memcpy(&call, &BtrEmuGameControllerLoaded.send, sizeof(call));
+		call(pad, BtrEmuGameControllerFramework.selector("setValueChangedHandler:"), handler);
 		for (int index = 0; index < 16; index++) {
-			if (SemuGameControllerHooked[index] == null) {
-				SemuGameControllerHooked[index] = pad;
+			if (BtrEmuGameControllerHooked[index] == null) {
+				BtrEmuGameControllerHooked[index] = pad;
 				return;
 			}
 		}
@@ -97,44 +97,44 @@ class SemuGameControllerFramework {
 
 	class void* poolPush() {
 		__fn_ptr<void*> call;
-		memcpy(&call, &SemuGameControllerLoaded.poolPush, sizeof(call));
+		memcpy(&call, &BtrEmuGameControllerLoaded.poolPush, sizeof(call));
 		return call();
 	}
 
 	class void poolPop(void* pool) {
 		__fn_ptr<void, void*> call;
-		memcpy(&call, &SemuGameControllerLoaded.poolPop, sizeof(call));
+		memcpy(&call, &BtrEmuGameControllerLoaded.poolPop, sizeof(call));
 		call(pool);
 	}
 
 	class bool begin() {  // loads once; asks for background events so the focused emulator keeps its own
-		if (SemuGameControllerLoaded.attempted != 0) { return SemuGameControllerLoaded.ready != 0; }
-		SemuGameControllerLoaded.attempted = 1;
+		if (BtrEmuGameControllerLoaded.attempted != 0) { return BtrEmuGameControllerLoaded.ready != 0; }
+		BtrEmuGameControllerLoaded.attempted = 1;
 		int flags = (int)RTLD_NOW;
 		void* runtime = dlopen("/usr/lib/libobjc.A.dylib", flags);
 		void* framework = dlopen("/System/Library/Frameworks/GameController.framework/GameController", flags);
 		void* foundation = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", flags);
 		if (runtime == null || framework == null || foundation == null) { return false; }
-		SemuGameControllerLoaded.getClass = dlsym(runtime, "objc_getClass");
-		SemuGameControllerLoaded.registerName = dlsym(runtime, "sel_registerName");
-		SemuGameControllerLoaded.send = dlsym(runtime, "objc_msgSend");
-		SemuGameControllerLoaded.poolPush = dlsym(runtime, "objc_autoreleasePoolPush");
-		SemuGameControllerLoaded.poolPop = dlsym(runtime, "objc_autoreleasePoolPop");
-		SemuGameControllerLoaded.runLoop = dlsym(foundation, "CFRunLoopRunInMode");
-		SemuGameControllerLoaded.defaultMode = (void**)dlsym(foundation, "kCFRunLoopDefaultMode");
-		if (SemuGameControllerLoaded.getClass == null || SemuGameControllerLoaded.registerName == null || SemuGameControllerLoaded.send == null || SemuGameControllerLoaded.poolPush == null || SemuGameControllerLoaded.poolPop == null || SemuGameControllerLoaded.runLoop == null || SemuGameControllerLoaded.defaultMode == null) { return false; }
-		void* controllerClass = SemuGameControllerFramework.named("GCController");
+		BtrEmuGameControllerLoaded.getClass = dlsym(runtime, "objc_getClass");
+		BtrEmuGameControllerLoaded.registerName = dlsym(runtime, "sel_registerName");
+		BtrEmuGameControllerLoaded.send = dlsym(runtime, "objc_msgSend");
+		BtrEmuGameControllerLoaded.poolPush = dlsym(runtime, "objc_autoreleasePoolPush");
+		BtrEmuGameControllerLoaded.poolPop = dlsym(runtime, "objc_autoreleasePoolPop");
+		BtrEmuGameControllerLoaded.runLoop = dlsym(foundation, "CFRunLoopRunInMode");
+		BtrEmuGameControllerLoaded.defaultMode = (void**)dlsym(foundation, "kCFRunLoopDefaultMode");
+		if (BtrEmuGameControllerLoaded.getClass == null || BtrEmuGameControllerLoaded.registerName == null || BtrEmuGameControllerLoaded.send == null || BtrEmuGameControllerLoaded.poolPush == null || BtrEmuGameControllerLoaded.poolPop == null || BtrEmuGameControllerLoaded.runLoop == null || BtrEmuGameControllerLoaded.defaultMode == null) { return false; }
+		void* controllerClass = BtrEmuGameControllerFramework.named("GCController");
 		if (controllerClass == null) { return false; }
-		void* monitor = SemuGameControllerFramework.selector("setShouldMonitorBackgroundEvents:");
+		void* monitor = BtrEmuGameControllerFramework.selector("setShouldMonitorBackgroundEvents:");
 		__fn_ptr<unsigned char, void*, void*, void*> responds;
-		memcpy(&responds, &SemuGameControllerLoaded.send, sizeof(responds));
-		if (responds(controllerClass, SemuGameControllerFramework.selector("respondsToSelector:"), monitor) != 0) {
+		memcpy(&responds, &BtrEmuGameControllerLoaded.send, sizeof(responds));
+		if (responds(controllerClass, BtrEmuGameControllerFramework.selector("respondsToSelector:"), monitor) != 0) {
 			__fn_ptr<void, void*, void*, unsigned char> enable;
-			memcpy(&enable, &SemuGameControllerLoaded.send, sizeof(enable));
+			memcpy(&enable, &BtrEmuGameControllerLoaded.send, sizeof(enable));
 			enable(controllerClass, monitor, (unsigned char)1);
 		}
-		SemuGameControllerLoaded.ready = 1;
-		SemuGameControllerFramework.pump(0.3);  // connected controllers are announced on the run loop
+		BtrEmuGameControllerLoaded.ready = 1;
+		BtrEmuGameControllerFramework.pump(0.3);  // connected controllers are announced on the run loop
 		return true;
 	}
 
@@ -180,32 +180,32 @@ class SemuGameControllerFramework {
 	}
 
 	class int poll(void** identities, unsigned int* pressed, int capacity) {  // each pad's object and button bits; the pool frees what the calls return
-		if (!SemuGameControllerFramework.begin()) { return 0; }
-		void* pool = SemuGameControllerFramework.poolPush();
-		SemuGameControllerFramework.pump(0.0);
-		void* list = SemuGameControllerFramework.message(SemuGameControllerFramework.named("GCController"), "controllers");
-		unsigned long total = list == null ? 0UL : SemuGameControllerFramework.count(list);
-		if (total != SemuGameControllerHookedTotal) {  // a pad came or went: hook them all again, a reused address included
-			memset(SemuGameControllerHooked, 0, sizeof(SemuGameControllerHooked));
-			SemuGameControllerHookedTotal = total;
+		if (!BtrEmuGameControllerFramework.begin()) { return 0; }
+		void* pool = BtrEmuGameControllerFramework.poolPush();
+		BtrEmuGameControllerFramework.pump(0.0);
+		void* list = BtrEmuGameControllerFramework.message(BtrEmuGameControllerFramework.named("GCController"), "controllers");
+		unsigned long total = list == null ? 0UL : BtrEmuGameControllerFramework.count(list);
+		if (total != BtrEmuGameControllerHookedTotal) {  // a pad came or went: hook them all again, a reused address included
+			memset(BtrEmuGameControllerHooked, 0, sizeof(BtrEmuGameControllerHooked));
+			BtrEmuGameControllerHookedTotal = total;
 		}
 		int found = 0;
 		for (unsigned long index = 0UL; index < total && found < capacity; index++) {
-			void* controller = SemuGameControllerFramework.item(list, index);
-			void* pad = SemuGameControllerFramework.message(controller, "extendedGamepad");
+			void* controller = BtrEmuGameControllerFramework.item(list, index);
+			void* pad = BtrEmuGameControllerFramework.message(controller, "extendedGamepad");
 			if (pad == null) { continue; }
-			SemuGameControllerFramework.hook(pad);
-			void* directions = SemuGameControllerFramework.message(pad, "dpad");
+			BtrEmuGameControllerFramework.hook(pad);
+			void* directions = BtrEmuGameControllerFramework.message(pad, "dpad");
 			unsigned int bits = 0u;
-			for (int bit = 0; bit < SEMU_GAMEPAD_BUTTONS; bit++) {
+			for (int bit = 0; bit < BTREMU_GAMEPAD_BUTTONS; bit++) {
 				void* owner = bit >= 13 ? directions : pad;
-				if (SemuGameControllerFramework.pressed(SemuGameControllerFramework.message(owner, SemuGameControllerFramework.element(bit)))) { bits = bits | (1u << bit); }
+				if (BtrEmuGameControllerFramework.pressed(BtrEmuGameControllerFramework.message(owner, BtrEmuGameControllerFramework.element(bit)))) { bits = bits | (1u << bit); }
 			}
 			identities[found] = controller;  // stable for as long as the pad stays connected
 			pressed[found] = bits;
 			found++;
 		}
-		SemuGameControllerFramework.poolPop(pool);
+		BtrEmuGameControllerFramework.poolPop(pool);
 		return found;
 	}
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Does the bezel editor show what the renderer draws? For every bezel variant (or the given system[:variant] cells):
-# production is build/render-host fed by `semu render-env` with the shader off, the editor is `semu bezel edit` in its
+# production is build/render-host fed by `btremu render-env` with the shader off, the editor is `btremu bezel edit` in its
 # capture mode (?capture=WxH, headless Chrome), both drawing the same card. Each pair becomes
 # OUT_DIR/<system>-<variant>-{editor,production,diff,side}.png, a row of OUT_DIR/metrics.tsv and OUT_DIR/index.html.
 # usage: editor-sync.sh [--card white|black|test] [--placement game|bezel|game_fractional|bezel_fractional] [--size WxH] [--frame WxH] OUT_DIR [system[:variant]...]
@@ -17,7 +17,7 @@
 # the system and variant named in ?preview=); the framing column says whether they agree within 1 px. A computed DS/3DS
 # layout is the whole screen on both sides.
 # A variant that declares an output (the Wii's 16:9 TV, "output": "widescreen") is not in the radial's bezel list, so
-# `semu render-env` never selects it by name: the owner reaches it through the variant that lists it under "outputs" on
+# `btremu render-env` never selects it by name: the owner reaches it through the variant that lists it under "outputs" on
 # that output's picture, which the renderer answers with the _B keys. Production renders it the same way (the base
 # variant, a 16:9 card); the editor previews the variant itself. A cell whose production debug line names another
 # package than the variant's own fails (PACKAGE DIFFERS): it would compare the editor against a state no launch reaches.
@@ -39,20 +39,20 @@ out="$1"; shift
 width="${size%x*}"; height="${size#*x}"
 chrome="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 [ -x "$chrome" ] || { echo "editor-sync: no Chrome at $chrome (set CHROME)" >&2; exit 1; }
-make -C "$root" --no-print-directory build/semu build/render-host bezel-tree >/dev/null
+(cd "$root" && btrc-build build btremu && btrc-build task render-host && btrc-build task bezel-tree) >/dev/null
 nix build --no-warn-dirty --out-link "$root/build/asset-root" "$root#asset-root"
-semu="$root/build/semu"; host="$root/build/render-host"; assets="$root/build/asset-root"
+btremu="$root/build/bin/btremu"; host="$root/build/render-host"; assets="$root/build/asset-root"
 mkdir -p "$out"
 work="$(mktemp -d)"  # scratch: render logs, Chrome profiles, masks; left in place
 cells=("$@")
 if [ ${#cells[@]} -eq 0 ]; then
-  mapfile -t cells < <(cd "$root/config/systems" && for system in *; do jq -e '.variants | length > 0' "$system/bezels.json" >/dev/null 2>&1 && echo "$system"; done)
+  mapfile -t cells < <(cd "$root/resources/systems" && for system in *; do jq -e '.variants | length > 0' "$system/bezels.json" >/dev/null 2>&1 && echo "$system"; done)
 fi
 
 port=""
 for candidate in $(seq 28765 28965); do nc -z 127.0.0.1 "$candidate" 2>/dev/null || { port="$candidate"; break; }; done
 [ -n "$port" ] || { echo "editor-sync: no free loopback port" >&2; exit 1; }
-"$semu" bezel edit --project "$root/config" --port "$port" >"$work/editor-server.log" 2>&1 &
+"$btremu" bezel edit --project "$root/resources" --port "$port" >"$work/editor-server.log" 2>&1 &
 server=$!
 stop_server() {  # by PID: TERM, then verify it is gone
   kill -TERM "$server" 2>/dev/null || true
@@ -66,14 +66,14 @@ curl -sf "http://127.0.0.1:$port/api/packages" > "$work/packages.json"
 echo "editor on http://127.0.0.1:$port/ (pid $server), scratch $work"
 
 environment() {  # SYSTEM VARIANT: the launcher's render environment with the shader off
-  "$semu" render-env --system "$1" --project "$root/config" --asset-root "$assets" \
+  "$btremu" render-env --system "$1" --project "$root/resources" --asset-root "$assets" \
     --settings-json "{\"visual\":{\"systems\":{\"$1\":{\"bezel_variant\":\"$2\",\"shader_variant\":\"none\"${placement:+,\"placement\":\"$placement\"}}}}}"
 }
 
 production() {  # SYSTEM VARIANT OUT.png WIDE LOG: the real renderer, its debug line kept in LOG for the package and the canvas rectangle
   local hostCard=""; [ "$card" = test ] && hostCard=editor || hostCard="$card"
   ( while IFS= read -r line; do export "$line"; done < <(environment "$1" "$2")
-    SEMU_RENDER_DEBUG=1 RENDER_HOST_CARD="$hostCard" RENDER_HOST_ASPECT="$4" RENDER_HOST_NATIVE="$frame" "$host" "$width" "$height" "$work/production.ppm" ) 2>"$5" \
+    BTREMU_RENDER_DEBUG=1 RENDER_HOST_CARD="$hostCard" RENDER_HOST_ASPECT="$4" RENDER_HOST_NATIVE="$frame" "$host" "$width" "$height" "$work/production.ppm" ) 2>"$5" \
     && magick "$work/production.ppm" "PNG24:$3"
 }
 
@@ -83,7 +83,7 @@ chosen_variant() {  # BEZELS VARIANT: the bezel choice that reaches VARIANT, its
 }
 
 drawn_package() {  # LOG: the package production's debug line names
-  sed -n 's/^semu-renderer: frame [0-9]* bezel \([^ ]*\) fb .*/\1/p' "$1" | head -1
+  sed -n 's/^btremu-renderer: frame [0-9]* bezel \([^ ]*\) fb .*/\1/p' "$1" | head -1
 }
 
 rendered_rect() {  # LOG: production's canvas rectangle as X Y W H from the top left, empty when it drew none
@@ -141,7 +141,7 @@ printf 'system\tvariant\tpackage\tframing\tshare_over_10pct\tshare_over_3pct\tca
 failures=0
 for cell in "${cells[@]}"; do
   system="${cell%%:*}"; only=""; [ "$cell" != "$system" ] && only="${cell#*:}"
-  bezels="$root/config/systems/$system/bezels.json"
+  bezels="$root/resources/systems/$system/bezels.json"
   for variant in $(jq -r '.variants[].id' "$bezels"); do
     [ -z "$only" ] || [ "$variant" = "$only" ] || continue
     package="$(jq -r --arg id "$variant" '.variants[] | select(.id == $id) | .bezel' "$bezels")"
@@ -161,7 +161,7 @@ for cell in "${cells[@]}"; do
       rows+="<tr><td>$system</td><td>$variant</td><td>$package</td><td>$framing</td><td>n/a</td><td>n/a</td><td>n/a</td><td>n/a</td><td>n/a</td><td><a href=\"$name-production.png\">production</a></td></tr>"
       continue
     fi
-    layout="$(jq -r '.layout // "fixed"' "$root/config/bezels/$package/bezel.json")"
+    layout="$(jq -r '.layout // "fixed"' "$root/resources/bezels/$package/bezel.json")"
     if [ "$(jq --arg id "$package" 'any(.[]; .id == $id)' "$work/packages.json")" != true ]; then
       framing="no editor view (layout $layout)"
       panel "$productionImage" "production · $name" "$work/production-panel.miff"
@@ -179,7 +179,7 @@ for cell in "${cells[@]}"; do
       echo "$name: editor capture FAILED ($url)"; failures=$((failures + 1)); continue
     fi
     magick "$work/editor.png" -alpha off "PNG24:$editorImage"
-    framed="$(sed -n 's/.*semu-capture canvas \(-\{0,1\}[0-9]*\),\(-\{0,1\}[0-9]*\),\([0-9]*\),\([0-9]*\).*/\1 \2 \3 \4/p' "$captureLog" | tail -1)"  # the editor frames the canvas itself and logs where
+    framed="$(sed -n 's/.*btremu-capture canvas \(-\{0,1\}[0-9]*\),\(-\{0,1\}[0-9]*\),\([0-9]*\),\([0-9]*\).*/\1 \2 \3 \4/p' "$captureLog" | tail -1)"  # the editor frames the canvas itself and logs where
     framing="editor framed $framed, production ${rendered:-nothing}"; placed="${rendered:-$framed}"
     if [ -n "$rendered" ] && [ -n "$framed" ]; then
       worst=0; read -r renderedX renderedY renderedWidth renderedHeight <<<"$rendered"; read -r framedX framedY framedWidth framedHeight <<<"$framed"
@@ -205,7 +205,7 @@ done
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Editor Sync</title>
 <style>:root{--bg:#16171a;--panel:#1f2126;--line:#2c2f36;--text:#e8e8e8;--muted:#9aa0aa}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,sans-serif}main{max-width:1500px;margin:0 auto;padding:16px}table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}td img{width:720px;max-width:100%;display:block;border-radius:4px}a{color:#7cb7ff}p{color:var(--muted)}</style></head><body><main><h1>Bezel editor against the renderer</h1>
 HEAD
-  echo "<p>$size, card $card${placement:+, placement $placement}, revision $(git -C "$root" rev-parse --short HEAD)$(git -C "$root" diff --quiet || echo ' with local changes'), $(date -u +%Y-%m-%dT%H:%MZ). Production: build/render-host fed by semu render-env, shader off. Editor: semu bezel edit ?capture=$size in headless Chrome. Share: pixels whose largest channel differs by more than 10% (or 3%) after a 1 px blur of both; canvas share: the same inside the canvas rectangle only; MAE on the raw images; region: the largest connected differing area (red box in the diff, which is the raw difference times three). Failures: $failures.</p>"
+  echo "<p>$size, card $card${placement:+, placement $placement}, revision $(git -C "$root" rev-parse --short HEAD)$(git -C "$root" diff --quiet || echo ' with local changes'), $(date -u +%Y-%m-%dT%H:%MZ). Production: build/render-host fed by btremu render-env, shader off. Editor: btremu bezel edit ?capture=$size in headless Chrome. Share: pixels whose largest channel differs by more than 10% (or 3%) after a 1 px blur of both; canvas share: the same inside the canvas rectangle only; MAE on the raw images; region: the largest connected differing area (red box in the diff, which is the raw difference times three). Failures: $failures.</p>"
   echo "<table><tr><th>system</th><th>variant</th><th>package</th><th>framing</th><th>share &gt;10%</th><th>share &gt;3%</th><th>canvas share &gt;10%</th><th>MAE</th><th>largest region</th><th>editor · production · difference</th></tr>$rows</table></main></body></html>"
 } > "$out/index.html"
 echo "editor-sync: $out/index.html ($failures failures)"

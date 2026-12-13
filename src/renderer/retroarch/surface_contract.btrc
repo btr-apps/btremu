@@ -4,18 +4,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <libretro.h>
-#include <semu_renderer.h>
+#include <btremu_renderer.h>
 import ./surface_math.btrc;
 
-int SEMU_RETROARCH_LAYOUT_SINGLE = 1;
-int SEMU_RETROARCH_LAYOUT_VERTICAL = 2;
-int SEMU_RETROARCH_WIDTHS_INDEPENDENT = 1;
-int SEMU_RETROARCH_WIDTHS_EQUAL = 2;
-int SEMU_RETROARCH_GEOMETRY_POSITIVE = 1;
-int SEMU_RETROARCH_GEOMETRY_UNIFORM_INTEGER_SCALE = 2;
-int SEMU_RETROARCH_GEOMETRY_EXACT_NATIVE = 3;
+int BTREMU_RETROARCH_LAYOUT_SINGLE = 1;
+int BTREMU_RETROARCH_LAYOUT_VERTICAL = 2;
+int BTREMU_RETROARCH_WIDTHS_INDEPENDENT = 1;
+int BTREMU_RETROARCH_WIDTHS_EQUAL = 2;
+int BTREMU_RETROARCH_GEOMETRY_POSITIVE = 1;
+int BTREMU_RETROARCH_GEOMETRY_UNIFORM_INTEGER_SCALE = 2;
+int BTREMU_RETROARCH_GEOMETRY_EXACT_NATIVE = 3;
 
-class SemuRetroArchSurfaceModel {
+class BtrEmuRetroArchSurfaceModel {
 	class bool parseNative(char* value, unsigned int* width, unsigned int* height) {
 		char trailing = 0;
 		if (value == null || width == null || height == null || sscanf(value, "%ux%u%c", width, height, &trailing) != 2) {
@@ -30,46 +30,46 @@ class SemuRetroArchSurfaceModel {
 		return true;
 	}
 
-	class bool load(struct SemuRetroArchSurfaceContract* contract) {
+	class bool load(struct BtrEmuRetroArchSurfaceContract* contract) {
 		if (contract == null) { return false; }
 		if (contract->loaded != 0) { return contract->valid != 0; }
 
-		memset(contract, 0, sizeof(struct SemuRetroArchSurfaceContract));
+		memset(contract, 0, sizeof(struct BtrEmuRetroArchSurfaceContract));
 		contract->loaded = 1;
 		contract->touch_index = -1;
-		char* count = getenv("SEMU_RENDER_SURFACE_COUNT");
-		char* layout = getenv("SEMU_RENDER_SURFACE_LAYOUT");
-		char* widths = getenv("SEMU_RENDER_SURFACE_NATIVE_WIDTH_POLICY");
-		char* geometry = getenv("SEMU_RENDER_SURFACE_GEOMETRY_POLICY");
+		char* count = getenv("BTREMU_RENDER_SURFACE_COUNT");
+		char* layout = getenv("BTREMU_RENDER_SURFACE_LAYOUT");
+		char* widths = getenv("BTREMU_RENDER_SURFACE_NATIVE_WIDTH_POLICY");
+		char* geometry = getenv("BTREMU_RENDER_SURFACE_GEOMETRY_POLICY");
 		if (count == null || layout == null || widths == null || geometry == null) { return false; }
 		if (strcmp(count, "1") == 0 && strcmp(layout, "single") == 0) {
 			contract->count = 1;
-			contract->layout = SEMU_RETROARCH_LAYOUT_SINGLE;
+			contract->layout = BTREMU_RETROARCH_LAYOUT_SINGLE;
 		} else if (strcmp(count, "2") == 0 && strcmp(layout, "vertical") == 0) {
 			contract->count = 2;
-			contract->layout = SEMU_RETROARCH_LAYOUT_VERTICAL;
+			contract->layout = BTREMU_RETROARCH_LAYOUT_VERTICAL;
 		} else {
 			return false;
 		}
-		contract->native_width_policy = strcmp(widths, "independent") == 0 ? SEMU_RETROARCH_WIDTHS_INDEPENDENT : (strcmp(widths, "equal") == 0 ? SEMU_RETROARCH_WIDTHS_EQUAL : 0);
-		contract->geometry_policy = strcmp(geometry, "positive") == 0 ? SEMU_RETROARCH_GEOMETRY_POSITIVE : (strcmp(geometry, "uniform_integer_scale") == 0 ? SEMU_RETROARCH_GEOMETRY_UNIFORM_INTEGER_SCALE : (strcmp(geometry, "exact_native") == 0 ? SEMU_RETROARCH_GEOMETRY_EXACT_NATIVE : 0));
+		contract->native_width_policy = strcmp(widths, "independent") == 0 ? BTREMU_RETROARCH_WIDTHS_INDEPENDENT : (strcmp(widths, "equal") == 0 ? BTREMU_RETROARCH_WIDTHS_EQUAL : 0);
+		contract->geometry_policy = strcmp(geometry, "positive") == 0 ? BTREMU_RETROARCH_GEOMETRY_POSITIVE : (strcmp(geometry, "uniform_integer_scale") == 0 ? BTREMU_RETROARCH_GEOMETRY_UNIFORM_INTEGER_SCALE : (strcmp(geometry, "exact_native") == 0 ? BTREMU_RETROARCH_GEOMETRY_EXACT_NATIVE : 0));
 		if (contract->native_width_policy == 0 || contract->geometry_policy == 0) { return false; }
 
 		for (int index = 0; index < contract->count; index++) {
 			char idName[64];
 			char nativeName[64];
-			snprintf(idName, sizeof(idName), "SEMU_RENDER_SURFACE_%d_ID", index);
-			snprintf(nativeName, sizeof(nativeName), "SEMU_RENDER_SURFACE_%d_NATIVE", index);
-			if (!SemuRetroArchSurfaceModel.copyId(contract->surfaces[index].id, sizeof(contract->surfaces[index].id), getenv(idName)) || !SemuRetroArchSurfaceModel.parseNative(getenv(nativeName), &contract->surfaces[index].native_width, &contract->surfaces[index].native_height)) {
+			snprintf(idName, sizeof(idName), "BTREMU_RENDER_SURFACE_%d_ID", index);
+			snprintf(nativeName, sizeof(nativeName), "BTREMU_RENDER_SURFACE_%d_NATIVE", index);
+			if (!BtrEmuRetroArchSurfaceModel.copyId(contract->surfaces[index].id, sizeof(contract->surfaces[index].id), getenv(idName)) || !BtrEmuRetroArchSurfaceModel.parseNative(getenv(nativeName), &contract->surfaces[index].native_width, &contract->surfaces[index].native_height)) {
 				return false;
 			}
 		}
-		if (contract->count == 2 && (strcmp(contract->surfaces[0].id, contract->surfaces[1].id) == 0 || (contract->native_width_policy == SEMU_RETROARCH_WIDTHS_EQUAL && contract->surfaces[0].native_width != contract->surfaces[1].native_width))) {
+		if (contract->count == 2 && (strcmp(contract->surfaces[0].id, contract->surfaces[1].id) == 0 || (contract->native_width_policy == BTREMU_RETROARCH_WIDTHS_EQUAL && contract->surfaces[0].native_width != contract->surfaces[1].native_width))) {
 			return false;
 		}
 
-		char* touchId = getenv("SEMU_RENDER_TOUCH_SURFACE_ID");
-		char* touchIndex = getenv("SEMU_RENDER_TOUCH_SURFACE_INDEX");
+		char* touchId = getenv("BTREMU_RENDER_TOUCH_SURFACE_ID");
+		char* touchIndex = getenv("BTREMU_RENDER_TOUCH_SURFACE_INDEX");
 		if ((touchId == null) != (touchIndex == null)) { return false; }
 		if (touchId != null) {
 			int index = strcmp(touchIndex, "0") == 0 ? 0 : (strcmp(touchIndex, "1") == 0 ? 1 : -1);
@@ -85,22 +85,22 @@ class SemuRetroArchSurfaceModel {
 
 	class bool scaledPair(unsigned int width, unsigned int height, unsigned int nativeWidth, unsigned int nativeHeight) { return nativeWidth > 0u && nativeHeight > 0u && width >= nativeWidth && height >= nativeHeight && width % nativeWidth == 0u && height % nativeHeight == 0u && width / nativeWidth == height / nativeHeight; }
 
-	class bool validatesDual(struct SemuRetroArchSurfaceContract* contract, struct retro_game_geometry* geometry, unsigned int frameWidth, unsigned int frameHeight) {
-		if (contract == null || geometry == null || contract->count != 2 || contract->layout != SEMU_RETROARCH_LAYOUT_VERTICAL) {
+	class bool validatesDual(struct BtrEmuRetroArchSurfaceContract* contract, struct retro_game_geometry* geometry, unsigned int frameWidth, unsigned int frameHeight) {
+		if (contract == null || geometry == null || contract->count != 2 || contract->layout != BTREMU_RETROARCH_LAYOUT_VERTICAL) {
 			return false;
 		}
-		unsigned int width = SemuRetroArchComposite.width(contract);
-		unsigned int height = SemuRetroArchComposite.height(contract);
-		if (contract->geometry_policy == SEMU_RETROARCH_GEOMETRY_POSITIVE) {
+		unsigned int width = BtrEmuRetroArchComposite.width(contract);
+		unsigned int height = BtrEmuRetroArchComposite.height(contract);
+		if (contract->geometry_policy == BTREMU_RETROARCH_GEOMETRY_POSITIVE) {
 			return geometry->base_width > 0u && geometry->base_height > 0u && frameWidth > 0u && frameHeight > 0u;
 		}
-		if (contract->geometry_policy != SEMU_RETROARCH_GEOMETRY_UNIFORM_INTEGER_SCALE) {
+		if (contract->geometry_policy != BTREMU_RETROARCH_GEOMETRY_UNIFORM_INTEGER_SCALE) {
 			return false;
 		}
-		return SemuRetroArchSurfaceModel.scaledPair(geometry->base_width, geometry->base_height, width, height) && SemuRetroArchSurfaceModel.scaledPair(frameWidth, frameHeight, width, height);
+		return BtrEmuRetroArchSurfaceModel.scaledPair(geometry->base_width, geometry->base_height, width, height) && BtrEmuRetroArchSurfaceModel.scaledPair(frameWidth, frameHeight, width, height);
 	}
 
-	class void fill(struct SemuRenderSurfaceGl* surface, int x, int y, int width, int height, int nativeWidth, int nativeHeight, int origin) {
+	class void fill(struct BtrEmuRenderSurfaceGl* surface, int x, int y, int width, int height, int nativeWidth, int nativeHeight, int origin) {
 		surface->x = x;
 		surface->y = y;
 		surface->width = width;
@@ -111,52 +111,52 @@ class SemuRetroArchSurfaceModel {
 		surface->origin = origin;
 	}
 
-	class bool partition(struct SemuRetroArchSurfaceContract* contract, struct SemuRenderFrameGl* frame, struct retro_game_geometry* geometry, int viewportX, int viewportY, int viewportWidth, int viewportHeight, unsigned int frameWidth, unsigned int frameHeight) {
+	class bool partition(struct BtrEmuRetroArchSurfaceContract* contract, struct BtrEmuRenderFrameGl* frame, struct retro_game_geometry* geometry, int viewportX, int viewportY, int viewportWidth, int viewportHeight, unsigned int frameWidth, unsigned int frameHeight) {
 		if (contract == null || frame == null || geometry == null) {
 			return false;
 		}
 		if (contract->count == 1) {
-			if (contract->geometry_policy == SEMU_RETROARCH_GEOMETRY_EXACT_NATIVE && (frameWidth != contract->surfaces[0].native_width || frameHeight != contract->surfaces[0].native_height || geometry->base_width != contract->surfaces[0].native_width || geometry->base_height != contract->surfaces[0].native_height)) {
+			if (contract->geometry_policy == BTREMU_RETROARCH_GEOMETRY_EXACT_NATIVE && (frameWidth != contract->surfaces[0].native_width || frameHeight != contract->surfaces[0].native_height || geometry->base_width != contract->surfaces[0].native_width || geometry->base_height != contract->surfaces[0].native_height)) {
 				return false;
 			}
 			frame->surface_count = 1;
-			int nativeWidth = contract->geometry_policy == SEMU_RETROARCH_GEOMETRY_EXACT_NATIVE ? (int)contract->surfaces[0].native_width : (int)frameWidth;
-			int nativeHeight = contract->geometry_policy == SEMU_RETROARCH_GEOMETRY_EXACT_NATIVE ? (int)contract->surfaces[0].native_height : (int)frameHeight;
-			SemuRetroArchSurfaceModel.fill(&frame->surfaces[0], viewportX, viewportY, viewportWidth, viewportHeight, nativeWidth, nativeHeight, SEMU_RENDER_ORIGIN_BOTTOM_LEFT);
+			int nativeWidth = contract->geometry_policy == BTREMU_RETROARCH_GEOMETRY_EXACT_NATIVE ? (int)contract->surfaces[0].native_width : (int)frameWidth;
+			int nativeHeight = contract->geometry_policy == BTREMU_RETROARCH_GEOMETRY_EXACT_NATIVE ? (int)contract->surfaces[0].native_height : (int)frameHeight;
+			BtrEmuRetroArchSurfaceModel.fill(&frame->surfaces[0], viewportX, viewportY, viewportWidth, viewportHeight, nativeWidth, nativeHeight, BTREMU_RENDER_ORIGIN_BOTTOM_LEFT);
 			return true;
 		}
-		if (!SemuRetroArchSurfaceModel.validatesDual(contract, geometry, frameWidth, frameHeight)) { return false; }
+		if (!BtrEmuRetroArchSurfaceModel.validatesDual(contract, geometry, frameWidth, frameHeight)) { return false; }
 
-		unsigned int totalHeight = SemuRetroArchComposite.height(contract);
+		unsigned int totalHeight = BtrEmuRetroArchComposite.height(contract);
 		int firstHeight = (int)((unsigned long long)viewportHeight * (unsigned long long)contract->surfaces[0].native_height / (unsigned long long)totalHeight);
 		int secondHeight = viewportHeight - firstHeight;
 		if (firstHeight < 1 || secondHeight < 1) { return false; }
 
 		int top = frame->framebuffer_height - viewportY - viewportHeight;
-		unsigned int compositeWidth = SemuRetroArchComposite.width(contract);
+		unsigned int compositeWidth = BtrEmuRetroArchComposite.width(contract);
 		frame->surface_count = 2;
 		for (int index = 0; index < 2; index++) {  // a narrower screen sits centered in the composite row: take only its columns
 			int width = (int)((unsigned long long)viewportWidth * (unsigned long long)contract->surfaces[index].native_width / (unsigned long long)compositeWidth);
 			if (width < 1) { return false; }
 			int x = viewportX + (viewportWidth - width) / 2;
-			SemuRetroArchSurfaceModel.fill(&frame->surfaces[index], x, index == 0 ? top : top + firstHeight, width, index == 0 ? firstHeight : secondHeight, (int)contract->surfaces[index].native_width, (int)contract->surfaces[index].native_height, SEMU_RENDER_ORIGIN_TOP_LEFT);
+			BtrEmuRetroArchSurfaceModel.fill(&frame->surfaces[index], x, index == 0 ? top : top + firstHeight, width, index == 0 ? firstHeight : secondHeight, (int)contract->surfaces[index].native_width, (int)contract->surfaces[index].native_height, BTREMU_RENDER_ORIGIN_TOP_LEFT);
 		}
 		return true;
 	}
 
-	class bool mappedSurface(struct SemuRetroArchSurfaceContract* contract, struct SemuRenderPointerResult* result) { return contract != null && result != null && contract->count >= 1 && result->surface_index >= 0 && result->surface_index < contract->count; }
+	class bool mappedSurface(struct BtrEmuRetroArchSurfaceContract* contract, struct BtrEmuRenderPointerResult* result) { return contract != null && result != null && contract->count >= 1 && result->surface_index >= 0 && result->surface_index < contract->count; }
 
-	class float coreX(struct SemuRetroArchSurfaceContract* contract, struct SemuRenderPointerResult* result) {  // the core reads x across its whole composite row
-		if (!SemuRetroArchSurfaceModel.mappedSurface(contract, result)) {
+	class float coreX(struct BtrEmuRetroArchSurfaceContract* contract, struct BtrEmuRenderPointerResult* result) {  // the core reads x across its whole composite row
+		if (!BtrEmuRetroArchSurfaceModel.mappedSurface(contract, result)) {
 			return 0.0f;
 		}
-		return SemuRetroArchCoreAxis.column(contract, result->surface_index, result->normalized_x);
+		return BtrEmuRetroArchCoreAxis.column(contract, result->surface_index, result->normalized_x);
 	}
 
-	class float coreY(struct SemuRetroArchSurfaceContract* contract, struct SemuRenderPointerResult* result) {
-		if (!SemuRetroArchSurfaceModel.mappedSurface(contract, result)) {
+	class float coreY(struct BtrEmuRetroArchSurfaceContract* contract, struct BtrEmuRenderPointerResult* result) {
+		if (!BtrEmuRetroArchSurfaceModel.mappedSurface(contract, result)) {
 			return 0.0f;
 		}
-		return SemuRetroArchCoreAxis.row(contract, result->surface_index, result->normalized_y);
+		return BtrEmuRetroArchCoreAxis.row(contract, result->surface_index, result->normalized_y);
 	}
 }

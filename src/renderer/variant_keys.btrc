@@ -1,4 +1,4 @@
-// The SEMU_RENDER_* keys that change with the bezel or shader choice, and the grammar of the
+// The BTREMU_RENDER_* keys that change with the bezel or shader choice, and the grammar of the
 // variants file that holds them for every combination. Shared by the launcher, which writes the
 // file, and the renderer, which reads one section live; plain C strings, no GL.
 
@@ -32,9 +32,9 @@ class RendererVariantKeys {
 
 	class string currentKey() { return "current"; }  // bezel,shader,placement,output,scale indices the launch started on (-1: nothing to choose)
 
-	class string tokenKey() { return "token"; }  // equals the launch's SEMU_MENU_VARIANTS_TOKEN: another session's file is ignored
+	class string tokenKey() { return "token"; }  // equals the launch's BTREMU_MENU_VARIANTS_TOKEN: another session's file is ignored
 
-	class string tokenVariable() { return "SEMU_MENU_VARIANTS_TOKEN"; }
+	class string tokenVariable() { return "BTREMU_MENU_VARIANTS_TOKEN"; }
 
 	class int labelCapacity() { return 31; }  // one toast line; the composed toast is cut to the toast's width
 
@@ -50,8 +50,8 @@ class RendererVariantKeys {
 	}
 
 	class bool scopedName(char* name) {  // the same judgement on a raw buffer the caller owns
-		if (name == null || strncmp(name, "SEMU_", 5) != 0 || strncmp(name + 5, "RENDER_", 7) != 0) { return false; }
-		char* rest = name + 12;
+		if (name == null || strncmp(name, "BTREMU_", 7) != 0 || strncmp(name + 7, "RENDER_", 7) != 0) { return false; }
+		char* rest = name + 14;
 		if (strcmp(rest, "SHADERS") == 0 || strcmp(rest, "BEZELS") == 0) { return true; }
 		if (strcmp(rest, "FRAME") == 0 || strcmp(rest, "FRAME_B") == 0) { return true; }  // never FRAME_INTEGER or FRAME_DELTA_MS
 		return RendererVariantKeys.prefixed(rest, "SHADER_PRESET") || RendererVariantKeys.prefixed(rest, "BEZEL_ID") || RendererVariantKeys.prefixed(rest, "ART") || RendererVariantKeys.prefixed(rest, "BACKGROUND") || RendererVariantKeys.prefixed(rest, "LAYOUT") || RendererVariantKeys.prefixed(rest, "CANVAS") || RendererVariantKeys.prefixed(rest, "LAYER_") || RendererVariantKeys.prefixed(rest, "SCREEN_");

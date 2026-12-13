@@ -1,0 +1,66 @@
+// The three renderer entry points an emulator links, forwarded to libbtremurenderer.so loaded at
+// run time ($BTREMU_RENDERER_LIBRARY, else the loader's search path). Emulators link only this, so
+// a renderer change never rebuilds them; without the library every frame passes through.
+
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct BtrEmuRendererLoaderState {
+	int attempted;
+	void* game;
+	void* postUserInterface;
+	void* invalidate;
+};
+
+struct BtrEmuRendererLoaderState BtrEmuRendererLoaded;
+
+class BtrEmuRendererLoader {
+	class void load() {  // once per process; a missing library is logged once
+		if (BtrEmuRendererLoaded.attempted != 0) { return; }
+		BtrEmuRendererLoaded.attempted = 1;
+		char* configured = getenv("BTREMU_RENDERER_LIBRARY");
+		char* path = configured != null && configured[0] != 0 ? configured : "libbtremurenderer.so";
+		int flags = (int)RTLD_NOW | (int)RTLD_LOCAL;
+		void* library = dlopen(path, flags);
+		if (library == null) {
+			fprintf(stderr, "btremu-renderer-loader: %s; frames pass through\n", dlerror());
+			return;
+		}
+		BtrEmuRendererLoaded.game = dlsym(library, "btremu_render_game_gl");
+		BtrEmuRendererLoaded.postUserInterface = dlsym(library, "btremu_render_post_ui_gl");
+		BtrEmuRendererLoaded.invalidate = dlsym(library, "btremu_render_context_invalidate_gl");
+		if (BtrEmuRendererLoaded.game == null || BtrEmuRendererLoaded.postUserInterface == null || BtrEmuRendererLoaded.invalidate == null) {
+			fprintf(stderr, "btremu-renderer-loader: %s lacks the ABI 3 entry points; frames pass through\n", path);
+			BtrEmuRendererLoaded.game = null;
+			BtrEmuRendererLoaded.postUserInterface = null;
+			BtrEmuRendererLoaded.invalidate = null;
+		}
+	}
+
+	class int frame(void* entry, void* frame) {  // 0 is BTREMU_RENDER_PASSTHROUGH
+		if (entry == null) { return 0; }
+		__fn_ptr<int, void*> call;
+		memcpy(&call, &entry, sizeof(call));  // C11 forbids casting a data pointer to a function pointer
+		return call(frame);
+	}
+}
+
+int btremu_render_game_gl(void* frame) {
+	BtrEmuRendererLoader.load();
+	return BtrEmuRendererLoader.frame(BtrEmuRendererLoaded.game, frame);
+}
+
+int btremu_render_post_ui_gl(void* frame) {
+	BtrEmuRendererLoader.load();
+	return BtrEmuRendererLoader.frame(BtrEmuRendererLoaded.postUserInterface, frame);
+}
+
+void btremu_render_context_invalidate_gl(unsigned long long contextGeneration) {
+	BtrEmuRendererLoader.load();
+	if (BtrEmuRendererLoaded.invalidate == null) { return; }
+	__fn_ptr<void, unsigned long long> call;
+	memcpy(&call, &BtrEmuRendererLoaded.invalidate, sizeof(call));
+	call(contextGeneration);
+}

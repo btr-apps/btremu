@@ -3,15 +3,15 @@ import Library.System.FileSystem;
 import ../lib/json.btrc;
 import ../lib/paths.btrc;
 
-class SemuPlaylistLaunch {  // what one picked game puts on argv
+class BtrEmuPlaylistLaunch {  // what one picked game puts on argv
 	public string rom;  // the file that goes last on argv
-	public string playlist;  // the playlist Semu opened, or empty
+	public string playlist;  // the playlist BTREmu opened, or empty
 	public string directory;  // the opened playlist's own folder
 	public Vector<string> arguments;  // the platform's playlist.args, playlist tokens quoted as declared
 	public string notice;  // why playlist.args were left out, else empty
 	public string error;
 
-	public SemuPlaylistLaunch(string rom) {
+	public BtrEmuPlaylistLaunch(string rom) {
 		self.rom = rom;
 		self.playlist = "";
 		self.directory = "";
@@ -21,11 +21,11 @@ class SemuPlaylistLaunch {  // what one picked game puts on argv
 	}
 }
 
-class SemuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
+class BtrEmuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
 	class bool isPlaylist(string path) { return path.toLower().endsWith(".m3u"); }
 
 	class string mode(JSONValue platform) {  // native passes the playlist on unchanged
-		string declared = SemuJson.textAt(platform, "playlist.open");
+		string declared = BtrEmuJson.textAt(platform, "playlist.open");
 		return declared.isEmpty() ? "native" : declared;
 	}
 
@@ -43,16 +43,16 @@ class SemuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
 	// The value inside the first declared mark it does not contain. A value holding every mark,
 	// or a character the emulator's parser splits on, cannot be expressed: "".
 	class string quoted(JSONValue quote, string value) {
-		for character in SemuJson.strings(SemuJson.get(quote, "unquotable")) { if (value.contains(character)) { return ""; } }
-		for mark in SemuJson.strings(SemuJson.get(quote, "marks")) { if (!value.contains(mark)) { return mark + value + mark; } }
+		for character in BtrEmuJson.strings(BtrEmuJson.get(quote, "unquotable")) { if (value.contains(character)) { return ""; } }
+		for mark in BtrEmuJson.strings(BtrEmuJson.get(quote, "marks")) { if (!value.contains(mark)) { return mark + value + mark; } }
 		return "";
 	}
 
 	// playlist.args, with ${playlist_dir} and ${playlist} quoted when the platform declares a
 	// quote. One that cannot be quoted, or a playlist sitting loose in the system ROM directory
 	// when an argument names ${playlist_dir}, leaves all of them out: disc 1 boots, only the extra is lost.
-	class void arguments(JSONValue playlist, SemuPlaylistLaunch content, bool loose) {
-		Vector<string> templates = SemuJson.strings(SemuJson.get(playlist, "args"));
+	class void arguments(JSONValue playlist, BtrEmuPlaylistLaunch content, bool loose) {
+		Vector<string> templates = BtrEmuJson.strings(BtrEmuJson.get(playlist, "args"));
 		if (loose) {
 			for argument in templates {
 				if (argument.contains("${playlist_dir}")) {
@@ -62,13 +62,13 @@ class SemuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
 				}
 			}
 		}
-		JSONValue quote = SemuJson.get(playlist, "quote");
+		JSONValue quote = BtrEmuJson.get(playlist, "quote");
 		if (!quote.isObject()) {
 			content.arguments = templates;
 			return;
 		}
-		string folder = SemuPlaylist.quoted(quote, content.directory);
-		string file = SemuPlaylist.quoted(quote, content.playlist);
+		string folder = BtrEmuPlaylist.quoted(quote, content.directory);
+		string file = BtrEmuPlaylist.quoted(quote, content.playlist);
 		for argument in templates {
 			if ((argument.contains("${playlist_dir}") && folder.isEmpty()) || (argument.contains("${playlist}") && file.isEmpty())) {
 				content.arguments = [];
@@ -82,21 +82,21 @@ class SemuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
 	// first_entry: the emulator gets disc 1, which must pass the ROM rule
 	// romPath applies. Later discs are never opened here: the emulator's own
 	// disc change reports a missing one, and it must not block disc 1.
-	class SemuPlaylistLaunch open(JSONValue platform, string romRoot, string rom) {
-		SemuPlaylistLaunch content = SemuPlaylistLaunch(rom);
-		if (SemuPlaylist.mode(platform) != "first_entry" || !SemuPlaylist.isPlaylist(rom)) { return content; }
-		Vector<string> discs = SemuPlaylist.entries(FileSystem.readText(rom));
+	class BtrEmuPlaylistLaunch open(JSONValue platform, string romRoot, string rom) {
+		BtrEmuPlaylistLaunch content = BtrEmuPlaylistLaunch(rom);
+		if (BtrEmuPlaylist.mode(platform) != "first_entry" || !BtrEmuPlaylist.isPlaylist(rom)) { return content; }
+		Vector<string> discs = BtrEmuPlaylist.entries(FileSystem.readText(rom));
 		if (discs.isEmpty()) {
 			content.error = "playlist lists no disc: " + rom;
 			return content;
 		}
 		string entry = discs.get(0);
 		string disc = PathTools.join(PathTools.dirname(rom), entry);  // an absolute entry replaces the folder
-		if (SemuPlaylist.isPlaylist(disc)) {
+		if (BtrEmuPlaylist.isPlaylist(disc)) {
 			content.error = "playlist names another playlist: " + entry;
 			return content;
 		}
-		if (!SemuPaths.fileInside(romRoot, disc)) {  // lines are untrusted: no escape by .. or symlink
+		if (!BtrEmuPaths.fileInside(romRoot, disc)) {  // lines are untrusted: no escape by .. or symlink
 			content.error = "playlist disc is not a file inside the system ROM directory: " + entry;
 			return content;
 		}
@@ -107,7 +107,7 @@ class SemuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
 		content.rom = disc;
 		content.playlist = rom;
 		content.directory = folder;
-		SemuPlaylist.arguments(SemuJson.get(platform, "playlist"), content, loose);
+		BtrEmuPlaylist.arguments(BtrEmuJson.get(platform, "playlist"), content, loose);
 		return content;
 	}
 }

@@ -70,13 +70,13 @@ class BezelEditor {
 		return HTTPResponse.notFound();
 	}
 
-	class string assets(string configRoot, string declared) {  // --asset-root or SEMU_ASSET_ROOT, else the checkout's build/asset-root
+	class string assets(string configRoot, string declared) {  // --asset-root or BTREMU_ASSET_ROOT, else the checkout's build/asset-root
 		if (!declared.isEmpty()) { return declared; }
-		string built = SemuPaths.normalize(PathTools.join(PathTools.join(configRoot, ".."), "build/asset-root"));
+		string built = BtrEmuPaths.normalize(PathTools.join(PathTools.join(configRoot, ".."), "build/asset-root"));
 		return FileSystem.isDir(built) ? built : "";
 	}
 
-	public HTTPResponse compositor(string name) {  // config/render as WebGL2 compiles it: GLSL ES 3.00 in place of 330 core, the rest the renderer's own text
+	public HTTPResponse compositor(string name) {  // resources/render as WebGL2 compiles it: GLSL ES 3.00 in place of 330 core, the rest the renderer's own text
 		if (name != "compositor.frag" && name != "compositor.vert") { return HTTPResponse.notFound(); }
 		string file = PathTools.join(PathTools.join(self.repository.configRoot, "render"), name);
 		if (!FileSystem.isFile(file)) { return HTTPResponse.error(500, "no compositor shader at " + file); }
@@ -86,37 +86,37 @@ class BezelEditor {
 		return HTTPResponse.text("#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;" + text.substring(header.length, text.length - header.length));
 	}
 
-	public HTTPResponse asset(string rest) {  // /asset/<package>/background or /asset/<package>/glass/<screen id>: what SEMU_RENDER_BACKGROUND and _GLASS name
+	public HTTPResponse asset(string rest) {  // /asset/<package>/background or /asset/<package>/glass/<screen id>: what BTREMU_RENDER_BACKGROUND and _GLASS name
 		int slash = Strings.find(rest, "/", 0);
 		JSONValue? package = slash > 0 ? self.repository.package(rest.substring(0, slash)) : null;
 		if (package == null) { return HTTPResponse.notFound(); }
 		string what = rest.substring(slash + 1, rest.length - slash - 1);
-		string logical = what == "background" ? SemuJson.textAt(package, "background") : "";
+		string logical = what == "background" ? BtrEmuJson.textAt(package, "background") : "";
 		JSONValue screens = package.get("screens");
 		for (int index = 0; what.startsWith("glass/") && screens != null && screens.isArray() && index < screens.length; index++) {
-			if (SemuJson.textAt(screens.at(index), "id") == what.substring(6, what.length - 6)) { logical = SemuJson.textAt(screens.at(index), "glass.asset"); }
+			if (BtrEmuJson.textAt(screens.at(index), "id") == what.substring(6, what.length - 6)) { logical = BtrEmuJson.textAt(screens.at(index), "glass.asset"); }
 		}
 		if (!logical.startsWith("assets/") || logical.contains("..")) { return HTTPResponse.notFound(); }
-		string file = PathTools.join(PathTools.join(self.assetRoot, "share/semu"), logical);  // SemuRenderAssets.image: the bundle, then the config tree
+		string file = PathTools.join(PathTools.join(self.assetRoot, "share/btremu"), logical);  // BtrEmuRenderAssets.image: the bundle, then the config tree
 		if (self.assetRoot.isEmpty() || !FileSystem.isFile(file)) { file = PathTools.join(self.repository.configRoot, logical); }
 		if (!FileSystem.isFile(file)) { return HTTPResponse.notFound(); }
-		Bytes data = SemuPaths.readBytes(file);
+		Bytes data = BtrEmuPaths.readBytes(file);
 		if (data.length == 0) { return HTTPResponse.error(500, "unreadable " + file); }
 		return HTTPResponse.bytes(200, file.toLower().endsWith(".png") ? "image/png" : "image/jpeg", data);
 	}
 
-	public HTTPResponse script(string name) {  // the page's own scripts beside it in config/editor
+	public HTTPResponse script(string name) {  // the page's own scripts beside it in resources/editor
 		string file = PathTools.join(PathTools.join(self.repository.configRoot, "editor"), name);
 		return FileSystem.isFile(file) ? HTTPResponse.js(FileSystem.readText(file)) : HTTPResponse.error(500, "no editor script at " + file);
 	}
 
 	public JSONValue packages() {
 		Map<string, Vector<string>> bindings = self.repository.bindings();
-		JSONValue settings = SemuJson.readFile(PathTools.join(self.repository.configRoot, "settings/defaults.json"));
+		JSONValue settings = BtrEmuJson.readFile(PathTools.join(self.repository.configRoot, "settings/defaults.json"));
 		JSONValue result = JSONValue.makeArray();
 		for id in self.repository.packageIds() {
 			JSONValue? package = self.repository.package(id);
-			bool computed = package != null && BezelComputedLayout.code(SemuJson.textAt(package, "layout")) != SEMU_LAYOUT_FIXED;  // a DS/3DS layout the renderer works out from the screen: no canvas, drawn frames
+			bool computed = package != null && BezelComputedLayout.code(BtrEmuJson.textAt(package, "layout")) != BTREMU_LAYOUT_FIXED;  // a DS/3DS layout the renderer works out from the screen: no canvas, drawn frames
 			if (package == null || (!computed && (package.get("canvas") == null || !package.get("canvas").isObject()))) { continue; }
 			JSONValue systems = JSONValue.makeArray();
 			Vector<string> bound = [];
@@ -136,14 +136,14 @@ class BezelEditor {
 		JSONValue? layers = package == null ? null : package.get("layers");
 		if (layers == null || !layers.isArray()) { return HTTPResponse.notFound(); }
 		string reference = "";
-		for (int index = 0; index < layers.length; index++) { if (SemuJson.textAt(layers.at(index), "id") == layerId) { reference = SemuJson.textAt(layers.at(index), "file"); } }
-		JSONValue ambient = SemuJson.get(package, "ambient");
-		if (layerId == "ambient" && ambient != null && ambient.isObject()) { reference = SemuJson.textAt(ambient, "file"); }  // the night plate the renderer multiplies in
+		for (int index = 0; index < layers.length; index++) { if (BtrEmuJson.textAt(layers.at(index), "id") == layerId) { reference = BtrEmuJson.textAt(layers.at(index), "file"); } }
+		JSONValue ambient = BtrEmuJson.get(package, "ambient");
+		if (layerId == "ambient" && ambient != null && ambient.isObject()) { reference = BtrEmuJson.textAt(ambient, "file"); }  // the night plate the renderer multiplies in
 		if (reference.isEmpty()) { return HTTPResponse.notFound(); }
-		string file = SemuPaths.normalize(self.tree.absolute(reference));
-		bool served = SemuPaths.inside(self.tree.root, file) || SemuPaths.inside("/nix/store", file) || SemuPaths.inside(self.repository.configRoot, file);
+		string file = BtrEmuPaths.normalize(self.tree.absolute(reference));
+		bool served = BtrEmuPaths.inside(self.tree.root, file) || BtrEmuPaths.inside("/nix/store", file) || BtrEmuPaths.inside(self.repository.configRoot, file);
 		if (!served || !FileSystem.isFile(file)) { return HTTPResponse.notFound(); }
-		Bytes data = SemuPaths.readBytes(file);
+		Bytes data = BtrEmuPaths.readBytes(file);
 		if (data.length == 0) { return HTTPResponse.error(500, "unreadable " + file); }
 		return HTTPResponse.bytes(200, file.toLower().endsWith(".png") ? "image/png" : "image/jpeg", data);
 	}
@@ -157,34 +157,34 @@ class BezelEditor {
 
 	class JSONValue? find(JSONValue? array, string id) {
 		if (array == null || !array.isArray()) { return null; }
-		for (int index = 0; index < array.length; index++) { if (SemuJson.textAt(array.at(index), "id") == id) { return array.at(index); } }
+		for (int index = 0; index < array.length; index++) { if (BtrEmuJson.textAt(array.at(index), "id") == id) { return array.at(index); } }
 		return null;
 	}
 
 	public HTTPResponse save(string body) {
 		JSONValue payload = JSONValue.parse(body);
-		string id = SemuJson.textAt(payload, "id");
+		string id = BtrEmuJson.textAt(payload, "id");
 		JSONValue? package = self.repository.package(id);
 		if (package == null) { return HTTPResponse.error(404, "no such package"); }
 		string when = DateTime.now().format();
-		string canvasLayer = SemuJson.textAt(payload, "canvas_layer");
+		string canvasLayer = BtrEmuJson.textAt(payload, "canvas_layer");
 		if (!canvasLayer.isEmpty()) { package.set("canvas_layer", JSONValue.makeString(canvasLayer)); }
 		JSONValue layers = payload.get("layers");
 		JSONValue existing = package.get("layers");
 		if (layers != null && layers.isArray() && existing != null && existing.isArray()) {
 			for (int index = 0; index < layers.length; index++) {
 				JSONValue edited = layers.at(index);
-				JSONValue? layer = BezelEditor.find(existing, SemuJson.textAt(edited, "id"));
+				JSONValue? layer = BezelEditor.find(existing, BtrEmuJson.textAt(edited, "id"));
 				if (layer == null) { continue; }
-				if (edited.has("visible")) { layer.set("visible", JSONValue.makeBool(SemuJson.boolAt(edited, "visible", true))); }
+				if (edited.has("visible")) { layer.set("visible", JSONValue.makeBool(BtrEmuJson.boolAt(edited, "visible", true))); }
 				if (edited.has("order")) { layer.set("order", JSONValue.makeFloat(BezelNumber.of(edited.get("order")))); }
-				string blend = SemuJson.textAt(edited, "blend");
+				string blend = BtrEmuJson.textAt(edited, "blend");
 				if (blend == "normal" || blend == "add" || blend == "multiply") { layer.set("blend", JSONValue.makeString(blend)); }
 				if (edited.has("opacity")) { layer.set("opacity", JSONValue.makeFloat(BezelNumber.clamp(BezelNumber.of(edited.get("opacity")), 0.0, 1.0))); }
 				JSONValue? rect = BezelEditor.rounded(edited.get("rect"));
 				if (rect != null) { layer.set("rect", rect); }
 			}
-			JSONValue? canvasEntry = BezelEditor.find(existing, SemuJson.textAt(package, "canvas_layer"));
+			JSONValue? canvasEntry = BezelEditor.find(existing, BtrEmuJson.textAt(package, "canvas_layer"));
 			JSONValue? size = canvasEntry == null ? null : canvasEntry.get("size");
 			if (size != null && size.isObject()) { package.set("canvas", size); }  // the canvas is the addressable layer's own pixel grid
 		}
@@ -193,15 +193,15 @@ class BezelEditor {
 		if (screens != null && screens.isArray() && targets != null && targets.isArray()) {
 			for (int index = 0; index < screens.length; index++) {
 				JSONValue edited = screens.at(index);
-				JSONValue? screen = BezelEditor.find(targets, SemuJson.textAt(edited, "id"));
+				JSONValue? screen = BezelEditor.find(targets, BtrEmuJson.textAt(edited, "id"));
 				if (screen == null) { continue; }
 				for key in ["tube", "image"] { JSONValue? rect = BezelEditor.rounded(edited.get(key)); if (rect != null) { screen.set(key, rect); } }
-				string surround = SemuJson.textAt(edited, "surround");
+				string surround = BtrEmuJson.textAt(edited, "surround");
 				if (surround.length == 7 && surround.startsWith("#")) { screen.set("surround", JSONValue.makeString(surround)); }
 				JSONValue shape = edited.get("shape");
 				if (shape != null && shape.isObject()) {
 					JSONValue kept = JSONValue.makeObject();
-					string kind = SemuJson.textAt(shape, "kind");
+					string kind = BtrEmuJson.textAt(shape, "kind");
 					kept.set("kind", JSONValue.makeString(kind == "squircle" || kind == "none" ? kind : "rounded"));
 					kept.set("radius", JSONValue.makeFloat(BezelNumber.clamp(BezelNumber.of(shape.get("radius")), 0.0, 0.5)));
 					kept.set("exponent", JSONValue.makeFloat(BezelNumber.clamp(BezelNumber.of(shape.get("exponent")) < 2.0 ? 4.0 : BezelNumber.of(shape.get("exponent")), 2.0, 32.0)));
@@ -220,7 +220,7 @@ class BezelEditor {
 					if (target == null || !target.isObject()) { target = JSONValue.makeObject(); screen.set("ring", target); }
 					for key in ["inner", "outer"] { JSONValue? rect = BezelEditor.rounded(ring.get(key)); if (rect != null) { target.set(key, rect); } }
 					for key in ["inner_radius", "outer_radius"] { if (ring.has(key)) { target.set(key, JSONValue.makeFloat(BezelNumber.of(ring.get(key)))); } }
-					string color = SemuJson.textAt(ring, "color");
+					string color = BtrEmuJson.textAt(ring, "color");
 					if ((color.length == 7 && color.startsWith("#")) || color == "none") { target.set("color", JSONValue.makeString(color)); }
 
 				}
@@ -233,7 +233,7 @@ class BezelEditor {
 				JSONValue provenance = screen.get("provenance");
 				if (provenance == null || !provenance.isObject()) { provenance = JSONValue.makeObject(); screen.set("provenance", provenance); }
 				JSONValue edit = JSONValue.makeObject();
-				edit.set("tool", JSONValue.makeString("semu bezel edit"));
+				edit.set("tool", JSONValue.makeString("btremu bezel edit"));
 				edit.set("when", JSONValue.makeString(when));
 				provenance.set("edited", edit);
 			}
@@ -242,16 +242,16 @@ class BezelEditor {
 		JSONValue drawnFrame = package.get("frame");
 		if (frame != null && frame.isObject() && drawnFrame != null && drawnFrame.isObject()) {  // a drawn frame's width (a share of the screen height) and colour; a package without one keeps none
 			drawnFrame.set("width", JSONValue.makeFloat(BezelNumber.clamp(BezelNumber.of(frame.get("width")), 0.0, 0.25)));
-			string frameColor = SemuJson.textAt(frame, "color");
+			string frameColor = BtrEmuJson.textAt(frame, "color");
 			if (frameColor.length == 7 && frameColor.startsWith("#")) { drawnFrame.set("color", JSONValue.makeString(frameColor)); }
 		}
-		if (!self.repository.save(id, package)) { return HTTPResponse.error(500, "could not write config/bezels/" + id + "/bezel.json"); }
+		if (!self.repository.save(id, package)) { return HTTPResponse.error(500, "could not write resources/bezels/" + id + "/bezel.json"); }
 		JSONValue saved = JSONValue.makeArray();
 		saved.push(JSONValue.makeString(id));
 		BezelPackageWriter writer = BezelPackageWriter(self.repository, self.tree);
 		for other in self.repository.packageIds() {
 			JSONValue? follower = self.repository.package(other);
-			if (follower != null && SemuJson.textAt(follower, "geometry_from") == id && writer.inherit(other).isEmpty()) { saved.push(JSONValue.makeString(other)); }
+			if (follower != null && BtrEmuJson.textAt(follower, "geometry_from") == id && writer.inherit(other).isEmpty()) { saved.push(JSONValue.makeString(other)); }
 		}
 		JSONValue result = JSONValue.makeObject();
 		result.set("saved", saved);
@@ -268,12 +268,12 @@ class BezelPreview {  // what the launcher gives the renderer when a system show
 			seen.push(system);
 			string folder = PathTools.join(PathTools.join(repository.configRoot, "systems"), system);
 			JSONValue? definition = repository.system(system);
-			JSONValue bezels = SemuJson.readFile(PathTools.join(folder, "bezels.json"));
-			JSONValue shaders = SemuJson.readFile(PathTools.join(folder, "shaders.json"));
+			JSONValue bezels = BtrEmuJson.readFile(PathTools.join(folder, "bezels.json"));
+			JSONValue shaders = BtrEmuJson.readFile(PathTools.join(folder, "shaders.json"));
 			JSONValue variants = bezels.get("variants");
 			if (definition == null || variants == null || !variants.isArray()) { continue; }
 			for (int index = 0; index < variants.length; index++) {
-				if (SemuJson.textAt(variants.at(index), "bezel") == packageId) { previews.push(BezelPreview.one(system, definition, bezels, shaders, variants.at(index), settings)); }
+				if (BtrEmuJson.textAt(variants.at(index), "bezel") == packageId) { previews.push(BezelPreview.one(system, definition, bezels, shaders, variants.at(index), settings)); }
 			}
 		}
 		return previews;
@@ -281,21 +281,21 @@ class BezelPreview {  // what the launcher gives the renderer when a system show
 
 	class JSONValue one(string system, JSONValue definition, JSONValue bezels, JSONValue shaders, JSONValue variant, JSONValue settings) {
 		JSONValue preview = JSONValue.makeObject();
-		string variantId = SemuJson.textAt(variant, "id");
+		string variantId = BtrEmuJson.textAt(variant, "id");
 		preview.set("system", JSONValue.makeString(system));
 		preview.set("variant", JSONValue.makeString(variantId));
-		preview.set("label", JSONValue.makeString(SemuJson.textAt(definition, "name") + " · " + SemuJson.textAt(variant, "label")));
+		preview.set("label", JSONValue.makeString(BtrEmuJson.textAt(definition, "name") + " · " + BtrEmuJson.textAt(variant, "label")));
 		JSONValue screens = JSONValue.makeArray();
-		JSONValue declared = SemuJson.get(definition, "display.screens");
-		for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) {  // SEMU_RENDER_SURFACE_<n>_NATIVE, less its _CROP
+		JSONValue declared = BtrEmuJson.get(definition, "display.screens");
+		for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) {  // BTREMU_RENDER_SURFACE_<n>_NATIVE, less its _CROP
 			JSONValue screen = JSONValue.makeObject();
 			JSONValue entry = declared.at(index);
-			int frameWidth = SemuJson.intAt(entry, "native.w", 0);
-			int frameHeight = SemuJson.intAt(entry, "native.h", 0);
-			int keptWidth = frameWidth - SemuJson.intAt(entry, "crop.left", 0) - SemuJson.intAt(entry, "crop.right", 0);
-			int keptHeight = frameHeight - SemuJson.intAt(entry, "crop.top", 0) - SemuJson.intAt(entry, "crop.bottom", 0);
+			int frameWidth = BtrEmuJson.intAt(entry, "native.w", 0);
+			int frameHeight = BtrEmuJson.intAt(entry, "native.h", 0);
+			int keptWidth = frameWidth - BtrEmuJson.intAt(entry, "crop.left", 0) - BtrEmuJson.intAt(entry, "crop.right", 0);
+			int keptHeight = frameHeight - BtrEmuJson.intAt(entry, "crop.top", 0) - BtrEmuJson.intAt(entry, "crop.bottom", 0);
 			bool cropped = keptWidth >= 1 && keptHeight >= 1 && (keptWidth != frameWidth || keptHeight != frameHeight);
-			screen.set("id", JSONValue.makeString(SemuJson.textAt(entry, "id")));
+			screen.set("id", JSONValue.makeString(BtrEmuJson.textAt(entry, "id")));
 			screen.set("w", JSONValue.makeInt(cropped ? keptWidth : frameWidth));  // the picture the renderer places
 			screen.set("h", JSONValue.makeInt(cropped ? keptHeight : frameHeight));
 			screen.set("frame_w", JSONValue.makeInt(frameWidth));  // the whole frame the emulator hands over
@@ -303,42 +303,42 @@ class BezelPreview {  // what the launcher gives the renderer when a system show
 			screens.push(screen);
 		}
 		preview.set("screens", screens);
-		JSONValue aspect = JSONValue.makeObject();  // SEMU_RENDER_ASPECT=W:H
-		aspect.set("w", JSONValue.makeInt(SemuJson.intAt(definition, "display.aspect.w", 0)));
-		aspect.set("h", JSONValue.makeInt(SemuJson.intAt(definition, "display.aspect.h", 0)));
+		JSONValue aspect = JSONValue.makeObject();  // BTREMU_RENDER_ASPECT=W:H
+		aspect.set("w", JSONValue.makeInt(BtrEmuJson.intAt(definition, "display.aspect.w", 0)));
+		aspect.set("h", JSONValue.makeInt(BtrEmuJson.intAt(definition, "display.aspect.h", 0)));
 		preview.set("aspect", aspect);
-		preview.set("presentation", JSONValue.makeFloat(BezelPreview.outputAspect(definition, SemuJson.textAt(variant, "output"))));  // a variant drawn for a second output (the Wii's 16:9 TV) shows that picture, as gallery.sh renders it
-		string placement = SemuJson.textAt(bezels, "placement");  // the system's own default Fit state, else the setting's, as SemuFitStates.fallback reads them
-		if (placement.isEmpty()) { placement = SemuJson.textAt(settings, "visual.placement"); }
+		preview.set("presentation", JSONValue.makeFloat(BezelPreview.outputAspect(definition, BtrEmuJson.textAt(variant, "output"))));  // a variant drawn for a second output (the Wii's 16:9 TV) shows that picture, as gallery.sh renders it
+		string placement = BtrEmuJson.textAt(bezels, "placement");  // the system's own default Fit state, else the setting's, as BtrEmuFitStates.fallback reads them
+		if (placement.isEmpty()) { placement = BtrEmuJson.textAt(settings, "visual.placement"); }
 		bool known = placement == "game" || placement == "bezel" || placement == "game_fractional" || placement == "bezel_fractional";
 		preview.set("placement", JSONValue.makeString(known ? placement : "bezel"));  // the retired fit is integer bezel
-		preview.set("gap", JSONValue.makeFloat(BezelNumber.of(SemuJson.get(settings, "visual.dual_screen_gap"))));  // SEMU_RENDER_DUAL_GAP, a fraction of the width
-		preview.set("frame_width", JSONValue.makeFloat(BezelNumber.of(SemuJson.get(settings, "visual.frame_width"))));  // a drawn frame's width when its package names none
+		preview.set("gap", JSONValue.makeFloat(BezelNumber.of(BtrEmuJson.get(settings, "visual.dual_screen_gap"))));  // BTREMU_RENDER_DUAL_GAP, a fraction of the width
+		preview.set("frame_width", JSONValue.makeFloat(BezelNumber.of(BtrEmuJson.get(settings, "visual.frame_width"))));  // a drawn frame's width when its package names none
 		preview.set("shader", BezelPreview.shader(shaders, settings));
 		return preview;
 	}
 
 	class double outputAspect(JSONValue definition, string outputId) {  // the declared output's width over height, 0 for the system's own
-		JSONValue outputs = SemuJson.get(definition, "display.outputs");
+		JSONValue outputs = BtrEmuJson.get(definition, "display.outputs");
 		for (int index = 0; !outputId.isEmpty() && outputs.isArray() && index < outputs.length; index++) {
 			JSONValue output = outputs.at(index);
-			int height = SemuJson.intAt(output, "aspect.h", 0);
-			if (SemuJson.textAt(output, "id") == outputId && height > 0) { return (double)SemuJson.intAt(output, "aspect.w", 0) / (double)height; }
+			int height = BtrEmuJson.intAt(output, "aspect.h", 0);
+			if (BtrEmuJson.textAt(output, "id") == outputId && height > 0) { return (double)BtrEmuJson.intAt(output, "aspect.w", 0) / (double)height; }
 		}
 		return 0.0;
 	}
 
 	class JSONValue shader(JSONValue shaders, JSONValue settings) {  // the default shader variant's preset (per screen when it names one each); null when the system has none
-		if (shaders.isError() || !SemuJson.boolAt(shaders, "enabled", false) || !SemuJson.boolAt(settings, "visual.crt_shaders", true)) { return JSONValue.makeNull(); }
-		string id = SemuJson.textAt(shaders, "default_variant");
+		if (shaders.isError() || !BtrEmuJson.boolAt(shaders, "enabled", false) || !BtrEmuJson.boolAt(settings, "visual.crt_shaders", true)) { return JSONValue.makeNull(); }
+		string id = BtrEmuJson.textAt(shaders, "default_variant");
 		JSONValue chosen = JSONValue.makeNull();
 		JSONValue variants = shaders.get("variants");
-		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) { if (SemuJson.textAt(variants.at(index), "id") == id) { chosen = variants.at(index); } }
-		string preset = chosen.isObject() ? SemuJson.textAt(chosen, "screen") : SemuJson.textAt(shaders, "screen");
+		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) { if (BtrEmuJson.textAt(variants.at(index), "id") == id) { chosen = variants.at(index); } }
+		string preset = chosen.isObject() ? BtrEmuJson.textAt(chosen, "screen") : BtrEmuJson.textAt(shaders, "screen");
 		if (id == "none" || preset.isEmpty()) { return JSONValue.makeNull(); }
 		JSONValue result = JSONValue.makeObject();
 		result.set("variant", JSONValue.makeString(id));
-		result.set("label", JSONValue.makeString(chosen.isObject() ? SemuJson.textAt(chosen, "label") : id));
+		result.set("label", JSONValue.makeString(chosen.isObject() ? BtrEmuJson.textAt(chosen, "label") : id));
 		result.set("preset", JSONValue.makeString(preset));
 		JSONValue screens = chosen.isObject() ? chosen.get("screens") : JSONValue.makeNull();
 		result.set("screens", screens != null && screens.isObject() ? screens : JSONValue.makeObject());
@@ -348,11 +348,11 @@ class BezelPreview {  // what the launcher gives the renderer when a system show
 
 class BezelComputedLayout {  // the computed DS/3DS layouts by the renderer's own arithmetic (src/renderer/renderer_layout.btrc), for the editor's preview
 	class int code(string layout) {  // RendererConfigKeys.parseLayout
-		if (layout == "main_right") { return SEMU_LAYOUT_MAIN_RIGHT; }
-		if (layout == "main_left") { return SEMU_LAYOUT_MAIN_LEFT; }
-		if (layout == "side_by_side") { return SEMU_LAYOUT_SIDE_BY_SIDE; }
-		if (layout == "stacked") { return SEMU_LAYOUT_STACKED; }
-		return SEMU_LAYOUT_FIXED;
+		if (layout == "main_right") { return BTREMU_LAYOUT_MAIN_RIGHT; }
+		if (layout == "main_left") { return BTREMU_LAYOUT_MAIN_LEFT; }
+		if (layout == "side_by_side") { return BTREMU_LAYOUT_SIDE_BY_SIDE; }
+		if (layout == "stacked") { return BTREMU_LAYOUT_STACKED; }
+		return BTREMU_LAYOUT_FIXED;
 	}
 
 	class JSONValue rect(int x, int y, int width, int height) {
@@ -368,11 +368,11 @@ class BezelComputedLayout {  // the computed DS/3DS layouts by the renderer's ow
 		int layout = BezelComputedLayout.code(query.getOrDefault("layout", ""));
 		int areaWidth = Strings.toInt(query.getOrDefault("width", "0"));
 		int areaHeight = Strings.toInt(query.getOrDefault("height", "0"));
-		float frameFraction = (float)BezelNumber.parse(query.getOrDefault("frame", "0"), 0.0);  // SEMU_RENDER_FRAME's width, a fraction of the height
+		float frameFraction = (float)BezelNumber.parse(query.getOrDefault("frame", "0"), 0.0);  // BTREMU_RENDER_FRAME's width, a fraction of the height
 		float gapFraction = (float)BezelNumber.clamp(BezelNumber.parse(query.getOrDefault("gap", "0"), 0.0), 0.0, 1.0);
 		Vector<string> natives = Strings.split(query.getOrDefault("native", ""), ",");
 		JSONValue result = JSONValue.makeObject();
-		if (layout == SEMU_LAYOUT_FIXED || areaWidth < 16 || areaHeight < 16 || natives.length != 2) { result.set("error", JSONValue.makeString("a computed layout, a screen size and two native sizes")); return result; }
+		if (layout == BTREMU_LAYOUT_FIXED || areaWidth < 16 || areaHeight < 16 || natives.length != 2) { result.set("error", JSONValue.makeString("a computed layout, a screen size and two native sizes")); return result; }
 		struct RendererCompositionGeometry geometry;
 		memset(&geometry, 0, sizeof(struct RendererCompositionGeometry));
 		geometry.lane_count = 2;
@@ -424,18 +424,18 @@ class BezelProductionRender {  // the real renderer on this machine (a checkout'
 	public HTTPResponse render(string body) {  // {package, system, variant, width, height, card, aspect} -> the frame as PPM; the request is checked before the tools
 		JSONValue request = JSONValue.parse(body);
 		JSONValue package = request == null ? JSONValue.makeNull() : request.get("package");
-		string id = SemuJson.textAt(package, "id");
-		string system = SemuJson.textAt(request, "system");
-		string variant = SemuJson.textAt(request, "variant");
-		string card = SemuJson.textAt(request, "card");
-		int width = SemuJson.intAt(request, "width", 0);
-		int height = SemuJson.intAt(request, "height", 0);
+		string id = BtrEmuJson.textAt(package, "id");
+		string system = BtrEmuJson.textAt(request, "system");
+		string variant = BtrEmuJson.textAt(request, "variant");
+		string card = BtrEmuJson.textAt(request, "card");
+		int width = BtrEmuJson.intAt(request, "width", 0);
+		int height = BtrEmuJson.intAt(request, "height", 0);
 		if (!BezelProductionRender.plainName(id) || self.repository.package(id) == null || !BezelProductionRender.plainName(system) || !BezelProductionRender.plainName(variant)) { return HTTPResponse.error(400, "a known package, a system and a variant"); }
 		if (width < 16 || height < 16 || width > 7680 || height > 4320) { return HTTPResponse.error(400, "a screen between 16x16 and 7680x4320"); }
-		string build = SemuPaths.normalize(PathTools.join(PathTools.join(self.repository.configRoot, ".."), "build"));
+		string build = BtrEmuPaths.normalize(PathTools.join(PathTools.join(self.repository.configRoot, ".."), "build"));
 		string host = PathTools.join(build, "render-host");
-		string semu = PathTools.join(build, "semu");
-		if (!FileSystem.isFile(host) || !FileSystem.isFile(semu)) { return HTTPResponse.error(404, "the production render needs a checkout with build/render-host and build/semu (make build/semu build/render-host)"); }
+		string btremu = PathTools.join(build, "bin/btremu");
+		if (!FileSystem.isFile(host) || !FileSystem.isFile(btremu)) { return HTTPResponse.error(404, "the production render needs a checkout with build/render-host and build/bin/btremu (btrc-build, then btrc-build task render-host)"); }
 		if (self.assetRoot.isEmpty()) { return HTTPResponse.error(404, "the production render needs the bundle's data (nix build --out-link build/asset-root .#asset-root)"); }
 		if (self.scratch.isEmpty()) {
 			ExecResult made = ChildProcess.run("mktemp", ["-d"]);
@@ -444,7 +444,7 @@ class BezelProductionRender {  // the real renderer on this machine (a checkout'
 		}
 		string config = PathTools.join(self.scratch, "config");
 		ExecResult copied = ChildProcess.run("cp", ["-R", self.repository.configRoot + "/.", config]);  // the current config, then the unsaved package over its own file
-		if (!copied.ok() || !SemuPaths.writeOwned(self.scratch, PathTools.join(config, "bezels/" + id + "/bezel.json"), package.stringifyPretty(2) + "\n")) { return HTTPResponse.error(500, "could not stage the package in " + self.scratch); }
+		if (!copied.ok() || !BtrEmuPaths.writeOwned(self.scratch, PathTools.join(config, "bezels/" + id + "/bezel.json"), package.stringifyPretty(2) + "\n")) { return HTTPResponse.error(500, "could not stage the package in " + self.scratch); }
 		JSONValue choice = JSONValue.makeObject();  // the system's own shader, as a launch would choose it; built as JSON, never by pasting names into text
 		choice.set("bezel_variant", JSONValue.makeString(variant));
 		JSONValue systems = JSONValue.makeObject();
@@ -454,18 +454,18 @@ class BezelProductionRender {  // the real renderer on this machine (a checkout'
 		JSONValue overlay = JSONValue.makeObject();
 		overlay.set("visual", visual);
 		string settings = overlay.stringify();
-		ExecResult environment = ChildProcess.run(semu, ["render-env", "--system", system, "--project", config, "--asset-root", self.assetRoot, "--settings-json", settings], "", [], [], 60000);
-		if (!environment.ok()) { return HTTPResponse.error(500, "semu render-env: " + environment.stderr()); }
+		ExecResult environment = ChildProcess.run(btremu, ["render-env", "--system", system, "--project", config, "--asset-root", self.assetRoot, "--settings-json", settings], "", [], [], 60000);
+		if (!environment.ok()) { return HTTPResponse.error(500, "btremu render-env: " + environment.stderr()); }
 		Vector<string> entries = [];
-		for line in Strings.split(environment.stdout(), "\n") { if (line.contains("=") && !line.startsWith("SEMU_RENDER_COMPOSITOR_DIR=")) { entries.push(line); } }
-		entries.push("SEMU_RENDER_COMPOSITOR_DIR=" + PathTools.join(self.repository.configRoot, "render"));  // the compositor being edited, not the copy
+		for line in Strings.split(environment.stdout(), "\n") { if (line.contains("=") && !line.startsWith("BTREMU_RENDER_COMPOSITOR_DIR=")) { entries.push(line); } }
+		entries.push("BTREMU_RENDER_COMPOSITOR_DIR=" + PathTools.join(self.repository.configRoot, "render"));  // the compositor being edited, not the copy
 		entries.push("RENDER_HOST_CARD=" + (card == "white" || card == "black" ? card : "editor"));
 		double aspect = BezelNumber.of(request.get("aspect"));
 		if (aspect > 0.1) { entries.push(f"RENDER_HOST_ASPECT={aspect}"); }
 		string frame = PathTools.join(self.scratch, "production.ppm");
 		ExecResult drawn = ChildProcess.run(host, [f"{width}", f"{height}", frame], "", entries, [], 120000);
 		if (!drawn.ok()) { return HTTPResponse.error(500, "render-host: " + drawn.stderr()); }
-		Bytes data = SemuPaths.readBytes(frame);
+		Bytes data = BtrEmuPaths.readBytes(frame);
 		if (data.length == 0) { return HTTPResponse.error(500, "render-host wrote nothing"); }
 		return HTTPResponse.bytes(200, "image/x-portable-pixmap", data);
 	}

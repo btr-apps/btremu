@@ -8,7 +8,7 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 	public SteamInputDocument(JSONValue root) {
 		self.root = root;
 		self.iconColors = "#232323 #FFFFFF";
-		self.quitButtons = SemuJson.strings(SemuJson.get(root, "quit_chord.buttons"));
+		self.quitButtons = BtrEmuJson.strings(BtrEmuJson.get(root, "quit_chord.buttons"));
 		if (self.quitButtons.isEmpty()) { self.quitButtons = ["start", "select"]; }
 	}
 
@@ -18,7 +18,7 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 	}
 
 	public JSONValue? page(string identifier) {  // a radial slot that switches Steam's preset instead of typing a chord; null for an action
-		JSONValue pages = SemuJson.get(self.root, "radial.pages");  // ids hold dots, so the last step is a key
+		JSONValue pages = BtrEmuJson.get(self.root, "radial.pages");  // ids hold dots, so the last step is a key
 		return pages != null && pages.isObject() && pages.has(identifier) ? pages.get(identifier) : null;
 	}
 
@@ -27,16 +27,16 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 		return page != null ? page : self.action(identifier);
 	}
 
-	public string label(string identifier) { return SemuJson.textAt(self.slotEntry(identifier), "label"); }
+	public string label(string identifier) { return BtrEmuJson.textAt(self.slotEntry(identifier), "label"); }
 
-	public string icon(string identifier) { return SemuJson.textAt(self.slotEntry(identifier), "icon"); }
+	public string icon(string identifier) { return BtrEmuJson.textAt(self.slotEntry(identifier), "icon"); }
 
-	public string chord(string identifier) { return SemuJson.textAt(self.action(identifier), "chord"); }
+	public string chord(string identifier) { return BtrEmuJson.textAt(self.action(identifier), "chord"); }
 
-	public string pagePreset(string identifier) { return self.page(identifier) == null ? "" : SemuJson.textAt(self.page(identifier), "preset"); }
+	public string pagePreset(string identifier) { return self.page(identifier) == null ? "" : BtrEmuJson.textAt(self.page(identifier), "preset"); }
 
 	public Vector<string> pageNames() {
-		JSONValue pages = SemuJson.get(self.root, "radial.pages");
+		JSONValue pages = BtrEmuJson.get(self.root, "radial.pages");
 		Vector<string> names = [];
 		if (pages != null && pages.isObject()) { names = pages.keys(); }
 		return names;
@@ -46,24 +46,24 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 		JSONValue bindings = self.root.get("hotkey_bindings");
 		if (bindings == null || !bindings.isArray()) { return ""; }
 		for (int index = 0; index < bindings.length; index++) {
-			if (SemuJson.textAt(bindings.at(index), "button") == button) { return SemuJson.textAt(bindings.at(index), "action"); }
+			if (BtrEmuJson.textAt(bindings.at(index), "button") == button) { return BtrEmuJson.textAt(bindings.at(index), "action"); }
 		}
 		return "";
 	}
 
-	public Vector<string> slots(string name) { return SemuJson.strings(SemuJson.get(self.root, "radial." + name)); }
+	public Vector<string> slots(string name) { return BtrEmuJson.strings(BtrEmuJson.get(self.root, "radial." + name)); }
 
-	public string center(string name) { return SemuJson.textAt(self.root, "radial." + name); }  // empty leaves the centre unbound
+	public string center(string name) { return BtrEmuJson.textAt(self.root, "radial." + name); }  // empty leaves the centre unbound
 
-	public JSONValue layers() { return SemuJson.get(self.root, "radial.system_layers"); }
+	public JSONValue layers() { return BtrEmuJson.get(self.root, "radial.system_layers"); }
 
-	public bool showLabels() { return SemuJson.boolAt(self.root, "radial.show_labels", false); }
+	public bool showLabels() { return BtrEmuJson.boolAt(self.root, "radial.show_labels", false); }
 
-	public int fireType() { return SemuJson.intAt(self.root, "radial.fire_type", 1); }
+	public int fireType() { return BtrEmuJson.intAt(self.root, "radial.fire_type", 1); }
 
-	public int haptics() { return SemuJson.intAt(self.root, "radial.haptic_intensity", 2); }
+	public int haptics() { return BtrEmuJson.intAt(self.root, "radial.haptic_intensity", 2); }
 
-	public JSONValue templates() { return SemuJson.get(self.root, "templates"); }
+	public JSONValue templates() { return BtrEmuJson.get(self.root, "templates"); }
 
 	public JSONValue? entry(string table, string identifier) {  // controllers, layouts or vocabularies.<id>; null when undeclared
 		JSONValue entries = self.root.get(table);
@@ -73,7 +73,7 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 	public JSONValue? defaultTemplate() {  // the one template installed as every user's profile
 		JSONValue templates = self.templates();
 		for (int index = 0; templates.isArray() && index < templates.length; index++) {
-			if (SemuJson.boolAt(templates.at(index), "default", false)) { return templates.at(index); }
+			if (BtrEmuJson.boolAt(templates.at(index), "default", false)) { return templates.at(index); }
 		}
 		return null;
 	}
@@ -83,7 +83,7 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 	public Vector<string> boundActions() {  // all a binding can send as keys: hotkeys, rings, centres (pages switch presets)
 		Vector<string> actions = [];
 		JSONValue bindings = self.root.get("hotkey_bindings");
-		for (int index = 0; bindings != null && bindings.isArray() && index < bindings.length; index++) { actions.push(SemuJson.textAt(bindings.at(index), "action")); }
+		for (int index = 0; bindings != null && bindings.isArray() && index < bindings.length; index++) { actions.push(BtrEmuJson.textAt(bindings.at(index), "action")); }
 		for radial in self.radials() {
 			for slot in self.slots(radial + "_slots") { if (self.page(slot) == null) { actions.push(slot); } }
 			string center = self.center(radial + "_center");
@@ -91,14 +91,14 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 		}
 		JSONValue layers = self.layers();
 		for (int index = 0; layers.isArray() && index < layers.length; index++) {
-			for slot in SemuJson.strings(layers.at(index).get("slots")) { actions.push(slot); }
-			if (!SemuJson.textAt(layers.at(index), "center").isEmpty()) { actions.push(SemuJson.textAt(layers.at(index), "center")); }
+			for slot in BtrEmuJson.strings(layers.at(index).get("slots")) { actions.push(slot); }
+			if (!BtrEmuJson.textAt(layers.at(index), "center").isEmpty()) { actions.push(BtrEmuJson.textAt(layers.at(index), "center")); }
 		}
 		return actions;
 	}
 }
 
-class SteamInputChordNames {  // Semu chord text -> Steam key_press names
+class SteamInputChordNames {  // BTREmu chord text -> Steam key_press names
 	class string key(string name) {
 		string lower = name.toLower();
 		if (lower.length == 1 && lower.charAt(0) >= 'a' && lower.charAt(0) <= 'z') { return name.toUpper(); }
@@ -148,7 +148,7 @@ class SteamInputChordNames {  // Semu chord text -> Steam key_press names
 	}
 }
 
-class SteamInputController {  // one controller_type: its Steam names and Semu layout
+class SteamInputController {  // one controller_type: its Steam names and BTREmu layout
 	public string identifier;
 	public JSONValue? definition;
 	public JSONValue? layout;
@@ -157,23 +157,23 @@ class SteamInputController {  // one controller_type: its Steam names and Semu l
 	public SteamInputController(SteamInputDocument document, string identifier) {
 		self.identifier = identifier;
 		self.definition = document.entry("controllers", identifier);
-		self.layout = self.definition == null ? null : document.entry("layouts", SemuJson.textAt(self.definition, "layout"));
-		self.vocabulary = self.definition == null ? null : document.entry("vocabularies", SemuJson.textAt(self.definition, "vocabulary"));
+		self.layout = self.definition == null ? null : document.entry("layouts", BtrEmuJson.textAt(self.definition, "layout"));
+		self.vocabulary = self.definition == null ? null : document.entry("vocabularies", BtrEmuJson.textAt(self.definition, "vocabulary"));
 	}
 
 	public bool declared() { return self.definition != null && self.layout != null && self.vocabulary != null; }
 
-	public string type() { return SemuJson.textAt(self.definition, "controller_type"); }
+	public string type() { return BtrEmuJson.textAt(self.definition, "controller_type"); }
 
-	public string file(string field) { return self.definition == null ? "" : SemuJson.textAt(self.definition, field); }  // controller_file or configset_file, empty when undeclared
+	public string file(string field) { return self.definition == null ? "" : BtrEmuJson.textAt(self.definition, field); }  // controller_file or configset_file, empty when undeclared
 
-	public string grip(string logical) { return SemuJson.textAt(SemuJson.get(self.layout, "grips"), logical); }  // a layer activator to the Steam input name
+	public string grip(string logical) { return BtrEmuJson.textAt(BtrEmuJson.get(self.layout, "grips"), logical); }  // a layer activator to the Steam input name
 
 	public bool knows(string kind, string name) {  // kind is sources or inputs; radial buttons 0..radial_buttons count too
-		if (SemuJson.strings(SemuJson.get(self.vocabulary, kind)).contains(name)) { return true; }
+		if (BtrEmuJson.strings(BtrEmuJson.get(self.vocabulary, kind)).contains(name)) { return true; }
 		string prefix = "touch_menu_button_";
 		if (kind != "inputs" || !name.startsWith(prefix) || name.length == prefix.length) { return false; }
 		string number = name.substring(prefix.length, name.length - prefix.length);
-		return number.isDigit() && Strings.toInt(number) <= SemuJson.intAt(self.vocabulary, "radial_buttons", 0);
+		return number.isDigit() && Strings.toInt(number) <= BtrEmuJson.intAt(self.vocabulary, "radial_buttons", 0);
 	}
 }

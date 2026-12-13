@@ -1,14 +1,14 @@
 #!/bin/sh
-# One real core with a real (freely licensed) test program through `semu launch`: it boots, draws a frame
+# One real core with a real (freely licensed) test program through `btremu launch`: it boots, draws a frame
 # that is not blank, saves a state file, loads it back, loads the state the same program left under the
 # lock before this one, and quits through RetroArch's QUIT. No step waits a fixed time: each waits for the
 # thing itself, so a busy machine is slower and not wrong, and a core that dies is reported as having
 # died, with how.
-# Inputs: SEMU_CLI, RETROARCH, RENDERER (renderer lib dir), SYSTEM, CORE, ROM, COREFILE.
+# Inputs: BTREMU_CLI, RETROARCH, RENDERER (renderer lib dir), SYSTEM, CORE, ROM, COREFILE.
 # Optional: PREVIOUS_STATE (a state file saved under an earlier lock), STATE_OUT (where this run's goes),
 # LIBRARY_EVIDENCE (launch the SNES_09 fixture through its library row and keep backend and pixel evidence).
 set -eu
-work="${TMPDIR:-/tmp}/semu-real-core"
+work="${TMPDIR:-/tmp}/btremu-real-core"
 command_port() { printf '%s' "$1" | socat -t 1 - UDP:127.0.0.1:55355 2>/dev/null | tr -d '\n'; }
 fail() {
   echo "$SYSTEM ($CORE): $1"
@@ -93,17 +93,17 @@ load() {  # load WHAT: the state file is loaded, and a core that refuses it fail
   ! tail -n +$((mark + 1)) "$work/launch.log" | grep -q 'Failed to load state' || fail "the core refused $1"
 }
 
-config="$(dirname "$(readlink -f "$SEMU_CLI")")/../share/semu/config"
+config="$(dirname "$(readlink -f "$BTREMU_CLI")")/../share/btremu/resources"
 rm -rf "$work"
 mkdir -p "$work/home" "$work/assets/bin" "$work/assets/lib/retroarch/cores"
 export HOME="$work/home" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
-export SEMU_ROOT="$work/content" SEMU_HOME="$work/settings"
+export BTREMU_ROOT="$work/content" BTREMU_HOME="$work/settings"
 unset WAYLAND_DISPLAY
 # RetroArch says whether a state loaded only in its verbose log, and the launcher has no word for that:
 # this asset folder is the check's own, so the RetroArch in it is a line that adds the flag.
 printf '#!/bin/sh\nexec "%s" --verbose "$@"\n' "$RETROARCH" > "$work/assets/bin/retroarch"
 chmod +x "$work/assets/bin/retroarch"
-ln -s "$RENDERER/libsemurenderer.so" "$work/assets/lib/libsemurenderer.so"
+ln -s "$RENDERER/libbtremurenderer.so" "$work/assets/lib/libbtremurenderer.so"
 ln -s "$COREFILE" "$work/assets/lib/retroarch/cores/${CORE}_libretro.so"
 settings="{\"paths\":{\"roms\":\"$work/roms\",\"state_root\":\"$work/state\",\"content_root\":\"$work/content\"}}"
 romDirectory="$work/roms/$(jq -r '.rom.dir' "$config/systems/$SYSTEM/system.json")"
@@ -113,7 +113,7 @@ if [ -n "${LIBRARY_EVIDENCE:-}" ]; then
   name="SNES_09.sfc"
   mkdir -p "$romDirectory/Sub"
   cp "$ROM" "$romDirectory/Sub/$name"
-  "$SEMU_CLI" library --list --settings-json "$settings" --asset-root "$work/assets" > "$LIBRARY_EVIDENCE/list"
+  "$BTREMU_CLI" library --list --settings-json "$settings" --asset-root "$work/assets" > "$LIBRARY_EVIDENCE/list"
   relative="$(awk -F '\t' '$1=="snes" && $2=="SNES_09" { print $3 }' "$LIBRARY_EVIDENCE/list")"
   test "$relative" = "snes/Sub/$name"
   set -- --system "$SYSTEM" --library-game "$relative"
@@ -122,7 +122,7 @@ else
   name="$(basename "$ROM")"
   set -- retroarch --system "$SYSTEM" --rom "$name"
 fi
-"$SEMU_CLI" launch "$@" --asset-root "$work/assets" --settings-json "$settings" > "$work/launch.log" 2>&1 &
+"$BTREMU_CLI" launch "$@" --asset-root "$work/assets" --settings-json "$settings" > "$work/launch.log" 2>&1 &
 launcher=$!
 started=$(date +%s%N)
 asked=0

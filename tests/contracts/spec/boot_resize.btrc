@@ -3,9 +3,9 @@
 // only once the core runs (MainWindow.cpp:1234, 422-426 at 2606a); on X11 its OpenGL surface is a child window
 // created at the render window's size when the backend starts (GLX11Window.cpp:35-50) and resized only by the next
 // presented frame (OGLGfx.cpp:475-485). Gamescope scaled the small window up to the screen, then made it full
-// screen at 1280x800 with the 640x480 child in its top left until the game drew again. Semu's patch shows the window
+// screen at 1280x800 with the 640x480 child in its top left until the game drew again. BTREmu's patch shows the window
 // full screen before the core boots and waits until the window manager has sized it (X11 builds only). Every
-// launch's renderer logs each framebuffer size it composes into and the frame rate (SEMU_RENDER_DEBUG), which
+// launch's renderer logs each framebuffer size it composes into and the frame rate (BTREMU_RENDER_DEBUG), which
 // boot-capture.sh films and input-check.sh records.
 
 import Library.System.FileSystem;
@@ -28,65 +28,65 @@ class BootResizeSpecChecks {
 
 class BootResizeSpecContract {
 	class void dolphin(Contract contract, string project) {
-		string flake = BootResizeSpecChecks.read(project, "config/emulators/dolphin/flake.nix");
-		string patch = BootResizeSpecChecks.read(project, "config/emulators/dolphin/semu-fullscreen-at-boot.patch");
-		contract.contains(flake, "patches = (previous.patches or [ ]) ++ [ ./semu-fullscreen-at-boot.patch ];", "Dolphin is built with the full-screen-at-boot patch");
+		string flake = BootResizeSpecChecks.read(project, "resources/emulators/dolphin/flake.nix");
+		string patch = BootResizeSpecChecks.read(project, "resources/emulators/dolphin/btremu-fullscreen-at-boot.patch");
+		contract.contains(flake, "patches = (previous.patches or [ ]) ++ [ ./btremu-fullscreen-at-boot.patch ];", "Dolphin is built with the full-screen-at-boot patch");
 		contract.contains(patch, "+++ b/Source/Core/DolphinQt/MainWindow.cpp", "the patch changes DolphinQt's main window");
 		contract.expect(BootResizeSpecChecks.before(patch, "+#if defined(HAVE_X11) && HAVE_X11", "+    if (Config::Get(Config::MAIN_FULLSCREEN) && Core::IsUninitialized(m_system))") && BootResizeSpecChecks.before(patch, "+    if (Config::Get(Config::MAIN_FULLSCREEN) && Core::IsUninitialized(m_system))", "+      m_render_widget->showFullScreen();") && BootResizeSpecChecks.before(patch, "+      m_render_widget->showFullScreen();", "+#endif\n     m_render_widget->showNormal();"), "on X11, a game booting full screen shows its render window full screen before the core starts, instead of at 640x480");
 		contract.contains(patch, "+  if (Config::Get(Config::MAIN_FULLSCREEN) && !m_render_widget->isFullScreen())", "and the deferred full-screen toggle is skipped when the window already is");
 		contract.contains(patch, "+      while (m_render_widget->size() != screen_size && QDateTime::currentMSecsSinceEpoch() < deadline)\n+        QApplication::processEvents(QEventLoop::AllEvents, 10);", "and the core boots only once the window manager has made the window the screen's size, at most a second later");
-		JSONValue emulator = SemuJson.readFile(PathTools.join(project, "config/emulators/dolphin/emulator.json"));
-		string arguments = SemuJson.csv(SemuJson.get(emulator, "platforms.linux.args"));
+		JSONValue emulator = BtrEmuJson.readFile(PathTools.join(project, "resources/emulators/dolphin/emulator.json"));
+		string arguments = BtrEmuJson.csv(BtrEmuJson.get(emulator, "platforms.linux.args"));
 		contract.contains(arguments, "Dolphin.Display.Fullscreen=True", "Linux launches Dolphin full screen, the setting the patch keys on");
 	}
 
 	class void otherWindows(Contract contract, string project) {  // the Deck's boot films (2026-10-06): the two other emulator windows seen at boot
-		JSONValue pcsx2 = SemuJson.readFile(PathTools.join(project, "config/emulators/pcsx2/emulator.json"));
-		Vector<string> pcsx2Arguments = SemuJson.strings(SemuJson.get(pcsx2, "platforms.linux.args"));
+		JSONValue pcsx2 = BtrEmuJson.readFile(PathTools.join(project, "resources/emulators/pcsx2/emulator.json"));
+		Vector<string> pcsx2Arguments = BtrEmuJson.strings(BtrEmuJson.get(pcsx2, "platforms.linux.args"));
 		contract.expect(pcsx2Arguments.contains("-nogui") && !pcsx2Arguments.contains("-batch"), "PCSX2 starts in no-GUI mode, so its game list never shows before the game (under -batch it showed until the VM ran, QtHost.cpp:2428-2433)");
-		string flake = BootResizeSpecChecks.read(project, "config/emulators/cemu/flake.nix");
-		string patch = BootResizeSpecChecks.read(project, "config/emulators/cemu/semu-fullscreen-at-boot.patch");
-		contract.expect(EmulatorOsdSpecChecks.patched(flake, "semu-fullscreen-at-boot.patch"), "Cemu is built with the full-screen-at-boot patch");
+		string flake = BootResizeSpecChecks.read(project, "resources/emulators/cemu/flake.nix");
+		string patch = BootResizeSpecChecks.read(project, "resources/emulators/cemu/btremu-fullscreen-at-boot.patch");
+		contract.expect(EmulatorOsdSpecChecks.patched(flake, "btremu-fullscreen-at-boot.patch"), "Cemu is built with the full-screen-at-boot patch");
 		contract.contains(patch, "+++ b/src/gui/CemuApp.cpp", "the patch changes Cemu's start-up");
 		string launched = "+\tif (LaunchSettings::GetLoadFile().has_value() && ActiveSettings::FullscreenEnabled())";
 		contract.expect(BootResizeSpecChecks.before(patch, "-\tm_mainFrame->Show();", launched) && BootResizeSpecChecks.before(patch, launched, "+\t\tm_mainFrame->SetBackgroundColour(*wxBLACK);") && BootResizeSpecChecks.before(patch, "+\t\tm_mainFrame->SetBackgroundColour(*wxBLACK);", "+\t\tm_mainFrame->ShowFullScreen(true);") && BootResizeSpecChecks.before(patch, "+\t\tm_mainFrame->ShowFullScreen(true);", "+\telse\n+\t\tm_mainFrame->Show();"), "a game launched full screen shows Cemu's window full screen and black from the start, never the 1280x720 window with its menu bar");
-		JSONValue cemu = SemuJson.readFile(PathTools.join(project, "config/emulators/cemu/emulator.json"));
-		Vector<string> cemuArguments = SemuJson.strings(SemuJson.get(cemu, "platforms.linux.args"));
+		JSONValue cemu = BtrEmuJson.readFile(PathTools.join(project, "resources/emulators/cemu/emulator.json"));
+		Vector<string> cemuArguments = BtrEmuJson.strings(BtrEmuJson.get(cemu, "platforms.linux.args"));
 		contract.expect(cemuArguments.contains("-f") && cemuArguments.contains("-g"), "Linux launches Cemu with -f and -g, the two the patch keys on");
 		BootResizeSpecContract.ryujinx(contract, project);
 	}
 
 	class void ryujinx(Contract contract, string project) {  // a frame of the 1278x776 window with its menu bar before full screen (1 of 4 films)
-		string flake = BootResizeSpecChecks.read(project, "config/emulators/ryujinx/flake.nix");
-		string patch = BootResizeSpecChecks.read(project, "config/emulators/ryujinx/semu-fullscreen-at-boot.patch");
-		contract.expect(BootResizeSpecChecks.before(flake, "} // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {", "patches = (previous.patches or [ ]) ++ [ ./semu-fullscreen-at-boot.patch ];"), "Ryujinx's Linux build carries the full-screen-at-boot patch, its macOS build none");
+		string flake = BootResizeSpecChecks.read(project, "resources/emulators/ryujinx/flake.nix");
+		string patch = BootResizeSpecChecks.read(project, "resources/emulators/ryujinx/btremu-fullscreen-at-boot.patch");
+		contract.expect(BootResizeSpecChecks.before(flake, "} // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {", "patches = (previous.patches or [ ]) ++ [ ./btremu-fullscreen-at-boot.patch ];"), "Ryujinx's Linux build carries the full-screen-at-boot patch, its macOS build none");
 		contract.contains(patch, "+++ b/src/Ryujinx/UI/Windows/MainWindow.axaml.cs", "the patch changes Ryujinx's main window");
 		contract.expect(BootResizeSpecChecks.before(patch, " SetWindowSizePosition();", "+            if (_deferLoad && _startFullscreen && ViewModel.WindowState is not WindowState.FullScreen)") && BootResizeSpecChecks.before(patch, "+            if (_deferLoad && _startFullscreen && ViewModel.WindowState is not WindowState.FullScreen)", "+                ViewModel.ToggleFullscreen();"), "a game launched with --fullscreen opens Ryujinx's window full screen in its constructor, after the saved size is applied");
-		JSONValue emulator = SemuJson.readFile(PathTools.join(project, "config/emulators/ryujinx/emulator.json"));
-		contract.expect(SemuJson.strings(SemuJson.get(emulator, "platforms.linux.args")).contains("--fullscreen"), "Linux launches Ryujinx with --fullscreen, the flag the patch keys on");
+		JSONValue emulator = BtrEmuJson.readFile(PathTools.join(project, "resources/emulators/ryujinx/emulator.json"));
+		contract.expect(BtrEmuJson.strings(BtrEmuJson.get(emulator, "platforms.linux.args")).contains("--fullscreen"), "Linux launches Ryujinx with --fullscreen, the flag the patch keys on");
 	}
 
 	class void renderer(Contract contract, string project) {
-		string entry = BootResizeSpecChecks.read(project, "src/renderer/libsemurenderer.btrc");
+		string entry = BootResizeSpecChecks.read(project, "src/renderer/libbtremurenderer.btrc");
 		string timing = BootResizeSpecChecks.read(project, "src/renderer/renderer_frame_timing.btrc");
-		contract.expect(BootResizeSpecChecks.before(entry, "\tRendererFrameTiming.begin(frame);", "\t\tstatus = RendererCompositor.game(") && BootResizeSpecChecks.before(entry, "\t\tstatus = RendererCompositor.game(", "\tRendererFrameTiming.end();\n\tRendererGlStateGuard.restore(&SemuRenderer.gl, &SemuRenderer.game_state);"), "the game phase is timed around its composition, inside the saved GL state");
-		string size = "semu-renderer: framebuffer %dx%d (was %dx%d) at frame %llu ms=%lld\\n";
-		string rate = "semu-renderer: %d frames in %lld ms (%.1f per second), longest gap %.1f ms, composing %.2f ms mean %.2f max%s ms=%lld\\n";
+		contract.expect(BootResizeSpecChecks.before(entry, "\tRendererFrameTiming.begin(frame);", "\t\tstatus = RendererCompositor.game(") && BootResizeSpecChecks.before(entry, "\t\tstatus = RendererCompositor.game(", "\tRendererFrameTiming.end();\n\tRendererGlStateGuard.restore(&BtrEmuRenderer.gl, &BtrEmuRenderer.game_state);"), "the game phase is timed around its composition, inside the saved GL state");
+		string size = "btremu-renderer: framebuffer %dx%d (was %dx%d) at frame %llu ms=%lld\\n";
+		string rate = "btremu-renderer: %d frames in %lld ms (%.1f per second), longest gap %.1f ms, composing %.2f ms mean %.2f max%s ms=%lld\\n";
 		contract.contains(timing, size, "the renderer logs every framebuffer size it composes into, with the frame and the wall clock");
 		contract.contains(timing, rate, "and every two seconds the frame rate, the longest gap and the composition's cost");
-		contract.contains(timing, "RendererFrameClock.debug = getenv(\"SEMU_RENDER_DEBUG\") != null;", "only under SEMU_RENDER_DEBUG");
-		contract.contains(timing, "0x88BFu", "SEMU_RENDER_GPU_TIME measures the composition with GL_TIME_ELAPSED queries");
+		contract.contains(timing, "RendererFrameClock.debug = getenv(\"BTREMU_RENDER_DEBUG\") != null;", "only under BTREMU_RENDER_DEBUG");
+		contract.contains(timing, "0x88BFu", "BTREMU_RENDER_GPU_TIME measures the composition with GL_TIME_ELAPSED queries");
 		string film = BootResizeSpecChecks.read(project, "tests/deck/boot-capture.sh");
 		string check = BootResizeSpecChecks.read(project, "tests/deck/input-check.sh");
-		string sizeLine = "semu-renderer: framebuffer [0-9]*x[0-9]* (was [0-9]*x[0-9]*) at frame [0-9]*";
+		string sizeLine = "btremu-renderer: framebuffer [0-9]*x[0-9]* (was [0-9]*x[0-9]*) at frame [0-9]*";
 		contract.contains(film, "'" + sizeLine + " ms=[0-9]*'", "boot-capture.sh reads the renderer's size lines");
-		contract.contains(film, "'semu-renderer: [0-9]* frames in .*'", "and its rate lines");
+		contract.contains(film, "'btremu-renderer: [0-9]* frames in .*'", "and its rate lines");
 		contract.contains(check, "'" + sizeLine + "'", "input-check.sh records the size lines");
-		contract.contains(check, "'semu-renderer: [0-9]* frames in .* max[^m]*'", "and the rate lines");
-		contract.contains(check, "SEMU_RENDER_GPU_TIME=1 SEMU_RENDER_DEBUG=1", "and asks for the GPU time");
+		contract.contains(check, "'btremu-renderer: [0-9]* frames in .* max[^m]*'", "and the rate lines");
+		contract.contains(check, "BTREMU_RENDER_GPU_TIME=1 BTREMU_RENDER_DEBUG=1", "and asks for the GPU time");
 		string matrix = BootResizeSpecChecks.read(project, "tests/deck/system-matrix.sh");
-		contract.contains(matrix, "SEMU_RENDER_GPU_TIME=1 SEMU_RENDER_DEBUG=1 SEMU_MATRIX_ROM=", "system-matrix.sh asks for the frame rate and GPU time lines");
-		contract.contains(matrix, "'semu-renderer: [0-9]* frames in .* max[^m]*'", "and records them");
+		contract.contains(matrix, "BTREMU_RENDER_GPU_TIME=1 BTREMU_RENDER_DEBUG=1 BTREMU_MATRIX_ROM=", "system-matrix.sh asks for the frame rate and GPU time lines");
+		contract.contains(matrix, "'btremu-renderer: [0-9]* frames in .* max[^m]*'", "and records them");
 		contract.contains(matrix, "threads() {  # PID: its four busiest threads over one second", "with each wait's busiest threads, the GPU load and clock");
 	}
 
@@ -101,7 +101,7 @@ class BootResizeSpecContract {
 		contract.expect(syntax.ok(), "boot-capture.sh parses: " + syntax.stderr());
 		string body = FileSystem.readText(script);
 		contract.contains(body, "timeout 5 gamescopectl screenshot \"$dir/shot-$(printf '%05d' \"$tick\").png\"", "a screenshot every interval, named by its millisecond, never waited for");
-		contract.contains(body, "kill -TERM \"$game\"", "it quits the way Semu quits");
+		contract.contains(body, "kill -TERM \"$game\"", "it quits the way BTREmu quits");
 		contract.lacks(body, "pkill", "and never signals by name");
 		contract.lacks(body, "rm ", "and removes nothing");
 		ExecResult usage = DeckHarnessShell.run(script, ["--analyse"]);
@@ -127,7 +127,7 @@ class BootResizeSpecContract {
 			contract.contains(cases, "\n" + line + "\n", "m16-check.cases runs " + line.substring(0, line.indexOf(" --")));
 		}
 		for label in ["# D1. ", "# D2. ", "# D3. ", "# D4. ", "# D5. ", "# D6. "] { contract.contains(cases, "\n" + label, "each deck case says what its shots must show: " + label.trim()); }
-		contract.contains(BootResizeSpecChecks.read(project, "tests/deck/input-check.sh"), "sed 's/^semu-renderer: /pitch: /'", "input-check.sh records each CRT chain's scanline pitch");
+		contract.contains(BootResizeSpecChecks.read(project, "tests/deck/input-check.sh"), "sed 's/^btremu-renderer: /pitch: /'", "input-check.sh records each CRT chain's scanline pitch");
 	}
 
 	class void run(Contract contract) {

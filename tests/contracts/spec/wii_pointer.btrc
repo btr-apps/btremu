@@ -1,8 +1,8 @@
 // Wii pointer spec: the Wii Remote IR follows the right-trackpad pointer over the bezelled picture.
 // Dolphin aims the IR by the X pointer inside its window, scaled so its own 4:3 letterbox spans the
-// IR range (XInput2.cpp:268-313); Semu shows that picture smaller, inside the TV bezel, so the IR
+// IR range (XInput2.cpp:268-313); BTREmu shows that picture smaller, inside the TV bezel, so the IR
 // drifted away from the finger. wii declares display.surface_mapping.pointer_screen, the launcher
-// emits SEMU_RENDER_POINTER_SURFACE_INDEX, and libsemupreload's XIQueryPointer hands Dolphin the
+// emits BTREMU_RENDER_POINTER_SURFACE_INDEX, and libbtremupreload's XIQueryPointer hands Dolphin the
 // point under the finger as the point Dolphin drew there, clamped to the picture. Dolphin keeps its
 // own edge-reaching IR defaults with Auto-Hide off, and its X arrow stays blank, so one pointer shows.
 
@@ -14,7 +14,7 @@ import ../../../src/lib/paths.btrc;
 import ../../../src/model.btrc;
 import ../../../src/emit/rendering.btrc;
 import ../../../src/renderer/renderer_abi.btrc;
-import ../../../src/renderer/preload/semu_frame_layout.btrc;
+import ../../../src/renderer/preload/btremu_frame_layout.btrc;
 
 class WiiPointerSpecText {
 	class string read(Fixture fixture, string relative) {
@@ -55,23 +55,23 @@ class WiiPointerSpecRouting {
 	}
 
 	class void run(Contract contract, Fixture fixture) {  // only the Wii names a pointer screen
-		Vector<string> wii = SemuRenderEnvironment.compile(fixture.plan, fixture.systemOf("wii"), "dolphin", "/state/dolphin", fixture.diagnostics);
-		contract.expect(wii.contains("SEMU_RENDER_POINTER_SURFACE_INDEX=0"), "wii: the IR aims at the main screen, index 0");
-		contract.expect(!WiiPointerSpecRouting.names(wii, "SEMU_RENDER_TOUCH_"), "wii: the pointer screen is no touch screen");
+		Vector<string> wii = BtrEmuRenderEnvironment.compile(fixture.plan, fixture.systemOf("wii"), "dolphin", "/state/dolphin", fixture.diagnostics);
+		contract.expect(wii.contains("BTREMU_RENDER_POINTER_SURFACE_INDEX=0"), "wii: the IR aims at the main screen, index 0");
+		contract.expect(!WiiPointerSpecRouting.names(wii, "BTREMU_RENDER_TOUCH_"), "wii: the pointer screen is no touch screen");
 		for systemId in ["gc", "nds", "n3ds"] {
 			string emulatorId = systemId == "gc" ? "dolphin" : "retroarch";
-			Vector<string> other = SemuRenderEnvironment.compile(fixture.plan, fixture.systemOf(systemId), emulatorId, "/state/" + emulatorId, fixture.diagnostics);
-			contract.expect(!WiiPointerSpecRouting.names(other, "SEMU_RENDER_POINTER_"), systemId + ": no pointer screen, so its window pointer is left alone");
+			Vector<string> other = BtrEmuRenderEnvironment.compile(fixture.plan, fixture.systemOf(systemId), emulatorId, "/state/" + emulatorId, fixture.diagnostics);
+			contract.expect(!WiiPointerSpecRouting.names(other, "BTREMU_RENDER_POINTER_"), systemId + ": no pointer screen, so its window pointer is left alone");
 		}
 		contract.expect(fixture.diagnostics.ok(), "pointer routing compiles without diagnostics: " + fixture.diagnostics.render());
 		Fixture typo = Fixture("linux-desktop");
-		SemuJson.get(typo.systemOf("wii").definition, "display.surface_mapping").set("pointer_screen", JSONValue.makeString("mian"));
-		SemuJson.get(typo.systemOf("nds").definition, "display.surface_mapping").set("touch_screen", JSONValue.makeString("bottm"));
-		SemuDiagnostics refused = SemuDiagnostics();
-		Vector<string> typoed = SemuRenderEnvironment.compile(typo.plan, typo.systemOf("wii"), "dolphin", "/state/dolphin", refused);
-		Vector<string> touchTypo = SemuRenderEnvironment.compile(typo.plan, typo.systemOf("nds"), "retroarch", "/state/retroarch", refused);
-		contract.expect(!WiiPointerSpecRouting.names(typoed, "SEMU_RENDER_POINTER_") && refused.render().contains("display.surface_mapping.pointer_screen") && refused.render().contains("names no declared screen: mian"), "a pointer screen that names no declared screen is refused, not silently dropped: " + refused.render());
-		contract.expect(!WiiPointerSpecRouting.names(touchTypo, "SEMU_RENDER_TOUCH_SURFACE_INDEX") && refused.render().contains("display.surface_mapping.touch_screen") && refused.render().contains("names no declared screen: bottm"), "and so is such a touch screen");
+		BtrEmuJson.get(typo.systemOf("wii").definition, "display.surface_mapping").set("pointer_screen", JSONValue.makeString("mian"));
+		BtrEmuJson.get(typo.systemOf("nds").definition, "display.surface_mapping").set("touch_screen", JSONValue.makeString("bottm"));
+		BtrEmuDiagnostics refused = BtrEmuDiagnostics();
+		Vector<string> typoed = BtrEmuRenderEnvironment.compile(typo.plan, typo.systemOf("wii"), "dolphin", "/state/dolphin", refused);
+		Vector<string> touchTypo = BtrEmuRenderEnvironment.compile(typo.plan, typo.systemOf("nds"), "retroarch", "/state/retroarch", refused);
+		contract.expect(!WiiPointerSpecRouting.names(typoed, "BTREMU_RENDER_POINTER_") && refused.render().contains("display.surface_mapping.pointer_screen") && refused.render().contains("names no declared screen: mian"), "a pointer screen that names no declared screen is refused, not silently dropped: " + refused.render());
+		contract.expect(!WiiPointerSpecRouting.names(touchTypo, "BTREMU_RENDER_TOUCH_SURFACE_INDEX") && refused.render().contains("display.surface_mapping.touch_screen") && refused.render().contains("names no declared screen: bottm"), "and so is such a touch screen");
 	}
 }
 
@@ -79,8 +79,8 @@ class WiiPointerSpecRemap {
 	// The Wii TV bezel on the Deck's 1280x800: the picture composed 640x480 with its top left at
 	// 320,114 (bottom-left lanes, as the compositor publishes them); Dolphin draws its 4:3 letterbox
 	// in the same window, which the compositor cuts at 107,0 1066x800.
-	class void map(struct SemuRenderPointerMap* map) {
-		struct SemuRenderFrameGl frame;
+	class void map(struct BtrEmuRenderPointerMap* map) {
+		struct BtrEmuRenderFrameGl frame;
 		frame.frame_id = 40ULL;
 		frame.framebuffer_width = 1280;
 		frame.framebuffer_height = 800;
@@ -93,37 +93,37 @@ class WiiPointerSpecRemap {
 		geometry.lanes[0].native_width = 640;
 		geometry.lanes[0].native_height = 480;
 		geometry.lanes[0].rotation = 0;
-		geometry.lanes[0].origin = SEMU_RENDER_ORIGIN_BOTTOM_LEFT;
+		geometry.lanes[0].origin = BTREMU_RENDER_ORIGIN_BOTTOM_LEFT;
 		RendererPointerContract.publish(&frame, &geometry, map);
 	}
 
-	// What libsemupreload's SemuPointerRemap does with one XIQueryPointer window point: the map on
+	// What libbtremupreload's BtrEmuPointerRemap does with one XIQueryPointer window point: the map on
 	// the pointer screen, then the point Dolphin drew there. False when the map does not take it.
-	class bool remap(struct SemuRenderPointerMap* map, float windowX, float windowY, int clamp, float* dolphinX, float* dolphinY) {
-		struct SemuRenderPointerQuery query;
-		query.abi = (unsigned int)SEMU_RENDER_ABI_GL;
-		query.struct_size = (unsigned int)sizeof(struct SemuRenderPointerQuery);
+	class bool remap(struct BtrEmuRenderPointerMap* map, float windowX, float windowY, int clamp, float* dolphinX, float* dolphinY) {
+		struct BtrEmuRenderPointerQuery query;
+		query.abi = (unsigned int)BTREMU_RENDER_ABI_GL;
+		query.struct_size = (unsigned int)sizeof(struct BtrEmuRenderPointerQuery);
 		query.frame_id = map->frame_id;
 		query.x = windowX;
 		query.y = windowY;
 		query.viewport_width = 1280;
 		query.viewport_height = 800;
-		query.origin = SEMU_RENDER_ORIGIN_TOP_LEFT;
+		query.origin = BTREMU_RENDER_ORIGIN_TOP_LEFT;
 		query.surface_index = 0;
 		query.clamp = clamp;
-		struct SemuRenderPointerResult result;
-		if (RendererPointerContract.map(map, &query, &result) != SEMU_RENDER_POINTER_MAPPED) { return false; }
-		struct SemuComposeRect drawn;
-		SemuFrameLayout.letterboxed(1280, 800, 4.0f / 3.0f, &drawn);
-		SemuFrameLayout.drawnPoint(&drawn, result.normalized_x, result.normalized_y, (int)result.origin == (int)SEMU_RENDER_ORIGIN_BOTTOM_LEFT, dolphinX, dolphinY);
+		struct BtrEmuRenderPointerResult result;
+		if (RendererPointerContract.map(map, &query, &result) != BTREMU_RENDER_POINTER_MAPPED) { return false; }
+		struct BtrEmuComposeRect drawn;
+		BtrEmuFrameLayout.letterboxed(1280, 800, 4.0f / 3.0f, &drawn);
+		BtrEmuFrameLayout.drawnPoint(&drawn, result.normalized_x, result.normalized_y, (int)result.origin == (int)BTREMU_RENDER_ORIGIN_BOTTOM_LEFT, dolphinX, dolphinY);
 		return true;
 	}
 
 	class void run(Contract contract) {
-		struct SemuRenderPointerMap map;
+		struct BtrEmuRenderPointerMap map;
 		WiiPointerSpecRemap.map(&map);
-		struct SemuComposeRect drawn;
-		SemuFrameLayout.letterboxed(1280, 800, 4.0f / 3.0f, &drawn);
+		struct BtrEmuComposeRect drawn;
+		BtrEmuFrameLayout.letterboxed(1280, 800, 4.0f / 3.0f, &drawn);
 		contract.expect(drawn.x == 107 && drawn.y == 0 && drawn.width == 1066 && drawn.height == 800, f"Dolphin's letterbox is cut at 107,0 1066x800 (got {drawn.x},{drawn.y} {drawn.width}x{drawn.height})");
 		float dolphinX = -1.0f;
 		float dolphinY = -1.0f;
@@ -143,33 +143,33 @@ class WiiPointerSpecRemap {
 
 class WiiPointerSpecWiring {
 	class void run(Contract contract, Fixture fixture) {  // the preload, the compositor and the library's exports
-		string preload = WiiPointerSpecText.read(fixture, "src/renderer/preload/semu_preload.btrc");
+		string preload = WiiPointerSpecText.read(fixture, "src/renderer/preload/btremu_preload.btrc");
 		string hook = WiiPointerSpecText.between(preload, "int XIQueryPointer(void* display, int device, unsigned long window,", "\n}\n");
-		contract.expect(WiiPointerSpecText.ordered(hook, ["int found = SemuPreload.query_pointer(display, device, window, root, child, rootX, rootY, windowX, windowY, buttons, modifiers, group);",
-			"if (found != 0) { SemuPointerRemap.apply(windowX, windowY); }", "return found;"]),
+		contract.expect(WiiPointerSpecText.ordered(hook, ["int found = BtrEmuPreload.query_pointer(display, device, window, root, child, rootX, rootY, windowX, windowY, buttons, modifiers, group);",
+			"if (found != 0) { BtrEmuPointerRemap.apply(windowX, windowY); }", "return found;"]),
 			"XIQueryPointer asks libXi first, then remaps the window point it found");
-		contract.contains(preload, "SemuPreloadHooks.bind(&SemuPreload.query_pointer, next, \"XIQueryPointer\");", "the real XIQueryPointer is the next one after the preload");
-		contract.expect(WiiPointerSpecText.ordered(hook, ["if (SemuPreload.query_pointer == null) {  // libXi loaded after the first hook", "SemuPreloadHooks.bind(&SemuPreload.query_pointer, next, \"XIQueryPointer\");", "if (SemuPreload.query_pointer == null) { return 0; }", "int found = SemuPreload.query_pointer("]), "a libXi loaded after the preload's first hook is bound at the first query, before it is called");
+		contract.contains(preload, "BtrEmuPreloadHooks.bind(&BtrEmuPreload.query_pointer, next, \"XIQueryPointer\");", "the real XIQueryPointer is the next one after the preload");
+		contract.expect(WiiPointerSpecText.ordered(hook, ["if (BtrEmuPreload.query_pointer == null) {  // libXi loaded after the first hook", "BtrEmuPreloadHooks.bind(&BtrEmuPreload.query_pointer, next, \"XIQueryPointer\");", "if (BtrEmuPreload.query_pointer == null) { return 0; }", "int found = BtrEmuPreload.query_pointer("]), "a libXi loaded after the preload's first hook is bound at the first query, before it is called");
 		string apply = WiiPointerSpecText.between(preload, "class bool apply(double* windowX, double* windowY) {", "\n\t}\n");
-		contract.expect(WiiPointerSpecText.ordered(apply, ["int screen = SemuCompose.pointerSurface();", "screen < 0", "SemuCompose.unmapOn(screen, (float)*windowX, (float)*windowY, true, &emulatorX, &emulatorY) != 1",
+		contract.expect(WiiPointerSpecText.ordered(apply, ["int screen = BtrEmuCompose.pointerSurface();", "screen < 0", "BtrEmuCompose.unmapOn(screen, (float)*windowX, (float)*windowY, true, &emulatorX, &emulatorY) != 1",
 			"*windowX = (double)emulatorX;", "*windowY = (double)emulatorY;"]),
 			"the remap reads the declared pointer screen, clamps to it and writes Dolphin's point back");
-		string compose = WiiPointerSpecText.read(fixture, "src/renderer/preload/semu_compose.btrc");
-		contract.contains(compose, "SemuComposition.pointer_index = SemuCursorPolicy.touchIndex(getenv(\"SEMU_RENDER_POINTER_SURFACE_INDEX\"));", "the compositor reads the pointer screen the launcher emits");
+		string compose = WiiPointerSpecText.read(fixture, "src/renderer/preload/btremu_compose.btrc");
+		contract.contains(compose, "BtrEmuComposition.pointer_index = BtrEmuCursorPolicy.touchIndex(getenv(\"BTREMU_RENDER_POINTER_SURFACE_INDEX\"));", "the compositor reads the pointer screen the launcher emits");
 		string unmapOn = WiiPointerSpecText.between(compose, "class int unmapOn(", "\n\t}\n");
-		contract.expect(unmapOn.contains("int surface = screen >= 0 ? screen : map.surface_count - 1;") && unmapOn.contains("query.surface_index = surface;") && unmapOn.contains("query.clamp = clamp ? 1 : 0;") && unmapOn.contains("SemuFrameLayout.drawnPoint(&rects[surface], result.normalized_x, result.normalized_y,"), "unmapOn queries the screen it is given and places the point with the arithmetic checked above");
+		contract.expect(unmapOn.contains("int surface = screen >= 0 ? screen : map.surface_count - 1;") && unmapOn.contains("query.surface_index = surface;") && unmapOn.contains("query.clamp = clamp ? 1 : 0;") && unmapOn.contains("BtrEmuFrameLayout.drawnPoint(&rects[surface], result.normalized_x, result.normalized_y,"), "unmapOn queries the screen it is given and places the point with the arithmetic checked above");
 		string package = WiiPointerSpecText.read(fixture, "src/renderer/package.nix");
-		contract.contains(package, "{ global: SDL_GL_SwapWindow; eglSwapBuffers; glXSwapBuffers; XIQueryPointer; local: *; };", "libsemupreload exports XIQueryPointer, so it interposes Dolphin's call");
+		contract.contains(package, "{ global: SDL_GL_SwapWindow; eglSwapBuffers; glXSwapBuffers; XIQueryPointer; local: *; };", "libbtremupreload exports XIQueryPointer, so it interposes Dolphin's call");
 		string injector = WiiPointerSpecText.read(fixture, "tests/deck/inject.sh");
-		contract.contains(injector, "[ -n \"$index\" ] || index=\"$(printf '%s\\n' \"$environment\" | sed -n 's/^SEMU_RENDER_POINTER_SURFACE_INDEX=//p')\"", "the Deck injector aims a Wii case at the pointer screen");
+		contract.contains(injector, "[ -n \"$index\" ] || index=\"$(printf '%s\\n' \"$environment\" | sed -n 's/^BTREMU_RENDER_POINTER_SURFACE_INDEX=//p')\"", "the Deck injector aims a Wii case at the pointer screen");
 	}
 }
 
 class WiiPointerSpecDolphin {
 	class void run(Contract contract, Fixture fixture, string target) {  // Dolphin's own IR defaults, no Auto-Hide, no X arrow
 		fixture.plan.tokens.put("system", "wii");  // a Wii launch: player 1's stored layout profiles
-		Vector<string> files = ["dolphin-user/Config/WiimoteNew.ini", "dolphin-user/Config/Semu Layouts/P1 Wiimote.ini",
-			"dolphin-user/Config/Semu Layouts/P1 Nunchuk.ini", "dolphin-user/Config/Semu Layouts/P1 Classic.ini"];
+		Vector<string> files = ["dolphin-user/Config/WiimoteNew.ini", "dolphin-user/Config/BTREmu Layouts/P1 Wiimote.ini",
+			"dolphin-user/Config/BTREmu Layouts/P1 Nunchuk.ini", "dolphin-user/Config/BTREmu Layouts/P1 Classic.ini"];
 		for file in files {
 			string text = fixture.profile("dolphin", file);
 			contract.contains(text, "IR/Vertical Offset = 10.\nIR/Total Yaw = 25.\nIR/Total Pitch = 20.\nIR/Auto-Hide = False\nIR/Up = `Cursor Y-`", target + " " + file + ": Dolphin's edge-reaching IR, never hidden while still");

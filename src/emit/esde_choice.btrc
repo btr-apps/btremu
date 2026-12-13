@@ -1,4 +1,4 @@
-// Which emulator ES-DE starts a system's games with: the first command Semu emits for the system (its
+// Which emulator ES-DE starts a system's games with: the first command BTREmu emits for the system (its
 // default), unless the system's gamelist pins another one by label (<alternativeEmulator><label>, which the
 // alternative-emulators menu writes at the top of gamelists/<system>/gamelist.xml). Only the head of the
 // gamelist is read, so a large gamelist on a slow card costs one short read. A game's own <altemulator>
@@ -11,18 +11,18 @@ import ../model.btrc;
 import ../resolve.btrc;
 import ./esde.btrc;
 
-class SemuEsDeChoice {
+class BtrEmuEsDeChoice {
 	public string emulator;  // "" when the system has no command on this platform
 	public string label;
-	public bool pinned;  // the gamelist names it, rather than Semu's first command
+	public bool pinned;  // the gamelist names it, rather than BTREmu's first command
 
-	public SemuEsDeChoice(string emulator, string label, bool pinned) {
+	public BtrEmuEsDeChoice(string emulator, string label, bool pinned) {
 		self.emulator = emulator;
 		self.label = label;
 		self.pinned = pinned;
 	}
 
-	class string gamelist(SemuPlan plan, SemuSystem system) { return PathTools.join(plan.path("gamelists"), system.id + "/gamelist.xml"); }
+	class string gamelist(BtrEmuPlan plan, BtrEmuSystem system) { return PathTools.join(plan.path("gamelists"), system.id + "/gamelist.xml"); }
 
 	class string between(string text, string open, string close) {  // the text inside the first OPEN ... CLOSE, "" when absent
 		int start = text.indexOf(open);
@@ -34,17 +34,17 @@ class SemuEsDeChoice {
 
 	class string unescape(string text) { return text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"); }
 
-	class string pinnedLabel(string head) { return SemuEsDeChoice.unescape(SemuEsDeChoice.between(SemuEsDeChoice.between(head, "<alternativeEmulator>", "</alternativeEmulator>"), "<label>", "</label>").trim()); }
+	class string pinnedLabel(string head) { return BtrEmuEsDeChoice.unescape(BtrEmuEsDeChoice.between(BtrEmuEsDeChoice.between(head, "<alternativeEmulator>", "</alternativeEmulator>"), "<label>", "</label>").trim()); }
 
-	class SemuEsDeChoice of(SemuModel model, SemuPlan plan, SemuSystem system) {
-		Vector<SemuSystemBinding> bindings = system.bindingsFor(plan.platform);
-		if (bindings.isEmpty()) { return SemuEsDeChoice("", "", false); }
-		string label = SemuEsDeChoice.pinnedLabel(SemuPaths.readPrefix(SemuEsDeChoice.gamelist(plan, system), 4096).toString());
+	class BtrEmuEsDeChoice of(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system) {
+		Vector<BtrEmuSystemBinding> bindings = system.bindingsFor(plan.platform);
+		if (bindings.isEmpty()) { return BtrEmuEsDeChoice("", "", false); }
+		string label = BtrEmuEsDeChoice.pinnedLabel(BtrEmuPaths.readPrefix(BtrEmuEsDeChoice.gamelist(plan, system), 4096).toString());
 		for binding in bindings {
 			if (label.isEmpty()) { break; }
-			if (SemuEsDeDocuments.label(model, binding) == label || binding.labelAliases.contains(label)) { return SemuEsDeChoice(binding.emulator, label, true); }
+			if (BtrEmuEsDeDocuments.label(model, binding) == label || binding.labelAliases.contains(label)) { return BtrEmuEsDeChoice(binding.emulator, label, true); }
 		}
-		SemuSystemBinding first = bindings.get(0);
-		return SemuEsDeChoice(first.emulator, SemuEsDeDocuments.label(model, first), false);  // an unknown pinned label falls back to the first command, as ES-DE does
+		BtrEmuSystemBinding first = bindings.get(0);
+		return BtrEmuEsDeChoice(first.emulator, BtrEmuEsDeDocuments.label(model, first), false);  // an unknown pinned label falls back to the first command, as ES-DE does
 	}
 }

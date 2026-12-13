@@ -1,5 +1,5 @@
 import Library.System.FileSystem;
-class SemuJson {
+class BtrEmuJson {
 	class string text(JSONValue? value) {
 		if (value == null) { return ""; }
 		if (value.isString()) { return value.asString(); }
@@ -25,16 +25,16 @@ class SemuJson {
 		return current == null ? JSONValue.makeNull() : current;
 	}
 
-	class string textAt(JSONValue? root, string path) { return SemuJson.text(SemuJson.get(root, path)); }
+	class string textAt(JSONValue? root, string path) { return BtrEmuJson.text(BtrEmuJson.get(root, path)); }
 
 	class bool boolAt(JSONValue? root, string path, bool fallback) {
-		JSONValue value = SemuJson.get(root, path);
+		JSONValue value = BtrEmuJson.get(root, path);
 		if (value.isBool()) { return value.asBool(); }
 		return fallback;
 	}
 
 	class int intAt(JSONValue? root, string path, int fallback) {
-		JSONValue value = SemuJson.get(root, path);
+		JSONValue value = BtrEmuJson.get(root, path);
 		return value.isInt() ? value.asInt() : fallback;
 	}
 
@@ -42,13 +42,13 @@ class SemuJson {
 		Vector<string> result = [];
 		if (value == null || !value.isArray()) { return result; }
 		for (int index = 0; index < value.length; index++) {
-			string item = SemuJson.text(value.at(index));
+			string item = BtrEmuJson.text(value.at(index));
 			if (!item.isEmpty()) { result.push(item); }
 		}
 		return result;
 	}
 
-	class string csv(JSONValue? value) { return SemuJson.strings(value).join(","); }
+	class string csv(JSONValue? value) { return BtrEmuJson.strings(value).join(","); }
 
 	class JSONValue array(Vector<string> values) {  // strings as a JSON array, in order
 		JSONValue result = JSONValue.makeArray();
@@ -62,7 +62,7 @@ class SemuJson {
 		JSONValue result = JSONValue.makeObject();
 		for key in base.keys() { result.set(key, base.get(key)); }
 		for key in overlay.keys() {
-			result.set(key, base.has(key) ? SemuJson.merge(base.get(key), overlay.get(key)) : overlay.get(key));
+			result.set(key, base.has(key) ? BtrEmuJson.merge(base.get(key), overlay.get(key)) : overlay.get(key));
 		}
 		return result;
 	}

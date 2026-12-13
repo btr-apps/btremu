@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "name": "Flycast",
+  "input": {
+    "actions": [
+      "ui.pause",
+      "ui.screenshot",
+      "app.quit",
+      "state.prev",
+      "state.next",
+      "state.load",
+      "state.save"
+    ]
+  },
+  "content": {
+    "extensions": [
+      ".7z",
+      ".bin",
+      ".cdi",
+      ".chd",
+      ".cue",
+      ".dat",
+      ".elf",
+      ".gdi",
+      ".lst",
+      ".zip"
+    ]
+  },
+  "platforms": {
+    "linux": {
+      "executable": "${asset_root}/bin/flycast",
+      "args": [
+        "-config",
+        "window:fullscreen=yes"
+      ],
+      "playlist": {
+        "open": "first_entry",
+        "args": [
+          "-config",
+          "config:Dreamcast.ContentPath=${playlist_dir}"
+        ],
+        "quote": {
+          "marks": [
+            "\"",
+            "'"
+          ],
+          "unquotable": [
+            ";"
+          ]
+        }
+      },
+      "graphics": {
+        "method": "config_file",
+        "file": "${state_root}/config/flycast/emu.cfg",
+        "format": "ini",
+        "section": "config",
+        "key": "pvr.rend",
+        "values": {
+          "opengl": "0"
+        },
+        "extra_pins": [
+          {
+            "section": "config",
+            "key": "rend.EmulateFramebuffer",
+            "value": "no"
+          },
+          {
+            "section": "config",
+            "key": "rend.Rotate90",
+            "value": "no"
+          }
+        ]
+      },
+      "state": {
+        "config_home": "xdg",
+        "data_home": "xdg",
+        "config_subdir": "flycast",
+        "data_subdir": "flycast",
+        "seeds": [
+          {
+            "purpose": "dreamcast_boot_rom",
+            "target": "${state_root}/data/flycast/dc_boot.bin",
+            "copy": "once_if_target_absent",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}/dc/dc_boot.bin",
+              "${bios}/dc_boot.bin"
+            ]
+          },
+          {
+            "purpose": "dreamcast_flash_rom",
+            "target": "${state_root}/data/flycast/dc_flash.bin",
+            "copy": "once_if_target_absent",
+            "source_access": "read_only",
+            "overwrite": false,
+            "sources": [
+              "${bios}/dc/dc_flash.bin",
+              "${bios}/dc_flash.bin"
+            ]
+          }
+        ],
+        "links": [
+          {
+            "purpose": "game_saves",
+            "target": "${state_root}/data/flycast/saves",
+            "library": "${saves}/flycast"
+          },
+          {
+            "purpose": "save_states",
+            "target": "${state_root}/data/flycast/states",
+            "library": "${states}/flycast"
+          }
+        ],
+        "mods": {
+          "kinds": [
+            {
+              "id": "textures",
+              "library": "textures",
+              "target": "${state_root}/data/flycast/textures",
+              "install": "link",
+              "levels": [
+                {}
+              ],
+              "reads": [
+                ".png",
+                "/"
+              ],
+              "setting": "textures",
+              "about": "Texture packs: one folder per game id as Flycast names it (its product number), holding the pack's .png files in any subfolders, as Flycast's data textures/<game id>.",
+              "doc": "Flycast v2.7 falls back to textures/<game id> in its data folder, ${state_root}/data/flycast (oslib.cpp:262-292, main.cpp:74-95), found through stat (stdclass.cpp:103-107), and scans it as a tree root (CustomTexture.cpp:44-71); dumps go to texdump/ (oslib.cpp:295-303), so nothing writes inside a pack. rend.CustomTextures is on only while a pack is installed and rend.PreloadCustomTextures stays off (option.cpp:79-80, CustomTexture.cpp:52-53)."
+            }
+          ],
+          "settings": {
+            "textures": {
+              "on": "yes",
+              "off": "no"
+            }
+          },
+          "doc": "Dormant until a pack is placed: the library is <paths.mods>/flycast/textures/<game id>, one link per game folder into ${state_root}/data/flycast/textures."
+        }
+      },
+      "firmware": {
+        "dir": "${bios}/dc",
+        "fallback_dirs": [
+          "${bios}"
+        ]
+      },
+      "render_preload": true,
+      "render_scale": {
+        "frame": "declared",
+        "apply": "restart",
+        "doc": "[config] rend.Resolution is Flycast's rendered lines (480 native; core/cfg/option.cpp:105 at 5aa091fd), the scale times 480, read at boot. Flycast draws the picture letterboxed into its window, so the renderer cuts it at the declared native 640x480."
+      }
+    }
+  },
+  "doc": {
+    "launch": "The bundled source-built binary receives -config window:fullscreen=yes followed by one positional ROM; a playlist launch adds the transient -config pair from playlist.args before disc 1. There is no host, Flatpak, or libretro launch route.",
+    "state": "Flycast reads ${state_root}/config/flycast/emu.cfg and its generated SDL keyboard mapping through XDG_CONFIG_HOME. VMUs, native saves, save states, shader cache, logs, and writable flash remain below the isolated XDG data/cache roots.",
+    "firmware": "Named Dreamcast boot/flash files are copied once into isolated state from read-only external roots. The shared Emulation, ROM, and project BIOS trees are never writable.",
+    "input": "SDL GameController supplies gameplay. The generated version-4 SDL keyboard mapping consumes the shared Ctrl+Q/Ctrl+A/Ctrl+S/Ctrl+M actions for quit/load/save/menu; the target process watcher owns immediate physical Select+Start quit.",
+    "rendering": "[config] pvr.rend = 0 pins OpenGL (Flycast 2.7 reads every option as a dotted key in [config]: Option() defaults its section to config, option.h:107; the renderer is pvr.rend, option.h:414; the others rend.*, option.cpp:68-127 at 5aa091fd; BTREmu wrote a [rend] block until the M16 review, which Flycast never read). libbtremupreload (render_preload) composes BTREmu's bezel and shader at the SDL/EGL swap: it reads the emulator's back buffer and writes the composed frame back before the real swap.",
+    "playlist": "Flycast 2.7 opens no .m3u: OpenDisc knows only the chd, gdi, cdi and cue drivers, and a command-line start exits cleanly on \"Unknown disk format\". BTREmu therefore passes the playlist's first disc (playlist.open first_entry) and, for this run only (a -config value is transient and never saved to emu.cfg), points Dreamcast.ContentPath at the playlist's folder, so Commands > Eject Disk then Insert Disk lists that game's own discs. Flycast's -config parser (core/cfg/cl.cpp:36-168) ends a quoted value at the next matching quote, and the ContentPath list splits on semicolons (core/cfg/option.h:210-262), so playlist.quote wraps the folder in double quotes, or in single quotes when it holds a double quote; commas, colons, equals signs and spaces survive either. A folder holding both quotes or a semicolon, or a playlist sitting loose in the system ROM folder rather than a folder of its own, leaves the pair out and says why in the plan's notice, and disc 1 boots as before.",
+    "content": "What Flycast 5aa091fd opens: the chd, gdi, cdi and cue disc drivers (core/imgread/common.cpp:19-26), .elf through the HLE BIOS (core/emulator.cpp:609), and .zip/.7z/.bin/.dat/.lst as NAOMI or Atomiswave carts (core/emulator.cpp:554-557). No .m3u: BTREmu opens playlists for it (playlist.open first_entry)."
+  },
+  "save_states": {
+    "file_pattern": "{stem}.state{slot_suffix}",
+    "slots": 10,
+    "first_slot": 1,
+    "doc": "Flycast cycles ten slots and wraps both ways, showing slot + 1 (core/ui/gui.cpp:518-522, 1620-1624 at 5aa091f); emu.cfg starts each launch on slot 0."
+  },
+  "menu": {
+    "pause": "emulator",
+    "doc": "Opening or closing the BTREmu menu dispatches ui.pause (btn_pause on Ctrl+P) so Flycast pauses emulation while the menu is open, and on Linux it holds the pad while it is open, so the game sees none of the menu's input."
+  }
+}

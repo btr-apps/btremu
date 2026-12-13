@@ -10,49 +10,49 @@ import ./model.btrc;
 import ./resolve.btrc;
 import ./emit/players.btrc;
 
-class SemuPlayersChecker {
-	class void check(SemuModel model, SemuPlan plan, SemuSystem system, SemuDiagnostics diagnostics) {
-		JSONValue declared = SemuJson.get(system.definition, "players.max");
+class BtrEmuPlayersChecker {
+	class void check(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system, BtrEmuDiagnostics diagnostics) {
+		JSONValue declared = BtrEmuJson.get(system.definition, "players.max");
 		if (declared != null && !declared.isNull() && (!declared.isInt() || declared.asInt() < 1)) { diagnostics.add(system.file, "players.max", "must be a whole number of at least 1"); }
-		JSONValue layouts = SemuPlayers.layouts(system);
+		JSONValue layouts = BtrEmuPlayers.layouts(system);
 		if (layouts.length == 1) { diagnostics.add(system.file, "controllers.layouts", "declare two or more layouts, or none"); }
-		if (layouts.length > 0 && SemuPlayers.layoutIndex(system, SemuJson.textAt(system.definition, "controllers.default")) < 0) { diagnostics.add(system.file, "controllers.default", "names no declared layout"); }
+		if (layouts.length > 0 && BtrEmuPlayers.layoutIndex(system, BtrEmuJson.textAt(system.definition, "controllers.default")) < 0) { diagnostics.add(system.file, "controllers.default", "names no declared layout"); }
 		for binding in system.bindingsFor(plan.platform) {
-			SemuEmulator? emulator = model.emulator(binding.emulator);
-			if (emulator == null || !SemuJson.get(emulator.profile, "controller_layouts").isArray()) { continue; }
+			BtrEmuEmulator? emulator = model.emulator(binding.emulator);
+			if (emulator == null || !BtrEmuJson.get(emulator.profile, "controller_layouts").isArray()) { continue; }
 			bool unlinks = false;
 			for (int index = 0; index < layouts.length; index++) {
-				string layout = SemuJson.textAt(layouts.at(index), "id");
-				JSONValue? row = SemuPlayers.layoutRow(emulator, layout);
-				string apply = row == null ? "" : SemuJson.textAt(row, "apply");
+				string layout = BtrEmuJson.textAt(layouts.at(index), "id");
+				JSONValue? row = BtrEmuPlayers.layoutRow(emulator, layout);
+				string apply = row == null ? "" : BtrEmuJson.textAt(row, "apply");
 				if (apply != "live" && apply != "relaunch") { diagnostics.add(emulator.profileFile, "controller_layouts", f"{system.id} layout {layout} has no row applied live or by relaunch"); }
-				string connection = row == null ? "" : SemuJson.textAt(row, "connection");
+				string connection = row == null ? "" : BtrEmuJson.textAt(row, "connection");
 				if (!connection.isEmpty() && connection != "connected" && connection != "disconnected") { diagnostics.add(emulator.profileFile, "controller_layouts", f"{system.id} layout {layout}: connection is connected or disconnected"); }
 				unlinks = unlinks || connection == "disconnected";
 			}
-			SemuPlayersChecker.checkSwitch(emulator, SemuPlayers.count(system, emulator), unlinks, diagnostics);
+			BtrEmuPlayersChecker.checkSwitch(emulator, BtrEmuPlayers.count(system, emulator), unlinks, diagnostics);
 		}
 	}
 
-	class void checkSwitch(SemuEmulator emulator, int players, bool unlinks, SemuDiagnostics diagnostics) {  // the live switch's facts
-		JSONValue controllers = SemuJson.get(emulator.definition, "controllers");
+	class void checkSwitch(BtrEmuEmulator emulator, int players, bool unlinks, BtrEmuDiagnostics diagnostics) {  // the live switch's facts
+		JSONValue controllers = BtrEmuJson.get(emulator.definition, "controllers");
 		if (controllers == null || !controllers.isObject()) { return; }
 		string file = PathTools.join(emulator.directory, "emulator.json");
-		if (SemuJson.textAt(controllers, "switch") != "profile_cycle") { diagnostics.add(file, "controllers.switch", "the only switch is profile_cycle"); }
+		if (BtrEmuJson.textAt(controllers, "switch") != "profile_cycle") { diagnostics.add(file, "controllers.switch", "the only switch is profile_cycle"); }
 		for key in ["directory", "store", "retired_directory"] {
-			if (!SemuJson.textAt(controllers, key).startsWith("${state_root}/")) { diagnostics.add(file, "controllers." + key, "must lie under ${state_root}/"); }
+			if (!BtrEmuJson.textAt(controllers, key).startsWith("${state_root}/")) { diagnostics.add(file, "controllers." + key, "must lie under ${state_root}/"); }
 		}
-		if (SemuJson.textAt(controllers, "active").isEmpty() || SemuJson.textAt(controllers, "active").contains("/")) { diagnostics.add(file, "controllers.active", "must be one file name"); }
+		if (BtrEmuJson.textAt(controllers, "active").isEmpty() || BtrEmuJson.textAt(controllers, "active").contains("/")) { diagnostics.add(file, "controllers.active", "must be one file name"); }
 		for key in ["press_ms", "gap_ms"] {
-			if (SemuJson.intAt(controllers, key, 0) < 30) { diagnostics.add(file, "controllers." + key, "must be at least 30: the emulator would miss presses"); }
+			if (BtrEmuJson.intAt(controllers, key, 0) < 30) { diagnostics.add(file, "controllers." + key, "must be at least 30: the emulator would miss presses"); }
 		}
 		Vector<string> groups = ["layout_hotkeys"];
 		if (unlinks) { groups.push("connection_hotkeys"); }  // a layout unlinks the controller: each player needs the key that links it back
 		for group in groups {
-			JSONValue hotkeys = SemuJson.get(emulator.profile, group);
+			JSONValue hotkeys = BtrEmuJson.get(emulator.profile, group);
 			if (hotkeys == null || !hotkeys.isArray() || hotkeys.length < players) { diagnostics.add(emulator.profileFile, group, f"needs a key for each of the {players} players"); continue; }
 			for (int index = 0; index < players; index++) {
-				if (SemuJson.textAt(hotkeys.at(index), "native_chord").isEmpty()) { diagnostics.add(emulator.profileFile, group, f"player {index + 1} has no native_chord"); }
+				if (BtrEmuJson.textAt(hotkeys.at(index), "native_chord").isEmpty()) { diagnostics.add(emulator.profileFile, group, f"player {index + 1} has no native_chord"); }
 			}
 		}
 	}

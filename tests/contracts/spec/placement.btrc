@@ -29,15 +29,15 @@ class PlacementSpecEnvironment {
 
 	class Vector<string> compile(Fixture fixture, string systemId, string variant) {  // the Deck's launch environment for a bezel variant ("" the default)
 		string overlay = variant.isEmpty() ? "{}" : "{\"visual\":{\"systems\":{\"" + systemId + "\":{\"bezel_variant\":\"" + variant + "\"}}}}";
-		SemuDiagnostics diagnostics = SemuDiagnostics();
-		SemuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.semuHome, fixture.plan.assetRoot, overlay, diagnostics);
-		return SemuRenderEnvironment.compile(plan, fixture.systemOf(systemId), "retroarch", "/state/retroarch", diagnostics);
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+		BtrEmuPlan plan = Fixture.resolved(fixture.model, "steam-deck", fixture.plan.btremuHome, fixture.plan.assetRoot, overlay, diagnostics);
+		return BtrEmuRenderEnvironment.compile(plan, fixture.systemOf(systemId), "retroarch", "/state/retroarch", diagnostics);
 	}
 
 	class Vector<string> layers(Vector<string> environment, string ending) {  // the package layers whose file ends in ENDING
 		Vector<string> found = [];
 		for line in environment {
-			if (!line.startsWith("SEMU_RENDER_LAYER_") || line.startsWith("SEMU_RENDER_LAYER_COUNT")) { continue; }
+			if (!line.startsWith("BTREMU_RENDER_LAYER_") || line.startsWith("BTREMU_RENDER_LAYER_COUNT")) { continue; }
 			if (Strings.split(line, "|")[0].endsWith(ending)) { found.push(line); }
 		}
 		return found;
@@ -45,8 +45,8 @@ class PlacementSpecEnvironment {
 
 	class Vector<string> backdrops(Vector<string> environment) {  // what the launch draws behind the art: a background plate, a backdrop or night layer, a room carried on
 		Vector<string> found = [];
-		string plate = PlacementSpecEnvironment.entry(environment, "SEMU_RENDER_BACKGROUND");
-		if (!plate.isEmpty()) { found.push("SEMU_RENDER_BACKGROUND=" + plate); }
+		string plate = PlacementSpecEnvironment.entry(environment, "BTREMU_RENDER_BACKGROUND");
+		if (!plate.isEmpty()) { found.push("BTREMU_RENDER_BACKGROUND=" + plate); }
 		for line in PlacementSpecEnvironment.layers(environment, "") {
 			Vector<string> fields = Strings.split(line, "|");
 			int slash = Strings.rfind(fields[0], "/");
@@ -57,7 +57,7 @@ class PlacementSpecEnvironment {
 		return found;
 	}
 
-	class string strength(Vector<string> environment) { return Strings.split(PlacementSpecEnvironment.entry(environment, "SEMU_RENDER_SCREEN_0_REFLECT"), ",")[0]; }
+	class string strength(Vector<string> environment) { return Strings.split(PlacementSpecEnvironment.entry(environment, "BTREMU_RENDER_SCREEN_0_REFLECT"), ",")[0]; }
 
 	class void run(Contract contract, Fixture fixture) {
 		string television = PlacementSpecEnvironment.strength(PlacementSpecEnvironment.compile(fixture, "n64", ""));
@@ -66,12 +66,12 @@ class PlacementSpecEnvironment {
 		for systemId in ["psp", "gb", "gbc", "gba", "nds", "n3ds"] {
 			Vector<string> variants = [""];
 			JSONValue declared = fixture.systemOf(systemId).bezels.get("variants");
-			for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { variants.push(SemuJson.textAt(declared.at(index), "id")); }
+			for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) { variants.push(BtrEmuJson.textAt(declared.at(index), "id")); }
 			for variant in variants {
 				Vector<string> environment = PlacementSpecEnvironment.compile(fixture, systemId, variant);
 				Vector<string> behind = PlacementSpecEnvironment.backdrops(environment);
-				bool computed = PlacementSpecEnvironment.entry(environment, "SEMU_RENDER_LAYOUT") != "fixed";
-				bool drawn = computed || PlacementSpecEnvironment.layers(environment, ".png").length > 0 || !PlacementSpecEnvironment.entry(environment, "SEMU_RENDER_ART").isEmpty();
+				bool computed = PlacementSpecEnvironment.entry(environment, "BTREMU_RENDER_LAYOUT") != "fixed";
+				bool drawn = computed || PlacementSpecEnvironment.layers(environment, ".png").length > 0 || !PlacementSpecEnvironment.entry(environment, "BTREMU_RENDER_ART").isEmpty();
 				contract.expect(drawn && behind.isEmpty(), systemId + (variant.isEmpty() ? "" : ":" + variant) + " stands on pure black, never the wood desk or Duimon's carbon or vignette plate: " + behind.join(" "));
 			}
 		}
@@ -101,18 +101,18 @@ class PlacementSpecGeometry {
 		for name in names { unsetenv(name); }
 	}
 
-	class void crops(Vector<string> environment, struct RendererSurfaceCrop* crops) {  // SEMU_RENDER_SURFACE_<n>_CROP as RendererConfiguration.load reads them
+	class void crops(Vector<string> environment, struct RendererSurfaceCrop* crops) {  // BTREMU_RENDER_SURFACE_<n>_CROP as RendererConfiguration.load reads them
 		for (int index = 0; index < 2; index++) {
-			string value = PlacementSpecEnvironment.entry(environment, f"SEMU_RENDER_SURFACE_{index}_CROP");
-			if (value.isEmpty()) { unsetenv(f"SEMU_RENDER_SURFACE_{index}_CROP"); } else { setenv(f"SEMU_RENDER_SURFACE_{index}_CROP", value, 1); }
+			string value = PlacementSpecEnvironment.entry(environment, f"BTREMU_RENDER_SURFACE_{index}_CROP");
+			if (value.isEmpty()) { unsetenv(f"BTREMU_RENDER_SURFACE_{index}_CROP"); } else { setenv(f"BTREMU_RENDER_SURFACE_{index}_CROP", value, 1); }
 		}
 		RendererSurfaceCropping.load(crops);
-		unsetenv("SEMU_RENDER_SURFACE_0_CROP");
-		unsetenv("SEMU_RENDER_SURFACE_1_CROP");
+		unsetenv("BTREMU_RENDER_SURFACE_0_CROP");
+		unsetenv("BTREMU_RENDER_SURFACE_1_CROP");
 	}
 
-	class float aspect(Vector<string> environment, int nativeWidth, int nativeHeight) {  // SEMU_RENDER_ASPECT=W:H, else the native shape, as the render host reads it
-		Vector<string> parts = Strings.split(PlacementSpecEnvironment.entry(environment, "SEMU_RENDER_ASPECT"), ":");
+	class float aspect(Vector<string> environment, int nativeWidth, int nativeHeight) {  // BTREMU_RENDER_ASPECT=W:H, else the native shape, as the render host reads it
+		Vector<string> parts = Strings.split(PlacementSpecEnvironment.entry(environment, "BTREMU_RENDER_ASPECT"), ":");
 		if (parts.length == 2 && atof(parts[1]) > 0.0) { return (float)(atof(parts[0]) / atof(parts[1])); }
 		return (float)nativeWidth / (float)nativeHeight;
 	}
@@ -129,8 +129,8 @@ class PlacementSpecGeometry {
 		Vector<string> environment = PlacementSpecEnvironment.compile(fixture, systemId, bezelVariant);
 		struct RendererVariantConfig variant;
 		PlacementSpecGeometry.load(environment, &variant);
-		struct SemuRenderFrameGl frame;
-		memset(&frame, 0, sizeof(struct SemuRenderFrameGl));
+		struct BtrEmuRenderFrameGl frame;
+		memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		frame.surface_count = 1;
 		frame.surfaces[0].native_width = nativeWidth;
 		frame.surfaces[0].native_height = nativeHeight;
@@ -167,9 +167,9 @@ class PlacementSpecGeometry {
 		int widths[2] = {1280, 1920};
 		int heights[2] = {800, 1080};
 		for systemId in ["gb", "gbc", "gba"] {
-			JSONValue native = SemuJson.get(fixture.systemOf(systemId).definition, "display.screens.0.native");
-			int nativeWidth = SemuJson.intAt(native, "w", 0);
-			int nativeHeight = SemuJson.intAt(native, "h", 0);
+			JSONValue native = BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.screens.0.native");
+			int nativeWidth = BtrEmuJson.intAt(native, "w", 0);
+			int nativeHeight = BtrEmuJson.intAt(native, "h", 0);
 			for (int size = 0; size < 2; size++) {
 				PlacementSpecGeometry.place(fixture, systemId, nativeWidth, nativeHeight, 1, widths[size], heights[size], &canvas, &picture);
 				int steps = nativeHeight < 1 ? 0 : PlacementSpecGeometry.rounded(picture.height) / nativeHeight;
@@ -194,12 +194,12 @@ class PlacementSpecGeometry {
 			contract.expect(steps >= 1 && PlacementSpecGeometry.near(picture.height, (float)(steps * 237)) && PlacementSpecGeometry.withinHalf(canvas.x * 2.0f + canvas.width, widths[size]) && standing, f"N64 313x237 at {widths[size]}x{heights[size]}, bezel placement: a whole multiple of 237 in the TV, the TV centred across the screen, its picture centred down the screen: " + PlacementSpecGeometry.text(&picture) + ", canvas " + PlacementSpecGeometry.text(&canvas));
 		}
 		Vector<string> environment = PlacementSpecEnvironment.compile(fixture, "n64", "");
-		string declared = PlacementSpecEnvironment.entry(environment, "SEMU_RENDER_SURFACE_0_CROP");
+		string declared = PlacementSpecEnvironment.entry(environment, "BTREMU_RENDER_SURFACE_0_CROP");
 		struct RendererSurfaceCrop crops[2];
 		memset(crops, 0, sizeof(crops));
 		PlacementSpecGeometry.crops(environment, crops);
-		struct SemuRenderFrameGl frame;
-		memset(&frame, 0, sizeof(struct SemuRenderFrameGl));
+		struct BtrEmuRenderFrameGl frame;
+		memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		frame.surface_count = 1;
 		frame.presentation_aspect = 4.0f / 3.0f;
 		frame.surfaces[0].x = 160;  // RetroArch's integer viewport at 1280x800: an exact 3x, rows counted from the bottom
@@ -208,17 +208,17 @@ class PlacementSpecGeometry {
 		frame.surfaces[0].height = 720;
 		frame.surfaces[0].native_width = 320;
 		frame.surfaces[0].native_height = 240;
-		frame.surfaces[0].origin = SEMU_RENDER_ORIGIN_BOTTOM_LEFT;
+		frame.surfaces[0].origin = BTREMU_RENDER_ORIGIN_BOTTOM_LEFT;
 		RendererSurfaceCropping.apply(&frame, crops, 4.0f / 3.0f);
-		struct SemuRenderSurfaceGl* surface = &frame.surfaces[0];
+		struct BtrEmuRenderSurfaceGl* surface = &frame.surfaces[0];
 		float square = frame.presentation_aspect - 313.0f / 237.0f;
 		contract.expect(declared == "4,0,3,3" && surface->x == 172 && surface->y == 49 && surface->width == 939 && surface->height == 711 && surface->native_width == 313 && surface->native_height == 237 && square < 0.0005f && square > -0.0005f, f"the N64 crops what GLideN64 draws black around the VI picture (4 columns left, 3 right, the 3 lines under the 237 shown), so the lip mirrors the game: crop {declared}, RetroArch's 3x frame becomes {surface->x},{surface->y} {surface->width}x{surface->height} of native {surface->native_width}x{surface->native_height}, aspect {frame.presentation_aspect}");
-		string entry = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/libsemurenderer.btrc"));
+		string entry = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/libbtremurenderer.btrc"));
 		string configuration = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_config.btrc"));
-		int body = Strings.find(entry, "int semu_render_game_gl(struct SemuRenderFrameGl* frame) {", 0);  // the frame path: the Fit notice's second resolve (SemuRendererLiveVariants.notice) runs from it after the crop too
-		int cropAt = Strings.find(entry, "RendererSurfaceCropping.apply(frame, SemuRenderer.config.surface_crops, SemuRenderer.config.display_aspect);", body);
+		int body = Strings.find(entry, "int btremu_render_game_gl(struct BtrEmuRenderFrameGl* frame) {", 0);  // the frame path: the Fit notice's second resolve (BtrEmuRendererLiveVariants.notice) runs from it after the crop too
+		int cropAt = Strings.find(entry, "RendererSurfaceCropping.apply(frame, BtrEmuRenderer.config.surface_crops, BtrEmuRenderer.config.display_aspect);", body);
 		int resolveAt = Strings.find(entry, "RendererGeometry.resolve(frame,", body);
-		int noticeAt = Strings.find(entry, "SemuRendererLiveVariants.notice(frame);", body);
+		int noticeAt = Strings.find(entry, "BtrEmuRendererLiveVariants.notice(frame);", body);
 		contract.expect(body >= 0 && cropAt > body && resolveAt > cropAt && noticeAt > cropAt && configuration.contains("RendererSurfaceCropping.load(config->surface_crops);"), "the renderer loads each screen's crop with the launch and takes it off the frame before it resolves any geometry, so placement, the extracted picture and its mirror all see the picture only");
 		string editor = FileSystem.readText(PathTools.join(fixture.project, "src/bezel/editor.btrc"));
 		string preview = FileSystem.readText(PathTools.join(fixture.plan.configRoot, "editor/bezel-renderer.js"));

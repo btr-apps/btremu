@@ -1,4 +1,4 @@
-// Layout migration spec: `semu migrate` brings an old library (ES-DE/ES-DE/ROMs, RetroArch/config/system, a
+// Layout migration spec: `btremu migrate` brings an old library (ES-DE/ES-DE/ROMs, RetroArch/config/system, a
 // folder per emulator, saves in each emulator's state) to the single-root layout. The saves an old state root
 // holds win over the folders they were copied from, a file never replaces one, the rest of the old tree ends
 // under _legacy, a dry run changes nothing and a second run moves nothing.
@@ -18,7 +18,7 @@ class LayoutMigrateSpecBed {
 	public LayoutMigrateSpecBed(Fixture fixture, string name) {
 		self.root = PathTools.join(fixture.scratch, name + "/Emulation");
 		self.state = PathTools.join(fixture.scratch, name + "/old-state");
-		self.table = SemuLayoutMigration.load(PathTools.join(fixture.project, "config"));
+		self.table = BtrEmuLayoutMigration.load(PathTools.join(fixture.project, "resources"));
 	}
 
 	public void write(string path, string content) {
@@ -47,8 +47,8 @@ class LayoutMigrateSpecBed {
 		self.old("RetroArch/config/saves/mGBA/Golden Sun.srm", "2024 save");
 		self.old("RetroArch/config/saves/Snes9x/ActRaiser.srm", "2024 save");
 		self.old("RetroArch/config/shaders/crt.slangp", "shader");
-		self.old("Semu/saves/Snes9x/ActRaiser.srm", "2026 save");
-		self.old("Semu/states/Snes9x/ActRaiser.state", "state");
+		self.old("BTREmu/saves/Snes9x/ActRaiser.srm", "2026 save");
+		self.old("BTREmu/states/Snes9x/ActRaiser.state", "state");
 		self.old("PCSX2/config/bios/scph39001.bin", "ps2 bios");
 		self.old("PCSX2/config/memcards/Mcd001.ps2", "old card");
 		self.old("Cemu/data/keys.txt", "wiiu keys");
@@ -75,7 +75,7 @@ class LayoutMigrateSpecBed {
 		self.played("ppsspp/config/ppsspp/PSP/SAVEDATA/ULUS10002/DATA.BIN", "psp save");
 	}
 
-	public SemuLayoutMigration migration(bool dryRun) { return SemuLayoutMigration(self.root, self.state, dryRun, self.table); }
+	public BtrEmuLayoutMigration migration(bool dryRun) { return BtrEmuLayoutMigration(self.root, self.state, dryRun, self.table); }
 }
 
 class LayoutMigrateSpecContract {
@@ -98,18 +98,18 @@ class LayoutMigrateSpecContract {
 		LayoutMigrateSpecBed bed = LayoutMigrateSpecBed(fixture, "layout-migrate");
 		bed.library();
 		bed.emulatorState();
-		contract.expect(bed.table.isObject() && SemuJson.strings(bed.table.get("keep")).contains("saves") && bed.table.get("library").length > 20 && bed.table.get("state").length > 10, "config/migrations/layout.json names the library's folders and every move");
+		contract.expect(bed.table.isObject() && BtrEmuJson.strings(bed.table.get("keep")).contains("saves") && bed.table.get("library").length > 20 && bed.table.get("state").length > 10, "resources/migrations/layout.json names the library's folders and every move");
 		string before = LayoutMigrateSpecContract.tree(bed.root) + LayoutMigrateSpecContract.tree(bed.state);
-		SemuLayoutMigration preview = bed.migration(true);
+		BtrEmuLayoutMigration preview = bed.migration(true);
 		contract.expect(preview.refusal().isEmpty() && preview.run() && preview.moved > 20 && !preview.done(), "a dry run lists the moves: " + preview.summary());
 		contract.expect((LayoutMigrateSpecContract.tree(bed.root) + LayoutMigrateSpecContract.tree(bed.state)) == before, "a dry run changes nothing in the library or the old state");
 		contract.expect(preview.lines.join("\n").contains("move  " + bed.root + "/RetroArch/config/saves/mGBA  ->  " + bed.root + "/saves/retroarch/mGBA"), "the dry run merges into a folder an earlier move would have made, as the real run does");
-		SemuLayoutMigration migration = bed.migration(false);
+		BtrEmuLayoutMigration migration = bed.migration(false);
 		contract.expect(migration.run() && migration.failed == 0 && migration.done(), "the migration finishes and leaves its marker: " + migration.summary());
 		contract.expect(bed.read("roms/gb/Tetris.zip") == "rom" && bed.read("media/gb/covers/Tetris.png") == "art" && bed.read("gamelists/gb/gamelist.xml") == "list" && bed.read("themes/horizon-es-de/theme.xml") == "theme", "games, art, gamelists and themes are folders of the root");
 		contract.expect(bed.read("bios/scph5501.bin") == "bios" && bed.read("bios/dc/dc_boot.bin") == "boot" && bed.read("bios/ps2/scph39001.bin") == "ps2 bios" && bed.read("bios/wiiu/keys.txt") == "wiiu keys" && bed.read("bios/switch/prod.keys") == "switch keys", "firmware and keys gather under bios, each console's in its folder");
 		contract.expect(bed.read("mods/azahar/mods/0004000000033600/romfs/a.bin") == "mod", "mods left in an emulator's folder reach the mods library");
-		contract.expect(bed.read("saves/retroarch/Snes9x/ActRaiser.srm") == "2026 save" && bed.read("saves/retroarch/mGBA/Golden Sun.srm") == "2024 save" && bed.read("states/retroarch/Snes9x/ActRaiser.state") == "state", "RetroArch's saves merge: Semu's newer one wins, an old one Semu never carried comes along");
+		contract.expect(bed.read("saves/retroarch/Snes9x/ActRaiser.srm") == "2026 save" && bed.read("saves/retroarch/mGBA/Golden Sun.srm") == "2024 save" && bed.read("states/retroarch/Snes9x/ActRaiser.state") == "state", "RetroArch's saves merge: BTREmu's newer one wins, an old one BTREmu never carried comes along");
 		contract.expect(bed.read("_legacy/RetroArch/config/saves/Snes9x/ActRaiser.srm") == "2024 save", "the older copy of a save both had stays, under _legacy, never replaced or deleted");
 		contract.expect(bed.read("saves/pcsx2/memcards/Mcd001.ps2") == "played card" && bed.read("saves/dolphin/GC/MemoryCardA.USA.raw") == "played card" && bed.read("saves/ryujinx/bis/user/save/1") == "played switch save", "a save the emulator's state held wins over the folder it was once copied from");
 		contract.expect(bed.read("_legacy/PCSX2/config/memcards/Mcd001.ps2") == "old card" && bed.read("saves/cemu/mlc01/usr/save/a.bin") == "old wiiu save" && bed.read("saves/dolphin/Wii/title/save.bin") == "played nand", "the older folder's copy is kept under _legacy; a save only one side had is carried");
@@ -117,9 +117,9 @@ class LayoutMigrateSpecContract {
 		contract.expect(FileSystem.isFile(PathTools.join(bed.state, "flycast/data/flycast/dc_boot.bin")) && FileSystem.isFile(PathTools.join(bed.state, "pcsx2/config/PCSX2/inis/PCSX2.ini")), "what is not a save stays in the old state");
 		contract.expect(bed.read("_legacy/Lime3DS/data/load/mods/x/a.bin") == "duplicate" && bed.read("_legacy/backups/macos.zip") == "installer" && bed.read("_legacy/.stfolder/marker.txt") == "syncthing" && bed.read("_legacy/setup.py") == "old script" && bed.read("_legacy/ES-DE/es_settings.xml") == "stale" && bed.read("_legacy/RetroArch/config/shaders/crt.slangp") == "shader", "everything else of the old tree, hidden folders too, ends under _legacy");
 		Vector<string> top = FileSystem.listDir(bed.root).sorted();
-		contract.expect(top.join(" ") == ".semu-layout _legacy bios gamelists media mods roms saves states themes", "the root holds only the new layout, _legacy and the marker: " + top.join(" "));
+		contract.expect(top.join(" ") == ".btremu-layout _legacy bios gamelists media mods roms saves states themes", "the root holds only the new layout, _legacy and the marker: " + top.join(" "));
 		string after = LayoutMigrateSpecContract.tree(bed.root);
-		contract.expect(SemuLayoutMigration.command(PathTools.join(fixture.project, "config"), bed.root, bed.state, false) == 0 && LayoutMigrateSpecContract.tree(bed.root) == after, "a second run moves nothing");
+		contract.expect(BtrEmuLayoutMigration.command(PathTools.join(fixture.project, "resources"), bed.root, bed.state, false) == 0 && LayoutMigrateSpecContract.tree(bed.root) == after, "a second run moves nothing");
 	}
 
 	class void refusals(Contract contract, Fixture fixture) {
@@ -129,11 +129,11 @@ class LayoutMigrateSpecContract {
 		contract.contains(bed.migration(false).refusal(), "is not a folder", "a state root that does not exist is refused");
 		string linked = PathTools.join(fixture.scratch, "layout-refusals/Linked");
 		FileSystem.symlink(bed.root, linked);
-		contract.contains(SemuLayoutMigration(linked, "", false, bed.table).refusal(), "is a link", "a linked root is refused");
+		contract.contains(BtrEmuLayoutMigration(linked, "", false, bed.table).refusal(), "is a link", "a linked root is refused");
 		string target = PathTools.join(fixture.scratch, "layout-refusals/elsewhere");
 		FileSystem.mkdirp(target);
 		FileSystem.symlink(target, PathTools.join(bed.root, "Shortcut"));
-		SemuLayoutMigration migration = SemuLayoutMigration(bed.root, "", false, bed.table);
+		BtrEmuLayoutMigration migration = BtrEmuLayoutMigration(bed.root, "", false, bed.table);
 		contract.expect(migration.run() && FileSystem.isSymlink(PathTools.join(bed.root, "Shortcut")) && migration.lines.join("\n").contains("link: left in place"), "a link in the root is reported and left where it is");
 	}
 
