@@ -171,8 +171,27 @@ static inline void __btrc_copy_error_message(
  * reads its text for the type names it keeps alive. */
 typedef _Atomic int __btrc_arc_count;
 #define __BTRC_ARC_AT(__btrc_t) _Atomic(__btrc_t)
+#if defined(__GNUC__) && !defined(__clang__)
+#define __BTRC_AL(__btrc_p, __btrc_mo) __atomic_load_n((__btrc_p), (__btrc_mo))
+#define __BTRC_AS(__btrc_p, __btrc_v, __btrc_mo) __atomic_store_n((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AFA(__btrc_p, __btrc_v, __btrc_mo) __atomic_fetch_add((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AFS(__btrc_p, __btrc_v, __btrc_mo) __atomic_fetch_sub((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AFO(__btrc_p, __btrc_v, __btrc_mo) __atomic_fetch_or((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AFN(__btrc_p, __btrc_v, __btrc_mo) __atomic_fetch_and((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AX(__btrc_p, __btrc_v, __btrc_mo) __atomic_exchange_n((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_ACASW(__btrc_p, __btrc_e, __btrc_d, __btrc_s, __btrc_f) __atomic_compare_exchange_n((__btrc_p), (__btrc_e), (__btrc_d), 1, (__btrc_s), (__btrc_f))
+#define __BTRC_ACASS(__btrc_p, __btrc_e, __btrc_d, __btrc_s, __btrc_f) __atomic_compare_exchange_n((__btrc_p), (__btrc_e), (__btrc_d), 0, (__btrc_s), (__btrc_f))
+#else
 #define __BTRC_AL(__btrc_p, __btrc_mo) atomic_load_explicit((__btrc_p), (__btrc_mo))
 #define __BTRC_AS(__btrc_p, __btrc_v, __btrc_mo) atomic_store_explicit((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AFA(__btrc_p, __btrc_v, __btrc_mo) atomic_fetch_add_explicit((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AFS(__btrc_p, __btrc_v, __btrc_mo) atomic_fetch_sub_explicit((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AFO(__btrc_p, __btrc_v, __btrc_mo) atomic_fetch_or_explicit((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AFN(__btrc_p, __btrc_v, __btrc_mo) atomic_fetch_and_explicit((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_AX(__btrc_p, __btrc_v, __btrc_mo) atomic_exchange_explicit((__btrc_p), (__btrc_v), (__btrc_mo))
+#define __BTRC_ACASW(__btrc_p, __btrc_e, __btrc_d, __btrc_s, __btrc_f) atomic_compare_exchange_weak_explicit((__btrc_p), (__btrc_e), (__btrc_d), (__btrc_s), (__btrc_f))
+#define __BTRC_ACASS(__btrc_p, __btrc_e, __btrc_d, __btrc_s, __btrc_f) atomic_compare_exchange_strong_explicit((__btrc_p), (__btrc_e), (__btrc_d), (__btrc_s), (__btrc_f))
+#endif
 #if !defined(BTRC_FREESTANDING) && !defined(__EMSCRIPTEN__)
 #define __BTRC_ARC_BIASED 1
 #define __BTRC_BIAS_UNCLAIMED 0u
@@ -185,11 +204,13 @@ typedef _Atomic int __btrc_arc_count;
 #if defined(__GNUC__) || defined(__clang__)
 #define __BTRC_ARC_BIAS_UNUSED __attribute__((unused))
 #define __BTRC_ARC_BIAS_COLD __attribute__((cold, noinline, unused))
+#define __BTRC_ARC_NOINLINE __attribute__((noinline, unused))
 #define __BTRC_ARC_LIKELY(__btrc_x) __builtin_expect(!!(__btrc_x), 1)
 #define __BTRC_ARC_UNLIKELY(__btrc_x) __builtin_expect(!!(__btrc_x), 0)
 #else
 #define __BTRC_ARC_BIAS_UNUSED
 #define __BTRC_ARC_BIAS_COLD
+#define __BTRC_ARC_NOINLINE
 #define __BTRC_ARC_LIKELY(__btrc_x) (__btrc_x)
 #define __BTRC_ARC_UNLIKELY(__btrc_x) (__btrc_x)
 #endif
