@@ -109,18 +109,34 @@ class BtrEmuUiCli {
 		self._spec.option("--pace-ms", "MS", "Step delay in milliseconds for --play-goal (default: 0)", "", "0");
 	}
 
-	private class string resolveProjectRoot(string declared) {
+	private class string resolveBundleResourcesDir(string exePath) {
+		if (exePath.isEmpty() || !exePath.contains("/")) { return ""; }
+		string exeDir = PathTools.dirname(FileSystem.absolutePath(exePath));
+		string resourcesDir = PathTools.join(PathTools.dirname(exeDir), "Resources");
+		if (FileSystem.isFile(PathTools.join(resourcesDir, "library.ui.toml")) || FileSystem.isFile(PathTools.join(resourcesDir, "ui/library.ui.toml")) || FileSystem.isFile(PathTools.join(resourcesDir, "src/ui/library.ui.toml"))) {
+			return resourcesDir;
+		}
+		return "";
+	}
+
+	private class string resolveProjectRoot(string declared, string argv0) {
 		if (!declared.isEmpty()) { return FileSystem.absolutePath(declared); }
 		string envRoot = Environment.get("BTREMU_PROJECT", "");
 		if (!envRoot.isEmpty()) { return FileSystem.absolutePath(envRoot); }
+		string bundled = BtrEmuUiCli.resolveBundleResourcesDir(argv0);
+		if (!bundled.isEmpty()) { return bundled; }
 		return Platform.currentDirectory();
 	}
 
-	private class string resolveBtremuBin(string projectRoot) {
+	private class string resolveBtremuBin(string projectRoot, string argv0) {
 		string assetRoot = Environment.get("BTREMU_ASSET_ROOT", "");
 		if (!assetRoot.isEmpty()) {
 			string bundled = PathTools.join(assetRoot, "bin/btremu");
 			if (FileSystem.isFile(bundled)) { return bundled; }
+		}
+		if (!argv0.isEmpty() && argv0.contains("/")) {
+			string helper = PathTools.join(PathTools.dirname(FileSystem.absolutePath(argv0)), "btremu");
+			if (FileSystem.isFile(helper)) { return helper; }
 		}
 		string candidate = PathTools.join(projectRoot, "build/bin/btremu");
 		if (FileSystem.isFile(candidate)) { return candidate; }
@@ -201,7 +217,8 @@ class BtrEmuUiCli {
 			return 2;
 		}
 
-		string projectRoot = BtrEmuUiCli.resolveProjectRoot(parsed.option("project"));
+		string argv0 = Platform.programName();
+		string projectRoot = BtrEmuUiCli.resolveProjectRoot(parsed.option("project"), argv0);
 		string mode = parsed.option("mode").trim().toLower();
 		if (mode != "library" && mode != "gameplay") {
 			Console.error(f"btremu-ui: unsupported --mode '{mode}' (expected 'library' or 'gameplay')");
@@ -219,7 +236,7 @@ class BtrEmuUiCli {
 		string telemetryDb = parsed.option("telemetry-db").trim();
 		string settingsHome = parsed.option("btremu-home").trim();
 		if (settingsHome.isEmpty()) { settingsHome = Environment.get("BTREMU_HOME", ""); }
-		BtrEmuLiveLaunchExecutor liveLauncher = BtrEmuLiveLaunchExecutor(BtrEmuUiCli.resolveBtremuBin(projectRoot), projectRoot, settingsHome);
+		BtrEmuLiveLaunchExecutor liveLauncher = BtrEmuLiveLaunchExecutor(BtrEmuUiCli.resolveBtremuBin(projectRoot, argv0), projectRoot, settingsHome);
 		IBtrEmuLaunchExecutor activeLauncher = parsed.flag("sandbox-launch") ? (IBtrEmuLaunchExecutor)BtrEmuSandboxLaunchExecutor() : (IBtrEmuLaunchExecutor)liveLauncher;
 
 		try {

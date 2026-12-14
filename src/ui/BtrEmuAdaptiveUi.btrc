@@ -196,13 +196,24 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost, IBtrEmuDebugHost {
 		self.transformSolver = ContinuousTransformSolver(self.transformHandler, 2);
 		self.contextHandler = BtrEmuContextActionHandler(self.state);
 		self.templateCache = UITemplateCache();
-		self.gameplayTemplatePath = PathTools.join(projectRoot, "src/ui/btremu.ui.toml");
-		self.libraryTemplatePath = PathTools.join(projectRoot, "src/ui/library.ui.toml");
+		self.gameplayTemplatePath = BtrEmuAdaptiveUi.resolveTemplatePath(projectRoot, "btremu.ui.toml");
+		self.libraryTemplatePath = BtrEmuAdaptiveUi.resolveTemplatePath(projectRoot, "library.ui.toml");
 		self.goalsManifestPath = PathTools.join(projectRoot, "goals.toml");
 		self.telemetryBridge = TelemetryAttach.attach("btremu", self.app.commands, null, "0.2.0", telemetryDbPath);
 		self.telemetrySettings = TelemetrySettingsController(self.telemetryBridge);
 		self.app.goalPlayer.observeLifecycle(BtrEmuGoalPlayLifecycle(self.state, self.app, launchExecutor));
 		self.goalsDrawer = GoalsDrawerController(self.app.goalManifest, self.app.commands, self.goalsManifestPath, projectRoot, null, self.telemetryBridge, self.app.goalPlayer);
+	}
+
+	/// Resolves a `.ui.toml` template from `<root>/src/ui/` (workspace/Nix), `<root>/ui/`, or `<root>/` (`.app` Resources).
+	class string resolveTemplatePath(string projectRoot, string fileName) {
+		string workspacePath = PathTools.join(projectRoot, f"src/ui/{fileName}");
+		if (FileSystem.isFile(workspacePath)) { return workspacePath; }
+		string uiSubPath = PathTools.join(projectRoot, f"ui/{fileName}");
+		if (FileSystem.isFile(uiSubPath)) { return uiSubPath; }
+		string directPath = PathTools.join(projectRoot, fileName);
+		if (FileSystem.isFile(directPath)) { return directPath; }
+		return workspacePath;
 	}
 
 	/// Canonical Steam Deck handheld `ViewportMetrics` (`1280x800`, 1x, hybrid touch + controller/pointer).
@@ -268,6 +279,7 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost, IBtrEmuDebugHost {
 			.bindGallery("library.gallery", self.gallerySource, self.gallerySelection)
 			.bindInt("game.emulator", uiState.emulatorChoiceIndex)
 			.bindBool("game.mods_enabled", uiState.gameModsEnabled)
+			.bindBool("quick_menu.open", uiState.quickMenuOpen)
 			.bindInt("state.slot", uiState.saveSlotIndex)
 			.bindBool("emu.fast_forward", uiState.fastForwardEnabled)
 			.bindBool("emu.rewind", uiState.rewindEnabled)

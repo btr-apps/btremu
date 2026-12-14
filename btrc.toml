@@ -333,6 +333,22 @@ entry = "tests/integration/library_qa.btrc"
 [bin.btremu-ui]
 entry = "src/ui/Main.btrc"
 
+[bundle]
+bin = "btremu-ui"
+name = "BTREmu"
+id = "com.btrapps.btremu"
+version = "0.2.0"
+summary = "Declarative multi-system emulation environment"
+helpers = ["btremu"]
+resources = ["src/ui/btremu.ui.toml", "src/ui/library.ui.toml", "goals.toml"]
+
+[bundle.macos]
+category = "public.app-category.games"
+minimum_system_version = "14.0"
+
+[bundle.linux]
+categories = ["Game", "Emulator"]
+
 [tests.ui]
 glob = "tests/ui/Test*.btrc"
 timeout_seconds = 120
