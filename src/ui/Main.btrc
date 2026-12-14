@@ -1,6 +1,7 @@
 //! Standalone pure-BTRC adaptive UI entrypoint (`btremu-ui`) for BTREmu's declarative `.ui.toml` shell,
 //! `Library.Core.Commands` dispatcher, `Library.Interop.MCP` server, and non-destructive `GoalSandbox` player.
 
+import Library.Core.Data.JSON;
 import Library.Interop.MCP.SessionTransport;
 import Library.Interop.MCP.StdioTransport;
 import Library.System.CLI;
@@ -18,6 +19,7 @@ import Library.UI.Native.ViewportMetrics;
 
 import ./BtrEmuAdaptiveUi.btrc;
 import ./BtrEmuCommands.btrc;
+import ./BtrEmuLibraryDiscovery.btrc;
 
 /// Non-destructive `GoalSandbox` launch executor recording launch identity without spawning host emulators.
 class BtrEmuSandboxLaunchExecutor implements IBtrEmuLaunchExecutor {
@@ -45,6 +47,7 @@ class BtrEmuLiveLaunchExecutor implements IBtrEmuLaunchExecutor {
 	public string btremuBin;
 	public string projectRoot;
 	public string settingsHome;
+	public string libraryRoot = "";
 	public string pendingSystem = "";
 	public string pendingGamePath = "";
 	public int pendingEmulatorIndex = 0;
@@ -77,6 +80,14 @@ class BtrEmuLiveLaunchExecutor implements IBtrEmuLaunchExecutor {
 		if (!self.settingsHome.isEmpty()) {
 			args.push("--btremu-home");
 			args.push(self.settingsHome);
+		}
+		if (!self.libraryRoot.isEmpty()) {
+			JSONValue overlay = JSONValue.makeObject();
+			JSONValue paths = JSONValue.makeObject();
+			paths.set("root", JSONValue.makeString(self.libraryRoot));
+			overlay.set("paths", paths);
+			args.push("--settings-json");
+			args.push(overlay.stringify());
 		}
 		ExecResult result = Process.run(self.btremuBin, args, cwd=self.projectRoot);
 		return result.code;
@@ -243,6 +254,7 @@ class BtrEmuUiCli {
 			BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot, manifest, activeLauncher, telemetryDb);
 			try {
 				adaptiveUi.setThemedMode(theme == "studio-dark");
+				adaptiveUi.esDeBinary = BtrEmuLibraryDiscovery.findEsDeBinary(argv0);
 				if (!settingsHome.isEmpty()) { adaptiveUi.state.loadSettingsFromHome(FileSystem.absolutePath(settingsHome)); }
 				string indexPath = parsed.option("library-index").trim();
 				if (!indexPath.isEmpty()) { adaptiveUi.state.loadFromLibraryIndex(FileSystem.absolutePath(indexPath)); }
@@ -254,9 +266,18 @@ class BtrEmuUiCli {
 				if (!playTarget.isEmpty()) {
 					return self.playGoal(adaptiveUi, playTarget, parsed.option("variant").trim(), Strings.toInt(parsed.option("pace-ms").trim()), projectRoot, telemetryDb);
 				}
-				if (parsed.flag("mcp-stdio")) { return self.serveStdio(adaptiveUi); }
 				string viewportSpec = parsed.option("viewport").trim();
 				if (!viewportSpec.isEmpty()) { return self.inspectViewport(adaptiveUi, mode, viewportSpec); }
+
+				// Auto-discover the real emulation library (strictly read-only) when launched with no explicit index/fixture.
+				if (indexPath.isEmpty() && fixturePath.isEmpty()) {
+					int discovered = BtrEmuLibraryDiscovery.loadDefaultLibrary(adaptiveUi.state);
+					liveLauncher.libraryRoot = adaptiveUi.state.libraryRoot;
+					if (discovered == 0) {
+						adaptiveUi.state.libraryTitle = "Game Library — Open Settings to Choose ROM Folder";
+					}
+				}
+				if (parsed.flag("mcp-stdio")) { return self.serveStdio(adaptiveUi); }
 
 				string mcpSocket = parsed.option("mcp-socket").trim();
 				if (mcpSocket.isEmpty()) { mcpSocket = Environment.get("BTREMU_MCP_SOCKET", ""); }
@@ -270,6 +291,10 @@ class BtrEmuUiCli {
 					adaptiveUi.state.flushSettings();
 					mounted.close();
 					if (mcpSession != null) { mcpSession.close(); }
+				}
+				if (adaptiveUi.openEsDeRequested && !adaptiveUi.esDeBinary.isEmpty()) {
+					ExecResult esdeRes = Process.run(adaptiveUi.esDeBinary, []);
+					return esdeRes.code;
 				}
 				if (liveLauncher.hasPending) { return liveLauncher.flushPendingLaunch(); }
 				return 0;

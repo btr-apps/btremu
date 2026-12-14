@@ -1,0 +1,189 @@
+//! Bounded asynchronous cover-art cache implementing `IGalleryCovers` via `GUI.dispatchBackground`
+//! and `Library.Media.Image.ImageCodec` so the virtualized Game Library never blocks the UI thread.
+
+import Library.Core.Bytes;
+import Library.Core.Collections.Map;
+import Library.Core.Collections.Vector;
+import Library.Media.Image.ImageCodec;
+import Library.Media.Image.Pixels;
+import Library.System.FileSystem;
+import Library.UI.Declarative.GalleryCards;
+import Library.UI.Native;
+
+import ./BtrEmuUiState.btrc;
+
+/// Background thumbnail decode worker + `@ui` completion callback for one cover slot.
+class BtrEmuCoverDecodeJob implements IBackgroundWork, IBackgroundCompletion {
+	private BtrEmuCoverCache _cache;
+	private int _index;
+	private int _generation;
+	private string _artPath;
+	private int _maxEdge;
+	private IImageHandle? _handle = null;
+
+	public BtrEmuCoverDecodeJob(BtrEmuCoverCache cache, int index, int generation, string artPath, int maxEdge) {
+		self._cache = cache;
+		self._index = index;
+		self._generation = generation;
+		self._artPath = artPath;
+		self._maxEdge = maxEdge;
+	}
+
+	/// Reads and decodes one thumbnail off `@ui`, creating its native `IImageHandle` on the worker thread.
+	@blocking(io, gpuWait, threadWait, compute, spawn)
+	public void run() {
+		if (self._artPath.isEmpty() || !FileSystem.isFile(self._artPath)) { return; }
+		try {
+			Bytes raw = FileSystem.readBytes(self._artPath);
+			if (raw.length <= 0) { return; }
+			Image decoded = ImageCodec.decodeRGBA8(raw, self._maxEdge);
+			if (decoded.width <= 0 || decoded.height <= 0) { return; }
+			self._handle = GUI.createImageHandle(decoded);
+		} catch (string ignored) {
+			self._handle = null;
+		}
+	}
+
+	@ui
+	public void onComplete() {
+		IImageHandle? handle = self._handle;
+		self._handle = null;
+		self._cache.onDecodeFinished(self._index, self._generation, handle);
+	}
+
+	@ui
+	public void onError(string error) {
+		(void)error;
+		IImageHandle? handle = self._handle;
+		self._handle = null;
+		if (handle != null && handle.isOpen()) { handle.close(); }
+		self._cache.onDecodeFinished(self._index, self._generation, null);
+	}
+}
+
+/// Bounded LRU cache of prepared native `IImageHandle` box-art thumbnails for `GalleryCards`.
+class BtrEmuCoverCache implements IGalleryCovers {
+	private BtrEmuUiState _state;
+	private GallerySelection? _selection = null;
+	private CallbackScope? _scope = null;
+	private Map<int, IImageHandle> _handles = {};
+	private Vector<int> _order = [];
+	private int _orderHead = 0;
+	private Map<int, bool> _inFlight = {};
+	private Map<int, bool> _failed = {};
+	private int _inFlightCount = 0;
+	private int _generation = 1;
+	private int _capacity = 96;
+	private int _maxInFlight = 24;
+	private int _maxEdge = 480;
+	private bool _closed = false;
+
+	/// Creates a bounded cover cache reading artwork paths from `state`.
+	public BtrEmuCoverCache(BtrEmuUiState state, int capacity = 96, int maxEdge = 480) {
+		self._state = state;
+		self._capacity = capacity > 8 ? capacity : 8;
+		self._maxEdge = maxEdge > 64 ? maxEdge : 64;
+	}
+
+	/// Connects the cache to a live `GallerySelection` and window `CallbackScope`.
+	public void attach(GallerySelection selection, CallbackScope? scope) {
+		self._selection = selection;
+		self._scope = scope;
+		self._closed = false;
+	}
+
+	/// Non-blocking `@ui` cover lookup: returns cached native handle immediately or dispatches background decode.
+	@ui
+	public IImageHandle? cover(int index) {
+		if (self._closed || index < 0) { return null; }
+		if (self._handles.has(index)) {
+			IImageHandle existing = self._handles.get(index);
+			if (existing.isOpen()) { return existing; }
+			self._handles.remove(index);
+		}
+		if (self._failed.has(index) || self._inFlight.has(index)) { return null; }
+		if (self._inFlightCount >= self._maxInFlight) { return null; }
+		string artPath = self._state.artPathAt(index);
+		if (artPath.isEmpty()) { return null; }
+		self._inFlight.put(index, true);
+		self._inFlightCount = self._inFlightCount + 1;
+		BtrEmuCoverDecodeJob job = BtrEmuCoverDecodeJob(self, index, self._generation, artPath, self._maxEdge);
+		try {
+			GUI.dispatchBackground(job, job, self._scope);
+		} catch (string ignored) {
+			self._inFlight.remove(index);
+			if (self._inFlightCount > 0) { self._inFlightCount = self._inFlightCount - 1; }
+		}
+		return null;
+	}
+
+	/// Receives a decoded cover on `@ui`, enforces LRU eviction, and refreshes only the matching resident card.
+	@ui
+	public void onDecodeFinished(int index, int generation, IImageHandle? handle) {
+		if (self._inFlight.has(index)) {
+			self._inFlight.remove(index);
+			if (self._inFlightCount > 0) { self._inFlightCount = self._inFlightCount - 1; }
+		}
+		if (self._closed || generation != self._generation) {
+			if (handle != null && handle.isOpen()) { handle.close(); }
+			return;
+		}
+		if (handle == null || !handle.isOpen()) {
+			self._failed.put(index, true);
+			return;
+		}
+		if (self._handles.has(index)) {
+			IImageHandle previous = self._handles.get(index);
+			if (previous.isOpen()) { previous.close(); }
+		} else {
+			self._order.push(index);
+		}
+		self._handles.put(index, handle);
+		self.evictIfNeeded();
+		GallerySelection? sel = self._selection;
+		if (sel != null) { sel.refreshCover(index); }
+	}
+
+	private void evictIfNeeded() {
+		while (self._order.length - self._orderHead > self._capacity) {
+			int victim = self._order.get(self._orderHead);
+			self._orderHead = self._orderHead + 1;
+			if (self._handles.has(victim)) {
+				IImageHandle oldHandle = self._handles.get(victim);
+				self._handles.remove(victim);
+				if (oldHandle.isOpen()) { oldHandle.close(); }
+			}
+		}
+		if (self._orderHead >= self._capacity && self._orderHead > 0) {
+			Vector<int> compacted = [];
+			for (int i = self._orderHead; i < self._order.length; i++) {
+				compacted.push(self._order.get(i));
+			}
+			self._order = compacted;
+			self._orderHead = 0;
+		}
+	}
+
+	/// Releases all cached native handles and advances the generation so stale worker results are dropped.
+	public void invalidate() {
+		self._generation = self._generation + 1;
+		for key in self._handles.keys() {
+			IImageHandle handle = self._handles.get(key);
+			if (handle.isOpen()) { handle.close(); }
+		}
+		self._handles = {};
+		self._order = [];
+		self._orderHead = 0;
+		self._inFlight = {};
+		self._failed = {};
+		self._inFlightCount = 0;
+	}
+
+	/// Closes the cache and releases all native image handles.
+	public void close() {
+		self._closed = true;
+		self._scope = null;
+		self._selection = null;
+		self.invalidate();
+	}
+}

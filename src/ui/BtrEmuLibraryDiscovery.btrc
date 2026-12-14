@@ -1,0 +1,250 @@
+//! Strictly read-only auto-discovery of BTREmu's real emulation library (`roms/`, `gamelists/`, `media/`),
+//! cached `library.index`, and installed `btremu-es-de` frontend when `btremu-ui` launches without CLI arguments.
+
+import Library.Core.Collections.Map;
+import Library.Core.Collections.Vector;
+import Library.System.FileSystem;
+import Library.System.FileSystem.DirectoryEnumerator;
+import Library.System.Platform;
+
+import ../library/index.btrc;
+import ./BtrEmuUiState.btrc;
+
+/// Read-only library and companion binary discovery for zero-argument launches of `btremu-ui` / `BTREmu.app`.
+class BtrEmuLibraryDiscovery {
+	/// Returns true when `fileName` looks like a playable ROM or playlist rather than metadata/sidecar/save data.
+	class bool isPlayableRomName(string fileName) {
+		if (fileName.isEmpty() || fileName.startsWith(".")) { return false; }
+		string lower = fileName.toLower();
+		if (lower == "systeminfo.txt" || lower == "systems.txt" || lower == "gamelist.xml") { return false; }
+		if (lower.endsWith(".txt") || lower.endsWith(".xml") || lower.endsWith(".nfo") || lower.endsWith(".md")) { return false; }
+		if (lower.endsWith(".sav") || lower.endsWith(".srm") || lower.endsWith(".ram") || lower.endsWith(".pak")) { return false; }
+		if (lower.endsWith(".state") || lower.endsWith(".cfg") || lower.endsWith(".ini") || lower.endsWith(".json") || lower.endsWith(".log")) { return false; }
+		if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp") || lower.endsWith(".pdf")) { return false; }
+		if (lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".avi")) { return false; }
+		return true;
+	}
+
+	/// Resolves the user's emulation library root (`$BTREMU_ROOT`, `~/Drive/media/Games/Emulation`, or `~/Games/Emulation`).
+	@blocking(io)
+	class string findLibraryRoot() {
+		string envRoot = Environment.get("BTREMU_ROOT", "").trim();
+		if (!envRoot.isEmpty() && FileSystem.isDir(PathTools.join(envRoot, "roms"))) {
+			return FileSystem.absolutePath(envRoot);
+		}
+		string home = Environment.get("HOME", "").trim();
+		if (!home.isEmpty()) {
+			string driveRoot = PathTools.join(home, "Drive/media/Games/Emulation");
+			if (FileSystem.isDir(PathTools.join(driveRoot, "roms"))) { return driveRoot; }
+			string localRoot = PathTools.join(home, "Games/Emulation");
+			if (FileSystem.isDir(PathTools.join(localRoot, "roms"))) { return localRoot; }
+		}
+		return "";
+	}
+
+	/// Resolves an existing cached `library.index` file if present on disk.
+	@blocking(io)
+	class string findCachedIndex() {
+		string stateRoot = Environment.get("BTREMU_STATE_ROOT", "").trim();
+		if (!stateRoot.isEmpty()) {
+			string direct = PathTools.join(stateRoot, "library.index");
+			if (FileSystem.isFile(direct)) { return direct; }
+		}
+		string home = Environment.get("HOME", "").trim();
+		if (!home.isEmpty()) {
+			string macCache = PathTools.join(home, "Library/Caches/BTREmu/library.index");
+			if (FileSystem.isFile(macCache)) { return macCache; }
+			string xdgCache = Environment.get("XDG_CACHE_HOME", "").trim();
+			if (!xdgCache.isEmpty()) {
+				string xdgIndex = PathTools.join(xdgCache, "btremu/library.index");
+				if (FileSystem.isFile(xdgIndex)) { return xdgIndex; }
+			}
+			string linuxCache = PathTools.join(home, ".cache/btremu/library.index");
+			if (FileSystem.isFile(linuxCache)) { return linuxCache; }
+		}
+		return "";
+	}
+
+	/// Resolves an installed `btremu-es-de` or `ES-DE` binary if available on this host, or empty string when absent.
+	@blocking(io)
+	class string findEsDeBinary(string argv0 = "") {
+		string assetRoot = Environment.get("BTREMU_ASSET_ROOT", "").trim();
+		if (!assetRoot.isEmpty()) {
+			string bundled = PathTools.join(assetRoot, "bin/btremu-es-de");
+			if (FileSystem.isFile(bundled)) { return bundled; }
+		}
+		if (!argv0.isEmpty() && argv0.contains("/")) {
+			string sibling = PathTools.join(PathTools.dirname(FileSystem.absolutePath(argv0)), "btremu-es-de");
+			if (FileSystem.isFile(sibling)) { return sibling; }
+		}
+		string home = Environment.get("HOME", "").trim();
+		string user = Environment.get("USER", "").trim();
+		Vector<string> candidates = [
+			"/run/current-system/sw/bin/btremu-es-de",
+			"/Applications/ES-DE.app/Contents/MacOS/ES-DE",
+		];
+		if (!home.isEmpty()) {
+			candidates.push(PathTools.join(home, ".nix-profile/bin/btremu-es-de"));
+			candidates.push(PathTools.join(home, "Applications/ES-DE.app/Contents/MacOS/ES-DE"));
+		}
+		if (!user.isEmpty()) {
+			candidates.push(f"/etc/profiles/per-user/{user}/bin/btremu-es-de");
+		}
+		for candidate in candidates {
+			if (FileSystem.isFile(candidate)) { return candidate; }
+		}
+		return "";
+	}
+
+	/// Indexes cover artwork for `systemId` from `covers/`, falling back to `miximages/` and `3dboxes/` (read-only).
+	@blocking(io)
+	private class Map<string, string> discoverArtMap(string mediaRoot, string systemId) {
+		Map<string, string> artMap = {};
+		if (mediaRoot.isEmpty()) { return artMap; }
+		Vector<string> folders = ["covers", "miximages", "3dboxes"];
+		for folder in folders {
+			string dirPath = PathTools.join(mediaRoot, f"{systemId}/{folder}");
+			if (!FileSystem.isDir(dirPath)) { continue; }
+			DirectoryEnumerator walker = DirectoryEnumerator.open(dirPath, false, false, 0, true);
+			Vector<EnumeratedEntry> batch = [];
+			while (walker.nextBatch(batch, 128) > 0) {
+				for (int i = 0; i < batch.length; i++) {
+					EnumeratedEntry item = batch.get(i);
+					if (item.name.isEmpty() || item.name.startsWith(".")) { continue; }
+					if (!item.isFile() && !item.isSymlink()) { continue; }
+					string lower = item.name.toLower();
+					if (!lower.endsWith(".png") && !lower.endsWith(".jpg") && !lower.endsWith(".jpeg") && !lower.endsWith(".webp")) { continue; }
+					string stem = BtrEmuLibraryIndex.stem(item.name);
+					if (!artMap.has(stem)) {
+						artMap.put(stem, PathTools.join(dirPath, item.name));
+					}
+				}
+			}
+			walker.close();
+		}
+		return artMap;
+	}
+
+	/// Strictly read-only scan of `<libraryRoot>/roms/`, `gamelists/`, and `media/` returning deterministically sorted entries.
+	@blocking(io)
+	class Vector<BtrEmuLibraryEntry> scanReadOnly(string libraryRoot) {
+		Vector<BtrEmuLibraryEntry> entries = [];
+		string romsRoot = PathTools.join(libraryRoot, "roms");
+		if (libraryRoot.isEmpty() || !FileSystem.isDir(romsRoot)) { return entries; }
+		string gamelistsRoot = PathTools.join(libraryRoot, "gamelists");
+		string mediaRoot = PathTools.join(libraryRoot, "media");
+		Vector<string> systems = [];
+		DirectoryEnumerator rootWalker = DirectoryEnumerator.open(romsRoot, false, false, 0, true);
+		Vector<EnumeratedEntry> rootBatch = [];
+		while (rootWalker.nextBatch(rootBatch, 64) > 0) {
+			for (int i = 0; i < rootBatch.length; i++) {
+				EnumeratedEntry item = rootBatch.get(i);
+				if (item.name.isEmpty() || item.name.startsWith(".")) { continue; }
+				if (item.isDirectory() || (item.isSymlink() && FileSystem.isDir(item.path))) {
+					systems.push(item.name);
+				}
+			}
+		}
+		rootWalker.close();
+		systems.sort();
+
+		for sys in systems {
+			string sysDir = PathTools.join(romsRoot, sys);
+			string gamelistPath = PathTools.join(gamelistsRoot, f"{sys}/gamelist.xml");
+			Map<string, string> namedTitles = {};
+			Vector<string> gamelistOrder = [];
+			if (FileSystem.isFile(gamelistPath)) {
+				try {
+					string xml = FileSystem.readText(gamelistPath);
+					for item in BtrEmuGamelist.entries(xml) {
+						string rel = BtrEmuGamelist.relative(item.path);
+						if (rel.isEmpty()) { continue; }
+						if (!namedTitles.has(rel)) {
+							namedTitles.put(rel, item.name);
+							gamelistOrder.push(rel);
+						}
+					}
+				} catch (string ignored) {}
+			}
+
+			Map<string, string> artByStem = BtrEmuLibraryDiscovery.discoverArtMap(mediaRoot, sys);
+			Map<string, bool> seen = {};
+
+			DirectoryEnumerator sysWalker = DirectoryEnumerator.open(sysDir, false, false, 0, true);
+			Vector<EnumeratedEntry> sysBatch = [];
+			while (sysWalker.nextBatch(sysBatch, 128) > 0) {
+				for (int i = 0; i < sysBatch.length; i++) {
+					EnumeratedEntry item = sysBatch.get(i);
+					if (!BtrEmuLibraryDiscovery.isPlayableRomName(item.name)) { continue; }
+					bool isRomFile = item.isFile() || (item.isSymlink() && FileSystem.isFile(item.path));
+					if (!isRomFile) { continue; }
+					seen.put(item.name, true);
+					string stem = BtrEmuLibraryIndex.stem(item.name);
+					string title = namedTitles.has(item.name) && !namedTitles.get(item.name).isEmpty() ? namedTitles.get(item.name) : stem;
+					string artPath = artByStem.has(stem) ? artByStem.get(stem) : "";
+					entries.push(BtrEmuLibraryEntry(title, sys, f"{sys}/{item.name}", artPath));
+				}
+			}
+			sysWalker.close();
+
+			// Also include nested ROMs explicitly referenced by gamelist.xml (for example Sub/Game.sfc).
+			for rel in gamelistOrder {
+				if (seen.has(rel) || !rel.contains("/")) { continue; }
+				string baseName = PathTools.basename(rel);
+				if (!BtrEmuLibraryDiscovery.isPlayableRomName(baseName)) { continue; }
+				string fullPath = PathTools.join(sysDir, rel);
+				if (!FileSystem.isFile(fullPath)) { continue; }
+				seen.put(rel, true);
+				string stem = BtrEmuLibraryIndex.stem(baseName);
+				string title = !namedTitles.get(rel).isEmpty() ? namedTitles.get(rel) : stem;
+				string artPath = artByStem.has(stem) ? artByStem.get(stem) : "";
+				entries.push(BtrEmuLibraryEntry(title, sys, f"{sys}/{rel}", artPath));
+			}
+		}
+
+		// Sort deterministically by title (case-insensitive), then system and path.
+		if (entries.length > 1) {
+			Vector<string> keys = [];
+			for (int row = 0; row < entries.length; row++) {
+				BtrEmuLibraryEntry e = entries.get(row);
+				keys.push(f"{e.title.toLower()}\t{e.system}\t{e.gamePath}\t{row}");
+			}
+			keys.sort();
+			Vector<BtrEmuLibraryEntry> ordered = [];
+			for key in keys {
+				int tab = key.lastIndexOf("\t");
+				ordered.push(entries.get(Strings.toInt(key.substring(tab + 1, key.length - tab - 1))));
+			}
+			return ordered;
+		}
+		return entries;
+	}
+
+	/// Auto-loads either a cached `library.index` or a read-only live scan of `$BTREMU_ROOT` / `~/Drive/media/Games/Emulation`.
+	@blocking(io)
+	class int loadDefaultLibrary(BtrEmuUiState state) {
+		string root = BtrEmuLibraryDiscovery.findLibraryRoot();
+		if (!root.isEmpty()) {
+			state.libraryRoot = root;
+			state.romsPath = PathTools.join(root, "roms");
+			state.biosPath = PathTools.join(root, "bios");
+		}
+		string cachedIndex = BtrEmuLibraryDiscovery.findCachedIndex();
+		if (!cachedIndex.isEmpty()) {
+			int mappedCount = state.loadFromLibraryIndex(cachedIndex);
+			if (mappedCount > 0) {
+				state.libraryTitle = f"Game Library ({mappedCount} Games)";
+				return mappedCount;
+			}
+		}
+		if (!root.isEmpty()) {
+			Vector<BtrEmuLibraryEntry> scanned = BtrEmuLibraryDiscovery.scanReadOnly(root);
+			if (!scanned.isEmpty()) {
+				state.setEntries(scanned);
+				state.libraryTitle = f"Game Library ({scanned.length} Games)";
+				return scanned.length;
+			}
+		}
+		return 0;
+	}
+}

@@ -25,6 +25,7 @@ import Library.UI.Native.ViewportMetrics;
 import ../../src/ipc/ActionChannel.btrc;
 import ../../src/ui/BtrEmuAdaptiveUi.btrc;
 import ../../src/ui/BtrEmuCommands.btrc;
+import ../../src/ui/BtrEmuLibraryDiscovery.btrc;
 import ../../src/ui/BtrEmuUiInteractions.btrc;
 import ../../src/ui/BtrEmuUiState.btrc;
 
@@ -306,6 +307,44 @@ class BtrEmuAdaptiveUiVerification {
 		}
 	}
 
+	@blocking(io)
+	private void testReadOnlyLibraryDiscovery() {
+		string tempRoot = FileSystem.tempDir("btremu-ui-discover-");
+		self.expect(!tempRoot.isEmpty(), "created isolated temp root for read-only library discovery");
+		try {
+			string snesRoms = PathTools.join(tempRoot, "roms/snes");
+			string snesGamelists = PathTools.join(tempRoot, "gamelists/snes");
+			string snesCovers = PathTools.join(tempRoot, "media/snes/covers");
+			FileSystem.mkdirp(snesRoms);
+			FileSystem.mkdirp(snesGamelists);
+			FileSystem.mkdirp(snesCovers);
+			FileSystem.writeText(PathTools.join(snesRoms, "ActRaiser 2 (USA).zip"), "rom");
+			FileSystem.writeText(PathTools.join(snesRoms, "Batman & Robin (USA).zip"), "rom");
+			FileSystem.writeText(PathTools.join(snesRoms, "systeminfo.txt"), "info");
+			FileSystem.writeText(PathTools.join(snesRoms, "save.srm"), "save");
+			FileSystem.writeText(PathTools.join(snesCovers, "ActRaiser 2 (USA).png"), "png");
+			FileSystem.writeText(PathTools.join(snesGamelists, "gamelist.xml"), "<?xml version=\"1.0\"?>\n<gameList>\n\t<game>\n\t\t<path>./ActRaiser 2 (USA).zip</path>\n\t\t<name>ActRaiser 2</name>\n\t</game>\n\t<game>\n\t\t<path>./Batman &amp; Robin (USA).zip</path>\n\t\t<name>Batman &amp; Robin</name>\n\t</game>\n</gameList>\n");
+
+			Vector<BtrEmuLibraryEntry> entries = BtrEmuLibraryDiscovery.scanReadOnly(tempRoot);
+			self.expect(entries.length == 2, f"read-only discovery finds exactly 2 playable ROMs and skips sidecars (got {entries.length})");
+			if (entries.length == 2) {
+				BtrEmuLibraryEntry first = entries.get(0);
+				BtrEmuLibraryEntry second = entries.get(1);
+				self.expect(first.title == "ActRaiser 2" && first.system == "snes" && first.gamePath == "snes/ActRaiser 2 (USA).zip", f"first discovered entry has gamelist title and ROM path (got '{first.title}')");
+				self.expect(first.artPath == PathTools.join(snesCovers, "ActRaiser 2 (USA).png"), f"first discovered entry resolves real cover art PNG (got '{first.artPath}')");
+				self.expect(second.title == "Batman & Robin" && second.artPath.isEmpty(), f"second entry unescapes XML entities cleanly (got '{second.title}')");
+			}
+
+			BtrEmuUiState state = BtrEmuUiState();
+			state.libraryRoot = tempRoot;
+			state.setEntries(entries);
+			self.expect(state.artPathAt(0) == PathTools.join(snesCovers, "ActRaiser 2 (USA).png"), "BtrEmuUiState.artPathAt returns resolved cover artwork path");
+			self.expect(!FileSystem.isFile(PathTools.join(tempRoot, "library.index")), "read-only scan never writes files inside library root");
+		} finally {
+			if (!tempRoot.isEmpty()) { FileSystem.removeRecursive(tempRoot); }
+		}
+	}
+
 	/// Runs all verification checks and returns 0 on full pass.
 	@blocking(io)
 	public int run() {
@@ -320,6 +359,7 @@ class BtrEmuAdaptiveUiVerification {
 			self.testNativeDefaultAndOptInThemedPresentation(adaptiveUi);
 			self.testCommandsUndoRedoAndDiskSettings(adaptiveUi);
 			self.testMcpServerAndSessionParity(adaptiveUi);
+			self.testReadOnlyLibraryDiscovery();
 		} finally {
 			adaptiveUi.close();
 		}

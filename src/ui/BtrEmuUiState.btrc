@@ -164,6 +164,8 @@ class BtrEmuUiState {
 	public bool settingsDirty = false;
 	/// Optional path to mapped `library.index` file.
 	public string libraryIndexPath = "";
+	/// Root emulation directory backing `roms/`, `gamelists/`, and `media/` (empty when unset).
+	public string libraryRoot = "";
 	/// Whether a non-UI reload of `libraryIndexPath` was requested via `library.reload`.
 	public bool libraryReloadRequested = false;
 	/// Truthful backend session state (`"idle"`, `"queued"`, `"no_session"`, `"restarting"`, `"stopping"`).
@@ -268,6 +270,25 @@ class BtrEmuUiState {
 		}
 		if (row < 0 || row >= self.entries.length) { return ""; }
 		return self.entries.get(row).title;
+	}
+
+	/// Returns the resolved artwork file path at `row` in O(1), or empty when unavailable.
+	public string artPathAt(int row) {
+		string raw = "";
+		BtrEmuLibraryIndexFile? index = self._mappedIndex;
+		if (index != null && index.mapped != null) {
+			if (row < 0 || row >= index.games) { return ""; }
+			raw = index.art(row);
+		} else {
+			if (row < 0 || row >= self.entries.length) { return ""; }
+			raw = self.entries.get(row).artPath;
+		}
+		if (raw.isEmpty()) { return ""; }
+		if (raw.startsWith("/")) { return raw; }
+		if (!self.libraryRoot.isEmpty()) {
+			return PathTools.join(PathTools.join(self.libraryRoot, "media"), raw);
+		}
+		return "";
 	}
 
 	/// Reads one `BtrEmuLibraryEntry` at `row` from the mapped index or in-memory vector.

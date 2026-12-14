@@ -20,6 +20,8 @@ import Library.UI.Declarative.GalleryCards;
 import Library.UI.Declarative.UIPresentation;
 import Library.UI.Native;
 import Library.UI.Native.ContinuousGesture;
+import Library.UI.Native.KeyChords;
+import Library.UI.Native.Menu;
 import Library.UI.Native.UIAppDriver;
 import Library.UI.Native.ViewportMetrics;
 import Library.UI.Prefabs.GoalsDrawer;
@@ -27,6 +29,7 @@ import Library.UI.Prefabs.TelemetryAttach;
 import Library.UI.Prefabs.TelemetrySettingsRow;
 
 import ./BtrEmuCommands.btrc;
+import ./BtrEmuCoverCache.btrc;
 import ./BtrEmuUiInteractions.btrc;
 import ./BtrEmuUiState.btrc;
 
@@ -129,6 +132,35 @@ class BtrEmuGalleryActions implements IGalleryActions {
 	}
 }
 
+/// Routes native application menu bar actions into `Core.Commands` and optional ES-DE handoff.
+class BtrEmuMenuBarHandler implements IMenuHandler {
+	private BtrEmuAdaptiveUi _ui;
+
+	public BtrEmuMenuBarHandler(BtrEmuAdaptiveUi ui) { self._ui = ui; }
+
+	@ui
+	public void menuItemChosen(int id) {
+		if (id == 1001) { self._ui.app.invoke("settings.open", null, COMMAND_SOURCE_MENU); return; }
+		if (id == 1002) { self._ui.app.invoke("game.launch", null, COMMAND_SOURCE_MENU); return; }
+		if (id == 1003) {
+			if (!self._ui.esDeBinary.isEmpty()) {
+				self._ui.openEsDeRequested = true;
+				GUI.requestQuit();
+			}
+			return;
+		}
+		if (id == 1004) {
+			self._ui.app.invoke("library.reload", null, COMMAND_SOURCE_MENU);
+			self._ui.coverCache.invalidate();
+			self._ui.gallerySelection.reload();
+			return;
+		}
+		if (id == 1005) { self._ui.app.invoke("history.undo", null, COMMAND_SOURCE_MENU); return; }
+		if (id == 1006) { self._ui.app.invoke("history.redo", null, COMMAND_SOURCE_MENU); return; }
+		if (id == 1007) { self._ui.app.invoke("debug.goals.open", null, COMMAND_SOURCE_MENU); return; }
+	}
+}
+
 /// Summary of auditing one `.ui.toml` template across canonical screen profiles and modals.
 class BtrEmuLayoutAuditSummary {
 	/// Path to the audited `.ui.toml` template.
@@ -155,8 +187,14 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost, IBtrEmuDebugHost {
 	public BtrEmuCommandApp app;
 	/// Zero-copy virtualized title source bound directly to `library.gallery`.
 	public BtrEmuMappedGallerySource gallerySource;
+	/// Bounded background-decoded cover-art thumbnail cache (`IGalleryCovers`).
+	public BtrEmuCoverCache coverCache;
 	/// Native gallery selection and activation handler bridged to `Core.Commands`.
 	public GallerySelection gallerySelection;
+	/// Optional installed `btremu-es-de` / `ES-DE` binary path discovered at startup.
+	public string esDeBinary = "";
+	/// Set when the user requests handing off to the installed ES-DE frontend from the menu bar.
+	public bool openEsDeRequested = false;
 	/// Continuous pan + pinch density transform handler for the Game Library and Gameplay canvas.
 	public BtrEmuLibraryTransformHandler transformHandler;
 	/// Continuous N-finger / scroll / magnify solver feeding `transformHandler`.
@@ -191,7 +229,9 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost, IBtrEmuDebugHost {
 		self.state = BtrEmuUiState();
 		self.app = BtrEmuCommandApp(self.state, self, manifest, launchExecutor, self);
 		self.gallerySource = BtrEmuMappedGallerySource(self.state);
-		self.gallerySelection = GallerySelection(BtrEmuGalleryActions(self.app));
+		self.coverCache = BtrEmuCoverCache(self.state);
+		self.gallerySelection = GallerySelection(BtrEmuGalleryActions(self.app), self.coverCache);
+		self.coverCache.attach(self.gallerySelection, null);
 		self.transformHandler = BtrEmuLibraryTransformHandler(null);
 		self.transformSolver = ContinuousTransformSolver(self.transformHandler, 2);
 		self.contextHandler = BtrEmuContextActionHandler(self.state);
@@ -327,10 +367,25 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost, IBtrEmuDebugHost {
 	/// Builds a live `UIWindowSpec` for the Game Library gallery (`src/ui/library.ui.toml`).
 	public UIWindowSpec buildLibraryWindowSpec() { return self.applyPresentation(self.loadLibraryTemplate().build(self.buildBindings())); }
 
+	/// Installs the native platform menu bar (Settings, File, Edit, Debug) scoped to `mounted`.
+	private void installMenuBar(MountedWindow mounted) {
+		if (!GUI.hasSystemMenuBar()) { return; }
+		Menu fileMenu = Menu("File").add(1002, "Launch Selected Game", true, false, KeyChord.parse("Primary+Return")).add(1003, "Open ES-DE", !self.esDeBinary.isEmpty(), false, KeyChord.parse("Primary+Shift+E")).add(1004, "Reload Library", true, false, KeyChord.parse("Primary+R"));
+		Menu editMenu = Menu("Edit").add(1005, "Undo", true, false, KeyChord.parse("Primary+Z")).add(1006, "Redo", true, false, KeyChord.parse("Primary+Shift+Z")).addSeparator().addStandardEdit(STANDARD_EDIT_CUT).addStandardEdit(STANDARD_EDIT_COPY).addStandardEdit(STANDARD_EDIT_PASTE).addStandardEdit(STANDARD_EDIT_SELECT_ALL);
+		Menu debugMenu = Menu("Debug").add(1007, "Goals & Telemetry", true, false, KeyChord.parse("Primary+Shift+G"));
+		MenuBar bar = MenuBar("BTREmu", 1001).add(fileMenu).add(editMenu).add(debugMenu);
+		try {
+			bar.validate();
+			GUI.setMenuBar(bar, BtrEmuMenuBarHandler(self), mounted.scope());
+		} catch (string ignored) {}
+	}
+
 	/// Mounts a window spec, attaches `TelemetryAttach`, wires native modal sheets, and attaches `ContinuousTransformSolver` + `IView.onContextAction`.
 	public MountedWindow mountAdaptiveWindow(UIWindowSpec spec, bool showWindow = true) {
 		MountedWindow mounted = UI.mount(spec, showWindow);
 		self._mountedWindow = mounted;
+		self.coverCache.attach(self.gallerySelection, mounted.scope());
+		self.installMenuBar(mounted);
 		UIAppDriver.attachCommands(self.app.commands);
 		self.telemetryBridge.close();
 		self.telemetryBridge = TelemetryAttach.attach("btremu", self.app.commands, mounted.window(), "0.2.0", self._telemetryDbPath);
@@ -355,6 +410,7 @@ class BtrEmuAdaptiveUi implements IBtrEmuModalHost, IBtrEmuDebugHost {
 			self._goalsWindow = null;
 		}
 		self._mountedWindow = null;
+		self.coverCache.close();
 		UIAppDriver.attachCommands(null);
 		self.goalsDrawer.close();
 		self.telemetryBridge.close();
