@@ -101,6 +101,17 @@ typedef _Atomic int __btrc_arc_count;
 #define __BTRC_BIAS_STATE_MASK 3u
 #define __BTRC_BIAS_SHARED 0xFFFFFFFEu
 #endif
+#if defined(__GNUC__) || defined(__clang__)
+#define __BTRC_ARC_BIAS_UNUSED __attribute__((unused))
+#define __BTRC_ARC_BIAS_COLD __attribute__((cold, noinline, unused))
+#define __BTRC_ARC_LIKELY(__btrc_x) __builtin_expect(!!(__btrc_x), 1)
+#define __BTRC_ARC_UNLIKELY(__btrc_x) __builtin_expect(!!(__btrc_x), 0)
+#else
+#define __BTRC_ARC_BIAS_UNUSED
+#define __BTRC_ARC_BIAS_COLD
+#define __BTRC_ARC_LIKELY(__btrc_x) (__btrc_x)
+#define __BTRC_ARC_UNLIKELY(__btrc_x) (__btrc_x)
+#endif
 typedef struct __btrc_arc_type __btrc_arc_type;
 typedef struct __btrc_arc_incoming __btrc_arc_incoming;
 typedef enum {
