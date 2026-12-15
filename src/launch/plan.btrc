@@ -349,9 +349,9 @@ class BtrEmuLauncher {
 			plan.tokens.put("playlist_dir", content.directory);
 		}
 		JSONValue loader = platform.get("core_loader");
-		string coreFile = "";
+		plan.tokens.remove("core_file");
 		if (loader != null && loader.isObject()) {
-			coreFile = BtrEmuLauncher.coreFile(plan, loader, binding.core);
+			string coreFile = BtrEmuLauncher.coreFile(plan, loader, binding.core);
 			if (coreFile.isEmpty()) {
 				launch.error = "core is unavailable: " + binding.core;
 				return launch;

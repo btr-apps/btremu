@@ -198,6 +198,9 @@ class BtrEmuPlanCursor {
 }
 
 class BtrEmuLaunchPlanCache {
+	// Earlier plans did not watch the selected core and can outlive its installation.
+	class unsigned int version() { return 2u; }
+
 	class void writeString(Bytes out, string text) { Bytes raw = Bytes.fromString(text); out.appendU32LE((unsigned int)raw.length); out.appendBytes(raw); }
 
 	class void writeStrings(Bytes out, Vector<string> items) { out.appendU32LE((unsigned int)items.length); for item in items { BtrEmuLaunchPlanCache.writeString(out, item); } }
@@ -223,9 +226,6 @@ class BtrEmuLaunchPlanCache {
 		Vector<string> paths = [];
 		paths.push(PathTools.join(plan.btremuHome, "btremu.json"));
 		paths.push(BtrEmuCheckStamp.path(plan));
-		if (!launch.rom.isEmpty()) { paths.push(launch.rom); }
-		if (!launch.playlist.isEmpty()) { paths.push(launch.playlist); }
-		if (!launch.argv.isEmpty()) { paths.push(launch.argv.get(0)); }
 		if (!launch.stateDir.isEmpty()) {
 			paths.push(launch.stateDir);
 			string raCfg = PathTools.join(launch.stateDir, "retroarch.cfg");
@@ -246,7 +246,7 @@ class BtrEmuLaunchPlanCache {
 
 	class Bytes encode(string configDigest, Vector<BtrEmuPlanWatchStamp> stamps, BtrEmuLaunchPlan launch) {
 		Bytes out = Bytes.fromString("BTRLPN02");
-		out.appendU32LE(1u);
+		out.appendU32LE(BtrEmuLaunchPlanCache.version());
 		BtrEmuLaunchPlanCache.writeString(out, configDigest);
 		out.appendU32LE((unsigned int)stamps.length);
 		for stamp in stamps {
@@ -348,7 +348,7 @@ class BtrEmuLaunchPlanCache {
 			return null;
 		}
 		if (mapped == null) { return null; }
-		if (mapped.size() < 16LL || !mapped.matchesAscii(0LL, "BTRLPN02") || mapped.readU32LE(8LL) != 1u) {
+		if (mapped.size() < 16LL || !mapped.matchesAscii(0LL, "BTRLPN02") || mapped.readU32LE(8LL) != BtrEmuLaunchPlanCache.version()) {
 			mapped.close();
 			return null;
 		}
@@ -460,6 +460,12 @@ class BtrEmuLaunchPlanCache {
 	class bool store(BtrEmuLaunchCacheContext ctx, BtrEmuPlan plan, string configDigest, BtrEmuLaunchPlan launch) {
 		if (!ctx.ready || !launch.ok() || BtrEmuLaunchPlanCache.hasOneTimeToast(launch)) { return false; }
 		Vector<BtrEmuPlanWatchStamp> stamps = BtrEmuLaunchPlanCache.collectStamps(plan, launch);
+		for file in [launch.argv.get(0), plan.tokens.get("core_file"), launch.rom, launch.playlist] {
+			if (file.isEmpty()) { continue; }
+			var stamp = BtrEmuPlanWatchStamp.capture(file);
+			if (!stamp.found) { return false; }
+			stamps.push(stamp);
+		}
 		Bytes content = BtrEmuLaunchPlanCache.encode(configDigest, stamps, launch);
 		return BtrEmuPaths.prepareDirectory(PathTools.dirname(ctx.cacheFile)) && FileSystem.writeAtomicBytes(ctx.cacheFile, content);
 	}

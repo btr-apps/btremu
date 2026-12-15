@@ -5,6 +5,9 @@ import Library.System.Platform;
 import Library.Testing.Expect;
 
 import ../../src/check.btrc;
+import ../../src/check_stamp.btrc;
+import ../../src/launch/plan.btrc;
+import ../../src/launch/plan_cache.btrc;
 import ../../src/lib/project.btrc;
 import ../../src/model.btrc;
 import ../../src/resolve.btrc;
@@ -43,6 +46,25 @@ int main() {
 		Expect.isTrue(plan.emulators.contains("retroarch"));
 		var input = model.input("macos");
 		Expect.isTrue(input != null && !input.chord("ui.open").isEmpty(), "Inherited Mac input bindings");
+
+		string core = PathTools.join(sandbox, "lib/retroarch/cores/mesen_libretro.dylib");
+		for file in [PathTools.join(sandbox, "bin/retroarch"), core, PathTools.join(plan.romsRoot(), "nes/blank.nes")] {
+			FileSystem.mkdirp(PathTools.dirname(file));
+			Expect.isTrue(FileSystem.writeText(file, ""), file);
+		}
+		var launch = BtrEmuLauncher.plan(model, plan, "retroarch", "nes", "", "blank.nes", diagnostics);
+		Expect.isTrue(launch.ok(), launch.error);
+		Expect.strEq(launch.core, "mesen");
+		var cache = BtrEmuLaunchCacheContext.resolve(project.configRoot, "macos", sandbox, sandbox, "", "", "retroarch", "nes", "", "blank.nes", "");
+		string digest = BtrEmuCheckStamp.digest(plan, "");
+		BtrEmuCheckStamp.record(plan, digest);
+		Expect.isTrue(BtrEmuLaunchPlanCache.store(cache, plan, digest, launch));
+		Expect.isTrue(BtrEmuLaunchPlanCache.tryLoad(cache) != null, "Reopen the cached plan with the core installed");
+		Expect.isTrue(FileSystem.renameNoReplace(core, f"{core}.removed") == RENAME_NO_REPLACE_RENAMED);
+		Expect.isTrue(BtrEmuLaunchPlanCache.tryLoad(cache) == null, "Removing the core invalidates the cached plan");
+		Expect.isFalse(BtrEmuLaunchPlanCache.store(cache, plan, digest, launch), "A removed core cannot be cached as missing");
+		var unavailable = BtrEmuLauncher.plan(model, plan, "retroarch", "nes", "", "blank.nes", diagnostics);
+		Expect.strEq(unavailable.error, "core is unavailable: mesen");
 
 		plan.assetRoot = "";
 		var missing = BtrEmuDiagnostics();
