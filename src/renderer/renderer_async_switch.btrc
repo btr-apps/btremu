@@ -194,7 +194,7 @@ class RendererAsyncSwitch {
 	class void submitChain(struct RendererCompositionGeometry* geometry, int lane) {  // prewarm the chain at the resolved lane size
 		struct RendererLaneGeometry* sized = &geometry->lanes[lane];
 		if (lane >= geometry->lane_count || sized->native_width < 1 || sized->native_height < 1 || sized->output_width < 1 || sized->output_height < 1) { return; }  // a new context's first frame: after its geometry resolves
-		RendererStaged.chain_jobs[lane] = RendererWorkerPool.current().requestChain(RendererStaged.chain_presets[lane].value, sized);
+		RendererStaged.chain_jobs[lane] = RendererWorkerPool.current().requestChain(RendererStaged.chain_presets[lane].value, lane, sized);
 		RendererStaged.chain_state[lane] = RendererStaged.chain_jobs[lane] >= 0 ? 0 : -1;
 	}
 

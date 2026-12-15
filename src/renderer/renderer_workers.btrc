@@ -33,6 +33,7 @@ class RendererWork implements ITaskHandler {
 	public uint program = 0u;
 	public BtrEmuLibrashaderOpenGLChain? chain = null;
 	public double elapsed = 0.0;
+	public int lane;
 	public int inputWidth;
 	public int inputHeight;
 	public int outputWidth;
@@ -65,8 +66,12 @@ class RendererWork implements ITaskHandler {
 		unsigned int input = self.scratch(self.inputWidth, self.inputHeight);
 		unsigned int output = self.scratch(self.outputWidth, self.outputHeight);
 		gl->bind_texture((uint)RGL_TEXTURE_2D, 0u);
+		bool warmed = false;
 		if (input != 0u && output != 0u) {
-			chain.render(input, (uint)RGL_RGBA8, (uint)self.inputWidth, (uint)self.inputHeight, output, (uint)RGL_RGBA8, (uint)self.outputWidth, (uint)self.outputHeight, (size_t)0, false, 1, 0u, (float)self.inputWidth / (float)self.inputHeight, 60.0f, 16u, self.generation);
+			warmed = chain.render(input, (uint)RGL_RGBA8, (uint)self.inputWidth, (uint)self.inputHeight, output, (uint)RGL_RGBA8, (uint)self.outputWidth, (uint)self.outputHeight, (size_t)0, false, 1, 0u, (float)self.inputWidth / (float)self.inputHeight, 60.0f, 16u, self.generation) == BTREMU_LIBRASHADER_RENDERED;
+		}
+		if (getenv("BTREMU_RENDER_DEBUG") != null) {
+			fprintf(stderr, "btremu-renderer: worker prewarm lane %d %dx%d to %dx%d ok=%d\n", self.lane, self.inputWidth, self.inputHeight, self.outputWidth, self.outputHeight, warmed ? 1 : 0);
 		}
 		gl->delete_textures(1, &input);
 		gl->delete_textures(1, &output);
@@ -219,10 +224,11 @@ class RendererWorkerPool implements ITaskHandler {
 		return -1;
 	}
 
-	public int requestChain(const char* path, struct RendererLaneGeometry* size) {
+	public int requestChain(const char* path, int lane, struct RendererLaneGeometry* size) {
 		int index = self.request(RENDER_CHAIN, path);
 		if (index >= 0) {
 			var job = self.slots[index];
+			job.lane = lane;
 			job.inputWidth = size->native_width;
 			job.inputHeight = size->native_height;
 			job.outputWidth = size->output_width;
