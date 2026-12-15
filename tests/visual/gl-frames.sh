@@ -16,7 +16,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd -P)"
 state="$(mktemp -d)"
 export HOME="$state/home" BTREMU_ROOT="$state/library" BTREMU_HOME="$state/settings"
 mkdir -p "$HOME" "$BTREMU_HOME" "$BTREMU_ROOT"
-"$btremu" render-env --system "$system" --project "$root/config" --asset-root "$assets" --settings-json "$settings" --variants-file "$state" > "$state/render.env"
+"$btremu" render-env --system "$system" --project "$root/resources" --asset-root "$assets" --settings-json "$settings" --variants-file "$state" > "$state/render.env"
 while IFS= read -r line; do export "$line"; done < "$state/render.env"
 count() { grep -m1 "^$1=" "$state/btremu-render-variants.env" | cut -d= -f2- | tr '|' '\n' | grep -c . || true; }
 presses="${PRESSES:-0}"; gap="${GAP:-30}"; kind="${KIND:-shader}"
@@ -37,13 +37,14 @@ if [[ ${GL_FRAMES_HOLD_BEZEL:-0} == 1 ]]; then
   log="$state/renderer.log"
   plate="${BTREMU_RENDER_LAYER_0%%|*}"
   [[ -s "$plate" && -s "$BTREMU_RENDER_SHADER_PRESET" && $presses == 0 ]] || exit 2
-  mkfifo "$state/plate.png"
-  export BTREMU_RENDER_LAYER_0="$state/plate.png|${BTREMU_RENDER_LAYER_0#*|}"
+  export GL_FRAMES_UPLOAD_GATE="$state/release-upload"
   adopted="adopted worker chain for lane 0, images_ready=0"
   : > "$log"
   (
-    until grep -Eq "$adopted|shader chain for .* built in" "$log"; do sleep 0.01; done
-    exec cat "$plate" > "$state/plate.png"
+    until grep -Fq "gl-frames: holding worker upload" "$log" &&
+          grep -Eq "worker prewarm lane 0 .* ok=1" "$log" &&
+          grep -Fq "$adopted" "$log"; do sleep 0.01; done
+    : > "$GL_FRAMES_UPLOAD_GATE"
   ) &
   feeder=$!
   trap 'kill "$feeder" 2>/dev/null || true' EXIT
@@ -52,7 +53,11 @@ if [[ ${GL_FRAMES_HOLD_BEZEL:-0} == 1 ]]; then
   if grep -Eq "shader chain for .* built in|did not load|stopped rendering" "$log"; then exit 1; fi
   grep -Eq "worker prewarm lane 0 .* ok=1" "$log"
   grep -Fq "$adopted" "$log"
-  grep -F "bezel $BTREMU_RENDER_BEZEL_ID " "$log" | grep -Fq "shaders=1 drew=1"
+  awk -v bezel="bezel $BTREMU_RENDER_BEZEL_ID " '
+    /gl-frames: releasing worker upload/ { released = 1 }
+    released && index($0, bezel) && /shaders=1 drew=1/ { drawn = 1 }
+    END { exit !drawn }
+  ' "$log"
   wait "$feeder"
   trap - EXIT
 else

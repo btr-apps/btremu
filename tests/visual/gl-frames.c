@@ -10,7 +10,7 @@
 // GL_FRAMES_NATIVE=WxH sizes the game's picture (default 320x240); GL_FRAMES_CAPTURE=FILE.ppm writes the last frame.
 // The summary line: frames, CPU p50/p95/p99/max, GPU p50/p95/max, and frames whose CPU cost passed 8.33 ms
 // (one refresh at 120 Hz).
-// build: cc -O2 gl-frames.c -I<btremu_renderer.h dir> -I../../src/renderer -lEGL -ldl -lm -o gl-frames
+// build: cc -O2 gl-frames.c -I<btremu_renderer.h dir> -I../../src/renderer -lEGL -ldl -lm -pthread -o gl-frames
 // On macOS replace -lEGL -ldl with -framework OpenGL.
 // usage: gl-frames LIBRARY WIDTH HEIGHT FRAMES
 #ifdef __APPLE__
@@ -22,7 +22,10 @@
 #endif
 #include <dlfcn.h>
 #include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,6 +79,36 @@ static void *procedure(const char *name) { return dlsym(RTLD_DEFAULT, name); }
 #else
 static void *procedure(const char *name) { return (void *)eglGetProcAddress(name); }
 #endif
+
+// The decoder needs a seekable plate. Hold its worker's first unpack
+// mapping instead, before calling GL and without stalling the frame thread.
+static double milliseconds(void);
+static const char *uploadGate;
+static pthread_t frameThread;
+static _Atomic int held;
+static void *(*mapRange)(unsigned int, long, long, unsigned int);
+
+static void *holdUpload(unsigned int target, long offset, long bytes, unsigned int flags) {
+    if (target == 0x88ECu && flags == 0x000Au && !atomic_exchange(&held, 1)) { // PIXEL_UNPACK_BUFFER, WRITE | INVALIDATE_BUFFER
+        if (pthread_equal(pthread_self(), frameThread)) {
+            fprintf(stderr, "gl-frames: unexpected frame-thread upload\n");
+            return NULL;
+        }
+        fprintf(stderr, "gl-frames: holding worker upload\n");
+        struct timespec pause = { 0, 1000000 };
+        double limit = milliseconds() + 20000.0;
+        while (access(uploadGate, F_OK) != 0) {
+            if (milliseconds() >= limit) { fprintf(stderr, "gl-frames: upload gate timed out\n"); return NULL; }
+            nanosleep(&pause, NULL);
+        }
+        fprintf(stderr, "gl-frames: releasing worker upload\n");
+    }
+    return mapRange(target, offset, bytes, flags);
+}
+
+static void *heldProcedure(const char *name) {
+    return strcmp(name, "glMapBufferRange") == 0 ? (void *)holdUpload : procedure(name);
+}
 
 static int loadGl(void) {
 #define LOAD(name) if (!(name##_ = procedure(#name))) { fprintf(stderr, "gl-frames: no %s\n", #name); return 0; }
@@ -192,6 +225,14 @@ int main(int argc, char **argv) {
     const char *native = getenv("GL_FRAMES_NATIVE");
     if (native) sscanf(native, "%dx%d", &nativeWidth, &nativeHeight);
     if (!makeContext() || !loadGl()) return 1;
+    BtrEmuRenderGetProc getProc = procedure;
+    uploadGate = getenv("GL_FRAMES_UPLOAD_GATE");
+    if (uploadGate && *uploadGate) {
+        frameThread = pthread_self();
+        mapRange = procedure("glMapBufferRange");
+        if (!mapRange) { fprintf(stderr, "gl-frames: no glMapBufferRange\n"); return 1; }
+        getProc = heldProcedure;
+    }
     void *library = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     if (!library) { fprintf(stderr, "gl-frames: %s\n", dlerror()); return 1; }
     int (*game)(BtrEmuRenderFrameGl *) = (int (*)(BtrEmuRenderFrameGl *))dlsym(library, "btremu_render_game_gl");
@@ -251,7 +292,7 @@ int main(int argc, char **argv) {
         request.surfaces[0].height = nativeHeight;
         request.surfaces[0].native_width = nativeWidth;
         request.surfaces[0].native_height = nativeHeight;
-        request.get_proc = (BtrEmuRenderGetProc)procedure;
+        request.get_proc = getProc;
         request.context_generation = 1;
 
         glFinish_();  // the card is drawn: time only BTREmu's share
