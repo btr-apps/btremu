@@ -8,12 +8,12 @@
 import Library.System.FileSystem;
 
 import ../support.btrc;
+import ../../../src/lib/migration_files.btrc;
 import ../../../src/lib/paths.btrc;
 import ../../../src/model.btrc;
 import ../../../src/resolve.btrc;
 import ../../../src/mods/kind.btrc;
 import ../../../src/mods/layout.btrc;
-import ../../../src/mods/move.btrc;
 import ../../../src/mods/migrate.btrc;
 import ./standalone.btrc;
 import ./render_variants.btrc;
@@ -125,13 +125,13 @@ class ModsSpecMigrate {
 		ModsSpecMigrateBed bed = ModsSpecMigrateBed("Emulation");
 		bed.owner();
 		string before = bed.snapshot();
-		string totals = BtrEmuModMover.totals(bed.root);
+		string totals = BtrEmuMigrationFiles.totals(bed.root);
 		string inodes = bed.inodes(0);
 		contract.expect(bed.count("move") == 6 && bed.count("duplicate: already in the library") == 1 && bed.count("empty: left in place") == 1 && bed.count("not a mod: name is not 16 characters") == 1, "the plan holds the six moves, the Lime3DS duplicate, the empty pack and the non-title folder");
 		contract.expect(bed.snapshot() == before, "planning changes nothing");
 		contract.expect(bed.run() == 0, "the migration succeeds");
 		bool landed = true;
-		for pair in ModsSpecMigrateBed.moved() { landed = landed && FileSystem.isDir(bed.library(ModsSpecMigrateBed.side(pair, 1))) && !BtrEmuModMover.present(bed.old(ModsSpecMigrateBed.side(pair, 0))); }
+		for pair in ModsSpecMigrateBed.moved() { landed = landed && FileSystem.isDir(bed.library(ModsSpecMigrateBed.side(pair, 1))) && !BtrEmuMigrationFiles.present(bed.old(ModsSpecMigrateBed.side(pair, 0))); }
 		contract.expect(landed, "each entry sits in the library and is gone from its old tree");
 		contract.expect(bed.inodes(1) == inodes && !inodes.contains("absent"), "each entry keeps its inode: a rename, no data copied");
 		contract.expect(FileSystem.readText(bed.library("azahar/mods/0004000000033600/code.ips")) == "PATCH-oot" && FileSystem.readText(bed.library("ryujinx/contents/0100f2c0115b6000/!!!TOTK Optimizer/exefs/main.npdm")) == "npdm", "the files inside the entries are unchanged");
@@ -139,7 +139,7 @@ class ModsSpecMigrate {
 		contract.expect(FileSystem.readText(bed.old("Lime3DS/data/load/textures/0004000000033600/tex.png")) == "png-lime" && FileSystem.readText(bed.library("azahar/textures/0004000000033600/tex.png")) == "png-0004000000033600", "the Lime3DS duplicate stays, and the first source (Azahar) is the one in the library");
 		contract.expect(FileSystem.readText(bed.old("Lime3DS/data/load/mods/README.txt")) == "readme" && FileSystem.readText(bed.old("Azahar/data/nand/keep.bin")) == "nand", "a README and the nand are untouched");
 		contract.expect(FileSystem.isDir(bed.old("Ryujinx/config/mods/contents/0100f2c0115b6000")) && FileSystem.listDir(bed.old("Ryujinx/config/mods/contents/0100f2c0115b6000")).isEmpty(), "the old Switch title folder stays, empty");
-		contract.expect(BtrEmuModMover.totals(bed.root) == totals, "every file is still there: " + BtrEmuModMover.totals(bed.root) + " against " + totals);
+		contract.expect(BtrEmuMigrationFiles.totals(bed.root) == totals, "every file is still there: " + BtrEmuMigrationFiles.totals(bed.root) + " against " + totals);
 		contract.expect(bed.records() == 6 && !FileSystem.exists(bed.migration.place("lock")), f"six moves are recorded and the lock is released: {bed.records()}");
 		string after = bed.snapshot();
 		contract.expect(bed.run() == 0 && bed.records() == 6 && bed.snapshot() == after, "a second run moves nothing and records nothing");
@@ -172,8 +172,8 @@ class ModsSpecMigrate {
 		linked.owner();
 		string loop = PathTools.join(linked.bed.fixture.scratch, "loop");
 		FileSystem.symlink(loop, loop);
-		contract.expect(BtrEmuModMover.device(loop, false) == BtrEmuModMover.device(linked.bed.fixture.scratch, true), "a link has the device of its directory");
-		contract.expect(BtrEmuModMover.device(loop, true) == -1 && ModsSpecMigrateBed.inode(PathTools.join(loop, "entry")) == -1, "following a link loop reports an unknown identity");
+		contract.expect(BtrEmuMigrationFiles.device(loop, false) == BtrEmuMigrationFiles.device(linked.bed.fixture.scratch, true), "a link has the device of its directory");
+		contract.expect(BtrEmuMigrationFiles.device(loop, true) == -1 && ModsSpecMigrateBed.inode(PathTools.join(loop, "entry")) == -1, "following a link loop reports an unknown identity");
 		string elsewhere = PathTools.join(linked.bed.fixture.scratch, "elsewhere");
 		ModsSpecTree.write(PathTools.join(elsewhere, "0004000000099900/code.ips"), "PATCH-elsewhere");
 		rename(linked.old("Lime3DS/data/load/mods"), linked.old("Lime3DS/data/load/mods-aside"));
@@ -205,19 +205,21 @@ class ModsSpecMigrate {
 		ModsSpecTree.write(PathTools.join(source, "romfs/a.bin"), "aaaa");
 		ModsSpecTree.write(PathTools.join(source, "code.ips"), "PATCH");
 		string destination = PathTools.join(fixture.scratch, "copy/library/title");
-		contract.expect(BtrEmuModMover.copyEntry(source, destination).isEmpty(), "copyEntry copies a whole entry: " + BtrEmuModMover.copyEntry(source, destination));
-		contract.expect(BtrEmuModMover.totals(destination) == BtrEmuModMover.totals(source) && BtrEmuModMover.totals(source) == "2 files, 9 bytes, 0 links" && !BtrEmuModMover.present(destination + ".btremu-partial"), "the copy is counted against its source and no .btremu-partial is left");
+		string copied = BtrEmuMigrationFiles.copyEntry(source, destination);
+		contract.expect(copied.isEmpty(), "copyEntry copies a whole entry: " + copied);
+		contract.expect(BtrEmuMigrationFiles.totals(destination) == BtrEmuMigrationFiles.totals(source) && BtrEmuMigrationFiles.totals(source) == "2 files, 9 bytes, 0 links" && !BtrEmuMigrationFiles.present(destination + ".btremu-partial"), "the copy is counted against its source and no .btremu-partial is left");
 		contract.expect(FileSystem.readText(PathTools.join(source, "code.ips")) == "PATCH", "the source stays: a copy never removes it");
 		string second = PathTools.join(fixture.scratch, "copy/library/second");
-		FileSystem.mkdirp(second + ".btremu-partial");
-		contract.expect(!BtrEmuModMover.copyEntry(source, second).isEmpty() && !BtrEmuModMover.present(second), "a partial copy left from before is never overwritten or removed");
-		contract.expect(BtrEmuModMover.renameExclusive(PathTools.join(source, "code.ips"), PathTools.join(source, "romfs/a.bin")) != 0 && FileSystem.readText(PathTools.join(source, "romfs/a.bin")) == "aaaa", "the exclusive rename refuses an existing destination");
+		string unfinished = PathTools.join(second + ".btremu-partial", "entry");
+		ModsSpecTree.write(unfinished, "previous");
+		contract.expect(!BtrEmuMigrationFiles.copyEntry(source, second).isEmpty() && !BtrEmuMigrationFiles.present(second) && FileSystem.readText(unfinished) == "previous", "a partial copy left from before is never overwritten or removed");
+		contract.expect(BtrEmuMigrationFiles.renameExclusive(PathTools.join(source, "code.ips"), PathTools.join(source, "romfs/a.bin")) == "the destination appeared" && FileSystem.readText(PathTools.join(source, "romfs/a.bin")) == "aaaa", "the exclusive rename refuses an existing destination");
 		string shortCopy = PathTools.join(fixture.scratch, "copy/library/short");
 		ModsSpecTree.write(PathTools.join(shortCopy + ".btremu-partial", "code.ips"), "PATCH");
-		string refused = BtrEmuModMover.adopt(source, shortCopy + ".btremu-partial", shortCopy);
-		contract.expect(refused.contains("the copy holds 1 files, 5 bytes, 0 links, the source 2 files, 9 bytes, 0 links") && !BtrEmuModMover.present(shortCopy) && BtrEmuModMover.present(shortCopy + ".btremu-partial"), "a copy that comes out short is never renamed in: the partial stays where it is: " + refused);
+		string refused = BtrEmuMigrationFiles.adopt(source, shortCopy + ".btremu-partial", shortCopy);
+		contract.expect(refused.contains("the copy holds 1 files, 5 bytes, 0 links, the source 2 files, 9 bytes, 0 links") && !BtrEmuMigrationFiles.present(shortCopy) && BtrEmuMigrationFiles.present(shortCopy + ".btremu-partial"), "a copy that comes out short is never renamed in: the partial stays where it is: " + refused);
 		FileSystem.mkdirp(PathTools.join(fixture.scratch, "copy/empty"));
-		contract.expect(BtrEmuModMover.renameExclusive(PathTools.join(source, "romfs"), PathTools.join(fixture.scratch, "copy/empty")) != 0 && FileSystem.isFile(PathTools.join(source, "romfs/a.bin")), "it refuses even an empty folder, which plain rename would replace");
+		contract.expect(BtrEmuMigrationFiles.renameExclusive(PathTools.join(source, "romfs"), PathTools.join(fixture.scratch, "copy/empty")) == "the destination appeared" && FileSystem.isFile(PathTools.join(source, "romfs/a.bin")), "it refuses even an empty folder, which plain rename would replace");
 	}
 
 	class void background(Contract contract) {

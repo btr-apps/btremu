@@ -10,12 +10,12 @@
 import Library.System.Terminal.Console;
 import Library.System.FileSystem;
 
+import ../lib/migration_files.btrc;
 import ../lib/paths.btrc;
 import ../model.btrc;
 import ../resolve.btrc;
 import ./kind.btrc;
 import ./layout.btrc;
-import ./move.btrc;
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -75,9 +75,9 @@ class BtrEmuModMigration {
 	public BtrEmuModMove judge(string source, string destination, string problem, Vector<string> taken) {
 		if (problem == "empty") { return BtrEmuModMove(source, "", "empty: left in place"); }
 		if (!problem.isEmpty()) { return BtrEmuModMove(source, "", "not a mod: " + problem); }
-		if (taken.contains(destination) || BtrEmuModMover.present(destination)) { return BtrEmuModMove(source, destination, "duplicate: already in the library"); }
+		if (taken.contains(destination) || BtrEmuMigrationFiles.present(destination)) { return BtrEmuModMove(source, destination, "duplicate: already in the library"); }
 		taken.push(destination);
-		return BtrEmuModMove(source, destination, BtrEmuModMigration.decide(BtrEmuModMover.sameDevice(source, destination), self.allowCopy));
+		return BtrEmuModMove(source, destination, BtrEmuModMigration.decide(BtrEmuMigrationFiles.sameDevice(source, destination), self.allowCopy));
 	}
 
 	public void walk(BtrEmuModKind kind, string directory, int level, string relative, string library, Vector<string> taken, Vector<BtrEmuModMove> result) {
@@ -144,7 +144,7 @@ class BtrEmuModMigration {
 
 	public void carry(BtrEmuModMove move) {  // the planned move, checked again at the moment it happens
 		bool copying = move.outcome == "copy";
-		if (BtrEmuModMover.present(move.destination)) {
+		if (BtrEmuMigrationFiles.present(move.destination)) {
 			move.outcome = "duplicate: already in the library";
 			return;
 		}
@@ -154,18 +154,21 @@ class BtrEmuModMigration {
 		}
 		string failure = "";
 		if (copying) {
-			failure = BtrEmuModMover.copyEntry(move.source, move.destination);
+			failure = BtrEmuMigrationFiles.copyEntry(move.source, move.destination);
 		} else {
-			int refused = BtrEmuModMover.renameExclusive(move.source, move.destination);
-			if (refused == EEXIST || refused == ENOTEMPTY) {
-				move.outcome = "duplicate: already in the library";
-				return;
+			try {
+				var result = FileSystem.renameNoReplace(move.source, move.destination);
+				if (result == RENAME_NO_REPLACE_DESTINATION_EXISTS) {
+					move.outcome = "duplicate: already in the library";
+					return;
+				}
+				if (result == RENAME_NO_REPLACE_DIFFERENT_FILE_SYSTEMS) {
+					move.outcome = BtrEmuModMigration.decide(false, false);
+					return;
+				}
+			} catch (string problem) {
+				failure = problem;
 			}
-			if (refused == EXDEV) {
-				move.outcome = BtrEmuModMigration.decide(false, false);
-				return;
-			}
-			failure = refused == 0 ? "" : BtrEmuModMover.reason(refused);
 		}
 		move.outcome = failure.isEmpty() ? (copying ? "copied" : "moved") : "failed: " + failure;
 		if (failure.isEmpty()) { self.record(move.outcome, move.source, move.destination); }
@@ -226,12 +229,12 @@ class BtrEmuModMigration {
 		string destination = fields.get(3);
 		BtrEmuModMove move = BtrEmuModMove(destination, source, "restored");
 		if (fields.get(1) != "moved") { move.outcome = "left: " + fields.get(1) + ", the old place keeps its own"; }
-		else if (FileSystem.isSymlink(destination) || !BtrEmuModMover.present(destination)) { move.outcome = "left: no longer in the library"; }
-		else if (BtrEmuModMover.present(source)) { move.outcome = "left: something is back at the old place"; }
+		else if (FileSystem.isSymlink(destination) || !BtrEmuMigrationFiles.present(destination)) { move.outcome = "left: no longer in the library"; }
+		else if (BtrEmuMigrationFiles.present(source)) { move.outcome = "left: something is back at the old place"; }
 		else if (!BtrEmuPaths.prepareDirectory(PathTools.dirname(source))) { move.outcome = "failed: could not create " + PathTools.dirname(source); }
 		else {
-			int refused = BtrEmuModMover.renameExclusive(destination, source);
-			if (refused != 0) { move.outcome = "failed: " + BtrEmuModMover.reason(refused); }
+			string refused = BtrEmuMigrationFiles.renameExclusive(destination, source);
+			if (!refused.isEmpty()) { move.outcome = "failed: " + refused; }
 			else { self.record("restored", destination, source); }
 		}
 		return move;

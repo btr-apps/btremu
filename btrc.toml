@@ -450,7 +450,7 @@ pure_btrc = true
 max_class_loc = 2000
 warn_class_loc = 500
 pure_roots = ["src", "tests"]
-# Legacy C-ABI `--no-stdlib` renderer, Wave-2-pending OS supervisor/rename shims, and
+# Legacy C-ABI `--no-stdlib` renderer, OS supervisor bindings, and
 # C-struct contract/visual test suites are explicitly scoped here so `src/ui/`, `tests/ui/`,
 # `src/cache/`, `src/cli.btrc`, `src/model.btrc`, `src/resolve.btrc`, `src/check*.btrc`,
 # and all pure emitter/mods/steam modules stay strictly pure BTRC.
@@ -464,9 +464,7 @@ pure_allow_paths = [
 	"src/emit/rendering.btrc",
 	"src/emit/settings_ui.btrc",
 	"src/lib/paths.btrc",
-	"src/migrate.btrc",
 	"src/mods/migrate.btrc",
-	"src/mods/move.btrc",
 	"src/steam/shortcuts.btrc",
 	"tests/contracts/",
 	"tests/integration/",
