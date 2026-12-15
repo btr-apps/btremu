@@ -1,0 +1,73 @@
+// One owner for decoded pixels, including the host-upload fallback and test cards.
+import Library.Core.Bytes;
+
+import ./renderer_gl_api.btrc;
+
+class RendererDecodedImage {
+	private unsigned char* pixels = null;
+	public int width = 0;
+	public int height = 0;
+
+	public RendererDecodedImage() {}
+
+	public bool hasPixels { get { return self.pixels != null; } }
+
+	public bool decode(const char* path) {
+		self.clear();
+		if (path == null || path[0] == 0) { return false; }
+		struct BtrcDecodedImage bitmap;
+		if (btrcImageDecodeFileRGBA8(path, null, &bitmap) != BTRC_IMAGE_DECODE_OK) { return false; }
+		if (bitmap.width < 1u || bitmap.height < 1u || bitmap.pixels == null) {
+			btrcImageFree(&bitmap);
+			return false;
+		}
+		self.pixels = bitmap.pixels;
+		self.width = (int)bitmap.width;
+		self.height = (int)bitmap.height;
+		return true;
+	}
+
+	public Span<const unsigned char> rgba() { return Span((const unsigned char*)self.pixels, (size_t)self.width * (size_t)self.height * (size_t)4); }
+
+	public void uploadBase(struct RendererGlApi* gl) { gl->texture_image_2d((uint)RGL_TEXTURE_2D, 0, RGL_RGBA8, self.width, self.height, 0, (uint)RGL_RGBA, (uint)RGL_UNSIGNED_BYTE, self.pixels); }
+
+	public void clear() {
+		if (self.pixels != null) { btrcImageFreePixels(self.pixels); }
+		self.pixels = null;
+	}
+
+	public void __del__() { self.clear(); }
+
+	// The no-share fallback makes progress even when one row exceeds the budget.
+	public int uploadBand(struct RendererGlApi* gl, int first, long long budget) {
+		if (self.pixels == null || budget <= 0LL || first >= self.height) { return 0; }
+		long long stride = (long long)self.width * 4LL;
+		int rows = (int)(budget / stride);
+		if (rows < 1) { rows = 1; }
+		if (rows > self.height - first) { rows = self.height - first; }
+		gl->texture_sub_image_2d((uint)RGL_TEXTURE_2D, 0, 0, first, self.width, rows, (uint)RGL_RGBA, (uint)RGL_UNSIGNED_BYTE, self.pixels + first * stride);
+		return rows;
+	}
+
+	public void fill(unsigned char* mapped, Bytes scratch) {
+		size_t base = (size_t)self.width * (size_t)self.height * (size_t)4;
+		memcpy(mapped, self.pixels, base);
+		if (self.width == 1 && self.height == 1) { return; }
+		var mips = (unsigned char*)scratch.rawPointer();
+		unsigned char* source = self.pixels;
+		size_t offset = 0;
+		int width = self.width;
+		int height = self.height;
+		while (width > 1 || height > 1) {
+			int nextWidth = width > 1 ? width / 2 : 1;
+			int nextHeight = height > 1 ? height / 2 : 1;
+			unsigned char* destination = mips + offset;
+			btrcAssetResidencyHalveRGBA8(source, (uint)width, (uint)height, destination, (uint)nextWidth, (uint)nextHeight);
+			source = destination;
+			offset += (size_t)nextWidth * (size_t)nextHeight * (size_t)4;
+			width = nextWidth;
+			height = nextHeight;
+		}
+		memcpy(mapped + base, mips, offset);
+	}
+}

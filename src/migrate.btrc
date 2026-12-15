@@ -9,13 +9,10 @@
 
 import Library.System.Terminal.Console;
 import Library.System.FileSystem;
-import Library.System.Process;
 
 import ./lib/json.btrc;
+import ./lib/migration_files.btrc;
 import ./lib/paths.btrc;
-#include <errno.h>
-#include <stdio.h>
-#include <unistd.h>
 
 class BtrEmuLayoutMigration {
 	public string root;
@@ -59,7 +56,7 @@ class BtrEmuLayoutMigration {
 
 	public void note(string outcome, string source, string destination) { self.lines.push(outcome + "  " + source + (destination.isEmpty() ? "" : "  ->  " + destination)); }
 
-	public bool present(string path) { return FileSystem.exists(path) || FileSystem.isSymlink(path); }
+	public bool present(string path) { return BtrEmuMigrationFiles.present(path); }
 
 	public void place(string source, string destination) {  // DESTINATION is free: rename, or copy across filesystems and keep the source
 		if (self.dryRun) {
@@ -73,29 +70,31 @@ class BtrEmuLayoutMigration {
 			self.note("failed: could not create " + PathTools.dirname(destination), source, destination);
 			return;
 		}
-		if (rename(source, destination) == 0) {
-			self.moved++;
-			self.note("moved", source, destination);
-			return;
-		}
-		int code = errno;
-		int otherFilesystem = EXDEV;
-		if (code != otherFilesystem) {
+		try {
+			var result = FileSystem.renameNoReplace(source, destination);
+			if (result == RENAME_NO_REPLACE_RENAMED) {
+				self.moved++;
+				self.note("moved", source, destination);
+				return;
+			}
+			if (result == RENAME_NO_REPLACE_DESTINATION_EXISTS) {
+				self.kept++;
+				self.note("kept: the library already has it", source, destination);
+				return;
+			}
+		} catch (string problem) {
 			self.failed++;
-			self.note(f"failed: rename error {code}", source, destination);
+			self.note("failed: " + problem, source, destination);
 			return;
 		}
-		string partial = destination + ".btremu-partial";
-		ChildProcess.run("rm", ["-rf", partial]);
-		ExecResult copy = ChildProcess.run("cp", ["-a", source, partial]);
-		if (copy.ok() && rename(partial, destination) == 0) {
+		string failure = BtrEmuMigrationFiles.copyEntry(source, destination, archive=true);
+		if (failure.isEmpty()) {
 			self.copied++;
 			self.note("copied (source kept)", source, destination);
 			return;
 		}
-		ChildProcess.run("rm", ["-rf", partial]);
 		self.failed++;
-		self.note("failed: could not copy across filesystems", source, destination);
+		self.note("failed: " + failure, source, destination);
 	}
 
 	public void carry(string source, string destination) {  // one file or folder into its new place, merging folders, never replacing a file
@@ -112,7 +111,7 @@ class BtrEmuLayoutMigration {
 		}
 		if (FileSystem.isDir(source) && (expected || (FileSystem.isDir(destination) && !FileSystem.isSymlink(destination)))) {
 			for name in FileSystem.listDir(source).sorted() { self.carry(PathTools.join(source, name), PathTools.join(destination, name)); }
-			if (!self.dryRun) { rmdir(source); }  // goes only if the moves emptied it
+			if (!self.dryRun) { BtrEmuPaths.removeEmptyDirectory(PathTools.dirname(source), source); }  // goes only if the moves emptied it
 			return;
 		}
 		self.kept++;

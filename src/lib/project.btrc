@@ -1,0 +1,50 @@
+import Library.System.FileSystem;
+import Library.System.Platform;
+import Library.System.Process;
+
+// The UI opens templates at the project root. The helper reads the nested
+// configuration, or an explicit configuration directory supplied by a wrapper.
+class BtrEmuProject {
+	public string root;
+	public string configRoot;
+
+	public BtrEmuProject(string declared, string program) {
+		string project = declared.isEmpty() ? Environment.get("BTREMU_PROJECT", "") : declared;
+		self.root = project.isEmpty() ? BtrEmuProject.defaultRoot(program) : FileSystem.absolutePath(project);
+		string source = declared.isEmpty() ? Environment.get("BTREMU_SOURCE_ROOT", "") : "";
+		string base = source.isEmpty() ? self.root : FileSystem.absolutePath(source);
+		string nested = PathTools.join(base, "resources");
+		bool implicit = project.isEmpty() && source.isEmpty();
+		self.configRoot = implicit || (PathTools.basename(base) != "resources" && FileSystem.isDir(nested)) ? nested : base;
+	}
+
+	class string executable(string program) {
+		if (program.isEmpty()) { return ""; }
+		string path = program;
+		if (!path.contains("/")) {
+			string? found = Process.findExecutable(program);
+			if (found == null) { return ""; }
+			path = found;
+		}
+		string resolved = FileSystem.realPath(path);
+		return resolved.isEmpty() ? FileSystem.absolutePath(path) : resolved;
+	}
+
+	private class string defaultRoot(string program) {
+		string executable = BtrEmuProject.executable(program);
+		if (!executable.isEmpty() && PathTools.basename(PathTools.dirname(executable)) == "MacOS") {
+			string contents = PathTools.dirname(PathTools.dirname(executable));
+			string resources = PathTools.join(contents, "Resources");
+			for marker in ["resources/settings/defaults.json", "library.ui.toml", "ui/library.ui.toml", "src/ui/library.ui.toml"] {
+				if (FileSystem.isFile(PathTools.join(resources, marker))) { return resources; }
+			}
+		}
+		return Platform.currentDirectory();
+	}
+
+	class string target(string declared) {
+		if (!declared.isEmpty()) { return declared; }
+		string configured = Environment.get("BTREMU_TARGET", "");
+		return configured.isEmpty() ? (Platform.isMacOS() ? "macos" : "linux-desktop") : configured;
+	}
+}

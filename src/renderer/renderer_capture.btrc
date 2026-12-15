@@ -1,0 +1,143 @@
+// One final frame may be in flight. Only the reader touches the result fields
+// between issue and completion. No file or pixel processing on the frame path.
+import Library.Core.Bytes;
+import Library.Core.Collections.Array;
+import Library.GPU.GPUFrameReader;
+import Library.GPU.GPUWorkerContext;
+import Library.System.Concurrency.TaskScheduler;
+import Library.System.FileSystem.FileSystem;
+
+import ./renderer_abi.btrc;
+import ./renderer_gl_api.btrc;
+import ./renderer_compositor.btrc;
+import ./renderer_variants.btrc;
+
+class RendererCaptureWriter implements IGPUFrameReader {
+	private Array<int> bounds = Array(16);
+	private int lanes = 0;
+	private string path = "";
+	public unsigned long long frame;
+	public unsigned long long hash;
+	public bool nonblank;
+	public bool written;
+	public double milliseconds;
+
+	public RendererCaptureWriter() {
+		var root = RendererStatePaths.root();
+		if (root != null) { self.path = f"{root}/btremu-render-final.ppm"; }
+	}
+
+	public void snapshot(struct RendererCompositionGeometry* geometry) {
+		self.lanes = geometry->lane_count < 4 ? geometry->lane_count : 4;
+		for (int index = 0; index < self.lanes; index++) {
+			self.bounds[index * 4] = geometry->lanes[index].output_x;
+			self.bounds[index * 4 + 1] = geometry->lanes[index].output_y;
+			self.bounds[index * 4 + 2] = geometry->lanes[index].output_width;
+			self.bounds[index * 4 + 3] = geometry->lanes[index].output_height;
+		}
+	}
+
+	// Count game pixels only. A bright bezel around an empty picture must not pass.
+	private bool hasPicture(int width, int height, Span<const unsigned char> rgba) {
+		int sampled = 0;
+		int lit = 0;
+		int minimum = 765;
+		int maximum = 0;
+		for (int lane = 0; lane < self.lanes; lane++) {
+			int left = self.bounds[lane * 4];
+			int bottom = self.bounds[lane * 4 + 1];
+			long long right = (long long)left + self.bounds[lane * 4 + 2];
+			long long top = (long long)bottom + self.bounds[lane * 4 + 3];
+			for (int y = bottom < 0 ? 0 : bottom; y < top && y < height; y++) {
+				for (int x = left < 0 ? 0 : left; x < right && x < width; x++) {
+					size_t offset = (size_t)((y * width + x) * 4);
+					int level = (int)rgba[offset] + (int)rgba[offset + (size_t)1] + (int)rgba[offset + (size_t)2];
+					sampled++;
+					if (level >= 12) { lit++; }
+					if (level < minimum) { minimum = level; }
+					if (level > maximum) { maximum = level; }
+				}
+			}
+		}
+		int required = sampled / 1000;
+		if (required < 64) { required = 64; }
+		if (required > sampled) { required = sampled; }
+		return sampled > 0 && lit >= required && maximum - minimum >= 16;
+	}
+
+	private bool writePicture(int width, int height, Span<const unsigned char> rgba) {
+		if (self.path == "") { return false; }
+		var ppm = Bytes.fromString(f"P6\n{width} {height}\n255\n");
+		size_t next = (size_t)ppm.length;
+		ppm.resize(ppm.length + width * height * 3);
+		var rgb = ppm.asSpan();
+		for (int y = height - 1; y >= 0; y--) {
+			size_t source = (size_t)(y * width * 4);
+			for (int x = 0; x < width; x++) {
+				rgb[next] = rgba[source];
+				rgb[next + (size_t)1] = rgba[source + (size_t)1];
+				rgb[next + (size_t)2] = rgba[source + (size_t)2];
+				next += (size_t)3;
+				source += (size_t)4;
+			}
+		}
+		return FileSystem.writeAtomicBytes(self.path, ppm);
+	}
+
+	public int readFrame(unsigned long long frame, int width, int height, Span<const unsigned char> rgba, int worker) {
+		double started = RendererPhases.clock(0);
+		unsigned long long value = 1469598103934665603ULL;
+		for (size_t index = 0; index < (size_t)(width * height * 4); index++) {
+			value = (value ^ (unsigned long long)rgba[index]) * 1099511628211ULL;
+		}
+		self.frame = frame;
+		self.hash = value;
+		self.nonblank = self.hasPicture(width, height, rgba);
+		self.written = self.nonblank && self.writePicture(width, height, rgba);
+		self.milliseconds = RendererPhases.clock(0) - started;
+		return 1;
+	}
+}
+
+class RendererCapture {
+	private GPUWorkerContext? transfer = null;
+	private int capacity = 0;
+	public RendererCaptureWriter writer = RendererCaptureWriter();
+	public bool pending = false;
+	public bool succeeded = false;
+
+	public RendererCapture() {}
+
+	public bool issue(struct BtrEmuRenderFrameGl* frame, struct RendererCompositionGeometry* geometry) {
+		int pixels = frame->framebuffer_width * frame->framebuffer_height;
+		if (self.pending) { return false; }
+		if (self.transfer == null || pixels > self.capacity) {
+			self.close();
+			self.transfer = GPUWorkerContext.shareCurrent(TaskScheduler.shared(), frame->context_generation, pixels);
+			self.capacity = pixels;
+		}
+		var transfer = self.transfer;
+		if (transfer == null) { return false; }
+		self.writer.snapshot(geometry);
+		self.pending = transfer.readback(frame->context_generation, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height, frame->frame_id, self.writer);
+		return self.pending;
+	}
+
+	public bool completed(unsigned long long generation) {
+		var transfer = self.transfer;
+		if (!self.pending || transfer == null) { return false; }
+		var status = transfer.poll(generation);
+		if (status == GPU_WORKER_PENDING) { return false; }
+		self.pending = false;
+		self.succeeded = status == GPU_WORKER_READY && transfer.result == 1;
+		return true;
+	}
+
+	public void close() {
+		if (self.transfer != null) { self.transfer.close(); }
+		self.transfer = null;
+		self.pending = false;
+	}
+}
+
+RendererCapture? RendererFrameCapture;

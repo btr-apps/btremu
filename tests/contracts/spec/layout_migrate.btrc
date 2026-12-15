@@ -7,6 +7,7 @@ import Library.System.FileSystem;
 
 import ../support.btrc;
 import ../../../src/lib/json.btrc;
+import ../../../src/lib/migration_files.btrc;
 import ../../../src/lib/paths.btrc;
 import ../../../src/migrate.btrc;
 
@@ -137,9 +138,27 @@ class LayoutMigrateSpecContract {
 		contract.expect(migration.run() && FileSystem.isSymlink(PathTools.join(bed.root, "Shortcut")) && migration.lines.join("\n").contains("link: left in place"), "a link in the root is reported and left where it is");
 	}
 
+	class void lateDestination(Contract contract, Fixture fixture) {
+		// Process the placement after the planner observed an empty destination.
+		LayoutMigrateSpecBed bed = LayoutMigrateSpecBed(fixture, "layout-race");
+		bed.old("old/save", "old");
+		bed.old("saves/save", "new");
+		var migration = bed.migration(false);
+		migration.place(PathTools.join(bed.root, "old/save"), PathTools.join(bed.root, "saves/save"));
+		contract.expect(migration.kept == 1 && migration.moved == 0 && bed.read("old/save") == "old" && bed.read("saves/save") == "new", "a save arriving after planning wins without discarding the old one");
+		string source = PathTools.join(bed.root, "old/save");
+		string staged = PathTools.join(bed.root, "saves/staged");
+		bed.old("saves/staged", "old");
+		string conflict = BtrEmuMigrationFiles.adopt(source, staged, PathTools.join(bed.root, "saves/save"));
+		contract.expect(!conflict.isEmpty() && bed.read("saves/staged") == "old" && bed.read("saves/save") == "new", "a late destination leaves the staged copy for inspection");
+		string copied = BtrEmuMigrationFiles.copyEntry(source, PathTools.join(bed.root, "saves/backup"), archive=true);
+		contract.expect(copied.isEmpty() && bed.read("saves/backup") == "old" && bed.read("old/save") == "old", "the archive copy keeps its source");
+	}
+
 	class void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		LayoutMigrateSpecContract.moves(contract, fixture);
 		LayoutMigrateSpecContract.refusals(contract, fixture);
+		LayoutMigrateSpecContract.lateDestination(contract, fixture);
 	}
 }

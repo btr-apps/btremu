@@ -1,6 +1,6 @@
 # The shared renderer: shaders through librashader, bezels, the BTREmu overlay. Emulators reach it through
 # libbtremurendererloader at run time; the preload, window shim and Vulkan layer and stand-in link it.
-{ lib, stdenv, btrcpy, btrcGpu, librashader, writeText, rendererRoot, vulkan-headers, libglvnd, moltenvk }:
+{ lib, stdenv, btrcpy, nativePlan, btrcGpu, librashader, writeText, rendererRoot, vulkan-headers, libglvnd, moltenvk }:
 
 let
   rendererSource = lib.fileset.toSource {
@@ -16,7 +16,7 @@ stdenv.mkDerivation {
   dontConfigure = true;
   allowSubstitutes = false;  # compiled by BTREmu, never a cache binary
   strictDeps = true;
-  nativeBuildInputs = [ btrcpy ];
+  nativeBuildInputs = [ btrcpy nativePlan ];
   buildInputs = [ librashader btrcGpu vulkan-headers ] ++ lib.optionals stdenv.hostPlatform.isLinux [ libglvnd ] ++ lib.optionals stdenv.hostPlatform.isDarwin [ moltenvk ];
 
   # btrc's typed header reader resolves the declared native bindings before $CC
@@ -27,13 +27,20 @@ stdenv.mkDerivation {
 
   buildPhase = ''
     export HOME="$TMPDIR"  # btrcpy writes its cache under $HOME
-    btrcpy libbtremurenderer.btrc -o btremu_renderer.c --strict-imports --no-cache --no-stdlib --no-dce
-    $CC -c btremu_renderer.c -o btremu_renderer.o -std=c11 -O2 -fPIC -Wall -Wno-unused-function \
-      -DLIBRA_RUNTIME_OPENGL=1 -I${librashader}/include -I${btrcGpu}/include -I.
+    btrcpy libbtremurenderer.btrc -o btremu_renderer.c --strict-imports --no-cache --no-stdlib --no-dce \
+      --emit-link-plan btremu_renderer.link.json
+    # Resolve the scheduler and shared-context providers from the compiler's
+    # plan on both hosts. Keep the emulator-facing ABI restricted to four calls.
+    buildRenderer() {
+      btrc-native-plan --plan btremu_renderer.link.json --generated-c btremu_renderer.c \
+        --cc ${stdenv.cc}/bin/cc --optimization 2 --library shared \
+        --compile-flag=-Wno-unused-function --compile-flag=-DLIBRA_RUNTIME_OPENGL=1 --compile-flag=-I"$PWD" \
+        --link-flag=-L${librashader}/lib --link-flag=-Wl,-rpath,${librashader}/lib --link-flag=-lrashader "$@"
+    }
   '' + (if stdenv.hostPlatform.isDarwin then ''
     printf '%s\n' _btremu_render_context_invalidate_gl _btremu_render_game_gl _btremu_render_post_ui_gl _btremu_render_passthrough_gl > exports.txt
-    $CC -dynamiclib -Wl,-exported_symbols_list,exports.txt -install_name "$out/lib/libbtremurenderer.dylib" \
-      btremu_renderer.o -L${librashader}/lib -Wl,-rpath,${librashader}/lib -lrashader -lm -o libbtremurenderer.dylib
+    buildRenderer --output libbtremurenderer.dylib --install-name "$out/lib/libbtremurenderer.dylib" \
+      --link-flag=-Wl,-exported_symbols_list,"$PWD/exports.txt"
     # DYLD_INSERT_LIBRARIES shim for standalone emulators: fullscreen on the frontend's Space, and an
     # OpenGL emulator (Dolphin) composed at -[NSOpenGLContext flushBuffer].
     cp ${rendererHeader} btremu_renderer.h
@@ -63,8 +70,8 @@ stdenv.mkDerivation {
     cat > exports.map <<'MAP'
     { global: btremu_render_context_invalidate_gl; btremu_render_game_gl; btremu_render_post_ui_gl; btremu_render_passthrough_gl; local: *; };
     MAP
-    $CC -shared -Wl,-z,defs -Wl,-soname,libbtremurenderer.so -Wl,--version-script=exports.map \
-      btremu_renderer.o -L${librashader}/lib -Wl,-rpath,${librashader}/lib -lrashader -lm -o libbtremurenderer.so
+    buildRenderer --output libbtremurenderer.so --install-name libbtremurenderer.so \
+      --link-flag=-Wl,-z,defs --link-flag=-Wl,--version-script="$PWD/exports.map"
     # LD_PRELOAD shim for SDL2 + OpenGL emulators: composes at SDL_GL_SwapWindow.
     cp ${rendererHeader} btremu_renderer.h
     btrcpy preload/btremu_preload.btrc -o btremu_preload.c --strict-imports --no-cache --no-stdlib --no-dce

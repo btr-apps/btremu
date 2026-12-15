@@ -5,6 +5,7 @@ import Library.System.Platform;
 
 import ./lib/json.btrc;
 import ./lib/paths.btrc;
+import ./lib/project.btrc;
 import ./lib/settings.btrc;
 import ./model.btrc;
 import ./resolve.btrc;
@@ -36,6 +37,7 @@ import ./library/watcher.btrc;
 class BtrEmuCli {
 	public CLIArgs args;
 	public CLICommandLine line;
+	private string _configRoot = "";
 
 	public BtrEmuCli(CLIArgs args) {
 		self.args = args;
@@ -66,8 +68,8 @@ class BtrEmuCli {
 		help.item("cache serve [--port P] [--dir D]", "Serve a local Nix binary cache directory over HTTP (pure BTRC, no Python).");
 		help.item("version", "Print the BTREmu version.");
 		help.section("Common options");
-		help.item("--target T", "Target id (default: $BTREMU_TARGET or linux-desktop). $BTREMU_ROOT names the library root in place of the target's paths.root.");
-		help.item("--project DIR", "Config root (default: $BTREMU_SOURCE_ROOT or ./resources).");
+		help.item("--target T", "Defaults to $BTREMU_TARGET or the host platform. $BTREMU_ROOT overrides the library path.");
+		help.item("--project DIR", "Project or config directory. Defaults to $BTREMU_SOURCE_ROOT, $BTREMU_PROJECT, the app bundle or ./resources.");
 		help.item("--asset-root DIR", "Bundle root with bin/ and lib/ (default: $BTREMU_ASSET_ROOT).");
 		help.item("--btremu-home DIR", "User settings home (default: $BTREMU_HOME or <root>/settings/<target>).");
 		help.item("--settings-json JSON", "Highest-precedence settings overlay.");
@@ -78,13 +80,11 @@ class BtrEmuCli {
 	public string option(string name, string fallback) { return self.line.option("--" + name, fallback); }
 
 	public string configRoot() {
-		string declared = self.option("project", Environment.get("BTREMU_SOURCE_ROOT", ""));
-		if (declared.isEmpty()) { declared = PathTools.join(Platform.currentDirectory(), "resources"); }
-		if (PathTools.basename(declared) == "resources" || !FileSystem.isDir(PathTools.join(declared, "resources"))) { return FileSystem.absolutePath(declared); }
-		return PathTools.join(FileSystem.absolutePath(declared), "resources");
+		if (self._configRoot.isEmpty()) { self._configRoot = BtrEmuProject(self.option("project", ""), self.args.program).configRoot; }
+		return self._configRoot;
 	}
 
-	public string targetId() { return self.option("target", Environment.get("BTREMU_TARGET", "linux-desktop")); }
+	public string targetId() { return BtrEmuProject.target(self.option("target", "")); }
 
 	public string checkInputs() { return Strings.join([BtrEmuCli.version(), self.targetId(), self.option("btremu-home", ""), self.option("asset-root", ""), self.option("settings-json", ""), Environment.get("BTREMU_ROOT", ""), Environment.get("BTREMU_ASSET_ROOT", "")], "\n"); }  // what a check stamp is keyed on besides the files
 

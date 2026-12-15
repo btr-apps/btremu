@@ -37,7 +37,6 @@ int RGL_ARRAY_BUFFER = 0x8892;
 int RGL_ELEMENT_ARRAY_BUFFER = 0x8893;
 int RGL_ARRAY_BUFFER_BINDING = 0x8894;
 int RGL_ELEMENT_ARRAY_BUFFER_BINDING = 0x8895;
-int RGL_PIXEL_PACK_BUFFER = 0x88EB;
 int RGL_PIXEL_UNPACK_BUFFER = 0x88EC;
 int RGL_VERTEX_SHADER = 0x8B31;
 int RGL_FRAGMENT_SHADER = 0x8B30;
@@ -50,16 +49,7 @@ int RGL_ONE_MINUS_SRC_ALPHA = 0x0303;
 int RGL_DST_COLOR = 0x0306;
 int RGL_ONE_MINUS_SRC_COLOR = 0x0301;
 int RGL_FUNC_ADD = 0x8006;
-int RGL_PIXEL_PACK_BUFFER_BINDING = 0x88ED;
 int RGL_PIXEL_UNPACK_BUFFER_BINDING = 0x88EF;
-int RGL_PACK_SWAP_BYTES = 0x0D00;
-int RGL_PACK_LSB_FIRST = 0x0D01;
-int RGL_PACK_ROW_LENGTH = 0x0D02;
-int RGL_PACK_SKIP_ROWS = 0x0D03;
-int RGL_PACK_SKIP_PIXELS = 0x0D04;
-int RGL_PACK_ALIGNMENT = 0x0D05;
-int RGL_PACK_IMAGE_HEIGHT = 0x806C;
-int RGL_PACK_SKIP_IMAGES = 0x806B;
 int RGL_UNPACK_SWAP_BYTES = 0x0CF0;
 int RGL_UNPACK_LSB_FIRST = 0x0CF1;
 int RGL_UNPACK_ROW_LENGTH = 0x0CF2;
@@ -152,6 +142,12 @@ struct RendererGlApi {
 	__fn_ptr<void, unsigned int> disable;
 	__fn_ptr<void, unsigned int, int> pixel_store;
 	__fn_ptr<void, unsigned int, unsigned int> bind_buffer;
+	__fn_ptr<void, int, unsigned int*> gen_buffers;
+	__fn_ptr<void, int, unsigned int*> delete_buffers;
+	__fn_ptr<void, unsigned int, long, void*, unsigned int> buffer_data;
+	__fn_ptr<void*, unsigned int, long, long, unsigned int> map_buffer_range;
+	__fn_ptr<unsigned char, unsigned int> unmap_buffer;
+	__fn_ptr<void, unsigned int, int, unsigned int, int, int> texture_storage_2d;
 	__fn_ptr<void, unsigned int, unsigned int, unsigned int, unsigned int> blend_function_separate;
 	__fn_ptr<void, unsigned int, unsigned int> blend_equation_separate;
 	__fn_ptr<void, unsigned char, unsigned char, unsigned char, unsigned char> color_mask;
@@ -171,7 +167,6 @@ struct RendererGlApi {
 struct RendererGlState {
 	int valid;
 	int guard_mode;  // 2 full game+librashader guard, 1 compositor-only game guard (units 0..9), 0 post-UI guard (unit 3)
-	int pack_saved;  // 1 once PIXEL_PACK_BUFFER and PACK_* were lazily saved before glReadPixels
 	int unpack_saved;  // 1 once PIXEL_UNPACK_BUFFER and UNPACK_* were lazily saved before texture upload/resize
 	int program;
 	int vertex_array;
@@ -192,9 +187,7 @@ struct RendererGlState {
 	int read_buffer;
 	int array_buffer;
 	int element_buffer;
-	int pack_buffer;
 	int unpack_buffer;
-	int pack[8];
 	int unpack[8];
 	int blend[6];
 	unsigned char enables[7];
@@ -310,6 +303,12 @@ class RendererGlProcedures {
 		RendererGlProcedures.bind(&gl->disable, frame, "glDisable");
 		RendererGlProcedures.bind(&gl->pixel_store, frame, "glPixelStorei");
 		RendererGlProcedures.bind(&gl->bind_buffer, frame, "glBindBuffer");
+		RendererGlProcedures.bind(&gl->gen_buffers, frame, "glGenBuffers");
+		RendererGlProcedures.bind(&gl->delete_buffers, frame, "glDeleteBuffers");
+		RendererGlProcedures.bind(&gl->buffer_data, frame, "glBufferData");
+		RendererGlProcedures.bind(&gl->map_buffer_range, frame, "glMapBufferRange");
+		RendererGlProcedures.bind(&gl->unmap_buffer, frame, "glUnmapBuffer");
+		RendererGlProcedures.bind(&gl->texture_storage_2d, frame, "glTexStorage2D");
 		RendererGlProcedures.bind(&gl->blend_function_separate, frame, "glBlendFuncSeparate");
 		RendererGlProcedures.bind(&gl->blend_equation_separate, frame, "glBlendEquationSeparate");
 		RendererGlProcedures.bind(&gl->color_mask, frame, "glColorMask");
@@ -507,22 +506,6 @@ class RendererGlStateGuard {
 		return value;
 	}
 
-	class void savePack(struct RendererGlApi* gl) {  // lazy: steady frames never read pixels, saving 9 queries + 9 restores per phase
-		struct RendererGlState* state = RendererActiveGlState;
-		if (gl == null || state == null || state->valid == 0 || state->pack_saved != 0) { return; }
-		state->pack_buffer = RendererGlStateGuard.integer(gl, (unsigned int)RGL_PIXEL_PACK_BUFFER_BINDING);
-		unsigned int packNames[8] = {
-			(unsigned int)RGL_PACK_SWAP_BYTES, (unsigned int)RGL_PACK_LSB_FIRST,
-			(unsigned int)RGL_PACK_ROW_LENGTH, (unsigned int)RGL_PACK_IMAGE_HEIGHT,
-			(unsigned int)RGL_PACK_SKIP_PIXELS, (unsigned int)RGL_PACK_SKIP_ROWS,
-			(unsigned int)RGL_PACK_SKIP_IMAGES, (unsigned int)RGL_PACK_ALIGNMENT
-		};
-		for (int index = 0; index < 8; index++) {
-			state->pack[index] = RendererGlStateGuard.integer(gl, packNames[index]);
-		}
-		state->pack_saved = 1;
-	}
-
 	class void saveUnpack(struct RendererGlApi* gl) {  // lazy: steady frames never upload or resize textures, saving 9 queries + 9 restores per phase
 		struct RendererGlState* state = RendererActiveGlState;
 		if (gl == null || state == null || state->valid == 0 || state->unpack_saved != 0) { return; }
@@ -542,7 +525,6 @@ class RendererGlStateGuard {
 	class bool saveMode(struct RendererGlApi* gl, struct RendererGlState* state, int guardMode) {
 		if (gl == null || state == null) { return false; }
 		state->valid = 0;
-		state->pack_saved = 0;
 		state->unpack_saved = 0;
 		int units = gl->max_texture_units;
 		if (units <= 0) {
@@ -645,16 +627,6 @@ class RendererGlStateGuard {
 		if (state->guard_mode >= 1) {
 			gl->stencil_mask_separate((unsigned int)RGL_FRONT, state->stencil_front_mask);
 			gl->stencil_mask_separate((unsigned int)RGL_BACK, state->stencil_back_mask);
-		}
-		if (state->pack_saved != 0) {
-			unsigned int packNames[8] = {
-				(unsigned int)RGL_PACK_SWAP_BYTES, (unsigned int)RGL_PACK_LSB_FIRST,
-				(unsigned int)RGL_PACK_ROW_LENGTH, (unsigned int)RGL_PACK_IMAGE_HEIGHT,
-				(unsigned int)RGL_PACK_SKIP_PIXELS, (unsigned int)RGL_PACK_SKIP_ROWS,
-				(unsigned int)RGL_PACK_SKIP_IMAGES, (unsigned int)RGL_PACK_ALIGNMENT
-			};
-			for (int index = 0; index < 8; index++) { gl->pixel_store(packNames[index], state->pack[index]); }
-			gl->bind_buffer((unsigned int)RGL_PIXEL_PACK_BUFFER, (unsigned int)state->pack_buffer);
 		}
 		if (state->unpack_saved != 0) {
 			unsigned int unpackNames[8] = {

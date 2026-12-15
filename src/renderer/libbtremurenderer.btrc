@@ -12,9 +12,11 @@ import ./renderer_live_switch.btrc;
 import ./renderer_compositor.btrc;
 import ./renderer_variant_images.btrc;
 import ./renderer_async_switch.btrc;
+import ./renderer_workers.btrc;
 import ./renderer_menu.btrc;
 import ./renderer_cursor.btrc;
 import ./renderer_post_ui.btrc;
+import ./renderer_capture.btrc;
 import ./renderer_frame_timing.btrc;
 import ./renderer_passthrough.btrc;
 int btremu_render_map_pointer_abi3(struct BtrEmuRenderPointerMap* map, struct BtrEmuRenderPointerQuery* query, struct BtrEmuRenderPointerResult* result) { return RendererPointerContract.map(map, query, result); }
@@ -47,6 +49,11 @@ struct BtrEmuRendererRuntime BtrEmuRenderer;
 class BtrEmuRendererLifecycle {
 	class void reset(bool contextIsCurrent, unsigned long long contextGeneration) {
 		RendererAsyncSwitch.cancel(&BtrEmuRenderer.gl, contextIsCurrent);  // a select still loading starts over on the next context, from the live choice
+		RendererWorkerPool.close(contextIsCurrent);
+		RendererEarlyStarted = false;
+		RendererEarlyJob = -1;
+		RendererEarlyProgramId = 0u;
+		if (RendererFrameCapture != null) { RendererFrameCapture.close(); RendererFrameCapture = null; }
 		if (contextIsCurrent) {
 			RendererResources.releaseCurrentContext(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, contextGeneration);
 		} else {
@@ -96,7 +103,6 @@ class BtrEmuRendererInitialization {  // a failed initialize backs off instead o
 	class bool resources(struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration) {
 		if (BtrEmuRenderer.resources.ready == 0 && BtrEmuRenderer.initialize_retry_ms != 0LL && RendererClock.milliseconds() < BtrEmuRenderer.initialize_retry_ms) { return false; }
 		bool ready = RendererResources.initialize(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, &BtrEmuRenderer.config, contextGeneration);
-		if (ready) { RendererAsyncSwitch.share(frame, contextGeneration); }  // once per context: the worker's shared contexts, so chains build and images upload off this thread
 		if (ready && BtrEmuRenderer.resources.variant_images == 0 && RendererStaged.active == 0) {
 			RendererAsyncSwitch.fresh(&BtrEmuRenderer.resources, &BtrEmuRenderer.config, frame, &BtrEmuRenderer.geometry, contextGeneration);
 		}
@@ -127,7 +133,7 @@ class BtrEmuRendererLiveVariants {  // a select from the journal: its section re
 	class void apply(struct BtrEmuRenderFrameGl* frame, unsigned long long contextGeneration) {  // in the game phase, once the toast has been on screen for two frames
 		long long started = RendererClock.milliseconds();
 		bool ready = BtrEmuRenderer.resources.ready != 0 && BtrEmuRenderer.resources.owner_context_generation == contextGeneration;
-		RendererAsyncSwitch.reap(&BtrEmuRenderer.gl, contextGeneration);
+		RendererWorkerPool.current().pump();
 		if (RendererStaged.active != 0 && RendererStaged.context_generation != contextGeneration) { RendererAsyncSwitch.cancel(&BtrEmuRenderer.gl, false); }  // loaded for a context that is gone
 		int imagesStale = 0;
 		int switched = RendererLiveSwitch.stage(&BtrEmuRenderer.post_ui, &BtrEmuRenderer.config, &RendererStaged.next, &BtrEmuRenderer.live, &imagesStale);
@@ -205,12 +211,10 @@ class BtrEmuRendererCalls {
 		if (*contextGeneration == 0ULL) { return BTREMU_RENDER_NO_CONTEXT; }
 		BtrEmuRendererLifecycle.activate(*contextGeneration, frame->frame_id);
 		if (BtrEmuRenderer.gl_loaded != 0 && BtrEmuRenderer.resources.ready != 0 && !RendererResources.current(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, *contextGeneration)) {
-			bool released = BtrEmuRenderer.resources.owner_context_generation == *contextGeneration && RendererResources.releaseCurrentContext(&BtrEmuRenderer.gl, &BtrEmuRenderer.resources, *contextGeneration);
-			if (!released) {
-				RendererResources.abandonDestroyedContext(&BtrEmuRenderer.resources);
-			}
-			BtrEmuRenderer.gl_loaded = 0;
-			memset(&BtrEmuRenderer.gl, 0, sizeof(struct RendererGlApi));
+			// A host can replace its context without changing its generation. Drain
+			// the worker before reloading its function table from the replacement.
+			BtrEmuRendererLifecycle.reset(false, *contextGeneration);
+			BtrEmuRendererLifecycle.activate(*contextGeneration, frame->frame_id);
 		}
 		if (BtrEmuRenderer.gl_loaded == 0) {
 			if (!RendererGlProcedures.load(&BtrEmuRenderer.gl, frame)) {
@@ -227,7 +231,6 @@ class BtrEmuRendererCalls {
 
 void btremu_render_context_invalidate_gl(unsigned long long contextGeneration) {
 	BtrEmuRendererCalls.initialize();
-	if (contextGeneration != 0ULL) { btremu_evidence_drop(contextGeneration); }  // a capture thread never reads a mapping the context takes away
 	if (contextGeneration == 0ULL || BtrEmuRenderer.owner_context_generation != contextGeneration) { return; }
 	BtrEmuRendererLifecycle.reset(true, contextGeneration);
 }
@@ -271,7 +274,7 @@ int btremu_render_game_gl(struct BtrEmuRenderFrameGl* frame) {
 		}
 		return prepared;
 	}
-	if ((BtrEmuRenderer.resources.ready == 0 || BtrEmuRenderer.resources.owner_context_generation != contextGeneration) && RendererEarlyProgram.waiting(frame, contextGeneration)) {  // a new context: the emulator's own picture while the compositor links on the worker
+	if ((BtrEmuRenderer.resources.ready == 0 || BtrEmuRenderer.resources.owner_context_generation != contextGeneration) && RendererEarlyProgram.waiting(&BtrEmuRenderer.gl, frame, contextGeneration)) {  // a new context: the emulator's own picture while the compositor links on the worker
 		RendererPhaseOwnership.acceptGame(&BtrEmuRenderer.pending, frame, contextGeneration);
 		return BTREMU_RENDER_PASSTHROUGH;
 	}

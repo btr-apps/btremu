@@ -1,0 +1,77 @@
+// The native image and GL boundary. Share one unpack buffer and one scratch
+// mip chain between uploads. The emulator's own unpack state is never touched.
+import Library.Core.Bytes;
+
+import ./renderer_gl_api.btrc;
+import ./renderer_compositor.btrc;
+import ./renderer_image.btrc;
+
+class RendererImageStaging {
+	private uint buffer = 0u;
+	private size_t capacity = 0;
+	private Bytes scratch = Bytes();
+
+	public RendererImageStaging() {}
+
+	public void close(struct RendererGlApi* gl) {
+		if (self.buffer != 0u) { unsigned int buffer = self.buffer; gl->delete_buffers(1, &buffer); }
+		self.buffer = 0u;
+		self.capacity = 0;
+	}
+
+	private bool stage(struct RendererGlApi* gl, RendererDecodedImage image, size_t bytes) {
+		uint unpack = (uint)RGL_PIXEL_UNPACK_BUFFER;
+		if (self.capacity < bytes) {
+			gl->buffer_data(unpack, (long)bytes, null, 0x88E0u); // STREAM_DRAW
+			if (!RendererGlErrors.none(gl)) { return false; }
+			self.capacity = bytes;
+		}
+		var mapped = (unsigned char*)gl->map_buffer_range(unpack, 0, (long)bytes, 0x000Au); // WRITE | INVALIDATE_BUFFER
+		if (mapped == null) { return false; }
+		image.fill(mapped, self.scratch);
+		return gl->unmap_buffer(unpack) != 0;
+	}
+
+	public uint upload(struct RendererGlApi* gl, RendererDecodedImage image) {
+		if (gl->gen_buffers == null || gl->delete_buffers == null || gl->buffer_data == null || gl->map_buffer_range == null || gl->unmap_buffer == null) { return 0u; }
+		int width = image.width;
+		int height = image.height;
+		int levels = (int)btrcAssetResidencyMipLevels((uint)width, (uint)height);
+		size_t bytes = btrcAssetResidencyMipChainBytes((uint)width, (uint)height, 4u);
+		size_t base = (size_t)width * (size_t)height * (size_t)4;
+		if (levels < 1 || bytes < base || bytes - base > (size_t)2147483646) { return 0u; }
+		if ((size_t)self.scratch.length < bytes - base) { self.scratch.resize((int)(bytes - base)); }
+
+		RendererGlErrors.clear(gl);
+		if (self.buffer == 0u) { unsigned int buffer = 0u; gl->gen_buffers(1, &buffer); self.buffer = buffer; }
+		if (self.buffer == 0u) { return 0u; }
+		gl->bind_buffer((uint)RGL_PIXEL_UNPACK_BUFFER, self.buffer);
+		unsigned int texture = 0u;
+		if (self.stage(gl, image, bytes)) {
+			gl->gen_textures(1, &texture);
+			RendererResources.configureTexture(gl, texture, RGL_LINEAR);
+			uint target = (uint)RGL_TEXTURE_2D;
+			gl->texture_parameter(target, (uint)RGL_TEXTURE_MAX_LEVEL, levels - 1);
+			gl->texture_parameter(target, (uint)RGL_TEXTURE_MIN_FILTER, RGL_LINEAR_MIPMAP_LINEAR);
+			gl->pixel_store((uint)RGL_UNPACK_ALIGNMENT, 1);
+			bool immutable = gl->texture_storage_2d != null;
+			if (immutable) { gl->texture_storage_2d(target, levels, (uint)RGL_RGBA8, width, height); }
+			size_t offset = 0;
+			for (int level = 0; level < levels; level++) {
+				if (immutable) {
+					gl->texture_sub_image_2d(target, level, 0, 0, width, height, (uint)RGL_RGBA, (uint)RGL_UNSIGNED_BYTE, (void*)(uintptr_t)offset);
+				} else {
+					gl->texture_image_2d(target, level, RGL_RGBA8, width, height, 0, (uint)RGL_RGBA, (uint)RGL_UNSIGNED_BYTE, (void*)(uintptr_t)offset);
+				}
+				offset += (size_t)width * (size_t)height * (size_t)4;
+				width = width > 1 ? width / 2 : 1;
+				height = height > 1 ? height / 2 : 1;
+			}
+			gl->bind_texture(target, 0u);
+		}
+		gl->bind_buffer((uint)RGL_PIXEL_UNPACK_BUFFER, 0u);
+		if (RendererGlErrors.none(gl)) { return texture; }
+		if (texture != 0u) { gl->delete_textures(1, &texture); }
+		return 0u;
+	}
+}

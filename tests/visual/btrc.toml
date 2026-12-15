@@ -5,3 +5,20 @@ manifest-version = 1
 # from needing it.
 [package]
 name = "btremu_visual_harness"
+
+[dependencies]
+Renderer = { path = "../../src/renderer" }
+
+[[native.bindings]]
+module = "render_host"
+header = "render_host_abi.h"
+language = "c"
+standard = "c11"
+symbols = [
+	"CGLPixelFormatObj", "CGLContextObj", "CGLPixelFormatAttribute",
+	"CGLChoosePixelFormat", "CGLCreateContext", "CGLDestroyPixelFormat", "CGLSetCurrentContext",
+	"GL_COLOR_ATTACHMENT0", "GL_COLOR_BUFFER_BIT", "GL_DRAW_FRAMEBUFFER", "GL_FRAMEBUFFER",
+	"GL_FRAMEBUFFER_COMPLETE", "GL_LINEAR", "GL_PACK_ALIGNMENT", "GL_QUERY_RESULT",
+	"GL_READ_FRAMEBUFFER", "GL_RGBA", "GL_RGBA8", "GL_TEXTURE_2D",
+	"GL_TIME_ELAPSED", "GL_UNSIGNED_BYTE", "RTLD_DEFAULT",
+]

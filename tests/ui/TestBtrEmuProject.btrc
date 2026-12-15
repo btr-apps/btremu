@@ -1,0 +1,67 @@
+// Exercise only the definitions declared by the bundle. No emulator or game is opened.
+import Library.Core.Data.TOML;
+import Library.System.FileSystem;
+import Library.System.Platform;
+import Library.Testing.Expect;
+
+import ../../src/check.btrc;
+import ../../src/lib/project.btrc;
+import ../../src/model.btrc;
+import ../../src/resolve.btrc;
+
+int main() {
+	string sandbox = FileSystem.tempDir("btremu-project");
+	if (sandbox.isEmpty()) { return 1; }
+	try {
+		for name in ["BTREMU_PROJECT", "BTREMU_SOURCE_ROOT", "BTREMU_TARGET"] { Environment.unset(name); }
+		Environment.set("HOME", sandbox);
+		Environment.set("BTREMU_ROOT", PathTools.join(sandbox, "library"));
+		string contents = PathTools.join(sandbox, "Test App.app/Contents");
+		string resources = PathTools.join(contents, "Resources");
+		string helper = PathTools.join(contents, "MacOS/btremu");
+		FileSystem.mkdirp(PathTools.dirname(helper));
+		Expect.isTrue(FileSystem.writeText(helper, ""));
+		for value in TOMLDocument.load("btrc.toml").requireArray("bundle.macos.resource_files") {
+			string path = value.asString();
+			Expect.isTrue(path.startsWith("resources/") && !path.contains(".."), path);
+			string destination = PathTools.join(resources, path);
+			FileSystem.mkdirp(PathTools.dirname(destination));
+			Expect.isTrue(FileSystem.copyFile(path, destination), path);
+		}
+
+		var project = BtrEmuProject("", helper);
+		Expect.strEq(project.root, resources);
+		Expect.strEq(project.configRoot, PathTools.join(resources, "resources"));
+		Expect.strEq(BtrEmuProject.target(""), Platform.isMacOS() ? "macos" : "linux-desktop");
+		var diagnostics = BtrEmuDiagnostics();
+		var model = BtrEmuModel.load(project.configRoot, diagnostics);
+		var plan = BtrEmuResolver.plan(model, "macos", sandbox, sandbox, "", diagnostics);
+		bool valid = BtrEmuChecker.check(model, plan, diagnostics);
+		Expect.isTrue(valid, diagnostics.render());
+		if (plan == null) { return 1; }
+		Expect.strEq(plan.path("roms"), PathTools.join(sandbox, "library/roms"));
+		Expect.isTrue(plan.emulators.contains("retroarch"));
+		var input = model.input("macos");
+		Expect.isTrue(input != null && !input.chord("ui.open").isEmpty(), "Inherited Mac input bindings");
+
+		plan.assetRoot = "";
+		var missing = BtrEmuDiagnostics();
+		Expect.isFalse(BtrEmuChecker.check(model, plan, missing));
+		Expect.isTrue(missing.render().contains("BTREMU_ASSET_ROOT"), missing.render());
+
+		string source = PathTools.join(sandbox, "config");
+		Environment.set("BTREMU_PROJECT", sandbox);
+		Environment.set("BTREMU_SOURCE_ROOT", source);
+		Environment.set("BTREMU_TARGET", "deck");
+		var wrapped = BtrEmuProject("", helper);
+		Expect.strEq(wrapped.root, sandbox);
+		Expect.strEq(wrapped.configRoot, source);
+		Expect.strEq(BtrEmuProject.target(""), "deck");
+		Expect.strEq(BtrEmuProject.target("macos"), "macos");
+		Expect.strEq(BtrEmuProject(resources, helper).configRoot, project.configRoot);
+		Expect.strEq(BtrEmuProject(project.configRoot, helper).configRoot, project.configRoot);
+		return 0;
+	} finally {
+		FileSystem.removeRecursive(sandbox);
+	}
+}

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "renderer_image_decode.h"
+import ./renderer_image.btrc;
 import ./renderer_abi.btrc;
 import ./renderer_gl_api.btrc;
 import ./librashader_gl.btrc;
@@ -21,9 +21,6 @@ import ./renderer_scaled_lane.btrc;
 import ./renderer_scanline_pitch.btrc;
 import ./renderer_room_light.btrc;
 import ./renderer_cross_fade.btrc;
-int BTREMU_SHAPE_NONE = 0;
-int BTREMU_SHAPE_ROUNDED = 1;
-int BTREMU_SHAPE_SQUIRCLE = 2;
 int BTREMU_FIT_ASPECT = 0;
 int BTREMU_FIT_FILL = 1;
 int BTREMU_FIT_INTEGER = 2;
@@ -497,12 +494,10 @@ class RendererResources {
 
 	class bool loadImage(struct RendererGlApi* gl, char* path, unsigned int* texture, int* width, int* height) {
 		if (path == null || path[0] == 0) { return false; }
-		unsigned char* pixels = btremu_image_decode_rgba8(path, width, height);
-		if (pixels == null) { return false; }
-		if (*width < 1 || *height < 1) {
-			btremu_image_free_pixels(pixels);
-			return false;
-		}
+		var image = RendererDecodedImage();
+		if (!image.decode(path)) { return false; }
+		*width = image.width;
+		*height = image.height;
 		*texture = 0u;
 		RendererGlErrors.clear(gl);
 		gl->gen_textures(1, texture);
@@ -511,16 +506,14 @@ class RendererResources {
 		if (!textureAllocated || !textureAllocationErrorFree) {
 			if (*texture != 0u) { gl->delete_textures(1, texture); }
 			*texture = 0u;
-			btremu_image_free_pixels(pixels);
 			return false;
 		}
 		RendererGlErrors.clear(gl);
 		RendererResources.configureTexture(gl, *texture, RGL_LINEAR);
 		RendererResources.normalizeUnpack(gl);
-		gl->texture_image_2d((unsigned int)RGL_TEXTURE_2D, 0, RGL_RGBA8, *width, *height, 0, (unsigned int)RGL_RGBA, (unsigned int)RGL_UNSIGNED_BYTE, pixels);
+		image.uploadBase(gl);
 		RendererResources.mipmap(gl);  // plates up to 4400 px shrink onto 1280x800 without aliasing
 		bool uploaded = RendererGlErrors.none(gl);
-		btremu_image_free_pixels(pixels);
 		if (!uploaded) {
 			gl->delete_textures(1, texture);
 			*texture = 0u;
@@ -590,17 +583,15 @@ class RendererResources {
 		resources->uniform_menu_on = RendererResources.uniform(gl, resources, "uMenuOn");
 	}
 
-	class void relinkIfChanged(struct RendererGlApi* gl, struct RendererGlResources* resources) {  // an edited compositor file replaces the program mid-game; a broken edit keeps the last good one
-		if (!RendererCompositorFiles.load(&resources->compositor)) { return; }
-		unsigned int vertex = RendererGlShader.compile(gl, (unsigned int)RGL_VERTEX_SHADER, resources->compositor.vertex);
-		unsigned int fragment = vertex == 0u ? 0u : RendererGlShader.compile(gl, (unsigned int)RGL_FRAGMENT_SHADER, resources->compositor.fragment);
+	class unsigned int link(struct RendererGlApi* gl, struct RendererCompositorSource* source) {
+		unsigned int vertex = RendererGlShader.compile(gl, (unsigned int)RGL_VERTEX_SHADER, source->vertex);
+		unsigned int fragment = vertex == 0u ? 0u : RendererGlShader.compile(gl, (unsigned int)RGL_FRAGMENT_SHADER, source->fragment);
 		if (vertex == 0u || fragment == 0u) {
 			if (vertex != 0u) { gl->delete_shader(vertex); }
-			fprintf(stderr, "btremu-renderer: compositor shader edit does not compile, keeping the previous one\n");
-			return;
+			return 0u;
 		}
 		unsigned int program = gl->create_program();
-		if (program == 0u) { gl->delete_shader(vertex); gl->delete_shader(fragment); return; }
+		if (program == 0u) { gl->delete_shader(vertex); gl->delete_shader(fragment); return 0u; }
 		gl->attach_shader(program, vertex);
 		gl->attach_shader(program, fragment);
 		gl->link_program(program);
@@ -611,7 +602,16 @@ class RendererResources {
 		if (linked == 0 || !RendererGlErrors.none(gl)) {
 			RendererGlErrors.clear(gl);
 			if (gl->delete_program != null) { gl->delete_program(program); }
-			fprintf(stderr, "btremu-renderer: compositor shader edit does not link, keeping the previous one\n");
+			return 0u;
+		}
+		return program;
+	}
+
+	class void relinkIfChanged(struct RendererGlApi* gl, struct RendererGlResources* resources) {  // an edited compositor file replaces the program mid-game; a broken edit keeps the last good one
+		if (!RendererCompositorFiles.load(&resources->compositor)) { return; }
+		unsigned int program = RendererResources.link(gl, &resources->compositor);
+		if (program == 0u) {
+			fprintf(stderr, "btremu-renderer: compositor shader edit failed, keeping the previous one\n");
 			return;
 		}
 		if (gl->delete_program != null && resources->program != 0u) { gl->delete_program(resources->program); }

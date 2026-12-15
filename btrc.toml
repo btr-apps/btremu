@@ -345,6 +345,92 @@ resources = ["src/ui/btremu.ui.toml", "src/ui/library.ui.toml", "goals.toml"]
 [bundle.macos]
 category = "public.app-category.games"
 minimum_system_version = "14.0"
+# Only the Mac launcher's definitions belong in the app. Emulator packages,
+# artwork and shader presets come from the separately installed runtime.
+resource_files = [
+	"resources/settings/defaults.json",
+	"resources/targets/macos.json",
+	"resources/input/macos/input.json",
+	"resources/input/linux-desktop/input.json", # inherited Mac bindings
+	"resources/emulators/azahar/emulator.json",
+	"resources/emulators/azahar/profile.json",
+	"resources/emulators/dolphin/emulator.json",
+	"resources/emulators/dolphin/profile.json",
+	"resources/emulators/retroarch/emulator.json",
+	"resources/emulators/retroarch/profile.json",
+	"resources/emulators/ryujinx/emulator.json",
+	"resources/emulators/ryujinx/profile.json",
+	"resources/systems/gb/system.json",
+	"resources/systems/gb/shaders.json",
+	"resources/systems/gb/bezels.json",
+	"resources/systems/gba/system.json",
+	"resources/systems/gba/shaders.json",
+	"resources/systems/gba/bezels.json",
+	"resources/systems/gbc/system.json",
+	"resources/systems/gbc/shaders.json",
+	"resources/systems/gbc/bezels.json",
+	"resources/systems/gc/system.json",
+	"resources/systems/gc/shaders.json",
+	"resources/systems/gc/bezels.json",
+	"resources/systems/genesis/system.json",
+	"resources/systems/genesis/shaders.json",
+	"resources/systems/genesis/bezels.json",
+	"resources/systems/n3ds/system.json",
+	"resources/systems/n3ds/shaders.json",
+	"resources/systems/n3ds/bezels.json",
+	"resources/systems/n64/system.json",
+	"resources/systems/n64/shaders.json",
+	"resources/systems/n64/bezels.json",
+	"resources/systems/nds/system.json",
+	"resources/systems/nds/shaders.json",
+	"resources/systems/nds/bezels.json",
+	"resources/systems/nes/system.json",
+	"resources/systems/nes/shaders.json",
+	"resources/systems/nes/bezels.json",
+	"resources/systems/psp/system.json",
+	"resources/systems/psp/shaders.json",
+	"resources/systems/psp/bezels.json",
+	"resources/systems/psx/system.json",
+	"resources/systems/psx/shaders.json",
+	"resources/systems/psx/bezels.json",
+	"resources/systems/snes/system.json",
+	"resources/systems/snes/shaders.json",
+	"resources/systems/snes/bezels.json",
+	"resources/systems/switch/system.json",
+	"resources/systems/switch/shaders.json",
+	"resources/systems/switch/bezels.json",
+	"resources/systems/wii/system.json",
+	"resources/systems/wii/shaders.json",
+	"resources/systems/wii/bezels.json",
+	"resources/bezels/dual-main-left/bezel.json",
+	"resources/bezels/dual-main-right/bezel.json",
+	"resources/bezels/dual-side-by-side/bezel.json",
+	"resources/bezels/dual-stacked/bezel.json",
+	"resources/bezels/gb-dmg-shell/bezel.json",
+	"resources/bezels/gba-arctic/bezel.json",
+	"resources/bezels/gba-shell/bezel.json",
+	"resources/bezels/gbc-berry/bezel.json",
+	"resources/bezels/gbc-shell/bezel.json",
+	"resources/bezels/n3ds-shell/bezel.json",
+	"resources/bezels/n3ds-vertical-shell/bezel.json",
+	"resources/bezels/nds-shell/bezel.json",
+	"resources/bezels/nds-vertical-shell/bezel.json",
+	"resources/bezels/psp-e1000/bezel.json",
+	"resources/bezels/psp-red/bezel.json",
+	"resources/bezels/tv-soqueroeu-gc/bezel.json",
+	"resources/bezels/tv-soqueroeu-generic/bezel.json",
+	"resources/bezels/tv-soqueroeu-genesis/bezel.json",
+	"resources/bezels/tv-soqueroeu-n64/bezel.json",
+	"resources/bezels/tv-soqueroeu-nes/bezel.json",
+	"resources/bezels/tv-soqueroeu-nes-black/bezel.json",
+	"resources/bezels/tv-soqueroeu-psx/bezel.json",
+	"resources/bezels/tv-soqueroeu-snes/bezel.json",
+	"resources/bezels/tv-soqueroeu-snes-purple/bezel.json",
+	"resources/bezels/tv-soqueroeu-wii/bezel.json",
+	"resources/bezels/tv-soqueroeu-wii-16x9/bezel.json",
+	"resources/render/compositor.frag",
+	"resources/render/compositor.vert",
+]
 
 [bundle.linux]
 categories = ["Game", "Emulator"]
@@ -364,7 +450,7 @@ pure_btrc = true
 max_class_loc = 2000
 warn_class_loc = 500
 pure_roots = ["src", "tests"]
-# Legacy C-ABI `--no-stdlib` renderer, Wave-2-pending OS supervisor/rename shims, and
+# Legacy C-ABI `--no-stdlib` renderer, OS supervisor bindings, and
 # C-struct contract/visual test suites are explicitly scoped here so `src/ui/`, `tests/ui/`,
 # `src/cache/`, `src/cli.btrc`, `src/model.btrc`, `src/resolve.btrc`, `src/check*.btrc`,
 # and all pure emitter/mods/steam modules stay strictly pure BTRC.
@@ -378,9 +464,7 @@ pure_allow_paths = [
 	"src/emit/rendering.btrc",
 	"src/emit/settings_ui.btrc",
 	"src/lib/paths.btrc",
-	"src/migrate.btrc",
 	"src/mods/migrate.btrc",
-	"src/mods/move.btrc",
 	"src/steam/shortcuts.btrc",
 	"tests/contracts/",
 	"tests/integration/",
@@ -461,4 +545,4 @@ cmd = ["nix", "flake", "check", "--no-warn-dirty"]
 
 [task.render-host]
 description = "Build the real renderer offscreen for macOS (build/render-host), used by the bezel editor and tests/visual/render.sh"
-cmd = ["/bin/sh", "-c", "set -e; mkdir -p build; btrc_gpu=\"$(nix build --no-warn-dirty --no-link --print-out-paths \"path:$PWD/src/renderer#btrcGpu\")\"; librashader=\"$(nix build --no-warn-dirty --no-link --print-out-paths \"path:$PWD/src/renderer#librashader\")\"; CPATH=\"$btrc_gpu/include:$librashader/include\" btrcpy --strict-imports --no-cache --no-dce \"$PWD/tests/visual/render_host.btrc\" -o \"$PWD/build/render-host.c\"; cc -std=c11 -O2 -w -DGL_SILENCE_DEPRECATION -DLIBRA_RUNTIME_OPENGL=1 -I\"$PWD/src/renderer\" -I\"$btrc_gpu/include\" -I\"$librashader/include\" \"$PWD/build/render-host.c\" -o \"$PWD/build/render-host\" -L\"$librashader/lib\" -Wl,-rpath,\"$librashader/lib\" -lrashader -framework OpenGL -lm"]
+cmd = ["/bin/sh", "-c", "set -e; mkdir -p build; btrc_gpu=\"$(nix build --no-warn-dirty --no-link --print-out-paths \"path:$PWD/src/renderer#btrcGpu\")\"; librashader=\"$(nix build --no-warn-dirty --no-link --print-out-paths \"path:$PWD/src/renderer#librashader\")\"; CPATH=\"$btrc_gpu/include:$librashader/include\" btrcpy --strict-imports --no-cache --no-dce --emit-link-plan \"$PWD/build/render-host.link.json\" \"$PWD/tests/visual/render_host.btrc\" -o \"$PWD/build/render-host.c\"; btrc-native-plan --plan \"$PWD/build/render-host.link.json\" --generated-c \"$PWD/build/render-host.c\" --output \"$PWD/build/render-host\" --optimization 2 --compile-flag=-DGL_SILENCE_DEPRECATION --compile-flag=-Wno-unused-function --compile-flag=-DLIBRA_RUNTIME_OPENGL=1 --compile-flag=-I\"$PWD/src/renderer\" --compile-flag=-I\"$btrc_gpu/include\" --compile-flag=-I\"$librashader/include\" --link-flag=-L\"$librashader/lib\" --link-flag=-Wl,-rpath,\"$librashader/lib\" --link-flag=-lrashader --link-flag=-framework --link-flag=OpenGL"]

@@ -17,7 +17,7 @@ symbols = [
 	"libra_preset_create_with_options", "libra_preset_free",
 	"libra_gl_filter_chain_t", "libra_gl_loader_t", "libra_gl_filter_chain_create",
 	"libra_gl_filter_chain_frame", "libra_gl_filter_chain_free", "libra_gl_filter_chain_set_param",
-	"libra_gl_filter_chain_adopt_context",
+	"libra_gl_filter_chain_adopt_context", "libra_gl_filter_chain_release_context_objects",
 	"libra_image_gl_t", "libra_viewport_t",
 	"filter_chain_gl_opt_t", "frame_gl_opt_t",
 	"LIBRASHADER_CURRENT_VERSION"
@@ -115,4 +115,15 @@ symbols = [
 	"VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO",
 	"VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR",
 	"VK_STRUCTURE_TYPE_SUBMIT_INFO"
+]
+
+[[native.bindings]]
+module = "renderer_image"
+header = "renderer_image_decode.h"
+language = "c"
+standard = "c11"
+symbols = [
+	"BtrcDecodedImage", "BTRC_IMAGE_DECODE_OK", "btrcImageDecodeFileRGBA8",
+	"btrcImageFree", "btrcImageFreePixels",
+	"btrcAssetResidencyMipLevels", "btrcAssetResidencyMipChainBytes", "btrcAssetResidencyHalveRGBA8"
 ]

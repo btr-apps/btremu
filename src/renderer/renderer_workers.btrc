@@ -1,0 +1,322 @@
+// The render thread owns the queue and polls its three independent lanes. A
+// worker owns the slot payload until its completion or publication fence. A
+// newer selection retires queued jobs immediately, never reuses an active slot.
+import Library.Core.Collections.Vector;
+import Library.GPU.GPUWorkerContext;
+import Library.System.Concurrency.TaskScheduler;
+
+import ./renderer_abi.btrc;
+import ./renderer_gl_api.btrc;
+import ./renderer_compositor.btrc;
+import ./renderer_config_screen.btrc;
+import ./renderer_upload.btrc;
+import ./renderer_image.btrc;
+import ./librashader_gl.btrc;
+
+enum RendererWorkStage {
+	RENDER_FREE,
+	RENDER_DECODE,
+	RENDER_UPLOAD,
+	RENDER_CHAIN,
+	RENDER_PROGRAM,
+	RENDER_RUNNING,
+	RENDER_READY,
+	RENDER_FAILED
+};
+
+class RendererWork implements ITaskHandler {
+	public RendererWorkStage stage = RENDER_FREE;
+	public bool discarded = false;
+	public struct RendererPath path;
+	public RendererDecodedImage image = RendererDecodedImage();
+	public unsigned int texture = 0u;
+	public uint program = 0u;
+	public BtrEmuLibrashaderOpenGLChain? chain = null;
+	public double elapsed = 0.0;
+	public int lane;
+	public int inputWidth;
+	public int inputHeight;
+	public int outputWidth;
+	public int outputHeight;
+	private struct RendererGlApi* gl;
+	private void* loader;
+	private unsigned long long generation;
+	private RendererImageStaging staging;
+
+	public RendererWork(struct RendererGlApi* gl, void* loader, unsigned long long generation, RendererImageStaging staging) {
+		self.gl = gl;
+		self.loader = loader;
+		self.generation = generation;
+		self.staging = staging;
+	}
+
+	public bool pending { get { return self.stage != RENDER_READY && self.stage != RENDER_FAILED; } }
+
+	private uint scratch(int width, int height) {
+		var gl = self.gl;
+		unsigned int texture = 0u;
+		gl->gen_textures(1, &texture);
+		RendererResources.configureTexture(gl, texture, RGL_LINEAR);
+		gl->texture_image_2d((uint)RGL_TEXTURE_2D, 0, RGL_RGBA8, width, height, 0, (uint)RGL_RGBA, (uint)RGL_UNSIGNED_BYTE, null);
+		return texture;
+	}
+
+	private void prewarm(BtrEmuLibrashaderOpenGLChain chain) {
+		var gl = self.gl;
+		unsigned int input = self.scratch(self.inputWidth, self.inputHeight);
+		unsigned int output = self.scratch(self.outputWidth, self.outputHeight);
+		gl->bind_texture((uint)RGL_TEXTURE_2D, 0u);
+		bool warmed = false;
+		if (input != 0u && output != 0u) {
+			warmed = chain.render(input, (uint)RGL_RGBA8, (uint)self.inputWidth, (uint)self.inputHeight, output, (uint)RGL_RGBA8, (uint)self.outputWidth, (uint)self.outputHeight, (size_t)0, false, 1, 0u, (float)self.inputWidth / (float)self.inputHeight, 60.0f, 16u, self.generation) == BTREMU_LIBRASHADER_RENDERED;
+		}
+		if (getenv("BTREMU_RENDER_DEBUG") != null) {
+			fprintf(stderr, "btremu-renderer: worker prewarm lane %d %dx%d to %dx%d ok=%d\n", self.lane, self.inputWidth, self.inputHeight, self.outputWidth, self.outputHeight, warmed ? 1 : 0);
+		}
+		gl->delete_textures(1, &input);
+		gl->delete_textures(1, &output);
+	}
+
+	private bool buildChain() {
+		var chain = BtrEmuLibrashaderOpenGLChain(self.loader, self.generation);
+		if (!chain.create(self.path.value, 330u, false, false, false, true, true)) {
+			chain.printLibraryError();
+			return false;
+		}
+		self.prewarm(chain);
+		if (!chain.releaseForHandoff()) {
+			chain.printLibraryError();
+			chain.close(self.generation);
+			return false;
+		}
+		self.chain = chain;
+		return true;
+	}
+
+	private bool link() {
+		struct RendererCompositorSource source;
+		source.vertex = null;
+		source.fragment = null;
+		if (!RendererCompositorFiles.load(&source)) { RendererFallbackCompositor.use(&source); }
+		self.program = RendererResources.link(self.gl, &source);
+		RendererCompositorFiles.discard(&source);
+		return self.program != 0u;
+	}
+
+	public int runTask(long long subject, int argument, int worker) {
+		double start = RendererPhases.clock(0);
+		bool success = true;
+		if (argument == (int)RENDER_PROGRAM) { success = self.link(); }
+		if (argument == (int)RENDER_CHAIN) { success = self.buildChain(); }
+		if (argument == (int)RENDER_UPLOAD) {
+			self.texture = self.staging.upload(self.gl, self.image);
+			if (self.texture != 0u) { self.image.clear(); }
+		}
+		self.elapsed += RendererPhases.clock(0) - start;
+		return success ? 1 : 0;
+	}
+
+	public BtrEmuLibrashaderOpenGLChain? takeChain() {
+		var chain = self.chain;
+		self.chain = null;
+		if (chain != null && chain.adopt()) { return chain; }
+		return null;
+	}
+
+	public uint takeTexture() {
+		unsigned int texture = self.texture;
+		self.texture = 0u;
+		return texture;
+	}
+
+	public uint takeProgram() {
+		uint program = self.program;
+		self.program = 0u;
+		return program;
+	}
+
+	public void recycle(bool current = true) {
+		var gl = self.gl;
+		if (self.chain != null && current) {
+			var abandoned = self.takeChain();
+			if (abandoned != null) { abandoned.close(self.generation); }
+		}
+		self.chain = null;
+		if (current && self.texture != 0u) { unsigned int texture = self.texture; gl->delete_textures(1, &texture); }
+		if (current && self.program != 0u) { gl->delete_program(self.program); }
+		self.texture = 0u;
+		self.program = 0u;
+		self.image.clear();
+		self.stage = RENDER_FREE;
+		self.discarded = false;
+		self.elapsed = 0.0;
+	}
+}
+
+class RendererWorkerPool implements ITaskHandler {
+	private class RendererWorkerPool? instance = null;
+	private TaskScheduler scheduler;
+	private int decoder;
+	private GPUWorkerContext? shaders = null;
+	private GPUWorkerContext? uploads = null;
+	private unsigned long long generation;
+	private RendererImageStaging staging = RendererImageStaging();
+	private Vector<RendererWork> slots = [];
+	private int decoding = -1;
+	private int uploading = -1;
+	private int building = -1;
+	private int occupied = 0;
+	private struct RendererGlApi* gl;
+
+	private RendererWorkerPool(struct RendererGlApi* gl, struct BtrEmuRenderFrameGl* frame, unsigned long long generation) {
+		self.gl = gl;
+		self.generation = generation;
+		self.scheduler = TaskScheduler.shared();
+		self.decoder = self.scheduler.addClient(self);
+		void* loader = null;
+		memcpy(&loader, &frame->get_proc, sizeof(loader));
+		for (int index = 0; index < 32; index++) {
+			self.slots.push(RendererWork(gl, loader, generation, self.staging));
+		}
+		char* wanted = getenv("BTREMU_RENDER_ASYNC_CHAINS");
+		if (wanted == null || wanted[0] != '0') {
+			self.shaders = GPUWorkerContext.shareCurrent(self.scheduler, generation);
+			if (self.shaders != null) { self.uploads = GPUWorkerContext.shareCurrent(self.scheduler, generation); }
+		}
+	}
+
+	class void open(struct RendererGlApi* gl, struct BtrEmuRenderFrameGl* frame, unsigned long long generation) {
+		if (RendererWorkerPool.instance == null) {
+			RendererWorkerPool.instance = RendererWorkerPool(gl, frame, generation);
+		}
+	}
+
+	class RendererWorkerPool current() {
+		var pool = RendererWorkerPool.instance;
+		if (pool == null) { throw "No active renderer context"; }
+		return pool;
+	}
+
+	class void close(bool current) {
+		var pool = RendererWorkerPool.instance;
+		if (pool == null) { return; }
+		pool.scheduler.removeClient(pool.decoder);
+		if (pool.shaders != null) { pool.shaders.close(); }
+		if (pool.uploads != null) { pool.uploads.close(); }
+		if (current) { pool.staging.close(pool.gl); }
+		for (int index = 0; index < pool.slots.length; index++) { pool.slots[index].recycle(current); }
+		RendererWorkerPool.instance = null;
+	}
+
+	public bool shared { get { return self.shaders != null; } }
+
+	public RendererWork job(int index) { return self.slots[index]; }
+
+	public int request(RendererWorkStage stage, const char* path) {
+		for (int index = 0; index < self.slots.length; index++) {
+			var job = self.slots[index];
+			if (job.stage != RENDER_FREE) { continue; }
+			snprintf(job.path.value, sizeof(job.path.value), "%s", path);
+			job.stage = stage;
+			self.occupied++;
+			return index;
+		}
+		return -1;
+	}
+
+	public int requestChain(const char* path, int lane, struct RendererLaneGeometry* size) {
+		int index = self.request(RENDER_CHAIN, path);
+		if (index >= 0) {
+			var job = self.slots[index];
+			job.lane = lane;
+			job.inputWidth = size->native_width;
+			job.inputHeight = size->native_height;
+			job.outputWidth = size->output_width;
+			job.outputHeight = size->output_height;
+		}
+		return index;
+	}
+
+	public void recycle(int index, bool current = true) {
+		if (index < 0) { return; }
+		var job = self.slots[index];
+		if (job.stage == RENDER_RUNNING) {
+			job.discarded = true;
+			if (index == self.decoding) { self.scheduler.cancel(self.decoder); }
+			if (index == self.uploading && self.uploads != null) { self.uploads.cancel(); }
+			if (index == self.building && self.shaders != null) { self.shaders.cancel(); }
+			return;
+		}
+		if (job.stage != RENDER_FREE) {
+			job.recycle(current);
+			self.occupied--;
+		}
+	}
+
+	public int runTask(long long subject, int argument, int worker) {
+		var job = self.slots[(int)subject];
+		double start = RendererPhases.clock(0);
+		bool decoded = job.image.decode(job.path.value);
+		job.elapsed = RendererPhases.clock(0) - start;
+		return decoded ? 1 : 0;
+	}
+
+	private void finish(int index, RendererWorkStage stage) {
+		var job = self.slots[index];
+		job.stage = stage;
+		if (job.discarded) { self.recycle(index); }
+	}
+
+	private int poll(int index, GPUWorkerContext? context) {
+		if (index < 0 || context == null) { return -1; }
+		var status = context.poll(self.generation);
+		if (status == GPU_WORKER_PENDING) { return index; }
+		self.finish(index, status == GPU_WORKER_READY && context.result == 1 ? RENDER_READY : RENDER_FAILED);
+		return -1;
+	}
+
+	private bool dispatch(int index, GPUWorkerContext context) {
+		var job = self.slots[index];
+		if (!context.submit(self.generation, job, (long long)index, (int)job.stage)) { return false; }
+		job.stage = RENDER_RUNNING;
+		return true;
+	}
+
+	public void pump() {
+		if (self.occupied == 0) { return; }
+		if (self.decoding >= 0) {
+			self.scheduler.pump();
+			var done = self.scheduler.poll(self.decoder);
+			if (done.task >= 0) {
+				var next = self.uploads == null ? RENDER_READY : RENDER_UPLOAD;
+				self.finish(self.decoding, done.ran && done.result == 1 ? next : RENDER_FAILED);
+				self.decoding = -1;
+			}
+		}
+		self.building = self.poll(self.building, self.shaders);
+		self.uploading = self.poll(self.uploading, self.uploads);
+		bool submitted = false;
+		int decode = -1;
+		int waiting = self.uploading < 0 ? 0 : 1;
+		for (int index = 0; index < self.slots.length; index++) {
+			var job = self.slots[index];
+			if (job.stage == RENDER_FREE || job.stage == RENDER_RUNNING) { continue; }
+			if (job.stage == RENDER_DECODE && decode < 0) { decode = index; }
+			if (job.stage == RENDER_READY && job.image.hasPixels) { waiting++; }
+			if (job.stage == RENDER_UPLOAD) {
+				waiting++;
+				if (self.uploading < 0 && self.uploads != null && self.dispatch(index, self.uploads)) { self.uploading = index; submitted = true; }
+			}
+			if (job.stage == RENDER_PROGRAM || job.stage == RENDER_CHAIN) {
+				if (self.building < 0 && self.shaders != null && self.dispatch(index, self.shaders)) { self.building = index; submitted = true; }
+			}
+		}
+		// Keep at most two large decoded images live, even on the row-upload fallback.
+		if (waiting < 2 && decode >= 0 && self.decoding < 0 && self.scheduler.submit(self.decoder, TASK_VISIBLE, 0.0, (long long)decode, 0, TASK_IO) >= 0) {
+			submitted = true;
+			self.decoding = decode;
+			self.slots[decode].stage = RENDER_RUNNING;
+		}
+		if (submitted) { self.scheduler.pump(); }
+	}
+}

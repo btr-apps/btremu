@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include "evidence_readback.h"
+import ./renderer_capture.btrc;
 import ./renderer_abi.btrc;
 import ./renderer_gl_api.btrc;
 import ./renderer_compositor.btrc;
@@ -245,27 +245,27 @@ class RendererFinalEvidence {
 		}
 	}
 
-	class bool finish(struct RendererPostUiState* state, unsigned long long* hash, int* nonblank) {  // the capture's result, a few frames after its copy was queued
+	class bool finish(RendererCapture capture, struct RendererPostUiState* state, unsigned long long* hash, int* nonblank) {  // the capture's result, a few frames after its copy was queued
 		state->capture_attempts = state->capture_attempts + 1;
-		if (btremu_evidence_read_ok() == 0) {
+		if (!capture.succeeded) {
 			RendererFinalEvidence.retry(state, BTREMU_RENDER_CAPTURE_READBACK_FAILED);
 			return false;
 		}
-		*hash = (unsigned long long)btremu_evidence_hash();
-		*nonblank = (int)btremu_evidence_nonblank();
+		*hash = capture.writer.hash;
+		*nonblank = capture.writer.nonblank ? 1 : 0;
 		if (*nonblank == 0) {
 			RendererFinalEvidence.retry(state, BTREMU_RENDER_CAPTURE_BLANK);
 			return false;
 		}
-		if (btremu_evidence_written() == 0) {
+		if (!capture.writer.written) {
 			RendererFinalEvidence.retry(state, BTREMU_RENDER_CAPTURE_WRITE_FAILED);
 			return false;
 		}
 		state->capture_outcome = BTREMU_RENDER_CAPTURE_WRITTEN;
 		state->capture_count = state->capture_count + 1;
-		state->capture_frame_id = (unsigned long long)btremu_evidence_frame();
+		state->capture_frame_id = capture.writer.frame;
 		state->screenshot_requested = 0;
-		if (getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: capture of frame %llu written off the render thread in %.1f ms\n", state->capture_frame_id, (double)btremu_evidence_milliseconds()); }
+		if (getenv("BTREMU_RENDER_DEBUG") != null) { fprintf(stderr, "btremu-renderer: capture of frame %llu written off the render thread in %.1f ms\n", state->capture_frame_id, capture.writer.milliseconds); }
 		return true;
 	}
 
@@ -276,28 +276,19 @@ class RendererFinalEvidence {
 		*hash = 0ULL;
 		*nonblank = -1;
 		state->capture_outcome = BTREMU_RENDER_CAPTURE_NONE;
-		void* loader = null;
-		memcpy(&loader, &frame->get_proc, sizeof(loader));
-		int polled = (int)btremu_evidence_poll(loader, frame->context_generation);
-		if (polled == 2) { return RendererFinalEvidence.finish(state, hash, nonblank); }
-		if (polled == 1 || !RendererEvidencePolicy.due(state, frame)) { return true; }
+		var capture = RendererFrameCapture;
+		if (capture != null && capture.completed(frame->context_generation)) { return RendererFinalEvidence.finish(capture, state, hash, nonblank); }
+		if ((capture != null && capture.pending) || !RendererEvidencePolicy.due(state, frame)) { return true; }
 		if (frame->framebuffer_width > 16384 || frame->framebuffer_height > 16384) {
 			return false;
 		}
 		size_t pixels = (size_t)frame->framebuffer_width * (size_t)frame->framebuffer_height;
 		if (pixels == (size_t)0 || pixels > (size_t)134217728) { return false; }
-		int lanes[16];
-		int laneCount = geometry->lane_count < 4 ? geometry->lane_count : 4;
-		for (int laneIndex = 0; laneIndex < laneCount; laneIndex++) {
-			lanes[laneIndex * 4] = geometry->lanes[laneIndex].output_x;
-			lanes[laneIndex * 4 + 1] = geometry->lanes[laneIndex].output_y;
-			lanes[laneIndex * 4 + 2] = geometry->lanes[laneIndex].output_width;
-			lanes[laneIndex * 4 + 3] = geometry->lanes[laneIndex].output_height;
+		if (capture == null) {
+			capture = RendererCapture();
+			RendererFrameCapture = capture;
 		}
-		char path[8192];
-		if (!RendererStatePaths.path(path, sizeof(path), "btremu-render-final.ppm")) { path[0] = 0; }
-		RendererGlStateGuard.savePack(gl);
-		if ((int)btremu_evidence_issue(loader, frame->context_generation, frame->framebuffer, frame->color_buffer, frame->framebuffer_width, frame->framebuffer_height, frame->frame_id, lanes, laneCount, path) == 0) {
+		if (!capture.issue(frame, geometry)) {
 			state->capture_attempts = state->capture_attempts + 1;
 			RendererFinalEvidence.retry(state, BTREMU_RENDER_CAPTURE_READBACK_FAILED);
 			return false;
