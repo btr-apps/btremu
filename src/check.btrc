@@ -181,7 +181,7 @@ class BtrEmuChecker {
 	class bool check(BtrEmuModel model, BtrEmuPlan? plan, BtrEmuDiagnostics diagnostics) {
 		if (plan == null) { return false; }
 		if (plan.platform != "linux" && plan.platform != "macos") { diagnostics.add(plan.target.id, "platform", "only linux and macos targets are supported"); }
-		if (plan.assetRoot.isEmpty()) { diagnostics.add(plan.target.id, "asset_root", "BTREMU_ASSET_ROOT or --asset-root is required"); }
+		if (plan.assetRoot.isEmpty()) { diagnostics.add(plan.target.id, "asset_root", f"Missing emulator runtime for {plan.target.id}. Set BTREMU_ASSET_ROOT or --asset-root to the directory containing bin/ and lib/."); }
 		if (plan.systems.isEmpty()) { diagnostics.add(plan.target.id, "systems", "no system serves this platform"); }
 		for systemId in plan.systems {
 			BtrEmuSystem? system = model.system(systemId);  // plan.systems came from the model
