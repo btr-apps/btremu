@@ -217,23 +217,23 @@ class BtrEmuLibrashaderOpenGLChain {
 		return BTREMU_LIBRASHADER_RENDERED;
 	}
 
-	// A chain another context built (a worker's, sharing this one's objects) and released: it makes its
-	// framebuffers and vertex array here, in the current context, and draws from the next render.
-	public bool adopt(libra_gl_filter_chain_t built) {
+	// Only the worker context's private GL objects go away. Keep the opaque
+	// chain in this wrapper while its shared textures and programs cross the fence.
+	public bool releaseForHandoff() {
 		self.beginCall();
-		if ((void*)self.handle != (void*)0) {
-			self.failure = BTREMU_LIBRASHADER_FAILURE_ALREADY_ACTIVE;
-			return false;
-		}
-		libra_gl_filter_chain_t chain = built;
-		if (!self.error.capture(libra_gl_filter_chain_adopt_context(&chain))) {
-			libra_error_t freeError = libra_gl_filter_chain_free(&chain);
-			if ((void*)freeError != (void*)0) { libra_error_free(&freeError); }
-			self.failure = BTREMU_LIBRASHADER_FAILURE_LIBRARY;
-			return false;
-		}
+		libra_gl_filter_chain_t chain = self.handle;
+		bool ok = self.error.capture(libra_gl_filter_chain_release_context_objects(&chain));
 		self.handle = chain;
-		return true;
+		return ok;
+	}
+
+	public bool adopt() {
+		self.beginCall();
+		libra_gl_filter_chain_t chain = self.handle;
+		bool ok = self.error.capture(libra_gl_filter_chain_adopt_context(&chain));
+		self.handle = chain;
+		if (!ok) { self.close(self.contextGeneration); }
+		return ok;
 	}
 
 	// A runtime parameter of the active chain (librashader's set_param): false when the preset declares no

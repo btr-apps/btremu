@@ -6,11 +6,15 @@
 // frames (default 12, so a history pass sees a running game) is written as PPM; --switch then journals a
 // bezel and shader select and writes the toast frame and the switched one. RENDER_HOST_CURSOR=X,Y hands
 // the renderer a moving pointer there, as RetroArch's bridge does on a touch system.
+// RENDER_HOST_VERIFY_CAPTURE=1 compares the worker screenshot and RGBA hash with
+// a synchronous read of the same frame. Use a test card without a touch cursor.
 // RENDER_HOST_GPU_TIME=1 prints the renderer's GPU time per frame (median past ten warm-up frames) on stderr.
 // RENDER_HOST_PRODUCER=frame or window hands the card over as an emulator rendering at BTREMU_RENDER_SCALE does.
 // RENDER_HOST_NATIVE=WxH hands the first screen over at that size instead of the declared one, as a core that
 // changes resolution does (the set stays sized for the declared lines, RendererNominalFrame).
 import Library.System.Terminal.Console;
+import Library.Core.Bytes;
+import Library.System.FileSystem.FileSystem;
 import Library.System.Platform;
 
 #include <OpenGL/OpenGL.h>
@@ -20,8 +24,15 @@ import Library.System.Platform;
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-import ../../src/renderer/libbtremurenderer.btrc;
-import ../../src/renderer/renderer_surface_crop.btrc;
+import Renderer.libbtremurenderer;
+import Renderer.renderer_async_switch;
+import Renderer.renderer_image;
+import Renderer.renderer_capture;
+import Renderer.renderer_surface_crop;
+import Renderer.renderer_abi;
+import Renderer.renderer_config;
+import Renderer.renderer_variants;
+import Renderer.action_abi;
 
 void* btremuHostProcedure(const char* name) { return dlsym((void*)RTLD_DEFAULT, name); }  // the emulator's get_proc
 unsigned long long RenderHostGeneration = 1ULL;  // a new context after RENDER_HOST_RESET
@@ -34,13 +45,13 @@ class RenderHostContext {  // a core-profile context with nothing on screen; CGL
 		attributes[2] = 73;      // kCGLPFAAccelerated
 		attributes[3] = 96;      // kCGLPFAAllowOfflineRenderers
 		attributes[4] = 0;
-		void* format = null;
+		CGLPixelFormatObj format = (CGLPixelFormatObj)0;
 		int formats = 0;
-		if ((int)CGLChoosePixelFormat((void*)attributes, &format, &formats) != 0 || format == null) { return false; }
-		void* context = null;
+		if ((int)CGLChoosePixelFormat((const CGLPixelFormatAttribute*)attributes, &format, &formats) != 0 || (void*)format == null) { return false; }
+		CGLContextObj context = (CGLContextObj)0;
 		int created = (int)CGLCreateContext(format, null, &context);
 		CGLDestroyPixelFormat(format);
-		return created == 0 && context != null && (int)CGLSetCurrentContext(context) == 0;
+		return created == 0 && (void*)context != null && (int)CGLSetCurrentContext(context) == 0;
 	}
 }
 
@@ -123,19 +134,20 @@ class RenderHostTestCard {  // the editor's card: blue over green (orange over y
 	}
 
 	class bool picture(unsigned char* data, int width, int height, char* path) {  // RENDER_HOST_CARD=/a/picture.png: a game's screenshot, point-sampled to the native size, as the emulator would hand it over
-		int pictureWidth = 0;
-		int pictureHeight = 0;
-		unsigned char* pixels = btremu_image_decode_rgba8(path, &pictureWidth, &pictureHeight);
-		if (pixels == null) { fprintf(stderr, "render-host: RENDER_HOST_CARD %s is not a readable picture; drawing the test card\n", path); return false; }
+		var image = RendererDecodedImage();
+		if (!image.decode(path)) { fprintf(stderr, "render-host: RENDER_HOST_CARD %s is not a readable picture; drawing the test card\n", path); return false; }
+		var pixels = image.rgba();
+		int pictureWidth = image.width;
+		int pictureHeight = image.height;
 		for (int row = 0; row < height; row++) {
 			int source = row * pictureHeight / height;
 			for (int column = 0; column < width; column++) {
 				int from = (source * pictureWidth + column * pictureWidth / width) * 4;
 				int offset = ((height - 1 - row) * width + column) * 4;  // GL rows start at the bottom
-				for (int channel = 0; channel < 4; channel++) { data[offset + channel] = pixels[from + channel]; }
+				for (int channel = 0; channel < 4; channel++) { data[offset + channel] = pixels[(size_t)(from + channel)]; }
 			}
 		}
-		btremu_image_free_pixels(pixels);
+		image.clear();
 		return true;
 	}
 
@@ -188,12 +200,17 @@ class RenderHostTestCard {  // the editor's card: blue over green (orange over y
 }
 
 class RenderHostTarget {  // the emulator's backbuffer: an FBO with the game drawn at native size in its corner
+	public bool verifyCapture;
+	public bool verified = false;
+	private unsigned long long expectedFrame = 0ULL;
+	private unsigned long long expectedHash = 0ULL;
 	public unsigned int framebuffer;
 	public unsigned int color;
 	public int width;
 	public int height;
 
 	public RenderHostTarget(int width, int height) {
+		self.verifyCapture = Environment.get("RENDER_HOST_VERIFY_CAPTURE", "") == "1";
 		self.width = width;
 		self.height = height;
 		self.framebuffer = 0u;
@@ -224,12 +241,35 @@ class RenderHostTarget {  // the emulator's backbuffer: an FBO with the game dra
 		free((void*)card);
 	}
 
-	public bool writePortablePixmap(string path) {  // P6, top row first
+	public bool checkCapture(unsigned long long frame) {
+		var capture = RendererFrameCapture;
+		if (capture == null || self.verified) { return true; }
+		string directory = Environment.get("BTREMU_RENDER_STATE_DIR", "");
+		if (directory == "") { return false; }
+		string reference = directory + "/render-host-reference.ppm";
+		if (capture.pending) {
+			if (self.expectedFrame != 0ULL) { return true; }
+			self.expectedFrame = frame;
+			return self.writePortablePixmap(reference, true);
+		}
+		if (self.expectedFrame == 0ULL || !capture.succeeded || !capture.writer.written) { return false; }
+		if (self.expectedFrame != capture.writer.frame || self.expectedHash != capture.writer.hash) { return false; }
+		self.verified = FileSystem.readBytes(reference).equals(FileSystem.readBytes(directory + "/btremu-render-final.ppm"));
+		return self.verified;
+	}
+
+	public bool writePortablePixmap(string path, bool reference = false) {  // P6, top row first
 		unsigned char* data = (unsigned char*)malloc((size_t)(self.width * self.height * 4));
 		glBindFramebuffer((unsigned int)GL_READ_FRAMEBUFFER, self.framebuffer);
 		glReadBuffer((unsigned int)GL_COLOR_ATTACHMENT0);
 		glPixelStorei((unsigned int)GL_PACK_ALIGNMENT, 1);
 		glReadPixels(0, 0, self.width, self.height, (unsigned int)GL_RGBA, (unsigned int)GL_UNSIGNED_BYTE, data);
+		if (reference) {
+			self.expectedHash = 1469598103934665603ULL;
+			for (int i = 0; i < self.width * self.height * 4; i++) {
+				self.expectedHash = (self.expectedHash ^ (unsigned long long)data[i]) * 1099511628211ULL;
+			}
+		}
 		FILE* file = fopen(path, "wb");
 		if (file == null) { free((void*)data); return false; }
 		fprintf(file, "P6\n%d %d\n255\n", self.width, self.height);
@@ -352,6 +392,26 @@ class RenderHostGpuClock {  // RENDER_HOST_GPU_TIME=1: the GPU time of each fram
 }
 
 class RenderHost {
+	// The game passes through while the compositor links. Keep presenting
+	// the test card until the first complete look, without counting startup
+	// frames against the requested shader history.
+	private class unsigned long long startup = 0ULL;
+
+	class int settleWork(RenderHostTarget target, int frames) {
+		long long deadline = RendererClock.milliseconds() + 15000LL;
+		while (RendererEarlyJob >= 0 || RendererStaged.active != 0 || (RendererFrameCapture != null && RendererFrameCapture.pending)) {
+			if (RendererClock.milliseconds() >= deadline) {
+				Console.error("render-host: the renderer did not finish the pending switch or capture");
+				return 3;
+			}
+			usleep(1000);
+			RenderHost.startup += 1ULL;
+			int result = RenderHost.frame(target, (unsigned long long)frames);
+			if (result != 0) { return result; }
+		}
+		return 0;
+	}
+
 	class int frames() {  // frames drawn before the capture: RENDER_HOST_FRAMES, else 12; -1 unless all digits and at most 1000
 		string text = Environment.get("RENDER_HOST_FRAMES", "");  // response-time reads seven frames of history: settle it
 		if (text.isEmpty()) { return 12; }
@@ -365,6 +425,10 @@ class RenderHost {
 		for (int frameNumber = 1; frameNumber <= count; frameNumber++) {
 			int result = RenderHost.frame(target, (unsigned long long)frameNumber);
 			if (result != 0) { return result; }
+			if (frameNumber == 1 || frameNumber == count) {
+				result = RenderHost.settleWork(target, frameNumber);
+				if (result != 0) { return result; }
+			}
 		}
 		return 0;
 	}
@@ -414,7 +478,7 @@ class RenderHost {
 		memset(&frame, 0, sizeof(struct BtrEmuRenderFrameGl));
 		frame.abi = 3u;
 		frame.struct_size = (unsigned int)sizeof(struct BtrEmuRenderFrameGl);
-		frame.frame_id = frameId;
+		frame.frame_id = frameId + RenderHost.startup;
 		frame.framebuffer = target.framebuffer;
 		frame.color_buffer = (unsigned int)GL_COLOR_ATTACHMENT0;
 		frame.framebuffer_width = target.width;
@@ -450,6 +514,11 @@ class RenderHost {
 		int menu = btremu_render_post_ui_gl(&frame);
 		RenderHostGpuClock.end(query, frameId);
 		glFinish();
+		if (game == 0 && RendererEarlyJob >= 0) { return 0; }
+		if (target.verifyCapture && !target.checkCapture(frame.frame_id)) {
+			Console.error("render-host: the worker capture differs from the same frame on the render thread");
+			return 3;
+		}
 		if (game != 1) { Console.error(f"render-host: btremu_render_game_gl returned {game}, post-ui {menu}"); return 3; }
 		return 0;
 	}
@@ -518,6 +587,7 @@ class RenderHostSwitch {  // --switch B,S: a bezel and a shader select in the jo
 			fprintf(stderr, "render-host: switch frame %d took %lld ms\n", drawn, RendererClock.milliseconds() - started);
 			if (drawn == 2 && !target.writePortablePixmap(toastPath)) { return 1; }
 		}
+		if (RenderHost.settleWork(target, frames + 10) != 0) { return 3; }
 		if (!target.writePortablePixmap(afterPath)) { return 1; }
 		char* resetPath = getenv("RENDER_HOST_RESET");  // the context lost and remade: the live choice must survive it
 		if (resetPath == null || resetPath[0] == 0) { return 0; }
@@ -527,11 +597,12 @@ class RenderHostSwitch {  // --switch B,S: a bezel and a shader select in the jo
 			int result = RenderHost.frame(target, (unsigned long long)(frames + drawn));
 			if (result != 0) { return result; }
 		}
+		if (RenderHost.settleWork(target, frames + 14) != 0) { return 3; }
 		return target.writePortablePixmap(resetPath) ? 0 : 1;
 	}
 }
 
-int main(int argc, char** argv) {  // render_host WIDTH HEIGHT OUT.ppm [--reload OUT2.ppm | --switch B,S TOAST.ppm AFTER.ppm]
+int renderHostMain(int argc, char** argv) {  // render_host WIDTH HEIGHT OUT.ppm [--reload OUT2.ppm | --switch B,S TOAST.ppm AFTER.ppm]
 	if (argc < 4) { Console.error("usage: render_host WIDTH HEIGHT OUT.ppm [--reload SECOND.ppm | --switch BEZEL,SHADER TOAST.ppm AFTER.ppm]"); return 64; }
 	int width = atoi(argv[1]);
 	int height = atoi(argv[2]);
@@ -544,6 +615,10 @@ int main(int argc, char** argv) {  // render_host WIDTH HEIGHT OUT.ppm [--reload
 	int result = RenderHost.settle(target, frames);
 	RenderHostGpuClock.report();
 	if (result != 0) { return result; }
+	if (target.verifyCapture && !target.verified) {
+		Console.error("render-host: set BTREMU_RENDER_CAPTURE_FRAME to a frame in this run");
+		return 3;
+	}
 	if (!target.writePortablePixmap(argv[3])) { return 1; }
 	if (argc >= 6 && (int)strcmp(argv[4], "--reload") == 0) {  // edit the compositor, wait out the one-second check, draw again
 		RenderHost.touchCompositor();
@@ -554,4 +629,10 @@ int main(int argc, char** argv) {  // render_host WIDTH HEIGHT OUT.ppm [--reload
 	}
 	if (argc >= 8 && (int)strcmp(argv[4], "--switch") == 0) { return RenderHostSwitch.run(target, frames, argv[5], argv[6], argv[7]); }
 	return 0;
+}
+
+int main(int argc, char** argv) {
+	int status = renderHostMain(argc, argv);
+	btremu_render_context_invalidate_gl(RenderHostGeneration);
+	return status;
 }

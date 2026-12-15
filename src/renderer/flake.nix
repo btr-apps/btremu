@@ -24,7 +24,7 @@
           btrcGpu = btrc.packages.${system}.btrc-gpu;
         in {
           inherit librashader btrcGpu;
-          default = pkgs.callPackage ./package.nix { btrcpy = btrc.packages.${system}.btrcpy; rendererRoot = ./.; inherit librashader btrcGpu; };
+          default = pkgs.callPackage ./package.nix { btrcpy = btrc.packages.${system}.btrcpy; nativePlan = btrc.packages.${system}.btrc-native-plan; rendererRoot = ./.; inherit librashader btrcGpu; };
           loader = pkgs.callPackage ./loader.nix { rendererRoot = ./.; };  # what emulators link
           generated = pkgs.callPackage ./generated.nix { btrcpy = btrc.packages.${system}.btrcpy; rendererRoot = ./.; };  # what the committed C must equal
         });
