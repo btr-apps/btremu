@@ -137,7 +137,7 @@ class BtrEmuResolver {
 		return result;
 	}
 
-	class BtrEmuPlan? plan(BtrEmuModel model, string targetId, string btremuHome, string assetRoot, string settingsJson, BtrEmuDiagnostics diagnostics) {
+	class BtrEmuPlan? resolvePaths(BtrEmuModel model, string targetId, string btremuHome, string assetRoot, string settingsJson, BtrEmuDiagnostics diagnostics) {
 		BtrEmuTarget? target = model.target(targetId);
 		if (target == null) {
 			diagnostics.add(model.configRoot, "target", "unknown target " + targetId);
@@ -168,9 +168,7 @@ class BtrEmuResolver {
 		if (paths == null || !paths.isObject()) { diagnostics.add(model.configRoot, "settings.paths", "missing paths"); }
 		else {
 			for key in paths.keys().sorted() {
-				string value = BtrEmuPaths.expandHome(BtrEmuJson.text(paths.get(key)));
-				plan.tokens.put(key, value);
-				plan.tokens.put("paths." + key, value);
+				BtrEmuResolver.place(plan, key, BtrEmuPaths.expandHome(BtrEmuJson.text(paths.get(key))));
 			}
 			if (!rootOverride.isEmpty()) { BtrEmuResolver.place(plan, "root", BtrEmuPaths.expandHome(rootOverride)); }
 			BtrEmuResolver.derive(plan, paths);
@@ -179,6 +177,13 @@ class BtrEmuResolver {
 		for name in ["root", "state_root"] {
 			if (plan.path(name).isEmpty()) { diagnostics.add(target.id, "settings.paths." + name, "must be set"); }
 		}
+		return plan;
+	}
+
+	class BtrEmuPlan? plan(BtrEmuModel model, string targetId, string btremuHome, string assetRoot, string settingsJson, BtrEmuDiagnostics diagnostics) {
+		var plan = BtrEmuResolver.resolvePaths(model, targetId, btremuHome, assetRoot, settingsJson, diagnostics);
+		if (plan == null) { return null; }
+		var target = plan.target;
 		plan.input = model.input(target.input);
 		if (plan.input == null) { diagnostics.add(target.id, "input", "unknown input definition " + target.input); }
 		for systemId in model.systemIds() {

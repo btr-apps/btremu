@@ -261,7 +261,8 @@ class BtrEmuModel {
 
 	class BtrEmuModel load(string configRoot, BtrEmuDiagnostics diagnostics) { return BtrEmuModel.loadWith(configRoot, "", diagnostics); }
 
-	class BtrEmuModel loadWith(string configRoot, string onlyEmulator, BtrEmuDiagnostics diagnostics) {  // ONLY_EMULATOR: a launch's own, the rest unread
+	// Warm launches need the same defaults and target inheritance as cold ones.
+	class BtrEmuModel loadTargets(string configRoot, BtrEmuDiagnostics diagnostics) {
 		BtrEmuModel model = BtrEmuModel(configRoot);
 		if (!FileSystem.isDir(configRoot)) {
 			diagnostics.add(configRoot, "config", "config root is not a directory");
@@ -273,6 +274,12 @@ class BtrEmuModel {
 			string identifier = name.substring(0, name.length - 5);
 			model.targets.put(identifier, BtrEmuTarget(identifier, BtrEmuModel.readObject(PathTools.join(targetsDir, name), diagnostics)));
 		}
+		model.defaults = BtrEmuModel.readObject(PathTools.join(configRoot, "settings/defaults.json"), diagnostics);
+		return model;
+	}
+
+	class BtrEmuModel loadWith(string configRoot, string onlyEmulator, BtrEmuDiagnostics diagnostics) {  // ONLY_EMULATOR: a launch's own, the rest unread
+		var model = BtrEmuModel.loadTargets(configRoot, diagnostics);
 		string systemsDir = PathTools.join(configRoot, "systems");
 		for identifier in BtrEmuModel.sortedEntries(systemsDir) {
 			string directory = PathTools.join(systemsDir, identifier);
@@ -301,7 +308,6 @@ class BtrEmuModel {
 			string file = PathTools.join(PathTools.join(inputsDir, identifier), "input.json");
 			if (FileSystem.isFile(file)) { model.inputs.put(identifier, BtrEmuInput(identifier, BtrEmuModel.readObject(file, diagnostics))); }
 		}
-		model.defaults = BtrEmuModel.readObject(PathTools.join(configRoot, "settings/defaults.json"), diagnostics);
 		return model;
 	}
 

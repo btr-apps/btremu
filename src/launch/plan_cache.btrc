@@ -3,9 +3,6 @@
 // full model, verify the config digest and embedded file stamps, and restore the complete
 // BtrEmuLaunchPlan directly from a read-only MappedFile.
 
-import Library.Core.Bytes;
-import Library.Core.Collections.Vector;
-import Library.Core.Text.StringBuilder;
 import Library.System.FileSystem;
 import Library.System.FileSystem.DirectoryEnumerator;
 import Library.System.FileSystem.MappedFile;
@@ -15,8 +12,8 @@ import ../check_stamp.btrc;
 import ../emit/render_choices.btrc;
 import ../emit/render_scale.btrc;
 import ../emit/render_variants.btrc;
-import ../lib/json.btrc;
 import ../lib/paths.btrc;
+import ../model.btrc;
 import ../resolve.btrc;
 import ./plan.btrc;
 import ./player_set.btrc;
@@ -50,7 +47,6 @@ class BtrEmuPlanWatchStamp {
 class BtrEmuLaunchCacheContext {
 	public bool ready;
 	public string configRoot;
-	public string targetId;
 	public string btremuHome;
 	public string assetRoot;
 	public string stateRoot;
@@ -60,7 +56,6 @@ class BtrEmuLaunchCacheContext {
 	public BtrEmuLaunchCacheContext() {
 		self.ready = false;
 		self.configRoot = "";
-		self.targetId = "";
 		self.btremuHome = "";
 		self.assetRoot = "";
 		self.stateRoot = "";
@@ -68,64 +63,24 @@ class BtrEmuLaunchCacheContext {
 		self.checkInputs = "";
 	}
 
-	class string hex64(unsigned long long value) {
-		string digits = "0123456789abcdef";
-		StringBuilder out = StringBuilder();
-		for (int shift = 60; shift >= 0; shift -= 4) {
-			int nibble = (int)((value >> (unsigned long long)shift) & 15ULL);
-			out.append(digits.substring(nibble, 1));
-		}
-		return out.toString();
-	}
-
-	class JSONValue loadTargetSettings(string configRoot, string targetId, int depth) {
-		if (depth > 8 || targetId.isEmpty()) { return JSONValue.makeObject(); }
-		string file = PathTools.join(configRoot, "targets/" + targetId + ".json");
-		if (!FileSystem.isFile(file)) { return JSONValue.makeObject(); }
-		JSONValue target = BtrEmuJson.readFile(file);
-		if (target.isError() || !target.isObject()) { return JSONValue.makeObject(); }
-		string inherits = BtrEmuJson.textAt(target, "inherits");
-		JSONValue base = inherits.isEmpty() ? JSONValue.makeObject() : BtrEmuLaunchCacheContext.loadTargetSettings(configRoot, inherits, depth + 1);
-		JSONValue own = target.get("settings");
-		return own != null && own.isObject() ? BtrEmuJson.merge(base, own) : base;
-	}
-
-	class string expandPath(string raw) { return raw.isEmpty() ? "" : BtrEmuPaths.expandHome(raw); }
-
 	class BtrEmuLaunchCacheContext resolve(string configRoot, string targetId, string btremuHomeOpt, string assetRootOpt, string settingsJson, string checkInputs, string emulator, string system, string core, string rom, string libraryGame) {
 		BtrEmuLaunchCacheContext ctx = BtrEmuLaunchCacheContext();
+		var diagnostics = BtrEmuDiagnostics();
+		var model = BtrEmuModel.loadTargets(configRoot, diagnostics);
+		var plan = BtrEmuResolver.resolvePaths(model, targetId, btremuHomeOpt, assetRootOpt, settingsJson, diagnostics);
+		if (plan == null || !diagnostics.ok() || plan.btremuHome.isEmpty()) { return ctx; }
 		ctx.configRoot = configRoot;
-		ctx.targetId = targetId;
-		ctx.assetRoot = assetRootOpt.isEmpty() ? Environment.get("BTREMU_ASSET_ROOT", "") : assetRootOpt;
+		ctx.assetRoot = plan.assetRoot;
 		ctx.checkInputs = checkInputs;
-		JSONValue settings = BtrEmuJson.readFile(PathTools.join(configRoot, "settings/defaults.json"));
-		if (settings.isError() || !settings.isObject()) { settings = JSONValue.makeObject(); }
-		settings = BtrEmuJson.merge(settings, BtrEmuLaunchCacheContext.loadTargetSettings(configRoot, targetId, 0));
-		string rootOverride = Environment.get("BTREMU_ROOT", "");
-		string declaredRoot = BtrEmuLaunchCacheContext.expandPath(rootOverride.isEmpty() ? BtrEmuJson.textAt(settings, "paths.root") : rootOverride);
-		string declaredHome = btremuHomeOpt.isEmpty() ? Environment.get("BTREMU_HOME", "") : btremuHomeOpt;
-		ctx.btremuHome = BtrEmuLaunchCacheContext.expandPath(declaredHome.isEmpty() ? PathTools.join(declaredRoot, "settings/" + targetId) : declaredHome);
-		string userFile = PathTools.join(ctx.btremuHome, "btremu.json");
-		if (FileSystem.isFile(userFile)) {
-			JSONValue user = BtrEmuJson.readFile(userFile);
-			if (!user.isError() && user.isObject()) { settings = BtrEmuJson.merge(settings, user); }
-		}
-		string overridesDir = PathTools.join(ctx.btremuHome, "overrides");
-		if (FileSystem.isDir(overridesDir)) {
-			BtrEmuDiagnostics ignored = BtrEmuDiagnostics();
-			settings = BtrEmuJson.merge(settings, BtrEmuResolver.overrides(ctx.btremuHome, ignored));
-		}
-		if (!settingsJson.isEmpty()) {
-			JSONValue extra = JSONValue.parse(settingsJson);
-			if (extra != null && !extra.isError() && extra.isObject()) { settings = BtrEmuJson.merge(settings, extra); }
-		}
-		ctx.stateRoot = BtrEmuLaunchCacheContext.expandPath(BtrEmuJson.textAt(settings, "paths.state_root"));
-		if (ctx.stateRoot.isEmpty() || ctx.btremuHome.isEmpty()) { return ctx; }
+		ctx.btremuHome = plan.btremuHome;
+		ctx.stateRoot = plan.stateRoot();
 		unsigned long long key = 14695981039346656037ULL;
-		for part in [targetId, emulator, system, core, rom, libraryGame, configRoot, ctx.assetRoot, ctx.btremuHome, settingsJson, rootOverride, Environment.get("BTREMU_PAD_ROSTER", ""), Environment.get("BTREMU_DISPLAY_REFRESH_HZ", ""), Environment.get("BTREMU_DISPLAY_VRR", ""), Environment.get("LD_PRELOAD", ""), Environment.get("DYLD_LIBRARY_PATH", ""), Environment.get("DYLD_INSERT_LIBRARIES", "")] {
+		for part in [targetId, emulator, system, core, rom, libraryGame, configRoot, ctx.assetRoot, ctx.btremuHome, settingsJson, Environment.get("BTREMU_ROOT", ""), Environment.get("BTREMU_PAD_ROSTER", ""), Environment.get("BTREMU_DISPLAY_REFRESH_HZ", ""), Environment.get("BTREMU_DISPLAY_VRR", ""), Environment.get("LD_PRELOAD", ""), Environment.get("DYLD_LIBRARY_PATH", ""), Environment.get("DYLD_INSERT_LIBRARIES", "")] {
 			key = BtrEmuCheckStamp.mix(key, part);
 		}
-		ctx.cacheFile = PathTools.join(PathTools.join(ctx.stateRoot, "launch-cache"), BtrEmuLaunchCacheContext.hex64(key) + ".plan");
+		var bytes = Bytes();
+		bytes.appendU64BE(key);
+		ctx.cacheFile = PathTools.join(ctx.stateRoot, f"launch-cache/{bytes.toHex()}.plan");
 		ctx.ready = true;
 		return ctx;
 	}
