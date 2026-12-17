@@ -365,7 +365,7 @@ class BtrEmuLiveWindowQaRunner {
 		GoalSandbox sandbox = GoalSandbox.open("btremu-qa-window", fixtureSrc);
 		GoalManifest? manifest = BtrEmuCommandApp.loadManifestOrNull(PathTools.join(projectRoot, "goals.toml"));
 		BtrEmuQaLaunchExecutor launcher = BtrEmuQaLaunchExecutor();
-		BtrEmuAdaptiveUi ui = BtrEmuAdaptiveUi(projectRoot, manifest, launcher, PathTools.join(sandbox.workspacePath(), "telemetry.db"));
+		BtrEmuAdaptiveUi ui = BtrEmuAdaptiveUi(projectRoot, manifest, launcher, PathTools.join(sandbox.workspacePath(), "telemetry.btrc-events"));
 		bool telemetryStarted = UITelemetry.start();
 
 		GUI.initialize();

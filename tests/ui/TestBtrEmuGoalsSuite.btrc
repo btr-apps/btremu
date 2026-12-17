@@ -145,13 +145,13 @@ class BtrEmuGoalsSuite {
 	private void verifyTelemetryAndDrawerPrefabs(BtrEmuAdaptiveUi ui, GoalSandbox sandbox) {
 		Telemetry.setEnabled(false);
 		Telemetry.waitForPendingAsync();
-		string userDb = PathTools.join(sandbox.statePath(), "telemetry-default-off.db");
+		string userDb = PathTools.join(sandbox.statePath(), "telemetry-default-off.btrc-events");
 		UITelemetryBridge bridge = TelemetryAttach.attach("btremu", ui.app.commands, null, "0.2.0", userDb);
 		TelemetrySettingsController settingsCtrl = TelemetrySettingsController(bridge);
 		self.expect(!bridge.isEnabled() && !settingsCtrl.enabled.peek(), "TelemetryAttach and TelemetrySettingsController default to OFF");
 		bridge.recordScreen("library");
 		bridge.recordModal("settings", true);
-		self.expect(bridge.status().recordedEvents == 0LL && !FileSystem.exists(userDb), "Telemetry OFF performs zero work and creates no SQLite file");
+		self.expect(bridge.status().recordedEvents == 0LL && !FileSystem.exists(userDb), "Telemetry OFF performs zero work and creates no journal");
 
 		TelemetrySettingsRow settingsPrefab = TelemetrySettingsRow();
 		PrefabProps settingsProps = PrefabProps(settingsPrefab.schema());

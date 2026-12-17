@@ -1,6 +1,6 @@
 # Compile the native adaptive BTREmu UI binary (AppKit/Metal on macOS; GTK4/libadwaita + Qt6 on Linux).
 # Uses btrc's nixpkgs set on Linux so btrc-gpu, GTK4, libadwaita, and Qt6 share one unified glibc.
-{ lib, stdenv, btrcc, nativePlan, btrcGpu, pkg-config, makeWrapper, sqlite, steamPackage, btremuSource
+{ lib, stdenv, btrcc, nativePlan, btrcGpu, pkg-config, makeWrapper, steamPackage, btremuSource
 , gtk4 ? null, glib ? null, libadwaita ? null, wayland ? null, wayland-protocols ? null, wayland-scanner ? null
 , libxkbcommon ? null, libglvnd ? null, qt6 ? null }:
 
@@ -33,7 +33,7 @@ let
     qt6.qtbase
     qt6.qtwayland
   ];
-  allBuildInputs = [ btrcGpu sqlite ] ++ linuxGuiInputs;
+  allBuildInputs = [ btrcGpu ] ++ linuxGuiInputs;
   gsettingsSchemas = lib.optionalString (stdenv.hostPlatform.isLinux && gtk4 != null)
     "${gtk4}/share/gsettings-schemas/${gtk4.name}/glib-2.0/schemas";
   waylandClientLib = lib.optionalString (stdenv.hostPlatform.isLinux && wayland != null)

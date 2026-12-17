@@ -117,7 +117,7 @@ class BtrEmuUiCli {
 		self._spec.option("--theme", "THEME", "Presentation mode: native (default) or studio-dark (opt-in themed)", "", "native");
 		self._spec.option("--project", "DIR", "Repository root containing src/ui/*.ui.toml and goals.toml", "-p", "");
 		self._spec.option("--goals-manifest", "FILE", "Optional path to goals.toml (default: <project>/goals.toml)", "", "");
-		self._spec.option("--telemetry-db", "FILE", "Optional local telemetry SQLite database path", "", "");
+		self._spec.option("--telemetry-db", "FILE", "Path to the local telemetry journal", "", "");
 		self._spec.option("--library-index", "FILE", "Optional mapped library.index file to populate the Game Library", "", "");
 		self._spec.option("--library-fixture", "FILE", "Optional JSON library fixture file for isolated QA/driver sessions", "", "");
 		self._spec.option("--btremu-home", "DIR", "Optional BTREmu settings directory for persisting btremu.json changes", "", "");
