@@ -65,6 +65,7 @@ stdenv.mkDerivation {
       --cc ${stdenv.cc}/bin/cc \
       --cxx ${stdenv.cc}/bin/c++ \
       --pkg-config ${pkg-config}/bin/pkg-config \
+      --compile-flag=-Wno-tautological-compare ${lib.optionalString stdenv.hostPlatform.isLinux "--compile-flag=-Wno-maybe-uninitialized"} \
       --optimization 2
   '';
 

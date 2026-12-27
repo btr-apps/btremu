@@ -39,7 +39,9 @@ stdenv.mkDerivation {
     ln -s ${steamPackage} build/steam-cli  # where btrc.toml names the Steam package
     btrcpy src/btremu.btrc -o btremu.c --strict-imports --no-cache --emit-link-plan btremu.link.json
     btrc-native-plan --plan btremu.link.json --generated-c btremu.c --output btremu-btrc \
-      --cc ${stdenv.cc}/bin/cc --optimization 2 ${lib.escapeShellArgs xcbDefines}
+      --cc ${stdenv.cc}/bin/cc --optimization 2 \
+      --compile-flag=-Wno-tautological-compare ${lib.optionalString stdenv.hostPlatform.isLinux "--compile-flag=-Wno-maybe-uninitialized"} \
+      ${lib.escapeShellArgs xcbDefines}
   '';
 
   installPhase = ''

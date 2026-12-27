@@ -34,7 +34,8 @@ stdenv.mkDerivation {
     buildRenderer() {
       btrc-native-plan --plan btremu_renderer.link.json --generated-c btremu_renderer.c \
         --cc ${stdenv.cc}/bin/cc --optimization 2 --library shared \
-        --compile-flag=-Wno-unused-function --compile-flag=-DLIBRA_RUNTIME_OPENGL=1 --compile-flag=-I"$PWD" \
+        --compile-flag=-Wno-unused-function --compile-flag=-Wno-tautological-compare ${lib.optionalString stdenv.hostPlatform.isLinux "--compile-flag=-Wno-maybe-uninitialized"} \
+        --compile-flag=-DLIBRA_RUNTIME_OPENGL=1 --compile-flag=-I"$PWD" \
         --link-flag=-L${librashader}/lib --link-flag=-Wl,-rpath,${librashader}/lib --link-flag=-lrashader "$@"
     }
   '' + (if stdenv.hostPlatform.isDarwin then ''
