@@ -20,6 +20,7 @@
           src = source;
           allowSubstitutes = false;  # compiled by BTREmu, never a cache binary
           dontWrapQtApps = true;
+          doInstallCheck = false;  # libretro .so core has no bin/azahar executable for versionCheckHook
           postUnpack = (previous.postUnpack or "") + ''
             echo "2126.0" > "$sourceRoot/GIT-TAG"
             echo "${source.rev}" > "$sourceRoot/GIT-COMMIT"
