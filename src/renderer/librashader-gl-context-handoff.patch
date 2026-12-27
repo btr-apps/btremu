@@ -327,3 +327,23 @@ index 6755793..c92419f 100644
  }
  
  pub(crate) trait UboRing<const SIZE: usize> {
+diff --git a/librashader-runtime/src/framebuffer.rs b/librashader-runtime/src/framebuffer.rs
+--- a/librashader-runtime/src/framebuffer.rs
++++ b/librashader-runtime/src/framebuffer.rs
+@@ -94,6 +94,16 @@ impl<F> FramebufferPool<F> {
+     pub fn contains(&self, pass: usize) -> bool {
+         self.slots.get(pass).and_then(|s| s.get()).is_some()
+     }
++
++    /// Iterates each distinct backing framebuffer in the pool once.
++    pub fn iter(&self) -> std::slice::Iter<'_, F> {
++        self.pool.iter()
++    }
++
++    /// Mutably iterates each distinct backing framebuffer in the pool once.
++    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, F> {
++        self.pool.iter_mut()
++    }
+ }
+ 
+ impl<F> Index<usize> for FramebufferPool<F> {
