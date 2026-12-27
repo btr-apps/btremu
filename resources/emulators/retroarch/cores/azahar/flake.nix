@@ -13,7 +13,8 @@
       systems = [ "x86_64-linux" ] ++ lib.optional platforms.macos "aarch64-darwin";
       build = system:
         let pkgs = nixpkgs.legacyPackages.${system}; in
-        (pkgs.azahar.override { useDiscordRichPresence = false; }).overrideAttrs (previous: {
+        (pkgs.azahar.override ({ useDiscordRichPresence = false; }
+          // lib.optionalAttrs (pkgs.azahar.override.__functionArgs ? ffmpeg_7-headless) { ffmpeg_7-headless = pkgs.ffmpeg_6-headless; })).overrideAttrs (previous: {
           pname = "azahar-libretro";
           version = "2126.0";
           src = source;

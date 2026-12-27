@@ -13,7 +13,7 @@
       systems = [ "x86_64-linux" ] ++ lib.optional platforms.macos "aarch64-darwin";
       build = system:
         let pkgs = nixpkgs.legacyPackages.${system}; in
-        pkgs.azahar.overrideAttrs (previous: {
+        (pkgs.azahar.override (lib.optionalAttrs (pkgs.azahar.override.__functionArgs ? ffmpeg_7-headless) { ffmpeg_7-headless = pkgs.ffmpeg_6-headless; })).overrideAttrs (previous: {
           version = "2126.0";
           src = source;
           allowSubstitutes = false;  # compiled by BTREmu, never a cache binary
