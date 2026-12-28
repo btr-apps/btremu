@@ -7,32 +7,32 @@
 // drawn on every row, every declared variant has its rows in the four Fit states (M16) at both sizes, and each row's
 // package must be its variant's.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
 
-class AuditPackagesSpecContract {
-	class void need(Vector<string> missing, string name, string scope, string wanted) { if (!scope.contains(wanted)) { missing.push(name + ": " + wanted); } }
+public class AuditPackagesSpecContract {
+	public static void need(Vector<string> missing, string name, string scope, string wanted) { if (!scope.contains(wanted)) { missing.push(name + ": " + wanted); } }
 
-	class string declared(Fixture fixture, string systemId, string variantId) {  // the variant's own package, "" when the system declares no such variant
+	public static string declared(Fixture fixture, string systemId, string variantId) {  // the variant's own package, "" when the system declares no such variant
 		JSONValue variants = fixture.systemOf(systemId).bezels.get("variants");
-		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
+		for (i64 index = 0; variants.isArray() && index < variants.length; index += 1) {
 			if (BtrEmuJson.textAt(variants.at(index), "id") == variantId) { return BtrEmuJson.textAt(variants.at(index), "bezel"); }
 		}
 		return "";
 	}
 
-	class int column(Vector<string> header, string name) {
-		for (int index = 0; index < header.length; index++) { if (header.get(index) == name) { return index; } }
+	public static i32 column(Vector<string> header, string name) {
+		for (i64 index = 0; index < header.length; index += 1) { if (header.get(index) == name) { return i32(index); } }
 		return -1;
 	}
 
-	class void scripts(Contract contract, Fixture fixture) {  // both audits reach an output variant through its base and refuse another package
+	public static void scripts(Contract contract, Fixture fixture) {  // both audits reach an output variant through its base and refuse another package
 		Vector<string> missing = [];
-		string compositor = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_compositor.btrc"));
-		AuditPackagesSpecContract.need(missing, "renderer_compositor.btrc", compositor, "\"btremu-renderer: frame %llu bezel %s fb %dx%d lane0 out ");
+		string compositor = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/native/renderer_compositor.c"));
+		AuditPackagesSpecContract.need(missing, "renderer_compositor.c", compositor, "\"btremu-renderer: frame %llu bezel %s fb %dx%d lane0 out ");
 		for name in ["tests/visual/editor-sync.sh", "tests/visual/reflection-audit.sh"] {
 			string script = FileSystem.readText(PathTools.join(fixture.project, name));
 			AuditPackagesSpecContract.need(missing, name, script, "jq -r --arg id \"$2\" '.variants[] | select((.outputs // {}) | to_entries | any(.value == $id)) | .id' \"$1\" | head -1");
@@ -45,22 +45,22 @@ class AuditPackagesSpecContract {
 		string audit = FileSystem.readText(PathTools.join(fixture.project, "tests/visual/reflection-audit.sh"));
 		AuditPackagesSpecContract.need(missing, "reflection-audit.sh", audit, "{\\\"bezel_variant\\\":\\\"${chosen:-$variant}\\\",");
 		AuditPackagesSpecContract.need(missing, "reflection-audit.sh", audit, "[ \"$drawnPackage\" = \"$package\" ] || drawn=PACKAGE");
-		contract.expect(missing.isEmpty(), "editor-sync.sh and reflection-audit.sh render a variant that declares an output through the variant listing it under outputs (the Wii's tv_wide through tv, as a launch reaches it), and fail a cell whose drawn package is not the variant's own: missing " + missing.join(" | "));
+		contract.expect(missing.isEmpty, "editor-sync.sh and reflection-audit.sh render a variant that declares an output through the variant listing it under outputs (the Wii's tv_wide through tv, as a launch reaches it), and fail a cell whose drawn package is not the variant's own: missing " + Strings.join(missing, " | "));
 	}
 
-	class void table(Contract contract, Fixture fixture) {  // the committed audit measured each variant's own package
+	public static void table(Contract contract, Fixture fixture) {  // the committed audit measured each variant's own package
 		Vector<string> lines = Strings.split(FileSystem.readText(PathTools.join(fixture.project, "tests/visual/reflection-audit.tsv")), "\n");
 		Vector<string> header = [];
 		Vector<string> wrong = [];
 		Vector<string> seen = [];
 		for line in lines {
-			if (line.isEmpty() || line.startsWith("#")) { continue; }
+			if (line.isEmpty || line.startsWith("#")) { continue; }
 			Vector<string> fields = Strings.split(line, "\t");
-			if (header.isEmpty()) { header = fields; continue; }
-			int systemColumn = AuditPackagesSpecContract.column(header, "system");
-			int variantColumn = AuditPackagesSpecContract.column(header, "variant");
-			int packageColumn = AuditPackagesSpecContract.column(header, "package");
-			int placementColumn = AuditPackagesSpecContract.column(header, "placement");
+			if (header.isEmpty) { header = fields; continue; }
+			i32 systemColumn = AuditPackagesSpecContract.column(header, "system");
+			i32 variantColumn = AuditPackagesSpecContract.column(header, "variant");
+			i32 packageColumn = AuditPackagesSpecContract.column(header, "package");
+			i32 placementColumn = AuditPackagesSpecContract.column(header, "placement");
 			if (systemColumn < 0 || variantColumn < 0 || packageColumn < 0 || placementColumn < 0 || fields.length != header.length) { wrong.push("malformed row: " + line); continue; }
 			if (fields.get(variantColumn) == "-") { continue; }
 			string own = AuditPackagesSpecContract.declared(fixture, fields.get(systemColumn), fields.get(variantColumn));
@@ -70,19 +70,19 @@ class AuditPackagesSpecContract {
 		Vector<string> absent = [];
 		for systemId in fixture.model.systemIds() {
 			JSONValue variants = fixture.systemOf(systemId).bezels.get("variants");
-			for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
+			for (i64 index = 0; variants.isArray() && index < variants.length; index += 1) {
 				for state in ["game", "bezel", "game_fractional", "bezel_fractional"] {  // the four Fit states (M16 item 5), each at both sizes
 					string cell = systemId + ":" + BtrEmuJson.textAt(variants.at(index), "id") + ":" + state;
-					int rows = 0;
-					for name in seen { if (name == cell) { rows++; } }
+					i32 rows = 0;
+					for name in seen { if (name == cell) { rows += 1; } }
 					if (rows < 2) { absent.push(f"{cell} ({rows} of 2 rows)"); }
 				}
 			}
 		}
-		contract.expect(!header.isEmpty() && wrong.isEmpty() && absent.isEmpty() && seen.length >= 280, f"tests/visual/reflection-audit.tsv names the package drawn on each of its {seen.length} bezel rows, each the variant's own, with every declared variant in the four Fit states at both sizes: " + wrong.join(" | ") + (absent.isEmpty() ? "" : " | absent " + absent.join(", ")));
+		contract.expect(!header.isEmpty && wrong.isEmpty && absent.isEmpty && seen.length >= 280, f"tests/visual/reflection-audit.tsv names the package drawn on each of its {seen.length} bezel rows, each the variant's own, with every declared variant in the four Fit states at both sizes: " + Strings.join(wrong, " | ") + (absent.isEmpty ? "" : " | absent " + Strings.join(absent, ", ")));
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		AuditPackagesSpecContract.scripts(contract, fixture);
 		AuditPackagesSpecContract.table(contract, fixture);

@@ -3,18 +3,18 @@
 // radial, d-pad and right stick behind its grips), every emitted name in its controller's vocabulary,
 // the icons and their recipe, and one definition shared by both Linux targets.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/steam/input_document.btrc;
-import ../../../src/steam/input_rules.btrc;
-import ../../../src/steam/input_template.btrc;
-import ../../../src/steam/input_vdf.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.steam.input_document;
+import BtrEmu.steam.input_rules;
+import BtrEmu.steam.input_template;
+import BtrEmu.steam.input_vdf;
 
-class SteamControllerSpecText {  // pieces of a rendered template
-	class string group(string vdf, string identifier) {  // one group's text, found by its id
+public class SteamControllerSpecText {  // pieces of a rendered template
+	public static string group(string vdf, string identifier) {  // one group's text, found by its id
 		for piece in Strings.split(vdf, "\n\t\"group\"") {
 			string body = Strings.split(piece, "\n\t\"preset\"").get(0);  // preset lines carry ids too
 			if (body.contains("\"id\" \"" + identifier + "\"")) { return body; }
@@ -22,12 +22,12 @@ class SteamControllerSpecText {  // pieces of a rendered template
 		return "";
 	}
 
-	class string preset(string vdf, int index) {
+	public static string preset(string vdf, i32 index) {
 		for line in Strings.split(vdf, "\n") { if (line.contains("\"preset\" { \"id\" \"" + Strings.fromInt(index) + "\"")) { return line; } }
 		return "";
 	}
 
-	class Vector<string> icons(string group) {  // the icon each radial button shows, in ring order
+	public static Vector<string> icons(string group) {  // the icon each radial button shows, in ring order
 		Vector<string> icons = [];
 		for line in Strings.split(group, "\n") {
 			if (!line.contains("\"touch_menu_button_")) { continue; }
@@ -36,32 +36,32 @@ class SteamControllerSpecText {  // pieces of a rendered template
 		return icons;
 	}
 
-	class bool distinct(Vector<string> values) {
-		for (int index = 0; index < values.length; index++) { for (int other = index + 1; other < values.length; other++) { if (values.get(index) == values.get(other)) { return false; } } }
+	public static bool distinct(Vector<string> values) {
+		for (i64 index = 0; index < values.length; index += 1) { for (i64 other = index + 1; other < values.length; other += 1) { if (values.get(index) == values.get(other)) { return false; } } }
 		return true;
 	}
 
-	class JSONValue template(SteamInputDocument document, string identifier) {
+	public static JSONValue template(SteamInputDocument document, string identifier) {
 		JSONValue templates = document.templates();
-		for (int index = 0; index < templates.length; index++) { if (BtrEmuJson.textAt(templates.at(index), "id") == identifier) { return templates.at(index); } }
+		for (i64 index = 0; index < templates.length; index += 1) { if (BtrEmuJson.textAt(templates.at(index), "id") == identifier) { return templates.at(index); } }
 		return JSONValue.makeObject();
 	}
 }
 
-class SteamControllerSpecRadial {  // the quick ring, the menu radial and how a slot fires
-	class string head(int button) { return "\"touch_menu_button_" + Strings.fromInt(button) + "\" { \"activators\" { \"Full_Press\" { \"bindings\" { \"binding\" \""; }
+public class SteamControllerSpecRadial {  // the quick ring, the menu radial and how a slot fires
+	public static string head(i32 button) { return "\"touch_menu_button_" + Strings.fromInt(button) + "\" { \"activators\" { \"Full_Press\" { \"bindings\" { \"binding\" \""; }
 
-	class void ring(Contract contract, SteamInputDocument document, string radial, Vector<string> slots, int first) {  // each slot types its chord, from button FIRST
-		for (int index = 0; index < slots.length; index++) {
+	public static void ring(Contract contract, SteamInputDocument document, string radial, Vector<string> slots, i32 first) {  // each slot types its chord, from button FIRST
+		for (i64 index = 0; index < slots.length; index += 1) {
 			string action = slots.get(index);
-			contract.contains(radial, SteamControllerSpecRadial.head(index + first) + "key_press LEFT_CONTROL, " + document.label(action) + ", " + document.icon(action), "ring slot " + Strings.fromInt(index + first) + " sends " + action);
+			contract.contains(radial, SteamControllerSpecRadial.head(i32(index) + first) + "key_press LEFT_CONTROL, " + document.label(action) + ", " + document.icon(action), "ring slot " + Strings.fromInt(index + first) + " sends " + action);
 		}
 	}
 
-	class void run(Contract contract, SteamInputDocument document) {
+	public static void run(Contract contract, SteamInputDocument document) {
 		string vdf = SteamInputVdf.render(document, SteamControllerSpecText.template(document, "neptune_full"));
 		Vector<string> ring = ["state.save", "state.load", "state.prev", "state.next", "visual.bezel.next", "visual.shader.next", "radial.settings", "ui.menu", "ui.screenshot", "app.quit"];
-		contract.expect(document.slots("quick_slots").join(",") == ring.join(","), "the quick ring is save, load, previous and next slot, bezel, shader, settings, menu, screenshot, quit");
+		contract.expect(Strings.join(document.slots("quick_slots"), ",") == Strings.join(ring, ","), "the quick ring is save, load, previous and next slot, bezel, shader, settings, menu, screenshot, quit");
 		string quick = SteamControllerSpecText.group(vdf, "20");
 		SteamControllerSpecRadial.ring(contract, document, quick, ["state.save", "state.load", "state.prev", "state.next", "visual.bezel.next", "visual.shader.next"], 1);
 		SteamControllerSpecRadial.ring(contract, document, quick, ["ui.menu", "ui.screenshot", "app.quit"], 8);
@@ -76,20 +76,20 @@ class SteamControllerSpecRadial {  // the quick ring, the menu radial and how a 
 			string radial = SteamControllerSpecText.group(vdf, identifier);
 			contract.contains(radial, "\"touchmenu_button_fire_type\" \"1\"", "a slot fires when the pad click on its icon is released (Steam's button release)");
 			contract.contains(radial, "\"settings\" { \"haptic_intensity\" \"2\" }", "each radial button ticks as Steam's own radials do");
-			contract.expect(SteamControllerSpecText.icons(radial).length >= 4 && SteamControllerSpecText.distinct(SteamControllerSpecText.icons(radial)), "radial " + identifier + " shows a different icon on every button: " + SteamControllerSpecText.icons(radial).join(" "));
+			contract.expect(SteamControllerSpecText.icons(radial).length >= 4 && SteamControllerSpecText.distinct(SteamControllerSpecText.icons(radial)), "radial " + identifier + " shows a different icon on every button: " + Strings.join(SteamControllerSpecText.icons(radial), " "));
 		}
 		for needle in ["key_press LEFT_SHIFT, Next Bezel, btremu-bezel.png", "key_press B, Next Bezel, btremu-bezel.png", "key_press LEFT_SHIFT, Next Shader, btremu-shader.png", "key_press V, Next Shader, btremu-shader.png"] { contract.contains(quick, needle, "Next Bezel and Next Shader press Ctrl+Shift+B and Ctrl+Shift+V"); }
 		contract.contains(menu, "key_press R, Reset to Default, btremu-reset.png", "Reset to Default presses Ctrl+Shift+R");
 		JSONValue templates = document.templates();
-		for (int index = 0; index < templates.length; index++) { contract.lacks(SteamInputVdf.render(document, templates.at(index)), "key_press ESCAPE", "no template presses Esc, which exits RetroArch"); }
+		for (i64 index = 0; index < templates.length; index += 1) { contract.lacks(SteamInputVdf.render(document, templates.at(index)), "key_press ESCAPE", "no template presses Esc, which exits RetroArch"); }
 	}
 }
 
-class SteamControllerSpecSettings {  // the settings radial: a page the quick ring switches to, every radial-v2 slot, Close in the centre
-	class void run(Contract contract, SteamInputDocument document) {
+public class SteamControllerSpecSettings {  // the settings radial: a page the quick ring switches to, every radial-v2 slot, Close in the centre
+	public static void run(Contract contract, SteamInputDocument document) {
 		string vdf = SteamInputVdf.render(document, SteamControllerSpecText.template(document, "neptune_full"));
 		Vector<string> slots = ["visual.bezel.next", "visual.bezels.toggle", "visual.shader.next", "visual.shaders.toggle", "visual.placement.next", "visual.output.next", "visual.scale.next", "controller.layout.next", "system.restart", "ui.players", "system.reset"];
-		contract.expect(document.slots("settings_slots").join(",") == slots.join(","), "the settings ring is next bezel, bezel on/off, next shader, shader on/off, fit, aspect, render scale, controller layout, restart, players, reset");
+		contract.expect(Strings.join(document.slots("settings_slots"), ",") == Strings.join(slots, ","), "the settings ring is next bezel, bezel on/off, next shader, shader on/off, fit, aspect, render scale, controller layout, restart, players, reset");
 		string settings = SteamControllerSpecText.group(vdf, "40");
 		contract.contains(settings, "\"name\" \"BTREmu Settings\"", "the settings radial carries its template name");
 		SteamControllerSpecRadial.ring(contract, document, settings, slots, 1);
@@ -118,8 +118,8 @@ class SteamControllerSpecSettings {  // the settings radial: a page the quick ri
 	}
 }
 
-class SteamControllerSpecLayouts {  // the new controller carries the Deck layout; the 2015 one its own
-	class void run(Contract contract, SteamInputDocument document) {
+public class SteamControllerSpecLayouts {  // the new controller carries the Deck layout; the 2015 one its own
+	public static void run(Contract contract, SteamInputDocument document) {
 		string neptune = SteamInputVdf.render(document, SteamControllerSpecText.template(document, "neptune_full"));
 		string triton = SteamInputVdf.render(document, SteamControllerSpecText.template(document, "triton_full"));
 		string gordon = SteamInputVdf.render(document, SteamControllerSpecText.template(document, "gordon_full"));
@@ -144,31 +144,31 @@ class SteamControllerSpecLayouts {  // the new controller carries the Deck layou
 			contract.contains(SteamControllerSpecText.group(vdf, "5"), "TRIGGER_RIGHT, , \" } } } } } \"settings\" { \"output_trigger\" \"2\" }", "the right trigger stays analog, as in Valve's templates");
 		}
 		JSONValue templates = document.templates();
-		for (int index = 0; index < templates.length; index++) {
+		for (i64 index = 0; index < templates.length; index += 1) {
 			SteamInputController controller = SteamInputController(document, BtrEmuJson.textAt(templates.at(index), "controller"));
 			Vector<string> problems = SteamInputVocabulary.problems(controller, SteamInputVdf.render(document, templates.at(index)), "");
-			contract.expect(problems.isEmpty() && !SteamInputVocabulary.inputs(gordon).isEmpty(), "every input and source " + BtrEmuJson.textAt(templates.at(index), "id") + " emits is in its controller's vocabulary: " + problems.join("; "));
+			contract.expect(problems.isEmpty && !SteamInputVocabulary.inputs(gordon).isEmpty, "every input and source " + BtrEmuJson.textAt(templates.at(index), "id") + " emits is in its controller's vocabulary: " + Strings.join(problems, "; "));
 		}
 	}
 }
 
-class SteamControllerSpecRules {  // definitions the rules refuse before any VDF is written
-	class bool rejected(Fixture fixture, string parent, string key, JSONValue value, string fragment) {
+public class SteamControllerSpecRules {  // definitions the rules refuse before any VDF is written
+	public static bool rejected(Fixture fixture, string parent, string key, JSONValue value, string fragment) {
 		JSONValue root = BtrEmuJson.readFile(SteamInputTemplates.source(fixture.plan));
 		BtrEmuJson.get(root, parent).set(key, value);
 		for problem in SteamInputRules.problems(SteamInputDocument(root)) { if (problem.contains(fragment)) { return true; } }
 		return false;
 	}
 
-	class JSONValue strings(Vector<string> values) {
+	public static JSONValue strings(Vector<string> values) {
 		JSONValue array = JSONValue.makeArray();
 		for value in values { array.push(JSONValue.makeString(value)); }
 		return array;
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		Vector<string> crowded = [];
-		for (int index = 0; index < 21; index++) { crowded.push(index % 2 == 0 ? "state.save" : "state.load"); }
+		for (i32 index = 0; index < 21; index += 1) { crowded.push(index % 2 == 0 ? "state.save" : "state.load"); }
 		contract.expect(SteamControllerSpecRules.rejected(fixture, "radial", "quick_slots", SteamControllerSpecRules.strings(crowded), "1 to 20 ring slots"), "a ring of 21 slots is refused");
 		contract.expect(SteamControllerSpecRules.rejected(fixture, "radial", "quick_slots", SteamControllerSpecRules.strings(["state.save", "state.load", "state.save"]), "twice"), "an icon shown twice in one radial is refused");
 		contract.expect(SteamControllerSpecRules.rejected(fixture, "radial", "menu_center", JSONValue.makeString("ui.escape"), "without a modifier"), "a centre that would send bare Esc is refused");
@@ -191,15 +191,15 @@ class SteamControllerSpecRules {  // definitions the rules refuse before any VDF
 	}
 }
 
-class SteamControllerSpecIcons {  // every icon has a provenance row, and the rows are what the recipe renders
-	class void run(Contract contract, Fixture fixture, SteamInputDocument document) {
+public class SteamControllerSpecIcons {  // every icon has a provenance row, and the rows are what the recipe renders
+	public static void run(Contract contract, Fixture fixture, SteamInputDocument document) {
 		string directory = PathTools.join(PathTools.dirname(SteamInputTemplates.source(fixture.plan)), "icons");
 		string provenance = FileSystem.readText(PathTools.join(directory, "PROVENANCE.md"));
 		Vector<string> declared = BtrEmuJson.strings(BtrEmuJson.get(document.root, "binding_icons.files"));
 		for name in declared { contract.contains(provenance, "| `" + name + "` |", "every binding icon has a provenance row"); }
 		for line in Strings.split(provenance, "\n") {
 			if (!line.startsWith("| `btremu-")) { continue; }
-			string name = Strings.split(line.substring(3, line.length - 3), "`").get(0);
+			string name = Strings.split(line.sliceFrom(3), "`").get(0);
 			contract.expect(declared.contains(name) && FileSystem.isFile(PathTools.join(directory, name)), "every provenance row is a shipped, declared icon: " + name);
 		}
 		contract.contains(provenance, "| `btremu-bezel.png` | `picture-in-picture-2` |", "Next Bezel's icon is Lucide picture-in-picture-2");
@@ -215,8 +215,8 @@ class SteamControllerSpecIcons {  // every icon has a provenance row, and the ro
 	}
 }
 
-class SteamControllerSpecShared {  // one Steam Input definition for both Linux targets, none for macOS
-	class void run(Contract contract) {
+public class SteamControllerSpecShared {  // one Steam Input definition for both Linux targets, none for macOS
+	public static void run(Contract contract) {
 		Fixture desktop = Fixture("linux-desktop");
 		Fixture deck = Fixture("steam-deck");
 		Fixture mac = Fixture("macos");
@@ -224,12 +224,12 @@ class SteamControllerSpecShared {  // one Steam Input definition for both Linux 
 		contract.expect(shared.endsWith("resources/input/steam/steam_input.json") && FileSystem.isFile(shared) && shared == SteamInputTemplates.source(deck.plan), "linux-desktop and steam-deck share resources/input/steam/steam_input.json");
 		string output = PathTools.join(desktop.scratch, "desktop-steam-templates");
 		contract.expect(SteamInputTemplates.publish(desktop.plan, output, "") == 0 && FileSystem.isFile(PathTools.join(output, "gordon-full.vdf")), "the desktop publishes the Steam Controller templates too");
-		contract.expect(SteamInputTemplates.source(mac.plan).isEmpty() && SteamInputTemplates.publish(mac.plan, PathTools.join(mac.scratch, "mac-templates"), "") != 0, "macOS declares no Steam Input definition and publishes none");
+		contract.expect(SteamInputTemplates.source(mac.plan).isEmpty && SteamInputTemplates.publish(mac.plan, PathTools.join(mac.scratch, "mac-templates"), "") != 0, "macOS declares no Steam Input definition and publishes none");
 	}
 }
 
-class SteamControllerSpecContract {
-	class void run(Contract contract) {
+public class SteamControllerSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		SteamInputDocument document = SteamInputDocument(BtrEmuJson.readFile(SteamInputTemplates.source(fixture.plan)));
 		SteamControllerSpecRadial.run(contract, document);

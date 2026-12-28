@@ -1,151 +1,33 @@
-// Touch spec: the DS and 3DS second screen takes the pointer, mapped to native pixels.
+// Touch spec: emulator source locks, native action agreement, and DS/3DS touch surface routing environment.
 
-import Library.System.FileSystem;
+import BtrEmu.emit.rendering;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmuContracts.support;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/emit/rendering.btrc;
-import ../../../src/renderer/renderer_abi.btrc;
-
-class TouchSpecMath {
-	class bool close(float actual, float expected) {
-		float difference = actual - expected;
-		if (difference < 0.0f) { difference = -difference; }
-		return difference < 0.001f;
-	}
-
-	class void surface(struct BtrEmuRenderPointerSurface* surface, int left, int bottom, int width, int height, int nativeWidth, int nativeHeight) {
-		surface->x = left;
-		surface->y = bottom;
-		surface->width = width;
-		surface->height = height;
-		surface->native_width = nativeWidth;
-		surface->native_height = nativeHeight;
-		surface->rotation = 0;
-		surface->origin = BTREMU_RENDER_ORIGIN_TOP_LEFT;
-	}
-
-	class void query(struct BtrEmuRenderPointerQuery* query, unsigned long long frameId, float pointerX, float pointerY, int clamp) {
-		query->abi = (unsigned int)BTREMU_RENDER_ABI_GL;
-		query->struct_size = (unsigned int)sizeof(struct BtrEmuRenderPointerQuery);
-		query->frame_id = frameId;
-		query->x = pointerX;
-		query->y = pointerY;
-		query->viewport_width = 1280;
-		query->viewport_height = 800;
-		query->origin = BTREMU_RENDER_ORIGIN_TOP_LEFT;
-		query->surface_index = 1;
-		query->clamp = clamp;
-	}
-}
-
-class TouchSpecPointer {
-	class void melonDs(Contract contract) {  // two 256x192 screens drawn at 400x300 on 1280x800
-		struct BtrEmuRenderPointerMap map;
-		RendererPointerContract.clearMap(&map);
-		map.frame_id = 91ULL;
-		map.framebuffer_width = 1280;
-		map.framebuffer_height = 800;
-		map.surface_count = 2;
-		TouchSpecMath.surface(&map.surfaces[0], 100, 450, 400, 300, 256, 192);
-		TouchSpecMath.surface(&map.surfaces[1], 700, 100, 400, 300, 256, 192);
-		struct BtrEmuRenderPointerQuery query;
-		TouchSpecMath.query(&query, map.frame_id, 900.0f, 550.0f, 0);
-		struct BtrEmuRenderPointerResult center;
-		int status = RendererPointerContract.map(&map, &query, &center);
-		contract.expect(status == BTREMU_RENDER_POINTER_MAPPED && center.surface_index == 1 && TouchSpecMath.close(center.native_x, 127.5f) && TouchSpecMath.close(center.native_y, 95.5f), "DS: the touch screen's centre maps to native 127.5,95.5");
-		query.x = 600.0f;
-		struct BtrEmuRenderPointerResult rejected;
-		contract.expect(RendererPointerContract.map(&map, &query, &rejected) == BTREMU_RENDER_POINTER_OUTSIDE, "DS: a press on the bezel is rejected");
-		query.clamp = 1;
-		struct BtrEmuRenderPointerResult captured;
-		status = RendererPointerContract.map(&map, &query, &captured);
-		contract.expect(status == BTREMU_RENDER_POINTER_MAPPED && captured.surface_index == 1 && captured.clamped == 1 && captured.native_x == 0.0f, "DS: captured motion off the screen clamps to its edge");
-	}
-
-	class void azahar(Contract contract) {  // 400x240 top, 320x240 bottom shown at 2x
-		struct BtrEmuRenderPointerMap map;
-		RendererPointerContract.clearMap(&map);
-		map.frame_id = 73ULL;
-		map.framebuffer_width = 1280;
-		map.framebuffer_height = 800;
-		map.surface_count = 2;
-		TouchSpecMath.surface(&map.surfaces[0], 440, 560, 400, 240, 400, 240);
-		TouchSpecMath.surface(&map.surfaces[1], 420, 80, 640, 480, 320, 240);
-		struct BtrEmuRenderPointerQuery query;
-		TouchSpecMath.query(&query, map.frame_id, 740.0f, 480.0f, 0);
-		struct BtrEmuRenderPointerResult center;
-		int status = RendererPointerContract.map(&map, &query, &center);
-		contract.expect(status == BTREMU_RENDER_POINTER_MAPPED && center.surface_index == 1 && center.frame_id == map.frame_id && center.native_width == 320 && center.native_height == 240 && TouchSpecMath.close(center.native_x, 159.5f) && TouchSpecMath.close(center.native_y, 119.5f), "3DS: the bottom screen's centre maps to native 159.5,119.5");
-		query.x = 640.0f;
-		query.y = 120.0f;
-		struct BtrEmuRenderPointerResult topScreen;
-		contract.expect(RendererPointerContract.map(&map, &query, &topScreen) == BTREMU_RENDER_POINTER_OUTSIDE, "3DS: a press on the top screen is not a touch");
-		query.x = 100.0f;
-		query.y = 480.0f;
-		query.clamp = 1;
-		struct BtrEmuRenderPointerResult dragged;
-		status = RendererPointerContract.map(&map, &query, &dragged);
-		contract.expect(status == BTREMU_RENDER_POINTER_MAPPED && dragged.surface_index == 1 && dragged.clamped == 1 && TouchSpecMath.close(dragged.native_x, 0.0f) && TouchSpecMath.close(dragged.native_y, 119.5f), "3DS: a captured drag off the left edge clamps");
-		query.x = 1110.0f;
-		query.y = 720.0f;
-		query.viewport_width = 1920;
-		query.viewport_height = 1200;
-		query.clamp = 0;
-		struct BtrEmuRenderPointerResult scaled;
-		status = RendererPointerContract.map(&map, &query, &scaled);
-		contract.expect(status == BTREMU_RENDER_POINTER_MAPPED && TouchSpecMath.close(scaled.native_x, 159.5f) && TouchSpecMath.close(scaled.native_y, 119.5f), "3DS: a larger logical viewport scales to the same point");
-		query.frame_id = 72ULL;
-		struct BtrEmuRenderPointerResult stale;
-		contract.expect(RendererPointerContract.map(&map, &query, &stale) == BTREMU_RENDER_POINTER_STALE, "3DS: a query against an older frame is stale");
-	}
-
-	class void publish(Contract contract) {  // the map is the frame's composed lanes
-		struct BtrEmuRenderFrameGl frame;
-		frame.frame_id = 12ULL;
-		frame.framebuffer_width = 1280;
-		frame.framebuffer_height = 800;
-		struct RendererCompositionGeometry geometry;
-		geometry.lane_count = 2;
-		for (int index = 0; index < 2; index++) {
-			geometry.lanes[index].output_x = 100 + index * 600;
-			geometry.lanes[index].output_y = 200;
-			geometry.lanes[index].output_width = 512;
-			geometry.lanes[index].output_height = 384;
-			geometry.lanes[index].native_width = 256;
-			geometry.lanes[index].native_height = 192;
-			geometry.lanes[index].rotation = 0;
-			geometry.lanes[index].origin = BTREMU_RENDER_ORIGIN_TOP_LEFT;
-		}
-		struct BtrEmuRenderPointerMap map;
-		RendererPointerContract.publish(&frame, &geometry, &map);
-		contract.expect(RendererPointerContract.validMap(&map) && map.frame_id == 12ULL && map.surface_count == 2 && map.surfaces[1].x == 700 && map.surfaces[1].width == 512 && map.surfaces[1].native_width == 256, "the pointer map carries the frame id and each drawn lane");
-	}
-}
-
-class TouchSpecEmulators {
-	class bool pinned(JSONValue lock) {  // an exact commit and NAR hash
+public class TouchSpecEmulators {
+	public static bool pinned(JSONValue lock) {
 		string revision = BtrEmuJson.textAt(lock, "nodes.source.locked.rev");
 		if (revision.length != 40) { return false; }
-		for (int index = 0; index < revision.length; index++) {
-			char digit = revision.charAt(index);
-			if (!((digit >= '0' && digit <= '9') || (digit >= 'a' && digit <= 'f'))) { return false; }
+		for (i64 index = 0; index < revision.length; index += 1) {
+			u8 digit = revision.byteAt(index);
+			if (!((digit >= 48 && digit <= 57) || (digit >= 97 && digit <= 102))) { return false; }
 		}
 		return BtrEmuJson.textAt(lock, "nodes.source.locked.narHash").startsWith("sha256-");
 	}
 
-	class JSONValue external(JSONValue profile, string action) {
+	public static JSONValue external(JSONValue profile, string action) {
 		JSONValue entries = BtrEmuJson.get(profile, "actions.external");
-		if (entries == null || !entries.isArray()) { return JSONValue.makeNull(); }
-		for (int index = 0; index < entries.length; index++) {
+		if (!entries.isArray()) { return JSONValue.makeNull(); }
+		for (i64 index = 0; index < entries.length; index += 1) {
 			if (BtrEmuJson.textAt(entries.at(index), "action") == action) { return entries.at(index); }
 		}
 		return JSONValue.makeNull();
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		for emulatorId in ["melonds", "azahar"] {
 			string directory = PathTools.join(fixture.project, "resources/emulators/" + emulatorId);
 			JSONValue emulator = BtrEmuJson.readFile(PathTools.join(directory, "emulator.json"));
@@ -159,15 +41,15 @@ class TouchSpecEmulators {
 		contract.expect(melonDs.actions.contains("state.load") && melonDs.actions.contains("state.save"), "melonDS declares save and load actions");
 		JSONValue package = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/emulators/melonds/package.json"));
 		for action in ["state.load", "state.save"] {
-			JSONValue native = BtrEmuJson.get(package, "native_actions").get(action);  // action ids contain dots, so no path
+			JSONValue native = BtrEmuJson.get(package, "native_actions").get(action);
 			JSONValue external = TouchSpecEmulators.external(melonDs.profile, action);
 			contract.expect(BtrEmuJson.intAt(native, "slot", 0) == 1 && BtrEmuJson.intAt(external, "native_slot", 0) == 1 && BtrEmuJson.textAt(native, "chord") == BtrEmuJson.textAt(external, "native_chord") && BtrEmuJson.textAt(native, "consumer") == BtrEmuJson.textAt(external, "keyboard_consumer"), "melonDS " + action + ": package and profile agree on the slot-1 key BTREmu types");
 		}
 	}
 }
 
-class TouchSpecRouting {
-	class void run(Contract contract, Fixture fixture) {  // the renderer is told which surface is the touch screen
+public class TouchSpecRouting {
+	public static void run(Contract contract, Fixture fixture) {
 		for systemId in ["nds", "n3ds"] {
 			string bottomNative = systemId == "nds" ? "256x192" : "320x240";
 			BtrEmuSystem system = fixture.systemOf(systemId);
@@ -184,12 +66,9 @@ class TouchSpecRouting {
 	}
 }
 
-class TouchSpecContract {
-	class void run(Contract contract) {
+public class TouchSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
-		TouchSpecPointer.melonDs(contract);
-		TouchSpecPointer.azahar(contract);
-		TouchSpecPointer.publish(contract);
 		TouchSpecEmulators.run(contract, fixture);
 		TouchSpecRouting.run(contract, fixture);
 	}

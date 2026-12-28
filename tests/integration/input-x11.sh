@@ -51,16 +51,13 @@ if [ "$1" = "--build" ]; then
   [ -x "$retroarch/bin/retroarch" ] || retroarch="$(flake packages.x86_64-linux.retroarch)"
   core="$(flake checks.x86_64-linux.synthetic-core)"
   renderer="$(flake packages.x86_64-linux.btremu-renderer)"
-  btrcpy="$(flake packages.x86_64-linux.btrcpy)"
   gcc="$(package gcc)"
   {
     echo "cli=$cli"; echo "retroarch=$retroarch"; echo "core=$core"; echo "renderer=$renderer"
     for tool in mesa xvfb xdotool socat xwd imagemagick gawk; do echo "$tool=$(package "$tool")"; done
   } > "$out/paths.env"
   mkdir -p "$out/tools"
-  work="$(mktemp -d)"
-  "$btrcpy/bin/btrcpy" --strict-imports --no-cache /src/tests/visual/virtual_pad.btrc -o "$work/virtual_pad.c" >/dev/null
-  "$gcc/bin/gcc" -std=c11 -O1 -w -I/src/src/launch "$work/virtual_pad.c" -o "$out/tools/virtual_pad"
+  "$gcc/bin/gcc" -std=c11 -O1 -Wall -I/src/src/native /src/tests/visual/virtual_pad.c -o "$out/tools/virtual_pad"
   if [ -n "${BTREMU_BASELINE_REV:-}" ]; then  # the old RetroArch profile in a copy of today's config, for comparison only
     cp -R /src/config "$out/baseline-config"
     chmod -R u+w "$out/baseline-config"

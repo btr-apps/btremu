@@ -1,3 +1,4 @@
+import Library.System.File;
 // Mods spec, the owner's view (M13 item 0, decisions M1 and M4): `btremu mods list` shows every entry with its
 // game (a 3DS title id from the ROM header, a Switch id from the file name) and what the emulator sees of it,
 // the names an entry holds that the emulator never reads, and a warning when ES-DE starts the system in
@@ -5,70 +6,70 @@
 // library with README files and keeps an edited one. Cemu's graphic packs run because settings.xml lists each
 // installed pack. The checker holds entry_lines, @lines:mods.<kind> and a system's titles to their vocabulary.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/check.btrc;
-import ../../../src/launch/plan.btrc;
-import ../../../src/mods/kind.btrc;
-import ../../../src/mods/install.btrc;
-import ../../../src/mods/listing.btrc;
-import ../../../src/mods/layout.btrc;
-import ./standalone.btrc;
-import ./render_variants.btrc;
-import ./mods_paths.btrc;
-import ./mods_launch.btrc;
-#include <stdio.h>
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.check;
+import BtrEmu.launch.plan;
+import BtrEmu.mods.kind;
+import BtrEmu.mods.install;
+import BtrEmu.mods.listing;
+import BtrEmu.mods.layout;
+import BtrEmuContracts.spec.standalone;
+import BtrEmuContracts.spec.render_variants;
+import BtrEmuContracts.spec.mods_paths;
+import BtrEmuContracts.spec.mods_launch;
 
-class ModsSpecReport {
-	class string zelda() { return "Legend of Zelda, The - Ocarina of Time 3D (Europe) (En,Fr,De,Es,It).3ds"; }
+public class ModsSpecReport {
+	public static string zelda() { return "Legend of Zelda, The - Ocarina of Time 3D (Europe) (En,Fr,De,Es,It).3ds"; }
 
-	class string tears() { return "The Legend of Zelda Tears of the Kingdom [0100F2C0115B6000][v0][US].nsp"; }
+	public static string tears() { return "The Legend of Zelda Tears of the Kingdom [0100F2C0115B6000][v0][US].nsp"; }
 
-	class StandaloneSpecBed bed() {  // the owner's library, a 3DS ROM with its NCSD header, a wrong-magic one, a Switch dump; ES-DE in scratch
+	public static StandaloneSpecBed bed() {  // the owner's library, a 3DS ROM with its NCSD header, a wrong-magic one, a Switch dump; ES-DE in scratch
 		StandaloneSpecBed bed = StandaloneSpecBed();
 		bed.fixture.plan.tokens.put("gamelists", PathTools.join(bed.fixture.scratch, "esde/gamelists"));
 		ModsSpecOwner.library(bed.fixture.plan.path("mods"));
-		Vector<int> header = [];
-		for (int index = 0; index < 256; index++) { header.push(0); }
-		for value in [78, 67, 83, 68, 0, 0, 0, 0, 0, 54, 3, 0, 0, 0, 4, 0] { header.push(value); }
+		Vector<i32> header = [];
+		for (i32 index = 0; index < 256; index += 1) { header.push(0); }
+		Vector<i32> ncsd = [78, 67, 83, 68, 0, 0, 0, 0, 0, 54, 3, 0, 0, 0, 4, 0];
+		for value in ncsd { header.push(value); }
 		ModsSpecTree.writeBytes(bed.romPath("n3ds", ModsSpecReport.zelda()), header);
-		header.set(256, 88);
+		header[256] = 88;
 		ModsSpecTree.writeBytes(bed.romPath("n3ds", "Wrong Magic (Europe).3ds"), header);
 		bed.write(bed.romPath("switch", ModsSpecReport.tears()), "");
 		return bed;
 	}
 
-	class JSONValue? entry(JSONValue report, string emulatorId, string kindId, string relative) {  // null when absent
+	public static JSONValue? entry(JSONValue report, string emulatorId, string kindId, string relative) {  // null when absent
 		JSONValue emulators = report.get("emulators");
-		for (int index = 0; index < emulators.length; index++) {
+		for (i64 index = 0; index < emulators.length; index += 1) {
 			if (BtrEmuJson.textAt(emulators.at(index), "emulator") != emulatorId) { continue; }
 			JSONValue kinds = emulators.at(index).get("kinds");
-			for (int which = 0; which < kinds.length; which++) {
+			for (i64 which = 0; which < kinds.length; which += 1) {
 				if (BtrEmuJson.textAt(kinds.at(which), "kind") != kindId) { continue; }
 				JSONValue entries = kinds.at(which).get("entries");
-				for (int position = 0; position < entries.length; position++) { if (BtrEmuJson.textAt(entries.at(position), "entry") == relative) { return entries.at(position); } }
+				for (i64 position = 0; position < entries.length; position += 1) { if (BtrEmuJson.textAt(entries.at(position), "entry") == relative) { return entries.at(position); } }
 			}
 		}
 		return null;
 	}
 
-	class string field(JSONValue report, string emulatorId, string kindId, string relative, string name) {
+	public static string field(JSONValue report, string emulatorId, string kindId, string relative, string name) {
 		JSONValue? found = ModsSpecReport.entry(report, emulatorId, kindId, relative);
-		return found == null ? "(absent)" : (found.get(name).isArray() ? BtrEmuJson.strings(found.get(name)).join(",") : BtrEmuJson.textAt(found, name));
+		return found == null ? "(absent)" : (found.get(name).isArray() ? Strings.join(BtrEmuJson.strings(found.get(name)), ",") : BtrEmuJson.textAt(found, name));
 	}
 
-	class string warnings(JSONValue report, string emulatorId) {
+	public static string warnings(JSONValue report, string emulatorId) {
 		JSONValue emulators = report.get("emulators");
-		for (int index = 0; index < emulators.length; index++) { if (BtrEmuJson.textAt(emulators.at(index), "emulator") == emulatorId) { return BtrEmuJson.strings(emulators.at(index).get("warnings")).join("\n"); } }
+		for (i64 index = 0; index < emulators.length; index += 1) { if (BtrEmuJson.textAt(emulators.at(index), "emulator") == emulatorId) { return Strings.join(BtrEmuJson.strings(emulators.at(index).get("warnings")), "\n"); } }
 		return "(absent)";
 	}
 
-	class void listing(Contract contract) {
+	public static void listing(Contract contract) {
 		StandaloneSpecBed bed = ModsSpecReport.bed();
 		BtrEmuPlan plan = bed.fixture.plan;
 		string mods = plan.path("mods");
@@ -84,25 +85,25 @@ class ModsSpecReport {
 		contract.expect(ModsSpecReport.field(report, "azahar", "textures", "00040000000AEB00", "status") == "invalid" && ModsSpecReport.field(report, "azahar", "textures", "00040000000AEB00", "detail") == "empty", "an empty pack folder is listed as empty");
 		contract.expect(ModsSpecTree.snapshot(mods) == library && ModsSpecTree.snapshot(plan.stateRoot()) == state, "listing changes nothing in the library or the state");
 		JSONValue quick = BtrEmuModListing.report(bed.fixture.model, plan, false);
-		contract.expect(ModsSpecReport.field(quick, "azahar", "layeredfs", "0004000000033600", "game").isEmpty() && ModsSpecReport.field(quick, "ryujinx", "contents", "0100f2c0115b6000/!!!TOTK Optimizer", "game") == ModsSpecReport.tears(), "without --roms no ROM header is read, and file names still map");
+		contract.expect(ModsSpecReport.field(quick, "azahar", "layeredfs", "0004000000033600", "game").isEmpty && ModsSpecReport.field(quick, "ryujinx", "contents", "0100f2c0115b6000/!!!TOTK Optimizer", "game") == ModsSpecReport.tears(), "without --roms no ROM header is read, and file names still map");
 		contract.contains(ModsSpecReport.warnings(report, "azahar"), "n3ds games start in \"Azahar (libretro)\" (ES-DE's default)", "on linux ES-DE starts 3DS games in the libretro core, so the list warns");
-		contract.expect(ModsSpecReport.warnings(report, "ryujinx").isEmpty(), "Ryujinx is the only Switch emulator: no warning");
+		contract.expect(ModsSpecReport.warnings(report, "ryujinx").isEmpty, "Ryujinx is the only Switch emulator: no warning");
 		bed.write(PathTools.join(plan.path("gamelists"), "n3ds/gamelist.xml"), "<?xml version=\"1.0\"?>\n<alternativeEmulator>\n\t<label>Azahar (Standalone)</label>\n</alternativeEmulator>\n<gameList>\n");
 		JSONValue pinned = BtrEmuModListing.report(bed.fixture.model, plan, false);
-		contract.expect(ModsSpecReport.warnings(pinned, "azahar").isEmpty(), "a gamelist that pins Azahar (Standalone), as the Deck's does, silences the warning: " + ModsSpecReport.warnings(pinned, "azahar"));
+		contract.expect(ModsSpecReport.warnings(pinned, "azahar").isEmpty, "a gamelist that pins Azahar (Standalone), as the Deck's does, silences the warning: " + ModsSpecReport.warnings(pinned, "azahar"));
 		bed.launch("azahar", "n3ds", "Zelda.3ds");
 		JSONValue after = BtrEmuModListing.report(bed.fixture.model, plan, false);
 		contract.expect(ModsSpecReport.field(after, "azahar", "layeredfs", "0004000000033600", "status") == "installed" && ModsSpecReport.field(after, "azahar", "textures", "0004000000033600", "status") == "installed", "after the launch the mod and the pack are installed");
 		Vector<string> doctor = BtrEmuModListing.doctorLines(after, "azahar");
-		contract.expect(doctor.length == 1 && doctor.get(0).contains("mods: layeredfs 3 installed, 3 invalid; textures 1 installed, 1 invalid"), "the doctor sums each kind by status: " + doctor.join(" | "));
-		contract.expect(BtrEmuModListing.doctorLines(after, "dolphin").isEmpty(), "an emulator with nothing in the library gets no doctor line");
+		contract.expect(doctor.length == 1 && doctor.get(0).contains("mods: layeredfs 3 installed, 3 invalid; textures 1 installed, 1 invalid"), "the doctor sums each kind by status: " + Strings.join(doctor, " | "));
+		contract.expect(BtrEmuModListing.doctorLines(after, "dolphin").isEmpty, "an emulator with nothing in the library gets no doctor line");
 		contract.contains(BtrEmuModListing.text(after), "0004000000125500  installed  ignored: code_faster_aim.bps", "the text lists an entry, its status and what it ignores");
 		StandaloneSpecBed absent = StandaloneSpecBed();
 		JSONValue unmounted = BtrEmuModListing.report(absent.fixture.model, absent.fixture.plan, false);
 		contract.expect(BtrEmuJson.textAt(unmounted, "library") == "absent" && BtrEmuModListing.text(unmounted).contains("    (library absent)") && !BtrEmuModListing.text(unmounted).contains("(empty)"), "an unmounted library is reported absent, never as empty kinds");
 	}
 
-	class void layout(Contract contract) {
+	public static void layout(Contract contract) {
 		StandaloneSpecBed bed = StandaloneSpecBed();
 		BtrEmuPlan plan = bed.fixture.plan;
 		string mods = plan.path("mods");
@@ -125,11 +126,11 @@ class ModsSpecReport {
 		string overlay = "{\"paths\":{\"state_root\":\"" + PathTools.join(fixture.scratch, "state") + "\",\"content_root\":\"" + PathTools.join(fixture.scratch, "content") + "\",\"mods\":\"" + mods + "\",\"roms\":\"" + bed.roms + "\",\"esde_home\":\"" + PathTools.join(fixture.scratch, "esde") + "\"}}";
 		Vector<string> words = ["btremu", "mods", "list", "--target", "linux-desktop", "--project", fixture.project, "--asset-root", plan.assetRoot, "--btremu-home", plan.btremuHome, "--settings-json", overlay];
 		contract.expect(RenderVariantTools.cliQuietly(words), "btremu mods list runs through the command line");
-		words.set(2, "bogus");
+		words[2] = "bogus";
 		contract.expect(!RenderVariantTools.cliQuietly(words), "btremu mods bogus fails");
 	}
 
-	class void graphicPacks(Contract contract) {  // Cemu runs a pack only when settings.xml names its rules.txt
+	public static void graphicPacks(Contract contract) {  // Cemu runs a pack only when settings.xml names its rules.txt
 		StandaloneSpecBed bed = StandaloneSpecBed();
 		BtrEmuEmulator cemu = bed.fixture.emulatorOf("cemu");
 		string settings = ModsSpecLaunch.rendered(bed, cemu, "settings.xml");
@@ -143,12 +144,12 @@ class ModsSpecReport {
 		contract.contains(written, "\t<GraphicPack>\n\t\t<Entry filename=\"" + PathTools.join(bed.stateRoot("cemu"), "data/Cemu/graphicPacks") + "/BotW &amp; Res/rules.txt\"/>\n\t</GraphicPack>\n", "the installed pack is enabled by its rules.txt as Cemu walks it, through the link under graphicPacks, its name escaped");
 		contract.lacks(written, "Notes", "a folder without rules.txt is neither linked nor listed");
 		contract.expect(BtrEmuPaths.linkDestination(PathTools.join(bed.stateRoot("cemu"), "data/Cemu/graphicPacks/BotW & Res")) == PathTools.join(packs, "BotW & Res"), "the pack is linked into graphicPacks");
-		rename(PathTools.join(packs, "BotW & Res"), PathTools.join(bed.fixture.scratch, "taken-out"));
+		File.rename(PathTools.join(packs, "BotW & Res"), PathTools.join(bed.fixture.scratch, "taken-out"));
 		bed.launch("cemu", "wiiu", "Zelda.wua");
 		contract.contains(FileSystem.readText(PathTools.join(bed.stateRoot("cemu"), "config/Cemu/settings.xml")), "\t<GraphicPack>\n\t</GraphicPack>\n", "a pack taken out of the library is no longer listed");
 	}
 
-	class void checker(Contract contract) {
+	public static void checker(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		JSONValue kind = BtrEmuJson.get(fixture.emulatorOf("cemu").platform("linux"), "state.mods.kinds").at(0);
 		kind.set("entry_lines", JSONValue.parse("{\"format\":\"no entry here\",\"escape\":\"html\"}"));
@@ -167,7 +168,7 @@ class ModsSpecReport {
 		contract.contains(diagnostics.render(), "titles: from filename (open, close, length) or from header", "the checker refuses a titles declaration it cannot read");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		ModsSpecReport.listing(contract);
 		ModsSpecReport.layout(contract);
 		ModsSpecReport.graphicPacks(contract);

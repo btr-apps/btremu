@@ -1,59 +1,61 @@
+import BtrEmu.steam.input_vdf;
+import BtrEmu.steam.input_document;
 // RetroArch production spec: exact config keys, hotkeys, patches and hooks the rewrite must keep.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/emit/profiles.btrc;
-import ../../../src/launch/plan.btrc;
-import ../../../src/emit/rendering.btrc;
-import ../../../src/steam/input_template.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.emit.profiles;
+import BtrEmu.launch.plan;
+import BtrEmu.emit.rendering;
+import BtrEmu.steam.input_template;
 
-class RetroArchSpecText {
-	class int occurrences(string text, string needle) {
-		int total = 0;
+public class RetroArchSpecText {
+	public static i32 occurrences(string text, string needle) {
+		i32 total = 0;
 		string remaining = text;
-		while (!needle.isEmpty() && remaining.contains(needle)) {
-			int index = remaining.indexOf(needle);
-			total++;
-			int start = index + needle.length;
-			remaining = remaining.substring(start, remaining.length - start);
+		while (!needle.isEmpty && remaining.contains(needle)) {
+			i64 index = remaining.indexOf(needle);
+			total += 1;
+			i64 start = index + needle.length;
+			remaining = remaining.sliceFrom(start);
 		}
 		return total;
 	}
 
-	class string between(string text, string startMarker, string endMarker) {  // text from one marker up to the next
-		int start = text.indexOf(startMarker);
-		int end = text.indexOf(endMarker);
+	public static string between(string text, string startMarker, string endMarker) {  // text from one marker up to the next
+		i64 start = text.indexOf(startMarker);
+		i64 end = text.indexOf(endMarker);
 		if (start < 0 || end <= start) { return ""; }
-		return text.substring(start, end - start);
+		return BtrEmuContractStr.sub(text, i64(start), i64(end - start));
 	}
 
-	class string read(Fixture fixture, string relative) {
+	public static string read(Fixture fixture, string relative) {
 		string path = PathTools.join(fixture.project, relative);
 		return FileSystem.isFile(path) ? FileSystem.readText(path) : "";
 	}
 
-	class void fixtureLines(Contract contract, Fixture fixture, string name, string rendered, string placeholder, string replacement, string label) {  // every golden line appears in the output
+	public static void fixtureLines(Contract contract, Fixture fixture, string name, string rendered, string placeholder, string replacement, string label) {  // every golden line appears in the output
 		string golden = RetroArchSpecText.read(fixture, "tests/contracts/spec/fixtures/retroarch/" + name);
-		contract.expect(!golden.trim().isEmpty(), label + ": fixture " + name + " is present");
+		contract.expect(!golden.trim().isEmpty, label + ": fixture " + name + " is present");
 		for line in Strings.split(golden, "\n") {
-			if (line.trim().isEmpty()) { continue; }
-			string expected = placeholder.isEmpty() ? line : line.replace(placeholder, replacement);
+			if (line.trim().isEmpty) { continue; }
+			string expected = placeholder.isEmpty ? line : line.replace(placeholder, replacement);
 			contract.contains(rendered, expected, label + " (" + name + ")");
 		}
 	}
 }
 
-class RetroArchSpecProfile {  // retroarch.cfg per target: fullscreen, shader ownership, SDL port, hotkeys
-	class void run(Contract contract, string target) {
+public class RetroArchSpecProfile {  // retroarch.cfg per target: fullscreen, shader ownership, SDL port, hotkeys
+	public static void run(Contract contract, string target) {
 		Fixture fixture = Fixture(target);
 		string label = "retroarch.cfg on " + target;
 		string cfg = fixture.profile("retroarch", "retroarch.cfg");
-		contract.expect(!cfg.isEmpty(), label + " renders");
+		contract.expect(!cfg.isEmpty, label + " renders");
 		contract.contains(cfg, "video_fullscreen = \"true\"", label + ": fullscreen");
 		contract.contains(cfg, "video_shader_enable = \"false\"", label + ": BTREmu is the only shader owner");
 		contract.contains(cfg, "input_overlay_enable = \"false\"", label + ": no native overlay");
@@ -73,7 +75,7 @@ class RetroArchSpecProfile {  // retroarch.cfg per target: fullscreen, shader ow
 		JSONValue keymap = BtrEmuJson.get(emulator.profile, "hotkeys.keymap");
 		bool saveRow = false;
 		bool loadRow = false;
-		for (int index = 0; keymap.isArray() && index < keymap.length; index++) {
+		for (i64 index = 0; keymap.isArray() && index < keymap.length; index += 1) {
 			string setting = BtrEmuJson.textAt(keymap.at(index), "setting");
 			string action = BtrEmuJson.textAt(keymap.at(index), "action");
 			if (setting == "input_save_state" && action == "state.save") { saveRow = true; }
@@ -93,8 +95,8 @@ class RetroArchSpecProfile {  // retroarch.cfg per target: fullscreen, shader ow
 	}
 }
 
-class RetroArchSpecPlatforms {  // emulator.json slices: Linux frame ownership, macOS dylib cores on glcore
-	class void run(Contract contract) {
+public class RetroArchSpecPlatforms {  // emulator.json slices: Linux frame ownership, macOS dylib cores on glcore
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		BtrEmuEmulator emulator = fixture.emulatorOf("retroarch");
 		JSONValue linux = emulator.platform("linux");
@@ -106,7 +108,7 @@ class RetroArchSpecPlatforms {  // emulator.json slices: Linux frame ownership, 
 		contract.expect(BtrEmuJson.textAt(linux, "retroarch.video_driver") == "glcore", "Linux forces the glcore driver the tap lives in");
 		for platformId in ["linux", "macos"] {  // only glcore carries the tap: a core on another driver shows a raw picture on black
 			JSONValue overrides = BtrEmuJson.get(emulator.platform(platformId), "retroarch.core_overrides");
-			if (overrides == null || !overrides.isObject()) { continue; }
+			if (!overrides.isObject()) { continue; }
 			for core in overrides.keys() {
 				contract.expect(!overrides.get(core).has("video_driver"), f"{platformId} {core}: a per-core override never leaves the glcore driver the tap lives in");
 			}
@@ -120,8 +122,8 @@ class RetroArchSpecPlatforms {  // emulator.json slices: Linux frame ownership, 
 	}
 }
 
-class RetroArchSpecPackage {  // source-built package, essential patches, every selected core flake
-	class void run(Contract contract) {
+public class RetroArchSpecPackage {  // source-built package, essential patches, every selected core flake
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string directory = "resources/emulators/retroarch/";
 		JSONValue package = BtrEmuJson.readFile(PathTools.join(fixture.project, directory + "package.json"));
@@ -135,14 +137,15 @@ class RetroArchSpecPackage {  // source-built package, essential patches, every 
 		Vector<string> patchKeys = ["network_commands", "status_null_safety"];
 		Vector<string> patchFiles = ["retroarch_commands.patch", "retroarch_get_status_null_safety.patch"];
 		Vector<string> patchHashes = ["sha256-T6Q12aEYcrYuz2tbRGU8r5kDjYmmpZYM5KhYoqTSp1g=", "sha256-VFwauov45Fd/HGiJfdFdp2XyWiE4FN4xQPerrMOZ31A="];
-		for (int index = 0; index < patchKeys.length; index++) {
+		for (i64 index = 0; index < patchKeys.length; index += 1) {
 			JSONValue patch = BtrEmuJson.get(package, "auxiliary_patches." + patchKeys.get(index));
 			contract.expect(BtrEmuJson.textAt(patch, "kind") == "local_exact" && BtrEmuJson.textAt(patch, "file") == patchFiles.get(index) && BtrEmuJson.textAt(patch, "sha256") == patchHashes.get(index), "package pins " + patchFiles.get(index) + " by hash");
 			contract.contains(packageNix, "./" + patchFiles.get(index), "package.nix applies the local " + patchFiles.get(index));
 		}
 		contract.lacks(packageNix, "5ff33af", "no upstream commit patch in place of the local command patch");
-		// The bridge and the loader are transpiled once, where their C is generated, and the emulator's own build compiles that C.
-		contract.contains(RetroArchSpecText.read(fixture, "src/renderer/generated.nix"), "--strict-imports --no-cache --no-stdlib --no-dce", "the runtime bridge is transpiled strictly");
+		// The bridge and the loader live as committed ISO C11 sources exposed by generated.nix, so the emulator's build compiles C directly.
+		string generatedNix = RetroArchSpecText.read(fixture, "src/renderer/generated.nix");
+		contract.expect(generatedNix.contains("btremu_renderer_loader.c") && generatedNix.contains("btremu_retroarch.c"), "the runtime bridge and loader C sources are exposed by src/renderer/generated.nix");
 		contract.lacks(packageNix, "btrcpy", "the emulator's build does not run the compiler");
 		contract.contains(packageNix, "minor = 3;", "the gl3 context is raised to OpenGL 3.3 for GLSL 330");
 		string manifest = BtrEmuJson.textAt(package, "runtime_extras.input_autoconfig.manifest");
@@ -150,7 +153,7 @@ class RetroArchSpecPackage {  // source-built package, essential patches, every 
 		Vector<string> selected = [];
 		for systemId in fixture.model.systemIds() {
 			for binding in fixture.systemOf(systemId).bindingsFor("linux") {
-				if (binding.emulator == "retroarch" && !binding.core.isEmpty() && !selected.contains(binding.core)) { selected.push(binding.core); }
+				if (binding.emulator == "retroarch" && !binding.core.isEmpty && !selected.contains(binding.core)) { selected.push(binding.core); }
 			}
 		}
 		for core in ["desmume", "gambatte", "genesis_plus_gx", "mednafen_psx", "mesen", "mgba", "mupen64plus_next", "snes9x"] {
@@ -167,8 +170,8 @@ class RetroArchSpecPackage {  // source-built package, essential patches, every 
 	}
 }
 
-class RetroArchSpecPatches {  // command patch, gl3 tap order, minimal tap surface
-	class void commands(Contract contract, string patch) {
+public class RetroArchSpecPatches {  // command patch, gl3 tap order, minimal tap surface
+	public static void commands(Contract contract, string patch) {
 		contract.expect(RetroArchSpecText.occurrences(patch, "string_is_equal(arg, \"menu_active\")") == 1, "GET_CONFIG_PARAM answers menu_active once");
 		contract.expect(RetroArchSpecText.occurrences(patch, "string_is_equal(arg, \"cheevos_enable\")") == 1, "GET_CONFIG_PARAM answers cheevos_enable once");
 		contract.expect(RetroArchSpecText.occurrences(patch, "bool command_save_state_slot(command_t* cmd, const char* arg)") == 2, "SAVE_STATE_SLOT is declared and defined");
@@ -176,24 +179,24 @@ class RetroArchSpecPatches {  // command patch, gl3 tap order, minimal tap surfa
 		contract.lacks(patch, "GET_STATUS", "the command patch leaves GET_STATUS to the null-safety patch");
 	}
 
-	class void tapOrder(Contract contract, string gl3) {
-		int draw = gl3.indexOf("#endif /* HAVE_SLANG */");
-		int build = gl3.indexOf("video_driver_btremu_build_frame_gl(&btremu_frame");
-		int game = gl3.indexOf("btremu_render_game_gl(&btremu_frame);");
-		int overlay = gl3.indexOf("overlay_behind_menu");
-		int postUi = gl3.indexOf("btremu_render_post_ui_gl(&btremu_frame);");
-		int publish = gl3.indexOf("video_driver_btremu_publish_pointer(");
-		int present = gl3.indexOf("ctx_driver->swap_buffers");
+	public static void tapOrder(Contract contract, string gl3) {
+		i64 draw = gl3.indexOf("#endif /* HAVE_SLANG */");
+		i64 build = gl3.indexOf("video_driver_btremu_build_frame_gl(&btremu_frame");
+		i64 game = gl3.indexOf("btremu_render_game_gl(&btremu_frame);");
+		i64 overlay = gl3.indexOf("overlay_behind_menu");
+		i64 postUi = gl3.indexOf("btremu_render_post_ui_gl(&btremu_frame);");
+		i64 publish = gl3.indexOf("video_driver_btremu_publish_pointer(");
+		i64 present = gl3.indexOf("ctx_driver->swap_buffers");
 		contract.expect(draw >= 0 && build > draw && game > build && overlay > game && postUi > overlay && publish > postUi && present > publish, f"gl3 tap order: game draw, build, game, overlay, post-UI, publish, present ({draw} {build} {game} {overlay} {postUi} {publish} {present})");
 		for needle in ["video_driver_btremu_build_frame_gl(&btremu_frame", "btremu_render_game_gl(&btremu_frame);", "btremu_render_post_ui_gl(&btremu_frame);", "video_driver_btremu_publish_pointer("] {
 			contract.expect(RetroArchSpecText.occurrences(gl3, needle) == 1, "gl3 calls " + needle + " exactly once");
 		}
 		contract.lacks(gl3, "btremu_frame.surface", "gl3 never selects surfaces itself");
-		int destroying = gl3.indexOf("video_driver_btremu_context_destroying(");
+		i64 destroying = gl3.indexOf("video_driver_btremu_context_destroying(");
 		contract.expect(destroying >= 0 && destroying < gl3.indexOf("gl->ctx_driver->destroy(gl->ctx_data)"), "the renderer lets go of the context before gl3 destroys it");
 	}
 
-	class void tapSurface(Contract contract, string patch) {
+	public static void tapSurface(Contract contract, string patch) {
 		contract.expect(RetroArchSpecText.occurrences(patch, "video_driver_btremu_context_created()") == 1, "one context-created call");
 		contract.expect(RetroArchSpecText.occurrences(patch, "video_driver_btremu_context_destroying(gl->btremu_context_generation);") == 1, "one context-destroying call");
 		contract.expect(RetroArchSpecText.occurrences(patch, "video_driver_btremu_pointer_clear(true);") == 2, "the pointer map clears in both places");
@@ -205,46 +208,46 @@ class RetroArchSpecPatches {  // command patch, gl3 tap order, minimal tap surfa
 		}
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string directory = "resources/emulators/retroarch/";
 		RetroArchSpecPatches.commands(contract, RetroArchSpecText.read(fixture, directory + "retroarch_commands.patch"));
 		string patch = RetroArchSpecText.read(fixture, directory + "retroarch.patch");
 		string gl3 = RetroArchSpecText.between(patch, "--- a/gfx/drivers/gl3.c", "--- a/gfx/video_driver.h");
-		contract.expect(!gl3.isEmpty(), "retroarch.patch carries a gl3.c section");
+		contract.expect(!gl3.isEmpty, "retroarch.patch carries a gl3.c section");
 		RetroArchSpecPatches.tapOrder(contract, gl3);
 		RetroArchSpecPatches.tapSurface(contract, patch);
 	}
 }
 
-class RetroArchSpecHooks {  // gl3 bridge: surfaces from environment, lock-safe pointer mapping
-	class void run(Contract contract) {
+public class RetroArchSpecHooks {  // gl3 bridge: surfaces from environment, lock-safe pointer mapping
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
-		string surface = RetroArchSpecText.read(fixture, "src/renderer/retroarch/surface_contract.btrc");
-		string runtime = RetroArchSpecText.read(fixture, "src/renderer/retroarch/runtime_bridge.btrc");
-		string abi = RetroArchSpecText.read(fixture, "src/renderer/renderer_abi.btrc");
+		string bridge = RetroArchSpecText.read(fixture, "src/renderer/retroarch/generated/btremu_retroarch.c");
+		string abi = RetroArchSpecText.read(fixture, "src/renderer/native/renderer_abi.c");
 		contract.contains(abi, "int BTREMU_RENDER_ABI_GL = 3;", "renderer GL ABI is version 3");
 		for needle in ["getenv(\"BTREMU_RENDER_SURFACE_COUNT\")", "getenv(\"BTREMU_RENDER_SURFACE_LAYOUT\")", "getenv(\"BTREMU_RENDER_SURFACE_NATIVE_WIDTH_POLICY\")", "getenv(\"BTREMU_RENDER_SURFACE_GEOMETRY_POLICY\")", "BTREMU_RENDER_TOUCH_SURFACE_INDEX", "BTREMU_RETROARCH_WIDTHS_INDEPENDENT", "BTREMU_RETROARCH_WIDTHS_EQUAL", "BTREMU_RETROARCH_GEOMETRY_POSITIVE", "BTREMU_RETROARCH_GEOMETRY_UNIFORM_INTEGER_SCALE", "BTREMU_RETROARCH_GEOMETRY_EXACT_NATIVE", "frameWidth != contract->surfaces[0].native_width", "contract->count == 1", "validatesDual("] {
-			contract.contains(surface, needle, "surface hook reads the declared surfaces");
+			contract.contains(bridge, needle, "surface hook reads the declared surfaces");
 		}
-		for needle in ["DeSmuME", "256", "192"] { contract.lacks(surface, needle, "surface hook knows no system"); }
-		contract.lacks(surface.toLower(), "nds", "surface hook never names a system");
-		for needle in ["frame->context_generation = contextGeneration", "btremu_render_context_invalidate_gl(contextGeneration)", "BtrEmuRetroArchGeneration.retire(contextGeneration)", "BtrEmuRetroArchPointer.map_generation == mapGeneration", "BtrEmuRetroArchGeneration.lockActive(contextGeneration)", "slock_lock(video->display_lock)", "slock_lock(video->context_lock)"] {
-			contract.contains(runtime, needle, "runtime bridge context lifecycle");
+		string surfaceSection = RetroArchSpecText.between(bridge, "BtrEmuRetroArchSurfaceModel", "BtrEmuRetroArchGeneration");
+		for needle in ["DeSmuME", "256", "192"] { contract.lacks(surfaceSection, needle, "surface hook knows no system"); }
+		contract.lacks(surfaceSection.toLowerASCII(), "nds", "surface hook never names a system");
+		for needle in ["frame->context_generation = contextGeneration", "btremu_render_context_invalidate_gl(contextGeneration)", "BtrEmuRetroArchGeneration_retire(contextGeneration)", "BtrEmuRetroArchPointer.map_generation == mapGeneration", "BtrEmuRetroArchGeneration_lockActive(contextGeneration)", "slock_lock(video->display_lock)", "slock_lock(video->context_lock)"] {
+			contract.contains(bridge, needle, "runtime bridge context lifecycle");
 		}
-		for needle in ["|| menuAlive", "VIDEO_DRIVER_LOCK(", "VIDEO_DRIVER_CONTEXT_LOCK("] { contract.lacks(runtime, needle, "runtime bridge context lifecycle"); }
-		string sameMap = RetroArchSpecText.between(runtime, "class bool sameMap(", "class void clear(");
-		contract.expect(!sameMap.isEmpty() && !sameMap.contains("frame_id"), "pointer-map identity does not depend on the frame sequence");
-		string sample = RetroArchSpecText.between(runtime, "class void sample(", "class bool snapshot(");
-		int unlock = sample.indexOf("btremuRetroArchDisplayUnlock(");
-		int callback = sample.indexOf("mapPointer(&map, &query, &result)");
-		string afterCallback = callback < 0 ? "" : sample.substring(callback, sample.length - callback);
+		for needle in ["|| menuAlive", "VIDEO_DRIVER_LOCK(", "VIDEO_DRIVER_CONTEXT_LOCK("] { contract.lacks(bridge, needle, "runtime bridge context lifecycle"); }
+		string sameMap = RetroArchSpecText.between(bridge, "static bool BtrEmuRetroArchPointerBridge_sameMap(", "static void BtrEmuRetroArchPointerBridge_clear(");
+		contract.expect(!sameMap.isEmpty && !sameMap.contains("frame_id"), "pointer-map identity does not depend on the frame sequence");
+		string sample = RetroArchSpecText.between(bridge, "static void BtrEmuRetroArchPointerBridge_sample(", "static bool BtrEmuRetroArchPointerBridge_snapshot(");
+		i64 unlock = sample.indexOf("btremuRetroArchDisplayUnlock(");
+		i64 callback = sample.indexOf("mapPointer(&map, &query, &result)");
+		string afterCallback = callback < 0 ? "" : sample.sliceFrom(callback);
 		contract.expect(unlock >= 0 && callback > unlock && afterCallback.contains("btremuRetroArchDisplayLock(") && RetroArchSpecText.occurrences(sample, "mapPointer(&map, &query, &result)") == 1, "the pointer callback runs once with the display lock released");
 	}
 }
 
-class RetroArchSpecSurfaces {  // system declarations drive the surface modes the hook validates
-	class void run(Contract contract) {
+public class RetroArchSpecSurfaces {  // system declarations drive the surface modes the hook validates
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		BtrEmuSystem nes = fixture.systemOf("nes");
 		Vector<string> single = BtrEmuRenderEnvironment.compile(fixture.plan, nes, "retroarch", "/state/retroarch", fixture.diagnostics);
@@ -260,8 +263,8 @@ class RetroArchSpecSurfaces {  // system declarations drive the surface modes th
 	}
 }
 
-class RetroArchSpecSystems {  // N64 and DS RetroArch bindings and DS core options
-	class void run(Contract contract) {
+public class RetroArchSpecSystems {  // N64 and DS RetroArch bindings and DS core options
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		BtrEmuSystem n64 = fixture.systemOf("n64");
 		contract.expect(n64.bindingFor("linux", "retroarch", "mupen64plus_next") != null, "N64 binds RetroArch mupen64plus_next on Linux");
@@ -276,17 +279,17 @@ class RetroArchSpecSystems {  // N64 and DS RetroArch bindings and DS core optio
 	}
 }
 
-class RetroArchSpecDeckInput {  // Steam Virtual Gamepad autoconfig, native VDF gamepad, quit chord
-	class void autoconfig(Contract contract, Fixture fixture) {
+public class RetroArchSpecDeckInput {  // Steam Virtual Gamepad autoconfig, native VDF gamepad, quit chord
+	public static void autoconfig(Contract contract, Fixture fixture) {
 		JSONValue document = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/input/steam-deck/retroarch_autoconfig.json"));
 		JSONValue mapping = BtrEmuJson.get(document, "contract.gameplay_mapping");
 		JSONValue profiles = document.get("profiles");
-		contract.expect(profiles != null && profiles.isArray() && profiles.length == 2, "two autoconfig profiles cover both SDL names");
-		for (int index = 0; profiles != null && profiles.isArray() && index < profiles.length; index++) {
+		contract.expect(profiles.isArray() && profiles.length == 2, "two autoconfig profiles cover both SDL names");
+		for (i64 index = 0; profiles.isArray() && index < profiles.length; index += 1) {
 			JSONValue profile = profiles.at(index);
 			Vector<string> lines = BtrEmuJson.strings(profile.get("lines"));
 			string device = BtrEmuJson.textAt(profile, "device_name");
-			contract.expect(!device.isEmpty(), "autoconfig profile names its device");
+			contract.expect(!device.isEmpty, "autoconfig profile names its device");
 			contract.expect(lines.contains("input_device_display_name = \"Steam Virtual Gamepad\""), device + " displays as Steam Virtual Gamepad");
 			contract.expect(lines.contains("input_enable_hotkey_btn = \"nul\""), device + " binds no hotkey enable button");
 			for key in mapping.keys() {
@@ -296,15 +299,15 @@ class RetroArchSpecDeckInput {  // Steam Virtual Gamepad autoconfig, native VDF 
 		}
 	}
 
-	class void gamepad(Contract contract, Fixture fixture) {
+	public static void gamepad(Contract contract, Fixture fixture) {
 		JSONValue root = BtrEmuJson.readFile(SteamInputTemplates.source(fixture.plan));
 		SteamInputDocument document = SteamInputDocument(root);
 		string vdf = "";
 		JSONValue templates = root.get("templates");
-		for (int index = 0; templates != null && templates.isArray() && index < templates.length; index++) {
+		for (i64 index = 0; templates.isArray() && index < templates.length; index += 1) {
 			if (BtrEmuJson.boolAt(templates.at(index), "default", false)) { vdf = SteamInputVdf.render(document, templates.at(index)); }
 		}
-		contract.expect(!vdf.isEmpty(), "the default Deck template renders");
+		contract.expect(!vdf.isEmpty, "the default Deck template renders");
 		for button in ["A", "B", "X", "Y", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT", "SHOULDER_LEFT", "SHOULDER_RIGHT", "TRIGGER_LEFT", "TRIGGER_RIGHT", "SELECT", "START"] {
 			contract.contains(vdf, "xinput_button " + button, "default preset is a native gamepad");
 		}
@@ -313,7 +316,7 @@ class RetroArchSpecDeckInput {  // Steam Virtual Gamepad autoconfig, native VDF 
 		}
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		RetroArchSpecDeckInput.autoconfig(contract, fixture);
 		RetroArchSpecDeckInput.gamepad(contract, fixture);
@@ -326,8 +329,8 @@ class RetroArchSpecDeckInput {  // Steam Virtual Gamepad autoconfig, native VDF 
 	}
 }
 
-class RetroArchSpecContract {
-	class void run(Contract contract) {
+public class RetroArchSpecContract {
+	public static void run(Contract contract) {
 		RetroArchSpecProfile.run(contract, "linux-desktop");
 		RetroArchSpecProfile.run(contract, "steam-deck");
 		RetroArchSpecPlatforms.run(contract);

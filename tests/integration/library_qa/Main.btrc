@@ -1,0 +1,144 @@
+//! Run against the isolated, indexed SNES_09 fixture (`tests/integration/library-launch.sh`).
+
+import BtrEmu.lib.compat;
+import BtrEmu.library.index;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import Library.Core.Data.JSON;
+import Library.Testing.QASuite;
+
+class LibraryJourney {
+	public BtrEmuModel model;
+	public BtrEmuPlan plan;
+	@closes public BtrEmuLibraryIndexFile? index = null;
+	@closes public BtrEmuLibraryIndexFile? resident = null;
+	public BtrEmuLibraryLaunch? game = null;
+
+	public LibraryJourney(BtrEmuModel model, BtrEmuPlan plan) {
+		self.model = model;
+		self.plan = plan;
+	}
+
+	~LibraryJourney() {
+		self.index?.close();
+		self.index = null;
+		self.resident?.close();
+		self.resident = null;
+	}
+
+	@noThrow public void closeIndex() {
+		self.index?.close();
+		self.index = null;
+	}
+
+	@noThrow public void closeAll() {
+		self.index?.close();
+		self.index = null;
+		self.resident?.close();
+		self.resident = null;
+	}
+
+	public bool openResident() {
+		self.resident?.close();
+		self.resident = null;
+		self.resident = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(self.plan));
+		BtrEmuLibraryIndexFile? r = self.resident;
+		return r != null && r.isOpen() && r.games == 1;
+	}
+
+	public string residentTitle() {
+		BtrEmuLibraryIndexFile? r = self.resident;
+		return r != null && r.isOpen() ? r.title(0) : "";
+	}
+
+	public string residentGamePath() {
+		BtrEmuLibraryIndexFile? r = self.resident;
+		return r != null && r.isOpen() ? r.gamePath(0) : "";
+	}
+
+	public void open() {
+		self.index?.close();
+		self.index = null;
+		self.index = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(self.plan));
+	}
+
+	public bool isClosed() {
+		BtrEmuLibraryIndexFile? idx = self.index;
+		return idx == null || !idx.isOpen();
+	}
+
+	public bool readable() {
+		BtrEmuLibraryIndexFile? idx = self.index;
+		if (idx == null || !idx.isOpen()) { return false; }
+		return idx.games == 1
+			&& idx.title(0) == "SNES_09"
+			&& idx.systemId(idx.system(0)) == "snes"
+			&& idx.gamePath(0) == "snes/Sub/SNES_09.sfc";
+	}
+
+	public void select(string emulator, string relative = "") {
+		BtrEmuLibraryIndexFile? idx = self.index;
+		if (idx == null || !idx.isOpen()) { self.game = null; return; }
+		string path = relative.isEmpty ? idx.gamePath(0) : relative;
+		self.game = BtrEmuLibraryLaunch.resolve(self.model, self.plan, idx.systemId(idx.system(0)), path, emulator, "");
+	}
+
+	public bool selected() {
+		if (!self.readable()) { return false; }
+		BtrEmuLibraryLaunch? game = self.game;
+		BtrEmuLibraryIndexFile? idx = self.index;
+		if (game == null || idx == null) { return false; }
+		return game.emulator == "retroarch"
+			&& game.core == "snes9x"
+			&& game.rom == PathTools.join(self.plan.romsRoot(), idx.gamePath(0))
+			&& FileSystem.isFile(game.rom);
+	}
+
+	public string stateName() {
+		if (self.isClosed() && self.game == null) { return "closed"; }
+		if (self.selected()) { return "selected"; }
+		if (self.readable() && self.game == null) { return "browsing"; }
+		return "invalid";
+	}
+}
+
+i32 main() {
+	string output = Environment.get("BTREMU_QA_REPORT", "");
+	if (output.isEmpty || Environment.get("BTREMU_ROOT", "").isEmpty) { return 64; }
+	BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+	BtrEmuModel model = BtrEmuModel.load(Environment.get("BTREMU_SOURCE_ROOT", ""), diagnostics);
+	BtrEmuPlan? plan = BtrEmuResolver.plan(model, Environment.get("BTREMU_TARGET", ""), Environment.get("BTREMU_HOME", ""), Environment.get("BTREMU_ASSET_ROOT", ""), "", diagnostics);
+	if (plan == null || !diagnostics.ok()) { Console.printError(diagnostics.render()); return 1; }
+
+	LibraryJourney library = LibraryJourney(model, plan);
+	try {
+		if (!library.openResident()) { Console.printError("Expected the isolated SNES_09 library"); return 1; }
+		QASuite suite = QASuite("BTREmu library selection", "closed", () => {
+			library.game = null;
+			library.closeIndex();
+		}, () => library.stateName())
+			.addEdge("closed", "open", "browsing", () => { library.open(); })
+			.addEdge("browsing", "select", "selected", () => { library.select(""); })
+			.addEdge("browsing", "reject_other_core", "browsing", () => { library.select("dolphin"); })
+			.addEdge("browsing", "reject_missing_game", "browsing", () => { library.select("", "snes/Sub/Missing.sfc"); })
+			.addEdge("selected", "back", "browsing", () => { library.game = null; })
+			.addEdge("browsing", "close", "closed", () => { library.closeIndex(); })
+			.addInvariant("resident reader keeps the same title", () => library.residentTitle() == "SNES_09")
+			.addInvariant("only mapped games can be selected", () => library.game == null || library.selected())
+			.addJourney("browse and return", ["open", "select", "back", "close"])
+			.addJourney("correct an incompatible choice", ["open", "reject_other_core", "select", "back", "close"])
+			.addJourney("recover from a missing game", ["open", "reject_missing_game", "select", "back", "close"]);
+
+		QACoverageReport coverage = suite.verifyFullCoverage();
+		QACoverageReport monkey = suite.runMonkey(16432, 128);
+		for (i32 i = 0; i < 1200; i += 1) {
+			if (library.residentGamePath() != "snes/Sub/SNES_09.sfc") { throw StateError("Mapped path changed"); }
+		}
+		string json = JSON.stringify(coverage.toJSONValue());
+		Console.print(f"library-qa: passed={(coverage.passed && monkey.passed ? "true" : "false")} states={coverage.visitedStates}/{coverage.totalStates} edges={coverage.visitedEdges}/{coverage.totalEdges}");
+		if (!FileSystem.writeAtomic(output, json)) { return 1; }
+		return coverage.passed && monkey.passed && coverage.visitedStates == coverage.totalStates && coverage.visitedEdges == coverage.totalEdges ? 0 : 1;
+	} finally {
+		library.closeAll();
+	}
+}

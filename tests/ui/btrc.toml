@@ -1,0 +1,17 @@
+[package]
+name = "BtrEmuUiTests"
+stdlib = [
+	"Library.Commands",
+	"Library.Core",
+	"Library.Geometry",
+	"Library.Image",
+	"Library.Net",
+	"Library.System",
+	"Library.Testing",
+	"Library.Testing.UI",
+	"Library.UI",
+]
+
+[dependencies]
+BtrEmu = { path = "../../src" }
+BtrEmuUi = { path = "../../src/ui" }

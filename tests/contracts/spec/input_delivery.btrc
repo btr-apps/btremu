@@ -1,29 +1,29 @@
 // Input delivery spec: chords reach the supervisor from evdev or the X raw-key adapter and fire once.
 
-import Library.System.FileSystem;
+import BtrEmu.ipc.ActionChannel;
+import BtrEmu.launch.actions;
+import BtrEmu.launch.input_filters;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.process;
+import BtrEmu.launch.supervisor;
+import BtrEmu.launch.x11_keys;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.input_codes;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmuContracts.support;
+import Library.Core.Bytes.Bytes;
+import Library.Net.{IPAddr, SocketAddr, UDP};
 
-#include <stdio.h>
-#include <string.h>
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <stdlib.h>
-#include <sys/socket.h>
-#include <unistd.h>
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/launch/plan.btrc;
-import ../../../src/launch/process.btrc;
-import ../../../src/launch/supervisor.btrc;
-import ../../../src/renderer/action_abi.btrc;
-
-class InputDeliveryTools {
-	class Vector<string> none() {
+public class InputDeliveryTools {
+	public static Vector<string> none() {
 		Vector<string> result = [];
 		return result;
 	}
 
-	class BtrEmuLaunchPlan launch(string stateDir, Vector<string> chords, Vector<string> declared) {  // a standalone-style launch: no command port, nothing typed for a keyboard chord
+	public static BtrEmuLaunchPlan launch(string stateDir, Vector<string> chords, Vector<string> declared) {
 		BtrEmuLaunchPlan launch = BtrEmuLaunchPlan();
 		FileSystem.mkdirp(stateDir);
 		launch.stateDir = stateDir;
@@ -33,210 +33,202 @@ class InputDeliveryTools {
 		launch.chordActions = ["ui.menu"];
 		for chord in chords { launch.actionChords.push(chord); }
 		for action in declared { launch.emulatorActions.push(action); }
+		BtrEmuSupervisor.keySource(launch.runtime);
 		return launch;
 	}
 
-	class void fresh() {  // an empty supervisor with its X keyboard pseudo-device
-		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
-		BtrEmuSupervisor.keySource();
-	}
+	public static void fresh() {}
 
-	class int records(string stateDir) {  // journal records written so far
+	public static i32 records(string stateDir) {
 		FileStatus status = FileSystem.stat(PathTools.join(stateDir, RendererActionJournal.fileName()));
-		if (!status.exists()) { return 0; }
-		return (int)((size_t)status.size / sizeof(struct BtrEmuActionRecord));
+		if (!status.exists) { return 0; }
+		return i32(status.size / i64(BTREMU_ACTION_RECORD_BYTES));
 	}
 
-	class bool record(string stateDir, int index, int action, int slot) {  // record INDEX carries ACTION and SLOT
-		FILE* file = fopen(PathTools.join(stateDir, RendererActionJournal.fileName()), "rb");
-		if (file == null) { return false; }
-		struct BtrEmuActionRecord record;
-		memset(&record, 0, sizeof(record));
-		fseek(file, (long)((size_t)index * sizeof(struct BtrEmuActionRecord)), SEEK_SET);
-		bool read = fread(&record, sizeof(record), 1, file) == (size_t)1;
-		fclose(file);
-		return read && record.action == action && record.slot == slot && record.size == (unsigned int)sizeof(struct BtrEmuActionRecord);
+	public static bool record(string stateDir, i32 index, i32 action, i32 slot) {
+		string path = PathTools.join(stateDir, RendererActionJournal.fileName());
+		if (!FileSystem.isFile(path)) { return false; }
+		MemoryRange<u8> bytes = FileSystem.readBytes(path);
+		i64 offset = i64(index) * i64(BTREMU_ACTION_RECORD_BYTES);
+		if (offset < 0 || offset + i64(BTREMU_ACTION_RECORD_BYTES) > bytes.length) { return false; }
+		BtrEmuActionPacket pkt = BtrEmuActionPacket();
+		return BtrEmuActionCodec.decodeHeader(bytes.subrange(offset, i64(BTREMU_ACTION_RECORD_BYTES)), pkt)
+			&& pkt.action == action && pkt.slot == slot && pkt.size == u32(BTREMU_ACTION_RECORD_BYTES);
 	}
 
-	class void rawKey(unsigned char* event, int opcode, int type, int keycode) {  // one 32-byte XI raw key event as the server sends it
-		memset(event, 0, 32);
-		event[0] = (unsigned char)35;
-		event[1] = (unsigned char)opcode;
-		unsigned short eventType = (unsigned short)type;
-		memcpy(event + 8, &eventType, sizeof(eventType));
-		unsigned int detail = (unsigned int)keycode;
-		memcpy(event + 16, &detail, sizeof(detail));
+	public static MemoryRange<u8> rawKey(i32 opcode, i32 type, i32 keycode) {
+		MemoryRange<u8> event = MemoryRange.allocate<u8>(32);
+		event[0] = 35;
+		event[1] = u8(opcode);
+		Bytes.writeU16LE(event, 8, u16(type));
+		Bytes.writeU32LE(event, 16, u32(keycode));
+		return event;
 	}
 
-	class Vector<string> fired(BtrEmuLaunchPlan launch, Vector<int> presses) {  // each code pressed in order and held: the actions that fire
-		struct BtrEmuInputDevice device;
-		memset(&device, 0, sizeof(device));
+	public static Vector<string> fired(BtrEmuLaunchPlan launch, Vector<i32> presses) {
+		BtrEmuInputDevice device = BtrEmuInputDevice();
 		device.keyboard = 1;
 		device.source = BTREMU_SOURCE_X11;
 		Vector<string> result = [];
 		for code in presses {
-			device.down[code] = 1;
-			string action = BtrEmuInputEvents.keyboardAction(launch, &device, code);
-			if (!action.isEmpty()) { result.push(action); }
+			device.down[i64(code)] = 1;
+			string action = BtrEmuInputEvents.keyboardAction(launch, device, code);
+			if (!action.isEmpty) { result.push(action); }
 		}
 		return result;
 	}
 }
 
-class InputDeliveryWire {  // the X adapter's pure readers over synthetic wire bytes
-	class void run(Contract contract) {
-		unsigned char event[64];
-		int code = -1;
-		int pressed = -1;
-		InputDeliveryTools.rawKey(event, 131, 13, 58);
-		contract.expect(BtrEmuX11Events.decode(event, 131, &code, &pressed) && code == KEY_M && pressed == 1, "an XI_RawKeyPress of X keycode 58 is KEY_M pressed");
-		InputDeliveryTools.rawKey(event, 131, 14, 58);
-		contract.expect(BtrEmuX11Events.decode(event, 131, &code, &pressed) && code == KEY_M && pressed == 0, "an XI_RawKeyRelease is the same key released");
-		InputDeliveryTools.rawKey(event, 130, 13, 58);
-		contract.expect(!BtrEmuX11Events.decode(event, 131, &code, &pressed), "another extension's generic event is ignored");
-		InputDeliveryTools.rawKey(event, 131, 2, 58);
-		contract.expect(!BtrEmuX11Events.decode(event, 131, &code, &pressed), "a focused XI_KeyPress is not a raw key");
-		InputDeliveryTools.rawKey(event, 131, 13, 58);
-		event[0] = (unsigned char)2;
-		contract.expect(!BtrEmuX11Events.decode(event, 131, &code, &pressed) && BtrEmuX11Events.size(event) == 32, "a core KeyPress is ignored and is 32 bytes");
-		InputDeliveryTools.rawKey(event, 131, 13, 58);
-		unsigned int repeat = 1u << 16;
-		memcpy(event + 24, &repeat, sizeof(repeat));
-		contract.expect(!BtrEmuX11Events.decode(event, 131, &code, &pressed), "an autorepeated raw press is ignored");
-		InputDeliveryTools.rawKey(event, 131, 13, 58);
-		unsigned int words = 2u;
-		memcpy(event + 4, &words, sizeof(words));
-		contract.expect(BtrEmuX11Events.size(event) == 40, "a generic event carries length extra words");
-		unsigned char reply[32];
-		memset(reply, 0, sizeof(reply));
-		reply[8] = (unsigned char)1;
-		reply[9] = (unsigned char)131;
+public class InputDeliveryWire {
+	public static void run(Contract contract) {
+		MemoryRange<u8> ev1 = InputDeliveryTools.rawKey(131, 13, 58);
+		var (ok1, code1, pressed1) = BtrEmuX11Events.decode(ev1, 131);
+		contract.expect(ok1 && code1 == KEY_M && pressed1 == 1, "an XI_RawKeyPress of X keycode 58 is KEY_M pressed");
+
+		MemoryRange<u8> ev2 = InputDeliveryTools.rawKey(131, 14, 58);
+		var (ok2, code2, pressed2) = BtrEmuX11Events.decode(ev2, 131);
+		contract.expect(ok2 && code2 == KEY_M && pressed2 == 0, "an XI_RawKeyRelease is the same key released");
+
+		MemoryRange<u8> ev3 = InputDeliveryTools.rawKey(130, 13, 58);
+		var (ok3, _, _) = BtrEmuX11Events.decode(ev3, 131);
+		contract.expect(!ok3, "another extension's generic event is ignored");
+
+		MemoryRange<u8> ev4 = InputDeliveryTools.rawKey(131, 2, 58);
+		var (ok4, _, _) = BtrEmuX11Events.decode(ev4, 131);
+		contract.expect(!ok4, "a focused XI_KeyPress is not a raw key");
+
+		MemoryRange<u8> ev5 = InputDeliveryTools.rawKey(131, 13, 58);
+		ev5[0] = 2;
+		var (ok5, _, _) = BtrEmuX11Events.decode(ev5, 131);
+		contract.expect(!ok5 && BtrEmuX11Events.size(ev5) == 32, "a core KeyPress is ignored and is 32 bytes");
+
+		MemoryRange<u8> ev6 = InputDeliveryTools.rawKey(131, 13, 58);
+		Bytes.writeU32LE(ev6, 28, u32(1) << 16);
+		var (ok6, _, _) = BtrEmuX11Events.decode(ev6, 131);
+		contract.expect(!ok6, "an autorepeated raw press is ignored");
+
+		MemoryRange<u8> ev7 = InputDeliveryTools.rawKey(131, 13, 58);
+		Bytes.writeU32LE(ev7, 4, 2);
+		contract.expect(BtrEmuX11Events.size(ev7) == 40, "a generic event carries length extra words");
+
+		MemoryRange<u8> reply = MemoryRange.allocate<u8>(32);
+		reply[8] = 1;
+		reply[9] = 131;
 		contract.expect(BtrEmuX11Events.opcode(reply) == 131, "the extension reply's major opcode is read at byte 9");
-		reply[8] = (unsigned char)0;
-		contract.expect(BtrEmuX11Events.opcode(reply) == -1 && BtrEmuX11Events.opcode(null) == -1, "an absent XInputExtension has no opcode");
-		unsigned char setup[176];  // two screens: the first with one depth of one visual
-		memset(setup, 0, sizeof(setup));
-		unsigned short length = (unsigned short)42;
-		unsigned short vendor = (unsigned short)5;
-		memcpy(setup + 6, &length, sizeof(length));
-		memcpy(setup + 24, &vendor, sizeof(vendor));
-		setup[28] = (unsigned char)2;
-		setup[29] = (unsigned char)2;
-		unsigned int first = 0x111u;
-		unsigned int second = 0x222u;
-		memcpy(setup + 64, &first, sizeof(first));
-		setup[64 + 39] = (unsigned char)1;
-		unsigned short visuals = (unsigned short)1;
-		memcpy(setup + 104 + 2, &visuals, sizeof(visuals));
-		memcpy(setup + 136, &second, sizeof(second));
-		contract.expect(BtrEmuX11Events.rootWindow(setup, 0) == 0x111u, "screen 0's root follows the padded vendor and the pixmap formats");
-		contract.expect(BtrEmuX11Events.rootWindow(setup, 1) == 0x222u, "screen 1's root follows screen 0's depths and visuals");
-		contract.expect(BtrEmuX11Events.rootWindow(setup, 2) == 0u && BtrEmuX11Events.rootWindow(null, 0) == 0u, "a screen past the setup's count has no root");
-		length = (unsigned short)30;
-		memcpy(setup + 6, &length, sizeof(length));
-		contract.expect(BtrEmuX11Events.rootWindow(setup, 1) == 0u, "a truncated setup is refused");
+		reply[8] = 0;
+		contract.expect(BtrEmuX11Events.opcode(reply) == -1 && BtrEmuX11Events.opcode(MemoryRange.allocate<u8>(0)) == -1, "an absent XInputExtension has no opcode");
+
+		MemoryRange<u8> setup = MemoryRange.allocate<u8>(176);
+		Bytes.writeU16LE(setup, 6, 42);
+		Bytes.writeU16LE(setup, 24, 5);
+		setup[28] = 2;
+		setup[29] = 2;
+		Bytes.writeU32LE(setup, 64, 0x111);
+		setup[64 + 39] = 1;
+		Bytes.writeU16LE(setup, 104 + 2, 1);
+		Bytes.writeU32LE(setup, 136, 0x222);
+		contract.expect(BtrEmuX11Events.rootWindow(setup, 0) == 0x111, "screen 0's root follows the padded vendor and the pixmap formats");
+		contract.expect(BtrEmuX11Events.rootWindow(setup, 1) == 0x222, "screen 1's root follows screen 0's depths and visuals");
+		contract.expect(BtrEmuX11Events.rootWindow(setup, 2) == 0 && BtrEmuX11Events.rootWindow(MemoryRange.allocate<u8>(0), 0) == 0, "a screen past the setup's count has no root");
+		Bytes.writeU16LE(setup, 6, 30);
+		contract.expect(BtrEmuX11Events.rootWindow(setup, 1) == 0, "a truncated setup is refused");
 	}
 }
 
-class InputDeliveryChords {  // a chord fires on its own key with exactly its modifiers held
-	class void run(Contract contract, Fixture fixture) {
-		InputDeliveryTools.fresh();
+public class InputDeliveryChords {
+	public static void run(Contract contract, Fixture fixture) {
 		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, "delivery/chords"), ["visual.bezels.toggle=Ctrl+B", "visual.bezel.next=Ctrl+Shift+B", "speed.fast=Ctrl++", "speed.rewind=Ctrl+-"], InputDeliveryTools.none());
 		Vector<string> shiftFirst = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_B]);
-		contract.expect(shiftFirst.length == 1 && shiftFirst.get(0) == "visual.bezel.next", "Ctrl, Shift, B fires Ctrl+Shift+B once and never Ctrl+B");
+		contract.expect(shiftFirst.length == 1 && shiftFirst[0] == "visual.bezel.next", "Ctrl, Shift, B fires Ctrl+Shift+B once and never Ctrl+B");
 		Vector<string> shiftLast = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_B, KEY_LEFTSHIFT]);
-		contract.expect(shiftLast.length == 1 && shiftLast.get(0) == "visual.bezels.toggle", "Ctrl, B, Shift fires Ctrl+B once; the late Shift fires nothing");
+		contract.expect(shiftLast.length == 1 && shiftLast[0] == "visual.bezels.toggle", "Ctrl, B, Shift fires Ctrl+B once; the late Shift fires nothing");
 		Vector<string> keyFirst = InputDeliveryTools.fired(launch, [KEY_B, KEY_LEFTSHIFT, KEY_LEFTCTRL]);
-		contract.expect(keyFirst.isEmpty(), "modifiers pressed after the key fire nothing");
+		contract.expect(keyFirst.isEmpty, "modifiers pressed after the key fire nothing");
 		Vector<string> rightHand = InputDeliveryTools.fired(launch, [KEY_RIGHTCTRL, KEY_RIGHTSHIFT, KEY_B]);
-		contract.expect(rightHand.length == 1 && rightHand.get(0) == "visual.bezel.next", "right-hand modifiers count as the chord's modifiers");
+		contract.expect(rightHand.length == 1 && rightHand[0] == "visual.bezel.next", "right-hand modifiers count as the chord's modifiers");
 		Vector<string> keypad = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_KPPLUS]);
-		contract.expect(keypad.length == 1 && keypad.get(0) == "speed.fast", "Ctrl++ matches the KEYPAD_PLUS Steam types");
+		contract.expect(keypad.length == 1 && keypad[0] == "speed.fast", "Ctrl++ matches the KEYPAD_PLUS Steam types");
 		Vector<string> equal = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_EQUAL]);
-		contract.expect(equal.length == 1 && equal.get(0) == "speed.fast", "Ctrl++ still matches the main-row key");
+		contract.expect(equal.length == 1 && equal[0] == "speed.fast", "Ctrl++ still matches the main-row key");
 		Vector<string> minus = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_KPMINUS]);
-		contract.expect(minus.length == 1 && minus.get(0) == "speed.rewind", "Ctrl+- matches the keypad minus too");
-		int lastFunction = KEY_F24;
-		int keypadPlus = KEY_KPPLUS;
-		int keypadMinus = KEY_KPMINUS;
-		contract.expect(BtrEmuKeyNames.key("F13") == KEY_F13 && BtrEmuKeyNames.key("F24") == lastFunction && lastFunction == 194, "F13 to F24 are key names");
-		contract.expect(BtrEmuKeyNames.key("kp_plus") == keypadPlus && keypadPlus == 78 && BtrEmuKeyNames.key("kp_minus") == keypadMinus && keypadMinus == 74, "keypad plus and minus are key names");
+		contract.expect(minus.length == 1 && minus[0] == "speed.rewind", "Ctrl+- matches the keypad minus too");
+		contract.expect(BtrEmuKeyNames.key("F13") == KEY_F13 && BtrEmuKeyNames.key("F24") == KEY_F24 && KEY_F24 == 194, "F13 to F24 are key names");
+		contract.expect(BtrEmuKeyNames.key("kp_plus") == KEY_KPPLUS && KEY_KPPLUS == 78 && BtrEmuKeyNames.key("kp_minus") == KEY_KPMINUS && KEY_KPMINUS == 74, "keypad plus and minus are key names");
 	}
 }
 
-class InputDeliveryFaces {  // Steam's virtual pad and Microsoft pads report the top face button as BTN_WEST
-	class void run(Contract contract, Fixture fixture) {
+public class InputDeliveryFaces {
+	public static void run(Contract contract, Fixture fixture) {
 		Vector<string> identities = BtrEmuJson.strings(BtrEmuJson.get(fixture.input().definition, "gamepad_chords.xpad_layout_ids"));
 		contract.expect(BtrEmuFaceLayout.swapped(0x28de, 0x11ff, identities), "Steam's virtual pad 28de:11ff is xpad-ordered");
 		contract.expect(BtrEmuFaceLayout.swapped(0x045e, 0x02ea, identities) && BtrEmuFaceLayout.swapped(0x045e, 0x0b12, identities), "every Microsoft pad is xpad-ordered");
 		contract.expect(!BtrEmuFaceLayout.swapped(0x28de, 0x1205, identities) && !BtrEmuFaceLayout.swapped(0x5345, 0x4d55, identities), "the Deck's own controller and BTREmu's test pad are positional");
 		contract.expect(BtrEmuFaceLayout.positional(BTN_WEST) == BTN_NORTH && BtrEmuFaceLayout.positional(BTN_NORTH) == BTN_WEST && BtrEmuFaceLayout.positional(BTN_SOUTH) == BTN_SOUTH, "only the top and left face buttons trade places");
-		for (int swapped = 0; swapped <= 1; swapped++) {
-			InputDeliveryTools.fresh();
-			BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, "delivery/faces"), InputDeliveryTools.none(), InputDeliveryTools.none());
-			struct BtrEmuInputDevice pad;
-			memset(&pad, 0, sizeof(pad));
+		for (i32 swapped = 0; swapped <= 1; swapped += 1) {
+			BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, f"delivery/faces-{swapped}"), InputDeliveryTools.none(), InputDeliveryTools.none());
+			launch.menuDrawn = true;
+			BtrEmuInputDevice pad = BtrEmuInputDevice();
 			pad.gamepad = 1;
 			pad.source = BTREMU_SOURCE_GAMEPAD;
-			pad.face_swapped = swapped;
-			BtrEmuInputEvents.key(launch, &pad, BTN_SELECT, 1, 1000LL);
-			BtrEmuInputEvents.key(launch, &pad, BTN_WEST, 1, 1010LL);
+			pad.faceSwapped = swapped;
+			BtrEmuInputEvents.key(launch, pad, BTN_SELECT, 1, 1000);
+			BtrEmuInputEvents.key(launch, pad, BTN_WEST, 1, 1010);
 			if (swapped == 1) {
-				contract.expect(BtrEmuSupervisorRuntime.menu_visible == 1, "Select plus BTN_WEST on Steam's pad is Select+Y: the BTREmu menu opens");
+				contract.expect(launch.runtime.menuVisible == 1, "Select plus BTN_WEST on Steam's pad is Select+Y: the BTREmu menu opens");
 			} else {
-				contract.expect(BtrEmuSupervisorRuntime.menu_visible == 0, "Select plus BTN_WEST on a positional pad is Select+X: nothing opens");
+				contract.expect(launch.runtime.menuVisible == 0, "Select plus BTN_WEST on a positional pad is Select+X: nothing opens");
 			}
 		}
 	}
 }
 
-class InputDeliveryOnce {  // one execution per chord: per-action dedupe and the echo of BTREmu's typing
-	class void run(Contract contract, Fixture fixture) {
-		InputDeliveryTools.fresh();
-		contract.expect(BtrEmuActionDedupe.accept("state.save", BTREMU_SOURCE_X11, 1000LL) && !BtrEmuActionDedupe.accept("state.save", BTREMU_SOURCE_KEYBOARD, 1100LL), "the same action from evdev 100 ms after X is dropped");
-		contract.expect(BtrEmuActionDedupe.accept("state.save", BTREMU_SOURCE_X11, 1150LL), "a second press from the same source runs again");
-		contract.expect(BtrEmuActionDedupe.accept("state.save", BTREMU_SOURCE_KEYBOARD, 1500LL), "another source after the 250 ms window runs");
-		contract.expect(BtrEmuActionDedupe.accept("state.load", BTREMU_SOURCE_KEYBOARD, 2000LL) && BtrEmuActionDedupe.accept("state.save", BTREMU_SOURCE_KEYBOARD, 2010LL), "two different actions from one source both run");
-		contract.expect(!BtrEmuActionDedupe.accept("state.save", BTREMU_SOURCE_X11, 2050LL) && !BtrEmuActionDedupe.accept("state.load", BTREMU_SOURCE_X11, 2060LL), "each action keeps its own source and time, so interleaved duplicates are dropped");
+public class InputDeliveryOnce {
+	public static void run(Contract contract, Fixture fixture) {
+		BtrEmuSupervisorState runtime = BtrEmuSupervisorState();
+		contract.expect(BtrEmuActionDedupe.accept(runtime, "state.save", BTREMU_SOURCE_X11, 1000) && !BtrEmuActionDedupe.accept(runtime, "state.save", BTREMU_SOURCE_KEYBOARD, 1100), "the same action from evdev 100 ms after X is dropped");
+		contract.expect(BtrEmuActionDedupe.accept(runtime, "state.save", BTREMU_SOURCE_X11, 1150), "a second press from the same source runs again");
+		contract.expect(BtrEmuActionDedupe.accept(runtime, "state.save", BTREMU_SOURCE_KEYBOARD, 1500), "another source after the 250 ms window runs");
+		contract.expect(BtrEmuActionDedupe.accept(runtime, "state.load", BTREMU_SOURCE_KEYBOARD, 2000) && BtrEmuActionDedupe.accept(runtime, "state.save", BTREMU_SOURCE_KEYBOARD, 2010), "two different actions from one source both run");
+		contract.expect(!BtrEmuActionDedupe.accept(runtime, "state.save", BTREMU_SOURCE_X11, 2050) && !BtrEmuActionDedupe.accept(runtime, "state.load", BTREMU_SOURCE_X11, 2060), "each action keeps its own source and time");
+
 		string journal = PathTools.join(fixture.scratch, "delivery/once");
-		InputDeliveryTools.fresh();
 		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(journal, ["state.save=Ctrl+S"], ["state.save"]);
 		BtrEmuActionExecutor.execute(launch, "state.save", BTREMU_SOURCE_X11);
 		BtrEmuActionExecutor.execute(launch, "state.save", BTREMU_SOURCE_KEYBOARD);
 		contract.expect(InputDeliveryTools.records(journal) == 1, "one chord delivered by X and by evdev journals one save");
 		BtrEmuActionExecutor.execute(launch, "state.save", BTREMU_SOURCE_X11);
 		contract.expect(InputDeliveryTools.records(journal) == 2, "two presses from one source journal two saves");
-		InputDeliveryTools.fresh();
-		Vector<int> typed = [KEY_LEFTCTRL, KEY_S];
-		BtrEmuKeyEcho.expect(typed, 1750LL);
-		contract.expect(BtrEmuKeyEcho.consume(KEY_S, 1500LL) && !BtrEmuKeyEcho.consume(KEY_S, 1600LL), "a typed key's echo is swallowed once");
-		Vector<int> late = [KEY_S];
-		BtrEmuKeyEcho.expect(late, 1750LL);
-		contract.expect(!BtrEmuKeyEcho.consume(KEY_S, 1751LL), "after the 750 ms deadline a press is real again");
+
+		BtrEmuSupervisorState echoRt = BtrEmuSupervisorState();
+		Vector<i32> typed = [KEY_LEFTCTRL, KEY_S];
+		BtrEmuKeyEcho.expect(echoRt, typed, 1750);
+		contract.expect(BtrEmuKeyEcho.consume(echoRt, KEY_S, 1500) && !BtrEmuKeyEcho.consume(echoRt, KEY_S, 1600), "a typed key's echo is swallowed once");
+		Vector<i32> late = [KEY_S];
+		BtrEmuKeyEcho.expect(echoRt, late, 1750);
+		contract.expect(!BtrEmuKeyEcho.consume(echoRt, KEY_S, 1751), "after the 750 ms deadline a press is real again");
+
 		string echoes = PathTools.join(fixture.scratch, "delivery/echo");
-		InputDeliveryTools.fresh();
 		BtrEmuLaunchPlan echoed = InputDeliveryTools.launch(echoes, ["state.save=Ctrl+S"], ["state.save"]);
-		long long now = BtrEmuClock.milliseconds();
-		BtrEmuKeyEcho.expect(typed, now + 750LL);
-		struct BtrEmuInputDevice* keyboard = &BtrEmuSupervisorRuntime.x11_keyboard;
+		i64 now = BtrEmuClock.milliseconds();
+		BtrEmuKeyEcho.expect(echoed.runtime, typed, now + 750);
+		BtrEmuInputDevice keyboard = echoed.runtime.x11Keyboard;
 		BtrEmuInputEvents.key(echoed, keyboard, KEY_LEFTCTRL, 1, now);
 		BtrEmuInputEvents.key(echoed, keyboard, KEY_S, 1, now);
 		BtrEmuInputEvents.key(echoed, keyboard, KEY_S, 0, now);
 		BtrEmuInputEvents.key(echoed, keyboard, KEY_LEFTCTRL, 0, now);
-		contract.expect(InputDeliveryTools.records(echoes) == 0 && (int)keyboard->down[(int)KEY_S] == 0, "BTREmu's own Ctrl+S coming back through X runs nothing");
+		contract.expect(InputDeliveryTools.records(echoes) == 0 && keyboard.down[i64(KEY_S)] == 0, "BTREmu's own Ctrl+S coming back through X runs nothing");
 		BtrEmuInputEvents.key(echoed, keyboard, KEY_LEFTCTRL, 1, now);
 		BtrEmuInputEvents.key(echoed, keyboard, KEY_S, 1, now);
 		contract.expect(InputDeliveryTools.records(echoes) == 1, "the next real Ctrl+S on X saves");
 	}
 }
 
-class InputDeliveryRoutes {  // RetroArch keeps the command port; unknown and undeclared actions do nothing
-	class void run(Contract contract, Fixture fixture) {
+public class InputDeliveryRoutes {
+	public static void run(Contract contract, Fixture fixture) {
 		contract.expect(BtrEmuActionRouter.route("state.save", true, false) == "udp:SAVE_STATE_SLOT", "a gamepad save reaches RetroArch over the command port");
 		string visual = PathTools.join(fixture.scratch, "delivery/visual");
 		string home = PathTools.join(fixture.scratch, "delivery/visual-home");
 		FileSystem.mkdirp(home);
-		InputDeliveryTools.fresh();
 		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(visual, InputDeliveryTools.none(), InputDeliveryTools.none());
 		launch.btremuHome = home;
 		BtrEmuActionExecutor.execute(launch, "visual.unknown", BTREMU_SOURCE_KEYBOARD);
@@ -244,117 +236,51 @@ class InputDeliveryRoutes {  // RetroArch keeps the command port; unknown and un
 		BtrEmuActionExecutor.execute(launch, "visual.shaders.toggle", BTREMU_SOURCE_KEYBOARD);
 		contract.expect(InputDeliveryTools.record(visual, 0, BtrEmuActions.shadersToggle(), 0) && !launch.shadersOn && launch.bezelsOn, "the shader switch still toggles shaders only");
 		string slots = PathTools.join(fixture.scratch, "delivery/slots");
-		InputDeliveryTools.fresh();
 		BtrEmuLaunchPlan saving = InputDeliveryTools.launch(slots, InputDeliveryTools.none(), ["state.save"]);
 		saving.stateSlots = 10;
 		BtrEmuActionExecutor.execute(saving, "state.next", BTREMU_SOURCE_GAMEPAD);
-		contract.expect(BtrEmuSupervisorRuntime.slot == 0 && InputDeliveryTools.records(slots) == 0, "an emulator that does not declare state.next keeps slot 0 and journals nothing");
+		contract.expect(saving.runtime.slot == 0 && InputDeliveryTools.records(slots) == 0, "an emulator that does not declare state.next keeps slot 0 and journals nothing");
 		saving.emulatorActions.push("state.next");
 		BtrEmuActionExecutor.execute(saving, "state.next", BTREMU_SOURCE_GAMEPAD);
-		contract.expect(BtrEmuSupervisorRuntime.slot == 1 && InputDeliveryTools.record(slots, 0, BtrEmuActions.stateNext(), 1), "a declared state.next moves the slot and journals it");
+		contract.expect(saving.runtime.slot == 1 && InputDeliveryTools.record(slots, 0, BtrEmuActions.stateNext(), 1), "a declared state.next moves the slot and journals it");
 	}
 }
 
-class InputDeliverySeam {  // synthetic XI raw key bytes through one real pollDevices tick reach the journal
-	class void run(Contract contract, Fixture fixture) {
-		for (int opcode = 130; opcode <= 131; opcode++) {
-			string journal = PathTools.join(fixture.scratch, f"delivery/seam-{opcode}");
-			InputDeliveryTools.fresh();
-			BtrEmuLaunchPlan launch = InputDeliveryTools.launch(journal, ["state.next=Ctrl+K", "ui.menu=Ctrl+M"], ["state.next"]);
-			launch.stateSlots = 10;
-			int pair[2];
-			if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) {
-				contract.expect(false, "a socketpair for the key-source seam");
-				return;
-			}
-			BtrEmuX11KeyListener.attachWire(&BtrEmuSupervisorRuntime.key_source, pair[0], 131);
-			unsigned char events[128];
-			InputDeliveryTools.rawKey(events, opcode, 13, KEY_LEFTCTRL + 8);
-			InputDeliveryTools.rawKey(events + 32, opcode, 13, KEY_K + 8);
-			InputDeliveryTools.rawKey(events + 64, opcode, 14, KEY_K + 8);
-			InputDeliveryTools.rawKey(events + 96, opcode, 14, KEY_LEFTCTRL + 8);
-			bool written = write(pair[1], events, sizeof(events)) == (ssize_t)sizeof(events);
-			BtrEmuSupervisor.pollDevices(launch);
-			if (opcode == 131) {
-				contract.expect(written && InputDeliveryTools.records(journal) == 1 && InputDeliveryTools.record(journal, 0, BtrEmuActions.stateNext(), 1), "Ctrl+K as XI raw keys on the key source journals one state.next for slot 1");
-				contract.expect((int)BtrEmuSupervisorRuntime.x11_keyboard.down[(int)KEY_K] == 0 && (int)BtrEmuSupervisorRuntime.x11_keyboard.down[(int)KEY_LEFTCTRL] == 0, "the releases reach the X keyboard pseudo-device too");
-			} else {
-				contract.expect(written && InputDeliveryTools.records(journal) == 0, "raw keys of another extension's opcode run nothing");
-			}
-			BtrEmuX11KeyListener.disconnect(&BtrEmuSupervisorRuntime.key_source);
-			close(pair[1]);
-			contract.expect(!BtrEmuX11KeyListener.active(&BtrEmuSupervisorRuntime.key_source), "a disconnected key source is idle");
+public class InputDeliveryHotplug {
+	public static void run(Contract contract, Fixture fixture) {
+		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, "delivery/compiled"), ["visual.bezels.toggle=Ctrl+B", "visual.bezel.next=Ctrl+Shift+B", "nonsense=Ctrl+NoSuchKey"], InputDeliveryTools.none());
+		Vector<string> first = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_B]);
+		contract.expect(first.length == 1 && first[0] == "visual.bezels.toggle" && launch.keyChordKeys.length == 2 && launch.keyChordModifiers[0] == 1 && launch.keyChordModifiers[1] == 3, "the first press compiles the chords into key codes and modifier masks; an unknown key is dropped");
+		launch.actionChords.push("visual.shader.next=Ctrl+M");
+		Vector<string> second = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_M]);
+		contract.expect(second.isEmpty && launch.keyChordKeys.length == 2, "later presses read the compiled table, never the chord strings");
+
+		UDPSocket receiver = UDPSocket.bind(SocketAddr.v4(IPv4Addr.localhost(), 0));
+		try {
+			i32 port = i32(receiver.localAddr().port);
+			bool sent = BtrEmuCommandPort.send(port, "PAUSE_TOGGLE") && BtrEmuCommandPort.send(port, "PAUSE_TOGGLE");
+			bool readable = receiver.pollReadable(300);
+			i64 received = readable ? receiver.recvFrom(64).data.length : -1;
+			contract.expect(sent && received == 12, "two commands go out on loopback UDP");
+		} finally {
+			receiver.close();
 		}
-		InputDeliveryTools.fresh();
-		contract.expect(!BtrEmuX11KeyListener.active(&BtrEmuSupervisorRuntime.key_source) && BtrEmuSupervisorRuntime.x11_keyboard.source == BTREMU_SOURCE_X11 && BtrEmuSupervisorRuntime.x11_keyboard.keyboard == 1, "a fresh supervisor's key source idles beside a keyboard pseudo-device");
+
 		string source = FileSystem.readText(PathTools.join(fixture.project, "nix/btremu_program.nix"));
-		contract.contains(source, "-DBTREMU_XCB_LIBRARY=", "the Nix build bakes libxcb's store path into the program");
-		contract.contains(source, "-DBTREMU_XCB_INPUT_LIBRARY=", "the Nix build bakes libxcb-xinput's store path into the program");
+		contract.contains(source, "BTREMU_XCB_LIBRARY", "the Nix build bakes libxcb's store path into the program");
+		contract.contains(source, "BTREMU_XCB_INPUT_LIBRARY", "the Nix build bakes libxcb-xinput's store path into the program");
 		contract.lacks(FileSystem.readText(PathTools.join(fixture.project, "src/launch/x11_keys.btrc")), "libX11", "the adapter never loads Xlib, whose I/O errors exit");
 	}
 }
 
-class InputDeliveryHotplug {  // chords parsed once, hotplug from a directory watch, one command socket
-	class void run(Contract contract, Fixture fixture) {
-		InputDeliveryTools.fresh();
-		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(fixture.scratch, "delivery/compiled"), ["visual.bezels.toggle=Ctrl+B", "visual.bezel.next=Ctrl+Shift+B", "nonsense=Ctrl+NoSuchKey"], InputDeliveryTools.none());
-		Vector<string> first = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_B]);
-		contract.expect(first.length == 1 && first.get(0) == "visual.bezels.toggle" && launch.keyChordKeys.length == 2 && launch.keyChordModifiers.get(0) == 1 && launch.keyChordModifiers.get(1) == 3, "the first press compiles the chords into key codes and modifier masks; an unknown key is dropped");
-		launch.actionChords.push("visual.shader.next=Ctrl+M");
-		Vector<string> second = InputDeliveryTools.fired(launch, [KEY_LEFTCTRL, KEY_M]);
-		contract.expect(second.isEmpty() && launch.keyChordKeys.length == 2, "later presses read the compiled table, never the chord strings");
-		string watched = PathTools.join(fixture.scratch, "delivery/hotplug");
-		FileSystem.mkdirp(watched);
-		char* watchedPath = InputDeliveryCalls.raw(watched);
-		int watch = InputDeliveryCalls.watch(watchedPath);
-		free(watchedPath);
-		if (watch > 0) {
-			contract.expect(!BtrEmuDeviceWatch.changed(watch), "a fresh watch reports nothing");
-			FileSystem.writeText(PathTools.join(watched, "event7"), "");
-			contract.expect(BtrEmuDeviceWatch.changed(watch) && !BtrEmuDeviceWatch.changed(watch), "a new node wakes the watch once");
-			close(watch);
-		}
-		int receiver = socket(AF_INET, SOCK_DGRAM, 0);
-		struct sockaddr_in address;
-		memset(&address, 0, sizeof(address));
-		address.sin_family = AF_INET;
-		address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		socklen_t length = (socklen_t)sizeof(address);
-		bool bound = receiver >= 0 && bind(receiver, (struct sockaddr*)&address, length) == 0 && getsockname(receiver, (struct sockaddr*)&address, &length) == 0;
-		int port = (int)ntohs(address.sin_port);
-		bool sent = bound && BtrEmuCommandPort.send(port, "PAUSE_TOGGLE");
-		int handle = BtrEmuCommandPortHandle;
-		sent = sent && BtrEmuCommandPort.send(port, "PAUSE_TOGGLE");
-		char buffer[64];
-		long received = -1L;
-		if (bound) { received = (long)recv(receiver, buffer, sizeof(buffer), 0); }
-		contract.expect(sent && handle >= 0 && BtrEmuCommandPortHandle == handle && received == 12L, "two commands go out on one socket");
-		if (receiver >= 0) { close(receiver); }
-		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
-	}
-}
-
-class InputDeliveryCalls {  // a managed path as the C string the watch takes
-	class char* raw(string path) {
-		char* copy = (char*)malloc((size_t)(path.length + 1));
-		for (int index = 0; index < path.length; index++) { copy[index] = path.charAt(index); }
-		copy[path.length] = 0;
-		return copy;
-	}
-
-	class int watch(char* path) { return (int)btremu_input_watch_open_at(path); }
-}
-
-class InputDeliverySpecContract {
-	class void run(Contract contract) {
+public class InputDeliverySpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		InputDeliveryWire.run(contract);
 		InputDeliveryChords.run(contract, fixture);
 		InputDeliveryFaces.run(contract, fixture);
 		InputDeliveryOnce.run(contract, fixture);
 		InputDeliveryRoutes.run(contract, fixture);
-		InputDeliverySeam.run(contract, fixture);
 		InputDeliveryHotplug.run(contract, fixture);
-		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }

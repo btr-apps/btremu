@@ -1,3 +1,5 @@
+import BtrEmu.resolve;
+import BtrEmu.model;
 // Fit migration spec (M16 item 7, the review round): "with wii, why is bezel + fit screen larger than no bezel?" The
 // owner reported it on bezel plus Fit: Screen, which M15 saved as placement "game" and drew at 1067x800 on the Wii,
 // GameCube, PS2 and Dreamcast (game_fractional_below, retired in M16). M16 reads "game" as integer game (640x480 on
@@ -5,33 +7,33 @@
 // as non-integer game, once: the next save writes the marker visual.fit_states and the migrated choices, and a "game"
 // saved after that is integer game. Other systems' "game" was always a whole step and stays one.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/lib/settings.btrc;
-import ../../../src/emit/fit_states.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.lib.settings;
+import BtrEmu.emit.fit_states;
 
-class FitMigrationSpecTools {
-	class string home(Fixture fixture, string name, string content) {  // a btremu home holding CONTENT as btremu.json ("" for none)
+public class FitMigrationSpecTools {
+	public static string home(Fixture fixture, string name, string content) {  // a btremu home holding CONTENT as btremu.json ("" for none)
 		string home = PathTools.join(fixture.scratch, "fit-migration/" + name);
 		FileSystem.mkdirp(home);
-		if (!content.isEmpty()) { FileSystem.writeText(PathTools.join(home, "btremu.json"), content); }
+		if (!content.isEmpty) { FileSystem.writeText(PathTools.join(home, "btremu.json"), content); }
 		return home;
 	}
 
-	class string states(Fixture fixture, string home) {  // each system's Fit state as a launch resolves it: "wii=...,gc=...,ps2=...,dreamcast=...,psx=...,n64=..."
+	public static string states(Fixture fixture, string home) {  // each system's Fit state as a launch resolves it: "wii=...,gc=...,ps2=...,dreamcast=...,psx=...,n64=..."
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuPlan plan = Fixture.resolved(fixture.model, "steam-deck", home, fixture.plan.assetRoot, "", diagnostics);
 		Vector<string> parts = [];
 		for system in ["wii", "gc", "ps2", "dreamcast", "psx", "n64"] { parts.push(system + "=" + BtrEmuFitStates.current(plan.settings, fixture.systemOf(system))); }
-		return parts.join(",");
+		return Strings.join(parts, ",");
 	}
 }
 
-class FitMigrationSpecContract {
-	class void run(Contract contract) {
+public class FitMigrationSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		string saved = FitMigrationSpecTools.home(fixture, "saved", "{\"visual\":{\"systems\":{\"wii\":{\"placement\":\"game\",\"bezel_variant\":\"tv\"},\"gc\":{\"placement\":\"bezel\"},\"psx\":{\"placement\":\"game\"}}}}");
 		string launched = FitMigrationSpecTools.states(fixture, saved);
@@ -54,6 +56,6 @@ class FitMigrationSpecContract {
 		launched = FitMigrationSpecTools.states(fixture, fresh);
 		contract.expect(BtrEmuJson.intAt(file, "visual.fit_states", 0) == 4 && launched.contains("gc=game,"), "a first save into no file writes the marker, so the GameCube's integer game is never migrated: " + launched);
 		JSONValue untouched = BtrEmuSettingsMigration.fitStates(JSONValue.makeNull());
-		contract.expect(untouched != null && untouched.isNull(), "no btremu.json stays no settings");
+		contract.expect(untouched.isNull(), "no btremu.json stays no settings");
 	}
 }

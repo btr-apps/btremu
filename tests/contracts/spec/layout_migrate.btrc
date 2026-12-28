@@ -3,15 +3,15 @@
 // holds win over the folders they were copied from, a file never replaces one, the rest of the old tree ends
 // under _legacy, a dry run changes nothing and a second run moves nothing.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/migration_files.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/migrate.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.migration_files;
+import BtrEmu.lib.paths;
+import BtrEmu.migrate;
 
-class LayoutMigrateSpecBed {
+public class LayoutMigrateSpecBed {
 	public string root;
 	public string state;
 	public JSONValue table;
@@ -79,32 +79,32 @@ class LayoutMigrateSpecBed {
 	public BtrEmuLayoutMigration migration(bool dryRun) { return BtrEmuLayoutMigration(self.root, self.state, dryRun, self.table); }
 }
 
-class LayoutMigrateSpecContract {
-	class string tree(string root) {  // every file under ROOT with its content, sorted: a snapshot to compare
+public class LayoutMigrateSpecContract {
+	public static string tree(string root) {  // every file under ROOT with its content, sorted: a snapshot to compare
 		Vector<string> pending = [root];
 		Vector<string> lines = [];
-		while (!pending.isEmpty()) {
-			string directory = pending.pop();
-			for name in FileSystem.listDir(directory).sorted() {
+		while (!pending.isEmpty) {
+			string? popped = pending.pop(); if (popped == null) { continue; } string directory = popped;
+			for name in Strings.sorted(FileSystem.listDir(directory)) {
 				string path = PathTools.join(directory, name);
 				if (FileSystem.isDir(path) && !FileSystem.isSymlink(path)) { pending.push(path); }
 				else { lines.push(path + "=" + (FileSystem.isFile(path) ? FileSystem.readText(path) : "link")); }
 			}
 		}
 		lines.sort();
-		return lines.join("\n");
+		return Strings.join(lines, "\n");
 	}
 
-	class void moves(Contract contract, Fixture fixture) {
+	public static void moves(Contract contract, Fixture fixture) {
 		LayoutMigrateSpecBed bed = LayoutMigrateSpecBed(fixture, "layout-migrate");
 		bed.library();
 		bed.emulatorState();
 		contract.expect(bed.table.isObject() && BtrEmuJson.strings(bed.table.get("keep")).contains("saves") && bed.table.get("library").length > 20 && bed.table.get("state").length > 10, "resources/migrations/layout.json names the library's folders and every move");
 		string before = LayoutMigrateSpecContract.tree(bed.root) + LayoutMigrateSpecContract.tree(bed.state);
 		BtrEmuLayoutMigration preview = bed.migration(true);
-		contract.expect(preview.refusal().isEmpty() && preview.run() && preview.moved > 20 && !preview.done(), "a dry run lists the moves: " + preview.summary());
+		contract.expect(preview.refusal().isEmpty && preview.run() && preview.moved > 20 && !preview.done(), "a dry run lists the moves: " + preview.summary());
 		contract.expect((LayoutMigrateSpecContract.tree(bed.root) + LayoutMigrateSpecContract.tree(bed.state)) == before, "a dry run changes nothing in the library or the old state");
-		contract.expect(preview.lines.join("\n").contains("move  " + bed.root + "/RetroArch/config/saves/mGBA  ->  " + bed.root + "/saves/retroarch/mGBA"), "the dry run merges into a folder an earlier move would have made, as the real run does");
+		contract.expect(Strings.join(preview.lines, "\n").contains("move  " + bed.root + "/RetroArch/config/saves/mGBA  ->  " + bed.root + "/saves/retroarch/mGBA"), "the dry run merges into a folder an earlier move would have made, as the real run does");
 		BtrEmuLayoutMigration migration = bed.migration(false);
 		contract.expect(migration.run() && migration.failed == 0 && migration.done(), "the migration finishes and leaves its marker: " + migration.summary());
 		contract.expect(bed.read("roms/gb/Tetris.zip") == "rom" && bed.read("media/gb/covers/Tetris.png") == "art" && bed.read("gamelists/gb/gamelist.xml") == "list" && bed.read("themes/horizon-es-de/theme.xml") == "theme", "games, art, gamelists and themes are folders of the root");
@@ -117,13 +117,13 @@ class LayoutMigrateSpecContract {
 		contract.expect(bed.read("saves/flycast/MK-51035_vmu_save_A1.bin") == "vmu" && bed.read("states/flycast/Crazy Taxi (USA).state") == "dreamcast state" && bed.read("saves/ppsspp/SAVEDATA/ULUS10002/DATA.BIN") == "psp save", "Flycast's VMUs and states leave its data folder by name; PSP saves come whole");
 		contract.expect(FileSystem.isFile(PathTools.join(bed.state, "flycast/data/flycast/dc_boot.bin")) && FileSystem.isFile(PathTools.join(bed.state, "pcsx2/config/PCSX2/inis/PCSX2.ini")), "what is not a save stays in the old state");
 		contract.expect(bed.read("_legacy/Lime3DS/data/load/mods/x/a.bin") == "duplicate" && bed.read("_legacy/backups/macos.zip") == "installer" && bed.read("_legacy/.stfolder/marker.txt") == "syncthing" && bed.read("_legacy/setup.py") == "old script" && bed.read("_legacy/ES-DE/es_settings.xml") == "stale" && bed.read("_legacy/RetroArch/config/shaders/crt.slangp") == "shader", "everything else of the old tree, hidden folders too, ends under _legacy");
-		Vector<string> top = FileSystem.listDir(bed.root).sorted();
-		contract.expect(top.join(" ") == ".btremu-layout _legacy bios gamelists media mods roms saves states themes", "the root holds only the new layout, _legacy and the marker: " + top.join(" "));
+		Vector<string> top = Strings.sorted(FileSystem.listDir(bed.root));
+		contract.expect(Strings.join(top, " ") == ".btremu-layout _legacy bios gamelists media mods roms saves states themes", "the root holds only the new layout, _legacy and the marker: " + Strings.join(top, " "));
 		string after = LayoutMigrateSpecContract.tree(bed.root);
 		contract.expect(BtrEmuLayoutMigration.command(PathTools.join(fixture.project, "resources"), bed.root, bed.state, false) == 0 && LayoutMigrateSpecContract.tree(bed.root) == after, "a second run moves nothing");
 	}
 
-	class void refusals(Contract contract, Fixture fixture) {
+	public static void refusals(Contract contract, Fixture fixture) {
 		LayoutMigrateSpecBed bed = LayoutMigrateSpecBed(fixture, "layout-refusals");
 		contract.contains(bed.migration(false).refusal(), "is not there", "a root that is not mounted is refused");
 		bed.old("ES-DE/ES-DE/ROMs/gb/Tetris.zip", "rom");
@@ -135,10 +135,10 @@ class LayoutMigrateSpecContract {
 		FileSystem.mkdirp(target);
 		FileSystem.symlink(target, PathTools.join(bed.root, "Shortcut"));
 		BtrEmuLayoutMigration migration = BtrEmuLayoutMigration(bed.root, "", false, bed.table);
-		contract.expect(migration.run() && FileSystem.isSymlink(PathTools.join(bed.root, "Shortcut")) && migration.lines.join("\n").contains("link: left in place"), "a link in the root is reported and left where it is");
+		contract.expect(migration.run() && FileSystem.isSymlink(PathTools.join(bed.root, "Shortcut")) && Strings.join(migration.lines, "\n").contains("link: left in place"), "a link in the root is reported and left where it is");
 	}
 
-	class void lateDestination(Contract contract, Fixture fixture) {
+	public static void lateDestination(Contract contract, Fixture fixture) {
 		// Process the placement after the planner observed an empty destination.
 		LayoutMigrateSpecBed bed = LayoutMigrateSpecBed(fixture, "layout-race");
 		bed.old("old/save", "old");
@@ -150,12 +150,12 @@ class LayoutMigrateSpecContract {
 		string staged = PathTools.join(bed.root, "saves/staged");
 		bed.old("saves/staged", "old");
 		string conflict = BtrEmuMigrationFiles.adopt(source, staged, PathTools.join(bed.root, "saves/save"));
-		contract.expect(!conflict.isEmpty() && bed.read("saves/staged") == "old" && bed.read("saves/save") == "new", "a late destination leaves the staged copy for inspection");
+		contract.expect(!conflict.isEmpty && bed.read("saves/staged") == "old" && bed.read("saves/save") == "new", "a late destination leaves the staged copy for inspection");
 		string copied = BtrEmuMigrationFiles.copyEntry(source, PathTools.join(bed.root, "saves/backup"), archive=true);
-		contract.expect(copied.isEmpty() && bed.read("saves/backup") == "old" && bed.read("old/save") == "old", "the archive copy keeps its source");
+		contract.expect(copied.isEmpty && bed.read("saves/backup") == "old" && bed.read("old/save") == "old", "the archive copy keeps its source");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		LayoutMigrateSpecContract.moves(contract, fixture);
 		LayoutMigrateSpecContract.refusals(contract, fixture);

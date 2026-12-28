@@ -1,53 +1,55 @@
+import BtrEmu.steam.input_document;
+import BtrEmu.steam.input_rules;
 // Emulator keyboard spec: a chord Steam types never also presses a game button, no emulator reads a
 // Deck grip Steam keeps for its presets, every Dolphin control names an input its device has, and
 // the + Steam types (KEYPAD_PLUS) is the key each emulator binds.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/emit/profiles.btrc;
-import ../../../src/steam/input_template.btrc;
-import ./emulator_hotkeys.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.emit.profiles;
+import BtrEmu.steam.input_template;
+import BtrEmuContracts.spec.emulator_hotkeys;
 
-class EmulatorKeyboardTools {
-	class Vector<string> finals(Fixture fixture, string emulatorId, string group) {  // the key each Steam-bound chord ends on, as EMULATOR_ID names keys
+public class EmulatorKeyboardTools {
+	public static Vector<string> finals(Fixture fixture, string emulatorId, string group) {  // the key each Steam-bound chord ends on, as EMULATOR_ID names keys
 		JSONValue encoding = BtrEmuJson.get(fixture.emulatorOf(emulatorId).profile, "compiler.line_groups." + group + ".chord_encoding");
 		Vector<string> result = [];
 		for chord in EmulatorHotkeyTools.steamChords(fixture) {
 			string key = BtrEmuChords.finalKey(encoding, chord);
-			if (!chord.isEmpty() && !result.contains(key)) { result.push(key); }
+			if (!chord.isEmpty && !result.contains(key)) { result.push(key); }
 		}
 		return result;
 	}
 
-	class string value(string line) {  // what follows " = ", "" without one
-		int separator = line.indexOf(" = ");
-		return separator < 0 ? "" : line.substring(separator + 3, line.length - separator - 3);
+	public static string value(string line) {  // what follows " = ", "" without one
+		i64 separator = line.indexOf(" = ");
+		return separator < 0 ? "" : BtrEmuContractStr.sub(line, i64(separator + 3), i64(line.length - separator - 3));
 	}
 
-	class string name(string line) {
-		int separator = line.indexOf(" = ");
-		return separator < 0 ? "" : line.substring(0, separator);
+	public static string name(string line) {
+		i64 separator = line.indexOf(" = ");
+		return separator < 0 ? "" : BtrEmuContractStr.sub(line, i64(0), i64(separator));
 	}
 }
 
-class EmulatorKeyboardPcsx2 {  // a pad button's Keyboard/<key> alternate never shares a key with a Steam chord
-	class void run(Contract contract, Fixture fixture, string target) {
+public class EmulatorKeyboardPcsx2 {  // a pad button's Keyboard/<key> alternate never shares a key with a Steam chord
+	public static void run(Contract contract, Fixture fixture, string target) {
 		Vector<string> finals = EmulatorKeyboardTools.finals(fixture, "pcsx2", "keymap_hotkeys");
 		JSONValue input = fixture.input().definition;
 		contract.expect(BtrEmuChords.taken(input, "A") && BtrEmuChords.taken(input, "Return") && BtrEmuChords.taken(input, "backspace") && !BtrEmuChords.taken(input, "KP_Enter") && !BtrEmuChords.taken(input, "I"), target + ": a key is taken when a resources/input chord ends on it, Return being Enter; keypad Enter and I are free");
 		contract.expect(finals.contains("Keyboard/A") && finals.contains("Keyboard/X") && finals.contains("Keyboard/Up") && finals.contains("Keyboard/Return"), target + ": pcsx2 spells the Steam chords' keys Keyboard/A, Keyboard/X, Keyboard/Up, Keyboard/Return");
 		for file in ["config/PCSX2/inis/PCSX2.ini", "config/PCSX2/inputprofiles/Steam Deck.ini"] {
 			string section = "";
-			int alternates = 0;
+			i32 alternates = 0;
 			for line in Strings.split(fixture.profile("pcsx2", file), "\n") {
 				if (line.startsWith("[")) { section = line; continue; }
 				string value = EmulatorKeyboardTools.value(line);
 				if (!section.startsWith("[Pad") || !value.startsWith("Keyboard/")) { continue; }
-				alternates++;
+				alternates += 1;
 				contract.expect(!finals.contains(value), target + " pcsx2 " + file + ": " + EmulatorKeyboardTools.name(line) + " = " + value + " shares its key with a chord Steam types");
 			}
 			contract.expect(alternates == 5, f"{target} pcsx2 {file}: {alternates} keyboard alternates kept (Left, Right, I, Z and keypad Enter)");
@@ -55,69 +57,69 @@ class EmulatorKeyboardPcsx2 {  // a pad button's Keyboard/<key> alternate never 
 	}
 }
 
-class EmulatorKeyboardDolphin {  // every control resolves on its device; a keyboard key a chord ends on is guarded by !Ctrl
-	class bool wordCharacter(char character) { return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '_'; }
+public class EmulatorKeyboardDolphin {  // every control resolves on its device; a keyboard key a chord ends on is guarded by !Ctrl
+	public static bool wordCharacter(u8 character) { return (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '_'; }
 
-	class Vector<string> tokens(string value) {  // backticked controls keep their backticks; @(...) hotkeys give their keys
+	public static Vector<string> tokens(string value) {  // backticked controls keep their backticks; @(...) hotkeys give their keys
 		Vector<string> result = [];
-		int index = 0;
+		i32 index = 0;
 		while (index < value.length) {
-			char character = value.charAt(index);
+			u8 character = value.byteAt(index);
 			if (character == '`') {
-				int end = Strings.find(value, "`", index + 1);
+				i32 end = Strings.find(value, "`", i32(index + 1));
 				if (end < 0) { break; }
-				result.push(value.substring(index, end - index + 1));
+				result.push(BtrEmuContractStr.sub(value, i64(index), i64(end - index + 1)));
 				index = end + 1;
-			} else if (character == '@' && index + 1 < value.length && value.charAt(index + 1) == '(') {
-				int end = Strings.find(value, ")", index);
+			} else if (character == '@' && index + 1 < value.length && value.byteAt(index + 1) == '(') {
+				i32 end = Strings.find(value, ")", i32(index));
 				if (end < 0) { break; }
-				for part in Strings.split(value.substring(index + 2, end - index - 2), "+") { if (!part.isEmpty()) { result.push(part); } }
+				for part in Strings.split(BtrEmuContractStr.sub(value, i64(index + 2), i64(end - index - 2)), "+") { if (!part.isEmpty) { result.push(part); } }
 				index = end + 1;
 			} else if (EmulatorKeyboardDolphin.wordCharacter(character)) {  // a bareword, or a number Dolphin reads as a constant
-				int start = index;
-				while (index < value.length && (EmulatorKeyboardDolphin.wordCharacter(value.charAt(index)) || value.charAt(index) == '.')) { index++; }
-				result.push(value.substring(start, index - start));
+				i32 start = index;
+				while (index < value.length && (EmulatorKeyboardDolphin.wordCharacter(value.byteAt(index)) || value.byteAt(index) == '.')) { index += 1; }
+				result.push(BtrEmuContractStr.sub(value, i64(start), i64(index - start)));
 			} else {
-				index++;
+				index += 1;
 			}
 		}
 		return result;
 	}
 
-	class bool known(JSONValue controls, string backend, string control) {  // in the vendored list, or one of the patterns it names
+	public static bool known(JSONValue controls, string backend, string control) {  // in the vendored list, or one of the patterns it names
 		if (BtrEmuJson.strings(controls.get(backend)).contains(control)) { return true; }
 		Vector<string> words = Strings.split(control, " ");
-		bool numbered = words.length >= 2 && words.get(1).length > 0 && words.get(1).charAt(0) >= '0' && words.get(1).charAt(0) <= '9';
+		bool numbered = words.length >= 2 && words.get(1).length > 0 && words.get(1).byteAt(0) >= '0' && words.get(1).byteAt(0) <= '9';
 		if (backend == "SDL") { return numbered && (words.get(0) == "Axis" || words.get(0) == "Button" || words.get(0) == "Hat"); }
 		if (backend != "XInput2") { return false; }
 		if (numbered && words.get(0) == "Click") { return true; }
-		if (control.length == 1) { return (control.charAt(0) >= 'A' && control.charAt(0) <= 'Z') || (control.charAt(0) >= '0' && control.charAt(0) <= '9'); }
-		int functionKey = control.startsWith("F") && control.length <= 3 ? Strings.toInt(control.substring(1, control.length - 1)) : 0;
+		if (control.length == 1) { return (control.byteAt(0) >= 'A' && control.byteAt(0) <= 'Z') || (control.byteAt(0) >= '0' && control.byteAt(0) <= '9'); }
+		i32 functionKey = control.startsWith("F") && control.length <= 3 ? Strings.toInt(control.sliceFrom(1)) : 0;
 		return functionKey >= 1 && functionKey <= 24;
 	}
 
-	class bool control(string name) {  // a line that binds a control, not a setting
+	public static bool control(string name) {  // a line that binds a control, not a setting
 		if (!name.contains("/")) { return false; }
 		for setting in ["IR/Vertical", "IR/Total", "IR/Auto", "IMUIR/", "Options/"] { if (name.startsWith(setting)) { return false; } }
 		return true;
 	}
 
-	class void file(Contract contract, Fixture fixture, string target, string relative, bool game, Vector<string> finals) {
+	public static void file(Contract contract, Fixture fixture, string target, string relative, bool game, Vector<string> finals) {
 		JSONValue controls = BtrEmuJson.get(fixture.emulatorOf("dolphin").profile, "native_controls");
 		string device = "";
 		for line in Strings.split(fixture.profile("dolphin", relative), "\n") {
 			string name = EmulatorKeyboardTools.name(line);
 			string value = EmulatorKeyboardTools.value(line);
 			if (name == "Device") { device = value; }
-			if (!EmulatorKeyboardDolphin.control(name) || value.isEmpty()) { continue; }
+			if (!EmulatorKeyboardDolphin.control(name) || value.isEmpty) { continue; }
 			for term in Strings.split(value, "|") {
 				for token in EmulatorKeyboardDolphin.tokens(term) {
-					string bare = token.startsWith("`") ? token.substring(1, token.length - 2) : token;
-					int colon = bare.indexOf(":");
-					string owner = colon < 0 ? device : bare.substring(0, colon);
-					string named = colon < 0 ? bare : bare.substring(colon + 1, bare.length - colon - 1);
-					string backend = owner.indexOf("/") < 0 ? owner : owner.substring(0, owner.indexOf("/"));
-					bool number = !token.startsWith("`") && !named.isEmpty() && named.charAt(0) >= '0' && named.charAt(0) <= '9';
+					string bare = token.startsWith("`") ? BtrEmuContractStr.sub(token, i64(1), i64(token.length - 2)) : token;
+					i64 colon = bare.indexOf(":");
+					string owner = colon < 0 ? device : BtrEmuContractStr.sub(bare, i64(0), i64(colon));
+					string named = colon < 0 ? bare : BtrEmuContractStr.sub(bare, i64(colon + 1), i64(bare.length - colon - 1));
+					string backend = owner.indexOf("/") < 0 ? owner : BtrEmuContractStr.sub(owner, i64(0), i64(owner.indexOf("/")));
+					bool number = !token.startsWith("`") && !named.isEmpty && named.byteAt(0) >= '0' && named.byteAt(0) <= '9';
 					contract.expect(!number, target + " dolphin " + relative + ": " + name + " uses the bare number " + named + ", which Dolphin reads as a constant, never a key");
 					contract.expect(number || EmulatorKeyboardDolphin.known(controls, backend, named), target + " dolphin " + relative + ": " + name + " names " + named + ", which " + backend + " does not have");
 					bool guarded = term.contains("!`Ctrl`") || term.contains("!Ctrl");
@@ -127,13 +129,13 @@ class EmulatorKeyboardDolphin {  // every control resolves on its device; a keyb
 		}
 	}
 
-	class void run(Contract contract, Fixture fixture, string target) {
+	public static void run(Contract contract, Fixture fixture, string target) {
 		Vector<string> finals = EmulatorKeyboardTools.finals(fixture, "dolphin", "keymap_hotkeys");
 		contract.expect(finals.contains("Return") && finals.contains("B") && finals.contains("BackSpace") && finals.contains("Up"), target + ": dolphin spells the Steam chords' keys as XInput2 does (Return, B, BackSpace, Up)");
 		string config = "dolphin-user/Config/";
 		fixture.plan.tokens.put("system", "wii");  // a Wii launch: player 1's stored layouts
 		for relative in ["WiimoteNew.ini", "GCPadNew.ini", "BTREmu Layouts/P1 Wiimote.ini", "BTREmu Layouts/P1 Nunchuk.ini", "BTREmu Layouts/P1 Classic.ini"] {
-			contract.expect(!fixture.profile("dolphin", config + relative).isEmpty(), target + " dolphin writes " + relative);
+			contract.expect(!fixture.profile("dolphin", config + relative).isEmpty, target + " dolphin writes " + relative);
 			EmulatorKeyboardDolphin.file(contract, fixture, target, config + relative, true, finals);
 		}
 		EmulatorKeyboardDolphin.file(contract, fixture, target, config + "Hotkeys.ini", false, finals);
@@ -142,29 +144,29 @@ class EmulatorKeyboardDolphin {  // every control resolves on its device; a keyb
 	}
 }
 
-class EmulatorKeyboardGrips {  // the Deck's grips switch Steam presets; no emulator reads them as a game control
-	class void run(Contract contract, Fixture fixture) {
+public class EmulatorKeyboardGrips {  // the Deck's grips switch Steam presets; no emulator reads them as a game control
+	public static void run(Contract contract, Fixture fixture) {
 		JSONValue root = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/input/steam/steam_input.json"));
 		JSONValue presets = BtrEmuJson.get(root, "layouts.deck.presets");
 		Vector<string> sources = ["button_back_left_upper", "button_back_right_upper", "button_back_left", "button_back_right"];
 		Vector<string> deckNames = ["L4", "R4", "L5", "R5"];
 		Vector<string> held = [];
-		for (int index = 0; presets.isArray() && index < presets.length; index++) {
+		for (i64 index = 0; presets.isArray() && index < presets.length; index += 1) {
 			JSONValue holders = presets.at(index).get("held_by");
-			for (int holder = 0; holders != null && holders.isArray() && holder < holders.length; holder++) {
-				int grip = sources.indexOf(BtrEmuJson.textAt(holders.at(holder), "input"));
+			for (i64 holder = 0; holders.isArray() && holder < holders.length; holder += 1) {
+				i64 grip = sources.indexOf(BtrEmuJson.textAt(holders.at(holder), "input"));
 				if (grip >= 0 && !held.contains(deckNames.get(grip))) { held.push(deckNames.get(grip)); }
 			}
 		}
 		JSONValue grips = BtrEmuJson.get(root, "layouts.deck.grips");
 		JSONValue layers = BtrEmuJson.get(root, "radial.system_layers");
-		for (int index = 0; layers.isArray() && index < layers.length; index++) {  // a system layer is held on the grips its activators name
+		for (i64 index = 0; layers.isArray() && index < layers.length; index += 1) {  // a system layer is held on the grips its activators name
 			for activator in BtrEmuJson.strings(layers.at(index).get("activators")) {
-				int grip = sources.indexOf(BtrEmuJson.textAt(grips, activator));
+				i64 grip = sources.indexOf(BtrEmuJson.textAt(grips, activator));
 				if (grip >= 0 && !held.contains(deckNames.get(grip))) { held.push(deckNames.get(grip)); }
 			}
 		}
-		contract.expect(held.length == 4, "the default Deck template holds a preset on all four grips: " + held.join(" "));
+		contract.expect(held.length == 4, "the default Deck template holds a preset on all four grips: " + Strings.join(held, " "));
 		for emulatorId in EmulatorHotkeyTools.emulators() {
 			BtrEmuEmulator emulator = fixture.emulatorOf(emulatorId);
 			for file in BtrEmuProfiles.render(fixture.model, fixture.plan, emulator, fixture.diagnostics) {
@@ -176,8 +178,8 @@ class EmulatorKeyboardGrips {  // the Deck's grips switch Steam presets; no emul
 	}
 }
 
-class EmulatorKeyboardKeypad {  // Steam types + as KEYPAD_PLUS; the standalone emulators bind that key
-	class void run(Contract contract, Fixture fixture, string target) {
+public class EmulatorKeyboardKeypad {  // Steam types + as KEYPAD_PLUS; the standalone emulators bind that key
+	public static void run(Contract contract, Fixture fixture, string target) {
 		contract.expect(SteamInputChordNames.key("+") == "KEYPAD_PLUS" && SteamInputChordNames.key("-") == "DASH", "Steam types + as KEYPAD_PLUS and - as the main-row DASH");
 		contract.contains(fixture.profile("pcsx2", "config/PCSX2/inis/PCSX2.ini"), "ToggleTurbo = Keyboard/Control & Keyboard/NumpadPlus\nToggleSlowMotion = Keyboard/Control & Keyboard/Minus", target + " pcsx2 binds the keypad + Steam types and the main-row -");
 		contract.contains(fixture.profile("ppsspp", "config/ppsspp/PSP/SYSTEM/controls.ini"), "Fast-forward = 1-113:1-157", target + " ppsspp binds NKCODE_NUMPAD_ADD, the keypad + Steam types");
@@ -185,8 +187,8 @@ class EmulatorKeyboardKeypad {  // Steam types + as KEYPAD_PLUS; the standalone 
 	}
 }
 
-class EmulatorKeyboardSpecContract {
-	class void run(Contract contract) {
+public class EmulatorKeyboardSpecContract {
+	public static void run(Contract contract) {
 		for target in ["linux-desktop", "steam-deck"] {  // macOS: no Steam radial types chords, and the guard keeps every alternate there
 			Fixture fixture = Fixture(target);
 			EmulatorKeyboardPcsx2.run(contract, fixture, target);

@@ -1,36 +1,37 @@
+import BtrEmu.lib.variant_keys;
 // Harness spec: the Deck scripts keep the argv of an emulator that dies early, and the multi-disc code keeps the naming contract.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/renderer/action_abi.btrc;
-import ../../../src/renderer/variant_keys.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.action_codes;
+import BtrEmu.emit.render_variants;
 
-class HarnessSpecDeckScripts {  // read as text: these run only on the Deck, never under the contracts
-	class void run(Contract contract) {
+public class HarnessSpecDeckScripts {  // read as text: these run only on the Deck, never under the contracts
+	public static void run(Contract contract) {
 		string project = Fixture("linux-desktop").project;
 		Vector<string> scripts = ["tests/deck/system-matrix.sh", "tests/deck/input-check.sh"];
 		Vector<string> firstWaits = ["for wait in $waits", "-lt $(( first - 4 ))"];  // where each script first sleeps toward a capture
-		for (int index = 0; index < scripts.length; index++) {
+		for (i64 index = 0; index < scripts.length; index += 1) {
 			string name = scripts.get(index);
 			string source = FileSystem.readText(PathTools.join(project, name));
 			contract.contains(source, "record_argv() {", name + " records the emulator argv in one place");
 			contract.contains(source, "{ tr '\\0' '\\n' < \"/proc/$leaf/cmdline\"; } > \"$dir/cmdline\" 2>/dev/null", name + " reads /proc/<leaf>/cmdline with every error silenced, the < redirect included");
 			contract.lacks(source, "\"/proc/$leaf/cmdline\" > \"$dir/cmdline\"", name + " keeps no unsilenced cmdline read");
-			int early = source.indexOf("record_argv \"$(leaf_of \"$game\")\"");
-			int look = source.indexOf(firstWaits.get(index));
+			i64 early = source.indexOf("record_argv \"$(leaf_of \"$game\")\"");
+			i64 look = source.indexOf(firstWaits.get(index));
 			contract.expect(early > 0 && look > 0 && early < look, f"{name} records the argv as soon as the emulator appears, before its first wait ({early} < {look})");
 			contract.contains(source, "argv: the emulator was never seen", name + " says so when the emulator never appeared");
 		}
 	}
 }
 
-class HarnessSpecInputX11 {  // the VM harness for the radial's input path expects what the supervisor journals today
-	class void run(Contract contract) {
+public class HarnessSpecInputX11 {  // the VM harness for the radial's input path expects what the supervisor journals today
+	public static void run(Contract contract) {
 		string project = Fixture("linux-desktop").project;
 		string script = FileSystem.readText(PathTools.join(project, "tests/integration/input-x11.sh"));
-		int menu = BtrEmuActions.menuToggle();
-		int back = BtrEmuActions.menuBack();
+		i32 menu = BtrEmuActions.menuToggle();
+		i32 back = BtrEmuActions.menuBack();
 		string pads = f" {menu}:0 {back}:0 {menu}:0 {back}:0 {menu}:0 {back}:0\"";
 		string journal = f"\"{menu}:0 {back}:0 {BtrEmuActions.stateNext()}:1 {BtrEmuActions.shaderSelect()}:$(value shader_none)" + pads;
 		contract.contains(script, journal, "input-x11.sh expects Ctrl+H to journal a shader select of the none index, then three pads' menu and back");
@@ -40,58 +41,58 @@ class HarnessSpecInputX11 {  // the VM harness for the radial's input path expec
 	}
 }
 
-class HarnessSpecInstaller {  // the installer names both Steam steps: without steam input Steam never loads the radial or the trackpad pointer
-	class void run(Contract contract) {
+public class HarnessSpecInstaller {  // the installer names both Steam steps: without steam input Steam never loads the radial or the trackpad pointer
+	public static void run(Contract contract) {
 		string project = Fixture("linux-desktop").project;
 		string installer = FileSystem.readText(PathTools.join(project, "src/tools/install.sh"));
 		contract.contains(installer, "btremu-deck-cli steam shortcuts && $root/bin/btremu-deck-cli steam input\"", "install.sh tells the owner to run steam input after steam shortcuts");
-		int full = installer.indexOf("install_release() {");
-		int delta = installer.indexOf("install_delta() {");
-		int switching = installer.indexOf("switch_to() {");
-		bool both = full >= 0 && delta > full && switching > delta && installer.substring(full, delta - full).contains("  next_steps\n") && installer.substring(delta, switching - delta).contains("  next_steps\n");
+		i64 full = installer.indexOf("install_release() {");
+		i64 delta = installer.indexOf("install_delta() {");
+		i64 switching = installer.indexOf("switch_to() {");
+		bool both = full >= 0 && delta > full && switching > delta && BtrEmuContractStr.sub(installer, i64(full), i64(delta - full)).contains("  next_steps\n") && BtrEmuContractStr.sub(installer, i64(delta), i64(switching - delta)).contains("  next_steps\n");
 		contract.expect(both, "a full install and a delta install both print the next steps");
 	}
 }
 
-class HarnessSpecStyle {  // no one- or two-letter names in the multi-disc, checker and radial code
-	class Vector<string> primitives() { return ["string", "int", "bool", "char", "float", "double", "long", "short", "unsigned", "void", "size_t", "ssize_t", "int16_t", "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t"]; }
+public class HarnessSpecStyle {  // no one- or two-letter names in the multi-disc, checker and radial code
+	public static Vector<string> primitives() { return ["string", "int", "bool", "char", "float", "double", "f32", "f64", "i32", "i64", "u8", "u16", "u32", "u64", "long", "short", "unsigned", "void", "size_t", "ssize_t", "int16_t", "uint16_t", "int32_t", "uint32_t", "int64_t", "uint64_t"]; }
 
-	class Vector<string> abbreviations() { return ["cfg", "idx", "tmp", "buf", "ptr", "len", "str", "msg", "cnt", "num", "val", "res", "ret"]; }
+	public static Vector<string> abbreviations() { return ["cfg", "idx", "tmp", "buf", "ptr", "len", "str", "msg", "cnt", "num", "val", "res", "ret"]; }
 
-	class bool typeWord(string word) {  // a type a name can follow: a primitive or a capitalised class, maybe a pointer, maybe the first parameter's after "("
+	public static bool typeWord(string word) {  // a type a name can follow: a primitive or a capitalised class, maybe a pointer, maybe the first parameter's after "("
 		if (word.endsWith(",") || word.endsWith(")") || word.endsWith(";")) { return false; }
-		int open = -1;
-		for (int index = 0; index < word.length; index++) { if (word.charAt(index) == '(') { open = index; } }
-		string bare = open < 0 ? word : word.substring(open + 1, word.length - open - 1);
-		while (bare.endsWith("*")) { bare = bare.substring(0, bare.length - 1); }
+		i64 open = -1;
+		for (i64 index = 0; index < word.length; index += 1) { if (word.byteAt(index) == '(') { open = index; } }
+		string bare = open < 0 ? word : BtrEmuContractStr.sub(word, i64(open + 1), i64(word.length - open - 1));
+		while (bare.endsWith("*")) { bare = BtrEmuContractStr.sub(bare, i64(0), i64(bare.length - 1)); }
 		if (HarnessSpecStyle.primitives().contains(bare)) { return true; }
-		return bare.length > 0 && bare.charAt(0) >= 65 && bare.charAt(0) <= 90;
+		return bare.length > 0 && bare.byteAt(0) >= 65 && bare.byteAt(0) <= 90;
 	}
 
-	class string bound(string word) {  // the name in "name", "name,", "name)" or "name) {"
+	public static string bound(string word) {  // the name in "name", "name,", "name)" or "name) {"
 		string name = word;
-		while (name.length > 0 && (name.endsWith(",") || name.endsWith(")") || name.endsWith(";") || name.endsWith("{"))) { name = name.substring(0, name.length - 1); }
+		while (name.length > 0 && (name.endsWith(",") || name.endsWith(")") || name.endsWith(";") || name.endsWith("{"))) { name = BtrEmuContractStr.sub(name, i64(0), i64(name.length - 1)); }
 		return name;
 	}
 
-	class bool identifier(string name) {
-		if (name.isEmpty() || !((name.charAt(0) >= 97 && name.charAt(0) <= 122) || (name.charAt(0) >= 65 && name.charAt(0) <= 90))) { return false; }
-		for (int index = 1; index < name.length; index++) {
-			char character = name.charAt(index);
+	public static bool identifier(string name) {
+		if (name.isEmpty || !((name.byteAt(0) >= 97 && name.byteAt(0) <= 122) || (name.byteAt(0) >= 65 && name.byteAt(0) <= 90))) { return false; }
+		for (i32 index = 1; index < name.length; index += 1) {
+			u8 character = name.byteAt(index);
 			if (!((character >= 97 && character <= 122) || (character >= 65 && character <= 90) || (character >= 48 && character <= 57) || character == 95)) { return false; }
 		}
 		return true;
 	}
 
-	class Vector<string> shortNames(string source) {  // names bound by "Type name =", "for name in", or a "Type name," / "Type name)" parameter
+	public static Vector<string> shortNames(string source) {  // names bound by "Type name =", "for name in", or a "Type name," / "Type name)" parameter
 		Vector<string> found = [];
 		for line in Strings.split(source, "\n") {
 			string code = line.trim();
-			int comment = code.indexOf("  // ");
-			if (comment >= 0) { code = code.substring(0, comment); }
+			i64 comment = code.indexOf("  // ");
+			if (comment >= 0) { code = BtrEmuContractStr.sub(code, i64(0), i64(comment)); }
 			if (code.startsWith("//")) { continue; }
 			Vector<string> words = Strings.split(code, " ");
-			for (int index = 0; index + 1 < words.length; index++) {
+			for (i64 index = 0; index + 1 < words.length; index += 1) {
 				string next = words.get(index + 1);
 				bool typed = HarnessSpecStyle.typeWord(words.get(index));
 				bool declared = typed && index + 2 < words.length && words.get(index + 2) == "=";
@@ -104,42 +105,43 @@ class HarnessSpecStyle {  // no one- or two-letter names in the multi-disc, chec
 		return found;
 	}
 
-	class Vector<string> files() {  // the multi-disc and checker code, and every source and spec the radial series wrote or grew
+	public static Vector<string> files() {  // the multi-disc and checker code, and every source and spec the radial series wrote or grew
 		Vector<string> result = ["src/check.btrc", "src/launch/playlist.btrc", "tests/contracts/spec/playlist.btrc", "tests/contracts/spec/content.btrc", "tests/contracts/spec/flycast_config.btrc", "tests/contracts/spec/deck_harness.btrc"];
 		for name in ["x11_keys", "input_filters", "input_devices", "menu_modal", "visual_cycle"] { result.push("src/launch/" + name + ".btrc"); }
 		for name in ["render_variants", "key_collisions"] { result.push("src/emit/" + name + ".btrc"); }
-		for name in ["variant_keys", "renderer_variants", "renderer_config", "renderer_config_screen", "renderer_live_switch", "renderer_menu", "renderer_menu_raster", "renderer_cursor", "renderer_variant_images", "renderer_placement", "retroarch/surface_math", "retroarch/cursor_policy"] { result.push("src/renderer/" + name + ".btrc"); }
+		for name in ["CursorShape", "RenderScaleMath", "ScanlinePitch"] { result.push("src/renderer/" + name + ".btrc"); }
 		for name in ["configset", "input_document", "input_groups", "input_presets", "input_rules", "input_vdf"] { result.push("src/steam/" + name + ".btrc"); }
-		for name in ["input_delivery", "input_devices", "menu_modal", "retroarch_keyboard", "emulator_hotkeys", "emulator_keyboard", "save_slots", "render_variants", "visual_cycle", "live_variants", "live_switch", "steam_configset", "steam_controllers", "right_trackpad", "standalone_cursor", "placement", "performance", "mods", "mods_paths", "mods_install", "mods_launch", "mods_cli"] { result.push("tests/contracts/spec/" + name + ".btrc"); }
-		for name in ["players", "controller_layouts", "radial_choices", "radial_render", "wii_pointer", "mods_migrate"] { result.push("tests/contracts/spec/" + name + ".btrc"); }  // the M13 series
-		for name in ["declarations", "install", "kind", "layout", "library", "listing", "manifest", "migrate", "move", "report", "title_settings", "titles", "updates"] { result.push("src/mods/" + name + ".btrc"); }
+		for name in ["input_delivery", "input_devices", "menu_modal", "retroarch_keyboard", "emulator_hotkeys", "emulator_keyboard", "save_slots", "render_variants", "visual_cycle", "steam_configset", "steam_controllers", "performance", "mods", "mods_paths", "mods_install", "mods_launch", "mods_cli"] { result.push("tests/contracts/spec/" + name + ".btrc"); }
+		for name in ["players", "radial_choices", "mods_migrate"] { result.push("tests/contracts/spec/" + name + ".btrc"); }  // the M13 series
+		for name in ["declarations", "install", "kind", "layout", "library", "listing", "manifest", "migrate", "report", "title_settings", "titles", "updates"] { result.push("src/mods/" + name + ".btrc"); }
+		result.push("src/lib/migration_files.btrc");
 		for name in ["paced_keys", "controller_layouts", "pad_roster", "player_set", "players_page", "relaunch", "system_reset", "game_restart", "seeds"] { result.push("src/launch/" + name + ".btrc"); }
 		for name in ["players", "composed_scale", "render_choices", "esde_choice"] { result.push("src/emit/" + name + ".btrc"); }
-		for name in ["src/check_outputs.btrc", "src/check_players.btrc", "src/renderer/renderer_players.btrc"] { result.push(name); }
+		for name in ["src/check_outputs.btrc", "src/check_players.btrc"] { result.push(name); }
 		result.push("tests/contracts/spec/audio.btrc");  // M15
 		return result;
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		string project = Fixture("linux-desktop").project;
 		for name in HarnessSpecStyle.files() {
 			string path = PathTools.join(project, name);
 			Vector<string> found = FileSystem.isFile(path) ? HarnessSpecStyle.shortNames(FileSystem.readText(path)) : ["(missing)"];
-			contract.expect(found.isEmpty(), name + " binds no one- or two-letter name and no abbreviation: " + found.join(" "));
+			contract.expect(found.isEmpty, name + " binds no one- or two-letter name and no abbreviation: " + Strings.join(found, " "));
 		}
-		contract.expect(HarnessSpecStyle.shortNames("        string gc = PlaylistSpecLaunch.writeFolder(bed);\n        for (int ix = 0; ix < 2; ix++) {\n        for dc in names {").join(" ") == "gc ix dc", "the style scan finds a two-letter declaration, loop index and loop variable");
-		contract.expect(HarnessSpecStyle.shortNames("    class void load(string id, int x) {\n        int16_t at = point;\n        BtrEmuActions.code(X, Y);\n").join(" ") == "id x at", "the style scan finds short parameters and an int16_t local, never a call's arguments");
-		contract.expect(HarnessSpecStyle.shortNames("        string cfg = fixture.profile(\"retroarch\", \"retroarch.cfg\");\n").join(" ") == "cfg", "the style scan finds an abbreviation the reviews named");
+		contract.expect(Strings.join(HarnessSpecStyle.shortNames("        string gc = PlaylistSpecLaunch.writeFolder(bed);\n        for (int ix = 0; ix < 2; ix++) {\n        for dc in names {"), " ") == "gc ix dc", "the style scan finds a two-letter declaration, loop index and loop variable");
+		contract.expect(Strings.join(HarnessSpecStyle.shortNames("    class void load(string id, int x) {\n        int16_t at = point;\n        BtrEmuActions.code(X, Y);\n"), " ") == "id x at", "the style scan finds short parameters and an int16_t local, never a call's arguments");
+		contract.expect(Strings.join(HarnessSpecStyle.shortNames("        string cfg = fixture.profile(\"retroarch\", \"retroarch.cfg\");\n"), " ") == "cfg", "the style scan finds an abbreviation the reviews named");
 	}
 }
 
-class HarnessSpecPublishing {  // workflows and README obey resources/LICENSES.md: no public release or public artwork cache
-	class void run(Contract contract) {
+public class HarnessSpecPublishing {  // workflows and README obey resources/LICENSES.md: no public release or public artwork cache
+	public static void run(Contract contract) {
 		string project = Fixture("linux-desktop").project;
 		contract.expect(!FileSystem.exists(PathTools.join(project, ".github/workflows/release.yml")), "no workflow publishes personal-installation release outputs to GitHub Releases");
 		string targets = FileSystem.readText(PathTools.join(project, ".github/ci/targets.nix"));
-		int localSection = targets.indexOf("local =");
-		string publicHalf = localSection > 0 ? targets.substring(0, localSection) : targets;
+		i64 localSection = targets.indexOf("local =");
+		string publicHalf = localSection > 0 ? BtrEmuContractStr.sub(targets, i64(0), i64(localSection)) : targets;
 		for restricted in ["\"bezel-layers\"", "\"visual-assets\"", "\"asset-root\"", "\"btremu\"", "\"release\"", "\"release-tree\""] {
 			contract.lacks(publicHalf, restricted, ".github/ci/targets.nix systems never lists personal-installation attribute " + restricted);
 		}
@@ -150,8 +152,8 @@ class HarnessSpecPublishing {  // workflows and README obey resources/LICENSES.m
 	}
 }
 
-class HarnessSpecContract {
-	class void run(Contract contract) {
+public class HarnessSpecContract {
+	public static void run(Contract contract) {
 		HarnessSpecDeckScripts.run(contract);
 		HarnessSpecInputX11.run(contract);
 		HarnessSpecInstaller.run(contract);

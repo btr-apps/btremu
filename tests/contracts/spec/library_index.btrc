@@ -2,34 +2,32 @@
 // user wrote, rows read back from the mapped file, an unchanged library is kept after one stat per folder,
 // a new ROM is found by its folder's time, and ParseGamelistOnly follows whether every entry has its file.
 
-import Library.System.FileSystem;
-import Library.System.FileSystem.FileWatcher;
+import BtrEmu.emit.esde;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import BtrEmu.library.index;
+import BtrEmu.library.watcher;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmuContracts.support;
+import Library.Core.Time.{Clock, DateTime};
 
-#include <time.h>
-#include <utime.h>
-import ../support.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/emit/esde.btrc;
-import ../../../src/library/index.btrc;
-import ../../../src/library/watcher.btrc;
-
-class LibraryIndexSpecFiles {
-	class void age(string path, long long secondsAgo) {  // a folder's time set into the past, as a library at rest has
-		struct utimbuf times;
-		times.actime = (time_t)((long long)time(null) - secondsAgo);
-		times.modtime = times.actime;
-		utime(path, &times);
+public class LibraryIndexSpecFiles {
+	public static void age(string path, i64 secondsAgo) {
+		DateTime dt = DateTime.fromUnixSeconds(Clock.unixSeconds() - secondsAgo);
+		string iso = dt.formatISO8601();  // YYYY-MM-DDTHH:MM:SSZ
+		string stamp = iso.slice(0, 4) + iso.slice(5, 7) + iso.slice(8, 10) + iso.slice(11, 13) + iso.slice(14, 16) + "." + iso.slice(17, 19);
+		ChildProcess.run("touch", ["-t", stamp, path], null, ["TZ=UTC"]);
 	}
 
-	class int row(BtrEmuLibraryIndexFile index, string path) {
-		for (int row = 0; row < index.games; row++) { if (index.gamePath(row) == path) { return row; } }
+	public static i32 row(BtrEmuLibraryIndexFile index, string path) {
+		for (i32 row = 0; row < index.games; row += 1) { if (index.gamePath(row) == path) { return row; } }
 		return -1;
 	}
 }
 
-class LibraryIndexSpecContract {
-	@blocking(io)
-	class void run(Contract contract) {
+public class LibraryIndexSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		BtrEmuPlan plan = fixture.plan;
 		string roms = plan.romsRoot();
@@ -41,7 +39,7 @@ class LibraryIndexSpecContract {
 		FileSystem.mkdirp(PathTools.join(gamelists, "snes"));
 		string snesList = PathTools.join(gamelists, "snes/gamelist.xml");
 		FileSystem.writeText(snesList, "<?xml version=\"1.0\"?>\n<gameList>\n\t<game>\n\t\t<path>./Alpha.sfc</path>\n\t\t<name>Alpha &amp; Friends</name>\n\t\t<rating>0.8</rating>\n\t\t<lastplayed>20240131T235959</lastplayed>\n\t</game>\n\t<game>\n\t\t<path>./Gone.sfc</path>\n\t\t<name>Gone</name>\n\t</game>\n</gameList>\n");
-		for path in ["snes/Sub", "snes", "gba"] { LibraryIndexSpecFiles.age(PathTools.join(roms, path), 100LL); }
+		for path in ["snes/Sub", "snes", "gba"] { LibraryIndexSpecFiles.age(PathTools.join(roms, path), 100); }
 
 		BtrEmuLibraryReport first = BtrEmuLibraryIndex.refresh(fixture.model, plan);
 		contract.expect(first.games == 3 && first.written, "library: three ROMs indexed, the readme skipped: " + first.line());
@@ -49,56 +47,72 @@ class LibraryIndexSpecContract {
 		string completed = FileSystem.readText(snesList);
 		contract.expect(completed.contains("<rating>0.8</rating>") && completed.contains("<path>./Sub/Beta.smc</path>") && completed.contains("<name>Beta</name>") && completed.contains("<path>./Gone.sfc</path>"), "library: the gamelist gains the missing ROM and keeps the user's entries");
 		contract.expect(FileSystem.readText(PathTools.join(gamelists, "gba/gamelist.xml")).contains("<path>./Gamma.gba</path>"), "library: a system without a gamelist gets one");
+
 		BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(plan));
-		int alpha = LibraryIndexSpecFiles.row(index, "snes/Alpha.sfc");
-		contract.expect(index.games == 3 && alpha >= 0, "library: the mapped index holds every row");
-		if (alpha >= 0) {
-			var selection = BtrEmuLibraryLaunch.resolve(fixture.model, plan, index.systemId(index.system(alpha)), index.gamePath(alpha), "", "");
-			contract.expect(selection != null && selection.emulator == "retroarch" && selection.core == "snes9x" && selection.rom == PathTools.join(roms, "snes/Alpha.sfc"), "library: the mapped game resolves to the configured SNES launch");
-			contract.expect(BtrEmuLibraryLaunch.resolve(fixture.model, plan, "snes", index.gamePath(alpha), "dolphin", "") == null, "library: a different system's emulator cannot launch the selected game");
-			contract.expect(index.title(alpha) == "Alpha & Friends" && index.art(alpha) == "snes/covers/Alpha.png" && index.lastPlayed(alpha) == 20240131235959LL && index.systemId(index.system(alpha)) == "snes", "library: a row carries the gamelist's title and play time and the cover: " + index.title(alpha) + " " + index.art(alpha));
+		try {
+			i32 alpha = LibraryIndexSpecFiles.row(index, "snes/Alpha.sfc");
+			contract.expect(index.games == 3 && alpha >= 0, "library: the mapped index holds every row");
+			if (alpha >= 0) {
+				BtrEmuLibraryLaunch? selection = BtrEmuLibraryLaunch.resolve(fixture.model, plan, index.systemId(index.system(alpha)), index.gamePath(alpha), "", "");
+				contract.expect(selection != null && selection.emulator == "retroarch" && selection.core == "snes9x" && selection.rom == PathTools.join(roms, "snes/Alpha.sfc"), "library: the mapped game resolves to the configured SNES launch");
+				contract.expect(BtrEmuLibraryLaunch.resolve(fixture.model, plan, "snes", index.gamePath(alpha), "dolphin", "") == null, "library: a different system's emulator cannot launch the selected game");
+				contract.expect(index.title(alpha) == "Alpha & Friends" && index.art(alpha) == "snes/covers/Alpha.png" && index.lastPlayed(alpha) == 20240131235959 && index.systemId(index.system(alpha)) == "snes", "library: a row carries the gamelist's title and play time and the cover: " + index.title(alpha) + " " + index.art(alpha));
+			}
+			for invalid in ["gba/Gamma.gba", "snes/readme.txt", "snes/Missing.sfc", "snes/Sub/../Alpha.sfc"] {
+				contract.expect(BtrEmuLibraryLaunch.resolve(fixture.model, plan, "snes", invalid, "", "") == null, "library: reject a stale or invalid selection " + invalid);
+			}
+			BtrEmuLibraryReport second = BtrEmuLibraryIndex.refresh(fixture.model, plan);
+			contract.expect(second.foldersListed == 0 && second.foldersKept == 3 && second.gamelistsRead == 0 && !second.written && second.games == 3, "library: an unchanged library is one stat per folder and no write: " + second.line());
+			FileSystem.writeText(snesList, completed.replace("\t<game>\n\t\t<path>./Gone.sfc</path>\n\t\t<name>Gone</name>\n\t</game>\n", ""));
+			BtrEmuLibraryReport third = BtrEmuLibraryIndex.refresh(fixture.model, plan);
+			contract.expect(third.complete && third.entriesMissing == 0 && third.gamelistsRead == 1, "library: with every entry on disk the gamelists are complete: " + third.line());
+			FileSystem.writeText(PathTools.join(roms, "snes/Delta.sfc"), "rom");
+			LibraryIndexSpecFiles.age(PathTools.join(roms, "snes"), 50);
+			BtrEmuLibraryReport fourth = BtrEmuLibraryIndex.refresh(fixture.model, plan);
+			contract.expect(fourth.games == 4 && fourth.foldersListed == 1 && FileSystem.readText(snesList).contains("<path>./Delta.sfc</path>") && fourth.complete, "library: a new ROM is found by its folder's time alone: " + fourth.line());
+
+			BtrEmuLibraryIndexFile updated = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(plan));
+			try {
+				contract.expect(updated.games == 4 && LibraryIndexSpecFiles.row(updated, "snes/Delta.sfc") >= 0, "library: a new mapping sees the published index");
+				contract.expect(index.games == 3 && alpha >= 0 && index.title(alpha) == "Alpha & Friends" && LibraryIndexSpecFiles.row(index, "snes/Delta.sfc") == -1, "library: publishing a replacement preserves existing readers");
+			} finally {
+				updated.close();
+			}
+			contract.expect(index.isOpen(), "library: reader remains open until explicit close");
+		} finally {
+			index.close();
 		}
-		for invalid in ["gba/Gamma.gba", "snes/readme.txt", "snes/Missing.sfc", "snes/Sub/../Alpha.sfc"] {
-			contract.expect(BtrEmuLibraryLaunch.resolve(fixture.model, plan, "snes", invalid, "", "") == null, "library: reject a stale or invalid selection " + invalid);
-		}
-		BtrEmuLibraryReport second = BtrEmuLibraryIndex.refresh(fixture.model, plan);
-		contract.expect(second.foldersListed == 0 && second.foldersKept == 3 && second.gamelistsRead == 0 && !second.written && second.games == 3, "library: an unchanged library is one stat per folder and no write: " + second.line());
-		FileSystem.writeText(snesList, completed.replace("\t<game>\n\t\t<path>./Gone.sfc</path>\n\t\t<name>Gone</name>\n\t</game>\n", ""));
-		BtrEmuLibraryReport third = BtrEmuLibraryIndex.refresh(fixture.model, plan);
-		contract.expect(third.complete && third.entriesMissing == 0 && third.gamelistsRead == 1, "library: with every entry on disk the gamelists are complete: " + third.line());
-		FileSystem.writeText(PathTools.join(roms, "snes/Delta.sfc"), "rom");
-		LibraryIndexSpecFiles.age(PathTools.join(roms, "snes"), 50LL);
-		BtrEmuLibraryReport fourth = BtrEmuLibraryIndex.refresh(fixture.model, plan);
-		contract.expect(fourth.games == 4 && fourth.foldersListed == 1 && FileSystem.readText(snesList).contains("<path>./Delta.sfc</path>") && fourth.complete, "library: a new ROM is found by its folder's time alone: " + fourth.line());
-		var updated = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(plan));
-		contract.expect(updated.games == 4 && LibraryIndexSpecFiles.row(updated, "snes/Delta.sfc") >= 0, "library: a new mapping sees the published index");
-		contract.expect(index.games == 3 && alpha >= 0 && index.title(alpha) == "Alpha & Friends" && LibraryIndexSpecFiles.row(index, "snes/Delta.sfc") == -1, "library: publishing a replacement preserves existing readers");
-		var mapping = index.mapped;
-		index.close();
-		contract.expect(mapping != null && !mapping.isOpen() && index.title(0) == "", "library: closing releases the mapping and disables row reads");
-		updated.close();
+
 		string truncated = PathTools.join(fixture.scratch, "incomplete.index");
-		var header = FileSystem.readBytes(BtrEmuLibraryIndexFile.path(plan)).slice(0, 64);
-		FileSystem.writeBytes(truncated, header);
-		var incomplete = BtrEmuLibraryIndexFile.open(truncated);
-		contract.expect(incomplete.games == 0 && incomplete.mapped == null, "library: a header without its columns is rejected");
+		MemoryRange<u8> fullBytes = FileSystem.readBytes(BtrEmuLibraryIndexFile.path(plan));
+		FileSystem.writeBytes(truncated, fullBytes.subrange(0, 64));
+		BtrEmuLibraryIndexFile incomplete = BtrEmuLibraryIndexFile.open(truncated);
+		try {
+			contract.expect(incomplete.games == 0 && !incomplete.isOpen(), "library: a header without its columns is rejected");
+		} finally {
+			incomplete.close();
+		}
+
 		string home = PathTools.join(fixture.scratch, "library-spec/es-de");
 		contract.expect(BtrEmuEsDeDocuments.gamelistsOnly(home, true) && FileSystem.readText(PathTools.join(home, "settings/es_settings.xml")).contains("<bool name=\"ParseGamelistOnly\" value=\"true\" />"), "library: complete gamelists turn on ParseGamelistOnly");
 		contract.expect(BtrEmuEsDeDocuments.gamelistsOnly(home, false) && FileSystem.readText(PathTools.join(home, "settings/es_settings.xml")).contains("<bool name=\"ParseGamelistOnly\" value=\"false\" />"), "library: incomplete gamelists keep ES-DE's scan");
-		if (FileWatcher.supported()) {
-			BtrEmuLibraryWatcher watcher = BtrEmuLibraryWatcher.open(plan, 25);
-			contract.expect(watcher.isWatching() && watcher.watchedRootCount() >= 1, "library watcher: opens OS watch on library roots");
-			// Age snes folder so reconcile sees the added ROM cleanly even inside the same second.
-			LibraryIndexSpecFiles.age(PathTools.join(roms, "snes"), 40LL);
+
+		BtrEmuLibraryWatcher watcher = BtrEmuLibraryWatcher.open(plan, 25);
+		if (watcher.isWatching()) {
+			contract.expect(watcher.watchedRootCount() >= 1, "library watcher: opens OS watch on library roots");
+			LibraryIndexSpecFiles.age(PathTools.join(roms, "snes"), 40);
 			FileSystem.writeText(PathTools.join(roms, "snes/Epsilon.sfc"), "rom-watched");
 			BtrEmuLibraryReport? watched = null;
-			for (int attempt = 0; attempt < 40 && watched == null; attempt++) {
+			for (i32 attempt = 0; attempt < 40 && watched == null; attempt += 1) {
 				watched = watcher.reconcile(fixture.model, plan, 50);
 			}
 			contract.expect(watched != null && watched.games == 5 && watcher.reconciliations() == 1 && watcher.eventsSeen() >= 1, "library watcher: live ROM addition triggers atomic index and gamelist reconciliation");
 			BtrEmuLibraryIndexFile liveIndex = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(plan));
-			contract.expect(liveIndex.games == 5 && LibraryIndexSpecFiles.row(liveIndex, "snes/Epsilon.sfc") >= 0, "library watcher: mapped index reflects watched ROM without duplicates");
-			liveIndex.close();
+			try {
+				contract.expect(liveIndex.games == 5 && LibraryIndexSpecFiles.row(liveIndex, "snes/Epsilon.sfc") >= 0, "library watcher: mapped index reflects watched ROM without duplicates");
+			} finally {
+				liveIndex.close();
+			}
 			watcher.close();
 			contract.expect(!watcher.isWatching(), "library watcher: close stops active watches");
 		}

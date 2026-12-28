@@ -1,36 +1,37 @@
+import BtrEmu.lib.compat;
 // Toast labels spec (M16 item 9, the review round): "are we using the right shaders for each system?" The owner reads
 // which preset runs from the toast Next Shader shows, and the renderer cuts a composed toast at 31 characters, so
 // "SHADER: SHARP CRT (EASYMODE + H" and "SHADER: GDV-NTSC (RETRO CRISIS" named nothing. Every label a toast carries (each
 // system's bezel, shader and output variants) fits its toast whole, so the toast names the preset in full.
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/emit/render_choices.btrc;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.emit.render_choices;
 
-class ToastLabelsSpecContract {
-	class void labels(JSONValue variants, string template, string where, Vector<string> cut, Vector<int> counted) {  // each variant's label composed into TEMPLATE, as the renderer draws it
-		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
+public class ToastLabelsSpecContract {
+	public static void labels(JSONValue variants, string template, string where, Vector<string> cut, Vector<i32> counted) {  // each variant's label composed into TEMPLATE, as the renderer draws it
+		for (i64 index = 0; variants.isArray() && index < variants.length; index += 1) {
 			string label = BtrEmuJson.textAt(variants.at(index), "label");
-			if (label.isEmpty()) { continue; }
+			if (label.isEmpty) { continue; }
 			string toast = template.replace("{label}", BtrEmuRenderLabels.toastSafe(label, 31));
-			counted.push(toast.length);
+			counted.push(i32(toast.length));
 			if (toast.length > 31) { cut.push(where + ": " + toast); }
 		}
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		JSONValue actions = BtrEmuJson.get(fixture.input().definition, "actions");
 		string bezel = BtrEmuJson.textAt(actions.get("visual.bezel.next"), "toast");
 		string shader = BtrEmuJson.textAt(actions.get("visual.shader.next"), "toast");
 		string output = BtrEmuJson.textAt(actions.get("visual.output.next"), "toast");
 		Vector<string> cut = [];
-		Vector<int> counted = [];
+		Vector<i32> counted = [];
 		for systemId in fixture.model.systemIds() {
 			ToastLabelsSpecContract.labels(fixture.systemOf(systemId).bezels.get("variants"), bezel, systemId + " bezel", cut, counted);
 			ToastLabelsSpecContract.labels(BtrEmuJson.get(fixture.systemOf(systemId).shaders, "variants"), shader, systemId + " shader", cut, counted);
 			ToastLabelsSpecContract.labels(BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.outputs"), output, systemId + " output", cut, counted);
 		}
-		contract.expect(bezel == "BEZEL: {label}" && shader == "SHADER: {label}" && output == "ASPECT: {label}" && counted.length >= 60 && cut.isEmpty(), f"every bezel, shader and output label ({counted.length}) fits its toast whole in the renderer's 31 characters, so a toast names the preset in full: " + cut.join(" | "));
+		contract.expect(bezel == "BEZEL: {label}" && shader == "SHADER: {label}" && output == "ASPECT: {label}" && counted.length >= 60 && cut.isEmpty, f"every bezel, shader and output label ({counted.length}) fits its toast whole in the renderer's 31 characters, so a toast names the preset in full: " + Strings.join(cut, " | "));
 	}
 }

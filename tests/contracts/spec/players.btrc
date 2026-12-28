@@ -1,43 +1,44 @@
+import BtrEmu.check_players;
 // Players spec: the roster (Steam's slots first, SDL's GUID with the name CRC, the same-name and
 // same-GUID counts), the player rows every profile renders per player (each player names only its
 // own pad), and each emulator's per-player output: RetroArch joypad indexes, Dolphin's Wii Remotes,
 // GameCube pads and one stored profile per player and layout, PCSX2 Pad1/Pad2, Ryujinx players and
 // Cemu controllers; a single-player system renders one.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/check.btrc;
-import ../../../src/emit/players.btrc;
-import ../../../src/emit/profiles.btrc;
-import ../../../src/launch/pad_roster.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.check;
+import BtrEmu.emit.players;
+import BtrEmu.emit.profiles;
+import BtrEmu.launch.pad_roster;
 
-class PlayersBed {  // a launch-like plan: the target, a system, settings, and a synthetic roster of COUNT pads
-	class JSONValue pads(int count) {  // Steam's slots 0-3 (the Deck, two Xbox pads, a DualSense) and a pad Steam does not own
+public class PlayersBed {  // a launch-like plan: the target, a system, settings, and a synthetic roster of COUNT pads
+	public static JSONValue pads(i32 count) {  // Steam's slots 0-3 (the Deck, two Xbox pads, a DualSense) and a pad Steam does not own
 		Vector<string> names = ["Steam Deck Controller", "Xbox Series X Controller", "Xbox Series X Controller", "DualSense Wireless Controller"];
-		Vector<int> nodes = [5, 7, 9, 3];
+		Vector<i32> nodes = [5, 7, 9, 3];
 		Vector<JSONValue> found = [];
-		for (int slot = 0; slot < count && slot < 4; slot++) {
+		for (i32 slot = 0; slot < count && slot < 4; slot += 1) {
 			found.push(BtrEmuPadRoster.pad(nodes.get(slot), "Microsoft X-Box 360 pad " + Strings.fromInt(slot), 3, 0x28de, 0x11ff, 1, slot, names, null));
 		}
 		if (count > 4) { found.push(BtrEmuPadRoster.pad(2, "8BitDo Pro 2", 3, 0x2dc8, 0x6006, 0x0111, -1, names, null)); }
 		return BtrEmuPadRoster.order(found);
 	}
 
-	class BtrEmuPlan plan(Fixture fixture, string target, string systemId, string settings, int pads) {
+	public static BtrEmuPlan plan(Fixture fixture, string target, string systemId, string settings, i32 pads) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
-		string overlay = "{\"paths\":{\"state_root\":\"" + PathTools.join(fixture.scratch, "players-state") + "\",\"content_root\":\"" + PathTools.join(fixture.scratch, "content") + "\",\"mods\":\"" + PathTools.join(fixture.scratch, "mods") + "\"}" + (settings.isEmpty() ? "" : "," + settings) + "}";
+		string overlay = "{\"paths\":{\"state_root\":\"" + PathTools.join(fixture.scratch, "players-state") + "\",\"content_root\":\"" + PathTools.join(fixture.scratch, "content") + "\",\"mods\":\"" + PathTools.join(fixture.scratch, "mods") + "\"}" + (settings.isEmpty ? "" : "," + settings) + "}";
 		BtrEmuPlan plan = Fixture.resolved(fixture.model, target, PathTools.join(fixture.scratch, "players-home"), fixture.plan.assetRoot, overlay, diagnostics);
 		plan.tokens.put("system", systemId);
 		if (pads >= 0) { plan.pads = PlayersBed.pads(pads); }
 		return plan;
 	}
 
-	class string file(Fixture fixture, BtrEmuPlan plan, string emulatorId, string relative) {  // one rendered profile file, "" when not rendered
+	public static string file(Fixture fixture, BtrEmuPlan plan, string emulatorId, string relative) {  // one rendered profile file, "" when not rendered
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		for file in BtrEmuProfiles.render(fixture.model, plan, fixture.emulatorOf(emulatorId), diagnostics) {
 			if (file.path == relative) { return file.content; }
@@ -45,34 +46,34 @@ class PlayersBed {  // a launch-like plan: the target, a system, settings, and a
 		return "";
 	}
 
-	class Vector<string> paths(Fixture fixture, BtrEmuPlan plan, string emulatorId) {
+	public static Vector<string> paths(Fixture fixture, BtrEmuPlan plan, string emulatorId) {
 		Vector<string> result = [];
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		for file in BtrEmuProfiles.render(fixture.model, plan, fixture.emulatorOf(emulatorId), diagnostics) { result.push(file.path); }
 		return result;
 	}
 
-	class string section(string text, string header) {  // the INI section HEADER up to the next one
-		int start = text.indexOf(header + "\n");
+	public static string section(string text, string header) {  // the INI section HEADER up to the next one
+		i64 start = text.indexOf(header + "\n");
 		if (start < 0) { return ""; }
-		string rest = text.substring(start + header.length + 1, text.length - start - header.length - 1);
-		int end = rest.indexOf("\n[");
-		return end < 0 ? rest : rest.substring(0, end);
+		string rest = BtrEmuContractStr.sub(text, i64(start + header.length + 1), i64(text.length - start - header.length - 1));
+		i64 end = rest.indexOf("\n[");
+		return end < 0 ? rest : BtrEmuContractStr.sub(rest, i64(0), i64(end));
 	}
 }
 
-class PlayersRosterSpec {  // the roster's order, names and identities
-	class void run(Contract contract) {
+public class PlayersRosterSpec {  // the roster's order, names and identities
+	public static void run(Contract contract) {
 		contract.expect(BtrEmuPadGuid.sdl(3, 0x28de, 0x11ff, 1, "Microsoft X-Box 360 pad 0") == "030079f6de280000ff11000001000000", "SDL's GUID of Steam's pad 0 carries the CRC of its evdev name (as ES-DE logs it on the Deck)");
 		contract.expect(BtrEmuPadGuid.ryujinx(3, 0x28de, 0x11ff, 1) == "00000003-28de-0000-ff11-000001000000", "Ryujinx's spelling zeroes the CRC (the Deck's device identity after its index)");
 		Vector<string> names = BtrEmuPadRoster.slotNames("[slot 0]\nVID=0x28de\nname=Steam Deck Controller\n[slot 2]\nname=Xbox Series X Controller\n");
-		contract.expect(names.length == 3 && names.get(0) == "Steam Deck Controller" && names.get(1).isEmpty() && names.get(2) == "Xbox Series X Controller", "the slot file names pads by slot, a gap stays empty");
+		contract.expect(names.length == 3 && names.get(0) == "Steam Deck Controller" && names.get(1).isEmpty && names.get(2) == "Xbox Series X Controller", "the slot file names pads by slot, a gap stays empty");
 		contract.expect(BtrEmuPadRoster.steamSlot("Microsoft X-Box 360 pad 12", "Microsoft X-Box 360 pad ") == 12 && BtrEmuPadRoster.steamSlot("Microsoft X-Box 360 pad", "Microsoft X-Box 360 pad ") < 0 && BtrEmuPadRoster.steamSlot("8BitDo Pro 2", "Microsoft X-Box 360 pad ") < 0, "only Steam's pads have a slot");
 		contract.expect(BtrEmuPadRoster.hex("28de\n") == 0x28de && BtrEmuPadRoster.hex("0003") == 3, "sysfs ids read as hex");
 		JSONValue pads = PlayersBed.pads(5);
 		Vector<string> order = [];
-		for (int index = 0; index < pads.length; index++) { order.push(BtrEmuJson.textAt(pads.at(index), "name") + "/" + BtrEmuJson.textAt(pads.at(index), "same_name_index") + "/" + BtrEmuJson.textAt(pads.at(index), "index")); }
-		contract.expect(order.join(",") == "Steam Deck Controller/0/0,Xbox Series X Controller/0/1,Xbox Series X Controller/1/2,DualSense Wireless Controller/0/3,8BitDo Pro 2/0/4", "Steam's slots come first by slot (not by event node), named from the slot file, numbered per name; another pad follows: " + order.join(","));
+		for (i64 index = 0; index < pads.length; index += 1) { order.push(BtrEmuJson.textAt(pads.at(index), "name") + "/" + BtrEmuJson.textAt(pads.at(index), "same_name_index") + "/" + BtrEmuJson.textAt(pads.at(index), "index")); }
+		contract.expect(Strings.join(order, ",") == "Steam Deck Controller/0/0,Xbox Series X Controller/0/1,Xbox Series X Controller/1/2,DualSense Wireless Controller/0/3,8BitDo Pro 2/0/4", "Steam's slots come first by slot (not by event node), named from the slot file, numbered per name; another pad follows: " + Strings.join(order, ","));
 		bool distinct = BtrEmuJson.textAt(pads.at(1), "guid") != BtrEmuJson.textAt(pads.at(2), "guid") && BtrEmuJson.textAt(pads.at(2), "same_guid_index") == "0";
 		contract.expect(distinct && BtrEmuJson.textAt(pads.at(1), "ryujinx_guid") == BtrEmuJson.textAt(pads.at(2), "ryujinx_guid"), "Steam's pads differ in SDL's GUID (their names' CRC) and match in Ryujinx's");
 		Vector<string> noSlots = [];
@@ -88,8 +89,8 @@ class PlayersRosterSpec {  // the roster's order, names and identities
 	}
 }
 
-class PlayersRowsSpec {  // the rows: counts, pads dealt, identities per player
-	class void run(Contract contract, Fixture fixture) {
+public class PlayersRowsSpec {  // the rows: counts, pads dealt, identities per player
+	public static void run(Contract contract, Fixture fixture) {
 		BtrEmuPlan deck = PlayersBed.plan(fixture, "steam-deck", "wii", "", 4);
 		JSONValue rows = BtrEmuPlayers.rows(deck, fixture.systemOf("wii"), fixture.emulatorOf("dolphin"));
 		contract.expect(rows.length == 4, "a Wii game on Dolphin takes four players");
@@ -111,19 +112,19 @@ class PlayersRowsSpec {  // the rows: counts, pads dealt, identities per player
 		JSONValue dealt = BtrEmuPlayers.rows(saved, fixture.systemOf("wii"), fixture.emulatorOf("dolphin"));
 		string pads = BtrEmuJson.textAt(dealt.at(0), "pad") + "," + BtrEmuJson.textAt(dealt.at(1), "pad") + "," + BtrEmuJson.textAt(dealt.at(2), "pad") + "," + BtrEmuJson.textAt(dealt.at(3), "pad");
 		contract.expect(pads == "2,0,-1,1", "saved pads win in player order, a taken one falls back to the lowest free pad, none stays none: " + pads);
-		Vector<int> firstNone = BtrEmuPlayers.assign(JSONValue.parse("{\"input\":{\"systems\":{\"wii\":{\"players\":{\"1\":{\"pad\":-1}}}}}}"), "wii", 2, 2);
+		Vector<i32> firstNone = BtrEmuPlayers.assign(JSONValue.parse("{\"input\":{\"systems\":{\"wii\":{\"players\":{\"1\":{\"pad\":-1}}}}}}"), "wii", 2, 2);
 		contract.expect(firstNone.get(0) == 0 && firstNone.get(1) == 1, "a saved player 1 without a pad is dealt the first pad anyway (player 1 always plays), and player 2 the next");
-		contract.expect(BtrEmuJson.textAt(dealt.at(1), "layout") == "classic" && BtrEmuJson.textAt(dealt.at(1), "extension") == "Classic" && BtrEmuJson.textAt(dealt.at(0), "layout") == "nunchuk" && BtrEmuJson.textAt(dealt.at(2), "connected").isEmpty() && BtrEmuJson.textAt(dealt.at(2), "wiimote_source") == "0", "each player's layout row; a player without a pad has no Wii Remote");
+		contract.expect(BtrEmuJson.textAt(dealt.at(1), "layout") == "classic" && BtrEmuJson.textAt(dealt.at(1), "extension") == "Classic" && BtrEmuJson.textAt(dealt.at(0), "layout") == "nunchuk" && BtrEmuJson.textAt(dealt.at(2), "connected").isEmpty && BtrEmuJson.textAt(dealt.at(2), "wiimote_source") == "0", "each player's layout row; a player without a pad has no Wii Remote");
 		BtrEmuPlan gba = PlayersBed.plan(fixture, "steam-deck", "gba", "", 4);
 		contract.expect(BtrEmuPlayers.rows(gba, fixture.systemOf("gba"), fixture.emulatorOf("retroarch")).length == 1 && BtrEmuPlayers.rows(PlayersBed.plan(fixture, "steam-deck", "ps2", "", 4), fixture.systemOf("ps2"), fixture.emulatorOf("pcsx2")).length == 2, "a single-player system is one slot; PS2 on PCSX2 two");
 		BtrEmuPlan macos = PlayersBed.plan(fixture, "steam-deck", "wii", "", -1);
 		JSONValue blind = BtrEmuPlayers.rows(macos, fixture.systemOf("wii"), fixture.emulatorOf("dolphin"));
-		contract.expect(!BtrEmuJson.textAt(blind.at(0), "connected").isEmpty() && BtrEmuJson.textAt(blind.at(1), "connected").isEmpty() && BtrEmuJson.textAt(blind.at(1), "assigned").isEmpty(), "without a roster player 1 holds the default pad and the others none");
+		contract.expect(!BtrEmuJson.textAt(blind.at(0), "connected").isEmpty && BtrEmuJson.textAt(blind.at(1), "connected").isEmpty && BtrEmuJson.textAt(blind.at(1), "assigned").isEmpty, "without a roster player 1 holds the default pad and the others none");
 	}
 }
 
-class PlayersProfilesSpec {  // each emulator's per-player output
-	class void run(Contract contract, Fixture fixture) {
+public class PlayersProfilesSpec {  // each emulator's per-player output
+	public static void run(Contract contract, Fixture fixture) {
 		BtrEmuPlan snes = PlayersBed.plan(fixture, "steam-deck", "snes", "", 3);
 		string retroarch = PlayersBed.file(fixture, snes, "retroarch", "retroarch.cfg");
 		contract.contains(retroarch, "input_player1_joypad_index = \"0\"\ninput_player2_joypad_index = \"1\"\n", "RetroArch: SNES players 1 and 2 on pads 1 and 2");
@@ -132,8 +133,8 @@ class PlayersProfilesSpec {  // each emulator's per-player output
 		contract.contains(PlayersBed.file(fixture, unplugged, "retroarch", "retroarch.cfg"), "input_player2_joypad_index = \"4\"", "RetroArch: a player without a pad gets an index no pad has");
 		contract.lacks(PlayersBed.file(fixture, PlayersBed.plan(fixture, "steam-deck", "snes", "", -1), "retroarch", "retroarch.cfg"), "input_player2_joypad_index", "RetroArch: without a roster only player 1 is written");
 		BtrEmuPlan wii = PlayersBed.plan(fixture, "steam-deck", "wii", "\"input\":{\"systems\":{\"wii\":{\"players\":{\"2\":{\"layout\":\"classic\"}}}}}", 2);
-		string main = PlayersBed.file(fixture, wii, "dolphin", "dolphin-user/Config/Dolphin.ini");
-		for line in ["SIDevice0 = 6", "WiimoteSource0 = 1", "SIDevice1 = 6", "WiimoteSource1 = 1", "SIDevice2 = 0", "WiimoteSource2 = 0", "WiimoteSource3 = 0"] { contract.contains(main, line + "\n", "Dolphin.ini per player: " + line); }
+		string mainVal = PlayersBed.file(fixture, wii, "dolphin", "dolphin-user/Config/Dolphin.ini");
+		for line in ["SIDevice0 = 6", "WiimoteSource0 = 1", "SIDevice1 = 6", "WiimoteSource1 = 1", "SIDevice2 = 0", "WiimoteSource2 = 0", "WiimoteSource3 = 0"] { contract.contains(mainVal, line + "\n", "Dolphin.ini per player: " + line); }
 		string remotes = PlayersBed.file(fixture, wii, "dolphin", "dolphin-user/Config/WiimoteNew.ini");
 		string second = PlayersBed.section(remotes, "[Wiimote2]");
 		contract.contains(second, "Device = SDL/0/Xbox Series X Controller\n", "Dolphin: Wii Remote 2 is player 2's pad");
@@ -143,7 +144,7 @@ class PlayersProfilesSpec {  // each emulator's per-player output
 		contract.contains(PlayersBed.section(PlayersBed.file(fixture, wii, "dolphin", "dolphin-user/Config/GCPadNew.ini"), "[GCPad2]"), "Device = SDL/0/Xbox Series X Controller", "Dolphin: GameCube pad 2 is player 2's pad");
 		Vector<string> stored = [];
 		for path in PlayersBed.paths(fixture, wii, "dolphin") { if (path.contains("BTREmu Layouts/")) { stored.push(PathTools.basename(path)); } }
-		contract.expect(stored.sorted().join(",") == "P1 Classic.ini,P1 GameCube.ini,P1 Nunchuk.ini,P1 Wiimote.ini,P2 Classic.ini,P2 GameCube.ini,P2 Nunchuk.ini,P2 Wiimote.ini", "Dolphin: one stored profile per connected player and live layout, GameCube included (M16 item 6): " + stored.join(","));
+		contract.expect(Strings.join(Strings.sorted(stored), ",") == "P1 Classic.ini,P1 GameCube.ini,P1 Nunchuk.ini,P1 Wiimote.ini,P2 Classic.ini,P2 GameCube.ini,P2 Nunchuk.ini,P2 Wiimote.ini", "Dolphin: one stored profile per connected player and live layout, GameCube included (M16 item 6): " + Strings.join(stored, ","));
 		string unbound = PlayersBed.file(fixture, wii, "dolphin", "dolphin-user/Config/BTREmu Layouts/P2 GameCube.ini");
 		contract.expect(unbound.startsWith("[Profile]\nIR/Hide = 1\nIMUIR/Enabled = False\nExtension = None\n") && !unbound.contains("Buttons/") && !unbound.contains("D-Pad/") && !unbound.contains("IR/Up"), "Dolphin: the GameCube layout's Wii Remote binds nothing, its IR hidden, so no button wakes it once unlinked: " + unbound);
 		contract.contains(PlayersBed.file(fixture, wii, "dolphin", "dolphin-user/Config/BTREmu Layouts/P2 Classic.ini"), "[Profile]\nDevice = SDL/0/Xbox Series X Controller\nButtons/A = `Button S`\n", "Dolphin: a Wii Remote layout keeps its bound body ahead of the extension");
@@ -161,7 +162,7 @@ class PlayersProfilesSpec {  // each emulator's per-player output
 		string pro = PlayersBed.file(fixture, wiiu, "cemu", "config/Cemu/controllerProfiles/controller1.xml");
 		contract.expect(pro.contains("<type>Wii U Pro Controller</type>") && pro.contains("<uuid>0_0300" + BtrEmuPadGuid.word(BtrEmuPadGuid.crc16("Microsoft X-Box 360 pad 1")) + "de280000ff11000001000000</uuid>") && pro.contains("<entry><mapping>25</mapping><button>40</button></entry>"), "Cemu: controller1.xml is player 2's Pro Controller");
 		contract.contains(PlayersBed.file(fixture, wiiu, "cemu", "config/Cemu/controllerProfiles/controller0.xml"), "<uuid>0_030079f6de280000ff11000001000000</uuid>", "Cemu: the GamePad keeps the Deck's uuid");
-		contract.expect(PlayersBed.file(fixture, PlayersBed.plan(fixture, "steam-deck", "wiiu", "", 1), "cemu", "config/Cemu/controllerProfiles/controller1.xml").isEmpty(), "Cemu: no second pad, no controller1.xml");
+		contract.expect(PlayersBed.file(fixture, PlayersBed.plan(fixture, "steam-deck", "wiiu", "", 1), "cemu", "config/Cemu/controllerProfiles/controller1.xml").isEmpty, "Cemu: no second pad, no controller1.xml");
 		BtrEmuPlan desktop = PlayersBed.plan(fixture, "linux-desktop", "wii", "", -1);
 		JSONValue sdlNames = BtrEmuJson.get(Fixture.definitionOf(desktop), "players.sdl_names");
 		Vector<string> noSlots = [];
@@ -175,22 +176,22 @@ class PlayersProfilesSpec {  // each emulator's per-player output
 	}
 }
 
-class PlayersIdentitySpec {  // a player's files name only that player's devices
-	class void run(Contract contract, Fixture fixture) {
+public class PlayersIdentitySpec {  // a player's files name only that player's devices
+	public static void run(Contract contract, Fixture fixture) {
 		BtrEmuPlan wii = PlayersBed.plan(fixture, "steam-deck", "wii", "", 4);
 		JSONValue rows = BtrEmuPlayers.rows(wii, fixture.systemOf("wii"), fixture.emulatorOf("dolphin"));
 		Vector<string> identities = [];
-		for (int index = 0; index < rows.length; index++) { identities.push(BtrEmuJson.textAt(rows.at(index), "dolphin_pad")); }
+		for (i64 index = 0; index < rows.length; index += 1) { identities.push(BtrEmuJson.textAt(rows.at(index), "dolphin_pad")); }
 		string pointer = BtrEmuJson.textAt(BtrEmuJson.get(Fixture.definitionOf(wii), "device_identities"), "dolphin_pointer");
 		string motion = BtrEmuJson.textAt(BtrEmuJson.get(Fixture.definitionOf(wii), "device_identities"), "dolphin_wiimote");
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
-		int checked = 0;
+		i32 checked = 0;
 		bool own = true;
 		for file in BtrEmuProfiles.render(fixture.model, wii, fixture.emulatorOf("dolphin"), diagnostics) {
 			if (!file.path.contains("BTREmu Layouts/P")) { continue; }
-			int player = Strings.toInt(PathTools.basename(file.path).substring(1, 1));
-			checked++;
-			for (int other = 1; other <= identities.length; other++) {
+			i32 player = Strings.toInt(BtrEmuContractStr.sub(PathTools.basename(file.path), 1, 1));
+			checked += 1;
+			for (i32 other = 1; other <= identities.length; other += 1) {
 				bool named = file.content.contains("`" + identities.get(other - 1) + ":") || file.content.contains("Device = " + identities.get(other - 1) + "\n");
 				if (named != (other == player)) { own = false; }
 			}
@@ -201,16 +202,16 @@ class PlayersIdentitySpec {  // a player's files name only that player's devices
 		contract.expect(checked == 16 && own && diagnostics.ok(), f"each of the {checked} stored profiles (GameCube's unbound ones too) names its own player's pad and no other's; only player 1's name the pointer and the Deck's motion");
 		string remotes = PlayersBed.file(fixture, wii, "dolphin", "dolphin-user/Config/WiimoteNew.ini");
 		bool sections = true;
-		for (int player = 1; player <= 4; player++) {
+		for (i32 player = 1; player <= 4; player += 1) {
 			string body = PlayersBed.section(remotes, "[Wiimote" + Strings.fromInt(player) + "]");
-			for (int other = 1; other <= 4; other++) { if (body.contains(identities.get(other - 1)) != (other == player)) { sections = false; } }
+			for (i32 other = 1; other <= 4; other += 1) { if (body.contains(identities.get(other - 1)) != (other == player)) { sections = false; } }
 		}
 		contract.expect(sections, "WiimoteNew.ini: each [WiimoteN] names only player N's pad");
 	}
 }
 
-class PlayersCheckerSpec {  // the checker refuses a layout no emulator row applies and presses too fast to count
-	class void run(Contract contract, Fixture fixture) {
+public class PlayersCheckerSpec {  // the checker refuses a layout no emulator row applies and presses too fast to count
+	public static void run(Contract contract, Fixture fixture) {
 		Fixture broken = Fixture("steam-deck");
 		broken.emulatorOf("dolphin").definition.get("controllers").set("press_ms", JSONValue.makeInt(10));
 		broken.emulatorOf("dolphin").profile.get("controller_layouts").at(2).set("apply", JSONValue.makeString("soon"));
@@ -239,7 +240,7 @@ class PlayersCheckerSpec {  // the checker refuses a layout no emulator row appl
 		Fixture unlinked = Fixture("steam-deck");
 		JSONValue links = unlinked.emulatorOf("dolphin").profile.get("connection_hotkeys");
 		JSONValue three = JSONValue.makeArray();
-		for (int index = 0; index < 3; index++) { three.push(links.at(index)); }
+		for (i32 index = 0; index < 3; index += 1) { three.push(links.at(index)); }
 		unlinked.emulatorOf("dolphin").profile.set("connection_hotkeys", three);
 		unlinked.emulatorOf("dolphin").profile.get("controller_layouts").at(1).set("connection", JSONValue.makeString("away"));
 		BtrEmuDiagnostics linkless = BtrEmuDiagnostics();
@@ -249,8 +250,8 @@ class PlayersCheckerSpec {  // the checker refuses a layout no emulator row appl
 	}
 }
 
-class PlayersSpecContract {
-	class void run(Contract contract) {
+public class PlayersSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		PlayersRosterSpec.run(contract);
 		PlayersRowsSpec.run(contract, fixture);

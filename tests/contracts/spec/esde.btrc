@@ -1,67 +1,67 @@
+import Library.System.File;
 // ES-DE spec: filtered custom systems, a narrow es_settings merge, the settings manifest and the ES-DE patch.
 
-import Library.System.FileSystem;
 
-#include <sys/stat.h>
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/check.btrc;
-import ../../../src/emit/esde.btrc;
-import ../../../src/emit/settings_ui.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.check;
+import BtrEmu.emit.esde;
+import BtrEmu.emit.settings_ui;
 
-class EsDeSpecXml {  // well-formedness without xmllint: one root, balanced tags, only entity ampersands
-	class bool entityAt(string document, int index) {
+public class EsDeSpecXml {  // well-formedness without xmllint: one root, balanced tags, only entity ampersands
+	public static bool entityAt(string document, i32 index) {
 		for entity in ["&amp;", "&quot;", "&lt;", "&gt;", "&apos;"] {
-			if (index + entity.length <= document.length && document.substring(index, entity.length) == entity) { return true; }
+			if (index + entity.length <= document.length && BtrEmuContractStr.sub(document, i64(index), i64(entity.length)) == entity) { return true; }
 		}
 		return false;
 	}
 
-	class bool wellFormed(string document) {
+	public static bool wellFormed(string document) {
 		Vector<string> open = [];
-		int roots = 0;
-		int index = 0;
+		i32 roots = 0;
+		i64 index = 0;
 		while (index < document.length) {
-			char character = document.charAt(index);
-			if (character == '&' && !EsDeSpecXml.entityAt(document, index)) { return false; }
-			if (character != '<') { index++; continue; }
-			int close = document.substring(index, document.length - index).indexOf(">");  // offset from this tag start
+			u8 character = document.byteAt(index);
+			if (character == '&' && !EsDeSpecXml.entityAt(document, i32(index))) { return false; }
+			if (character != '<') { index += 1; continue; }
+			i64 close = document.sliceFrom(index).indexOf(">");  // offset from this tag start
 			if (close < 0) { return false; }
-			string tag = document.substring(index + 1, close - 1);
+			string tag = BtrEmuContractStr.sub(document, i64(index + 1), i64(close - 1));
 			index = index + close + 1;
 			if (tag.startsWith("?") || tag.startsWith("!--")) { continue; }
 			if (tag.startsWith("/")) {
-				if (open.isEmpty() || open.pop() != tag.substring(1, tag.length - 1).trim()) { return false; }
+				if (open.isEmpty || open.pop() != tag.sliceFrom(1).trim()) { return false; }
 				continue;
 			}
-			if (open.isEmpty()) { roots++; }
+			if (open.isEmpty) { roots += 1; }
 			string name = Strings.split(tag.trim(), " ").get(0);
 			if (!tag.endsWith("/")) { open.push(name); }
 		}
-		return open.isEmpty() && roots == 1;
+		return open.isEmpty && roots == 1;
 	}
 }
 
-class EsDeSpecPatch {  // a hunk whose added-line count lies makes the ES-DE build apply garbage
-	class int addedLineCount(string header) {
-		int plus = header.indexOf("+");
+public class EsDeSpecPatch {  // a hunk whose added-line count lies makes the ES-DE build apply garbage
+	public static i32 addedLineCount(string header) {
+		i64 plus = header.indexOf("+");
 		if (plus < 0) { return -1; }
-		string rest = header.substring(plus + 1, header.length - plus - 1);
-		int space = rest.indexOf(" ");
+		string rest = BtrEmuContractStr.sub(header, i64(plus + 1), i64(header.length - plus - 1));
+		i64 space = rest.indexOf(" ");
 		if (space < 0) { return -1; }
-		string range = rest.substring(0, space);
-		int comma = range.indexOf(",");
-		return comma < 0 ? 1 : Strings.toInt(range.substring(comma + 1, range.length - comma - 1));
+		string range = BtrEmuContractStr.sub(rest, i64(0), i64(space));
+		i64 comma = range.indexOf(",");
+		return comma < 0 ? 1 : Strings.toInt(BtrEmuContractStr.sub(range, i64(comma + 1), i64(range.length - comma - 1)));
 	}
 
-	class bool addedHunksMatch(string patch) {
+	public static bool addedHunksMatch(string patch) {
 		bool active = false;
 		bool found = false;
-		int expected = 0;
-		int actual = 0;
+		i32 expected = 0;
+		i32 actual = 0;
 		for line in Strings.split(patch, "\n") {
 			if (line.startsWith("@@ ")) {
 				if (active && actual != expected) { return false; }
@@ -77,19 +77,19 @@ class EsDeSpecPatch {  // a hunk whose added-line count lies makes the ES-DE bui
 				active = false;
 				continue;
 			}
-			if (active && (line.startsWith(" ") || (line.startsWith("+") && !line.startsWith("+++")))) { actual++; }
+			if (active && (line.startsWith(" ") || (line.startsWith("+") && !line.startsWith("+++")))) { actual += 1; }
 		}
 		return found && (!active || actual == expected);
 	}
 }
 
-class EsDeSpecDocuments {  // the Deck plan narrowed to gb and gc: exact systems, semantic commands, selected rules
-	class BtrEmuPlan deckPlan(Fixture fixture, string roms, BtrEmuDiagnostics diagnostics) {
+public class EsDeSpecDocuments {  // the Deck plan narrowed to gb and gc: exact systems, semantic commands, selected rules
+	public static BtrEmuPlan deckPlan(Fixture fixture, string roms, BtrEmuDiagnostics diagnostics) {
 		string overlay = "{\"paths\":{\"roms\":\"" + roms + "\",\"state_root\":\"" + PathTools.join(fixture.scratch, "state") + "\",\"content_root\":\"" + PathTools.join(fixture.scratch, "content") + "\"},\"ui\":{\"theme\":\"modern-es-de\",\"display_index\":2}}";
 		return Fixture.resolved(fixture.model, "steam-deck", PathTools.join(fixture.scratch, "esde-spec-home"), PathTools.join(fixture.scratch, "esde-spec-assets"), overlay, diagnostics);
 	}
 
-	class void run(Contract contract, Fixture fixture, BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
+	public static void run(Contract contract, Fixture fixture, BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
 		contract.expect(BtrEmuChecker.check(fixture.model, plan, diagnostics), "the Steam Deck plan validates: " + diagnostics.render());
 		plan.systems = ["gb", "gc"];
 		plan.emulators = ["dolphin", "retroarch"];
@@ -109,8 +109,8 @@ class EsDeSpecDocuments {  // the Deck plan narrowed to gb and gc: exact systems
 	}
 }
 
-class EsDeSpecInstall {  // what install writes into an ES-DE home, and what it leaves alone
-	class void run(Contract contract, Fixture fixture, BtrEmuPlan plan, string roms, BtrEmuDiagnostics diagnostics) {
+public class EsDeSpecInstall {  // what install writes into an ES-DE home, and what it leaves alone
+	public static void run(Contract contract, Fixture fixture, BtrEmuPlan plan, string roms, BtrEmuDiagnostics diagnostics) {
 		string home = PathTools.join(fixture.scratch, "esde-spec/es-de-home");
 		string settingsFile = PathTools.join(home, "settings/es_settings.xml");
 		FileSystem.mkdirp(PathTools.dirname(settingsFile));
@@ -158,12 +158,12 @@ class EsDeSpecInstall {  // what install writes into an ES-DE home, and what it 
 	}
 }
 
-class EsDeSpecLauncher {  // ES-DE runs only a regular /bin/btremu, never an AppImage behind a link
-	class void run(Contract contract, Fixture fixture, BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
+public class EsDeSpecLauncher {  // ES-DE runs only a regular /bin/btremu, never an AppImage behind a link
+	public static void run(Contract contract, Fixture fixture, BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
 		string assets = PathTools.join(fixture.scratch, "esde-spec/trusted-assets");
 		FileSystem.mkdirp(PathTools.join(assets, "bin"));
 		FileSystem.writeText(PathTools.join(assets, "bin/btremu"), "#!/bin/sh\n");
-		chmod(PathTools.join(assets, "bin/btremu"), 0o755);  // ES-DE runs only an executable launcher
+		File.setPermissions(PathTools.join(assets, "bin/btremu"), 0o755);  // ES-DE runs only an executable launcher
 		plan.assetRoot = assets;
 		string launcher = BtrEmuSettingsUi.launcher(plan);
 		contract.expect(launcher.endsWith("/bin/btremu") && FileSystem.isFile(launcher), "a regular bin/btremu is the trusted launcher");
@@ -176,56 +176,56 @@ class EsDeSpecLauncher {  // ES-DE runs only a regular /bin/btremu, never an App
 		FileSystem.writeText(PathTools.join(linked, "BTREmu-x86_64.AppImage"), "#!/bin/sh\n");
 		FileSystem.symlink(PathTools.join(linked, "BTREmu-x86_64.AppImage"), PathTools.join(linked, "bin/btremu"));
 		plan.assetRoot = linked;
-		contract.expect(BtrEmuSettingsUi.launcher(plan).isEmpty(), "a bin/btremu that resolves to an AppImage is not trusted");
+		contract.expect(BtrEmuSettingsUi.launcher(plan).isEmpty, "a bin/btremu that resolves to an AppImage is not trusted");
 		plan.assetRoot = "";
-		contract.expect(BtrEmuSettingsUi.launcher(plan).isEmpty(), "no asset root means no launcher");
+		contract.expect(BtrEmuSettingsUi.launcher(plan).isEmpty, "no asset root means no launcher");
 	}
 }
 
-class EsDeSpecSettingsProtocol {  // the btremu-settings-v2 limits ES-DE's patch enforces, and the command allow-list
-	class int systemsWithChoices(Fixture fixture) {
-		int total = 0;
+public class EsDeSpecSettingsProtocol {  // the btremu-settings-v2 limits ES-DE's patch enforces, and the command allow-list
+	public static i32 systemsWithChoices(Fixture fixture) {
+		i32 total = 0;
 		for systemId in fixture.plan.systems {
 			BtrEmuSystem system = fixture.systemOf(systemId);
-			if (BtrEmuSettingsUi.variantIds(system.bezels).length + BtrEmuSettingsUi.variantIds(system.shaders).length > 0) { total++; }
+			if (BtrEmuSettingsUi.variantIds(system.bezels).length + BtrEmuSettingsUi.variantIds(system.shaders).length > 0) { total += 1; }
 		}
 		return total;
 	}
 
-	class void page(Contract contract, JSONValue page) {
-		int fields = page.get("fields") != null && page.get("fields").isArray() ? page.get("fields").length : 0;
+	public static void page(Contract contract, JSONValue page) {
+		i64 fields = page.get("fields").isArray() ? page.get("fields").length : 0;
 		contract.expect(BtrEmuJson.textAt(page, "kind") == "page" && fields > 0 && fields <= 32, "page has 1..32 fields: " + BtrEmuJson.textAt(page, "id"));
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		JSONValue document = BtrEmuSettingsUi.document(fixture.model, fixture.plan);
 		JSONValue sections = document.get("sections");
 		JSONValue commands = document.get("commands");
 		contract.expect(BtrEmuJson.intAt(document, "schema_version", 0) == 2, "settings document schema version 2");
 		contract.expect(sections.length > 0 && sections.length <= 32 && commands.length > 0 && commands.length <= 32, "sections and commands within ES-DE's 32-row limits");
-		for (int index = 0; index < sections.length; index++) {
+		for (i64 index = 0; index < sections.length; index += 1) {
 			JSONValue section = sections.at(index);
 			if (BtrEmuJson.textAt(section, "kind") == "page") { EsDeSpecSettingsProtocol.page(contract, section); continue; }
 			JSONValue pages = section.get("sections");
 			contract.expect(BtrEmuJson.textAt(section, "kind") == "menu" && pages.length <= 32, "menu within ES-DE's section limit: " + BtrEmuJson.textAt(section, "id"));
 			if (BtrEmuJson.textAt(section, "id") == "systems") { contract.expect(pages.length == EsDeSpecSettingsProtocol.systemsWithChoices(fixture), "one page per system that has a look to choose"); }
-			for (int nested = 0; nested < pages.length; nested++) { EsDeSpecSettingsProtocol.page(contract, pages.at(nested)); }
+			for (i64 nested = 0; nested < pages.length; nested += 1) { EsDeSpecSettingsProtocol.page(contract, pages.at(nested)); }
 		}
 		JSONValue manifest = BtrEmuSettingsUi.manifest("/home/deck/Applications/BTREmu/bin/btremu");
 		JSONValue allowed = BtrEmuJson.get(manifest, "entry.actions.commands");
 		contract.expect(BtrEmuJson.intAt(manifest, "schema_version", 0) == 2 && BtrEmuJson.textAt(manifest, "entry.protocol") == "btremu-settings-v2", "manifest schema 2 speaks btremu-settings-v2");
 		contract.expect(allowed.length == commands.length, "the manifest allows exactly the document's commands");
-		for (int index = 0; index < commands.length; index++) {
+		for (i64 index = 0; index < commands.length; index += 1) {
 			string argv = commands.at(index).get("argv").stringify();
 			bool listed = false;
-			for (int entry = 0; entry < allowed.length; entry++) { if (allowed.at(entry).stringify() == argv) { listed = true; } }
+			for (i64 entry = 0; entry < allowed.length; entry += 1) { if (allowed.at(entry).stringify() == argv) { listed = true; } }
 			contract.expect(listed, "document command is on the manifest allow-list: " + argv);
 		}
 	}
 }
 
-class EsDeSpecPackage {  // the patched ES-DE side of the protocol: bounds, launcher trust, v2 only
-	class void run(Contract contract, Fixture fixture) {
+public class EsDeSpecPackage {  // the patched ES-DE side of the protocol: bounds, launcher trust, v2 only
+	public static void run(Contract contract, Fixture fixture) {
 		string patch = FileSystem.readText(PathTools.join(fixture.project, "nix/esde/settings-menu.patch"));
 		string packageText = FileSystem.readText(PathTools.join(fixture.project, "nix/esde/package.nix"));
 		contract.expect(Strings.split(patch, "addEntry(GuiBtrEmuSettings::menuLabel()").length == 2, "the main menu gains exactly one BTREMU SETTINGS entry");
@@ -251,14 +251,14 @@ class EsDeSpecPackage {  // the patched ES-DE side of the protocol: bounds, laun
 	}
 }
 
-class EsDeSpecContract {
-	class void run(Contract contract) {
+public class EsDeSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		string roms = PathTools.join(fixture.scratch, "external-roms-must-not-exist");
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuPlan plan = EsDeSpecDocuments.deckPlan(fixture, roms, diagnostics);
-		contract.expect(plan != null && diagnostics.ok(), "the Steam Deck plan resolves: " + diagnostics.render());
-		if (plan == null) { return; }
+		contract.expect(diagnostics.ok(), "the Steam Deck plan resolves: " + diagnostics.render());
+		if (false) { return; }
 		EsDeSpecDocuments.run(contract, fixture, plan, diagnostics);
 		EsDeSpecInstall.run(contract, fixture, plan, roms, diagnostics);
 		EsDeSpecLauncher.run(contract, fixture, plan, diagnostics);

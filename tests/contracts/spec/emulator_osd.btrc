@@ -6,38 +6,38 @@
 // last frames were composed into a 640x480 window. RetroArch and PPSSPP have settings for theirs; Flycast, Cemu and
 // PCSX2 carry small patches.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
 
-class EmulatorOsdSpecChecks {
-	class string read(string project, string relative) { return FileSystem.readText(PathTools.join(project, relative)); }
+public class EmulatorOsdSpecChecks {
+	public static string read(string project, string relative) { return FileSystem.readText(PathTools.join(project, relative)); }
 
-	class bool before(string text, string first, string second) {  // FIRST appears, and SECOND after it
-		int at = text.indexOf(first);
-		return at >= 0 && Strings.find(text, second, at + first.length) >= 0;
+	public static bool before(string text, string first, string second) {  // FIRST appears, and SECOND after it
+		i64 at = text.indexOf(first);
+		return at >= 0 && Strings.find(text, second, i32(at + first.length)) >= 0;
 	}
 
-	class bool patched(string flake, string patchFile) {  // the file is an entry of the derivation's patches list
-		int start = flake.indexOf("patches = (previous.patches or [ ]) ++ [");
+	public static bool patched(string flake, string patchFile) {  // the file is an entry of the derivation's patches list
+		i64 start = flake.indexOf("patches = (previous.patches or [ ]) ++ [");
 		if (start < 0) { return false; }
-		int end = Strings.find(flake, "];", start);
-		int entry = Strings.find(flake, "./" + patchFile, start);
+		i32 end = Strings.find(flake, "];", i32(start));
+		i32 entry = Strings.find(flake, "./" + patchFile, i32(start));
 		return entry > start && end > entry;
 	}
 
-	class string section(string document, string header) {  // the lines of one ini section, its header included
-		int start = document.indexOf(header + "\n");
+	public static string section(string document, string header) {  // the lines of one ini section, its header included
+		i64 start = document.indexOf(header + "\n");
 		if (start < 0) { return ""; }
-		int end = Strings.find(document, "\n[", start + header.length);
-		return end < 0 ? document.substring(start, document.length - start) : document.substring(start, end - start + 1);
+		i32 end = Strings.find(document, "\n[", i32(start + header.length));
+		return end < 0 ? document.sliceFrom(start) : BtrEmuContractStr.sub(document, i64(start), i64(end - start + 1));
 	}
 }
 
-class EmulatorOsdSpecContract {
-	class void retroarch(Contract contract) {
+public class EmulatorOsdSpecContract {
+	public static void retroarch(Contract contract) {
 		for target in ["steam-deck", "linux-desktop"] {
 			string cfg = Fixture(target).profile("retroarch", "retroarch.cfg");
 			string label = target + " retroarch.cfg";
@@ -55,14 +55,14 @@ class EmulatorOsdSpecContract {
 		}
 	}
 
-	class void ppsspp(Contract contract) {
+	public static void ppsspp(Contract contract) {
 		for target in ["steam-deck", "linux-desktop"] {
 			string general = EmulatorOsdSpecChecks.section(Fixture(target).profile("ppsspp", "config/ppsspp/PSP/SYSTEM/ppsspp.ini"), "[General]");
 			contract.contains(general, "\nNotificationPos = -1\n", target + " PPSSPP places its messages nowhere (None), so Game controller connected and the save-state messages never draw over the top of the picture");
 		}
 	}
 
-	class void flycast(Contract contract, string project) {
+	public static void flycast(Contract contract, string project) {
 		string flake = EmulatorOsdSpecChecks.read(project, "resources/emulators/flycast/flake.nix");
 		string patch = EmulatorOsdSpecChecks.read(project, "resources/emulators/flycast/btremu-no-osd.patch");
 		contract.expect(EmulatorOsdSpecChecks.patched(flake, "btremu-no-osd.patch"), "Flycast is built with the no-OSD patch");
@@ -72,7 +72,7 @@ class EmulatorOsdSpecContract {
 		contract.expect(EmulatorOsdSpecChecks.before(patch, "-\t\ttoast.show(msg, details != nullptr ? details : \"\", durationMs);\n", "+\t\tNOTICE_LOG(COMMON, \"%s %s\", msg, details != nullptr ? details : \"\");\n"), "an in-game notification (State saved, Save state slot N, Screenshot saved) goes to Flycast's log, never a toast over the game");
 	}
 
-	class void cemu(Contract contract, string project) {
+	public static void cemu(Contract contract, string project) {
 		string flake = EmulatorOsdSpecChecks.read(project, "resources/emulators/cemu/flake.nix");
 		string patch = EmulatorOsdSpecChecks.read(project, "resources/emulators/cemu/btremu-no-shader-progress.patch");
 		contract.expect(EmulatorOsdSpecChecks.patched(flake, "btremu-no-shader-progress.patch") && EmulatorOsdSpecChecks.patched(flake, "btremu-fullscreen-at-boot.patch"), "Cemu is built with the no-shader-progress patch beside the full-screen-at-boot one");
@@ -82,7 +82,7 @@ class EmulatorOsdSpecContract {
 		contract.expect(EmulatorOsdSpecChecks.before(patch, background, guard) && EmulatorOsdSpecChecks.before(patch, guard, " \t\t\t\tImGui::PopFont();\n \t\t\t}\n+\t\t\t}\n \t\t\tg_renderer->ImguiEnd();\n"), "the game's boot image is drawn, then the progress box (shaders and Vulkan pipelines) and the shader counts are skipped as one block");
 	}
 
-	class void pcsx2(Contract contract, string project) {
+	public static void pcsx2(Contract contract, string project) {
 		string flake = EmulatorOsdSpecChecks.read(project, "resources/emulators/pcsx2/flake.nix");
 		string patch = EmulatorOsdSpecChecks.read(project, "resources/emulators/pcsx2/btremu-quit-in-fullscreen.patch");
 		contract.expect(EmulatorOsdSpecChecks.patched(flake, "btremu-quit-in-fullscreen.patch") && EmulatorOsdSpecChecks.patched(flake, "btremu_render_hook.patch"), "PCSX2 is built with the quit-in-full-screen patch beside the render hook");
@@ -96,7 +96,7 @@ class EmulatorOsdSpecContract {
 		}
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		string project = Fixture("steam-deck").project;
 		EmulatorOsdSpecContract.retroarch(contract);
 		EmulatorOsdSpecContract.ppsspp(contract);

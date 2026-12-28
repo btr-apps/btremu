@@ -7,26 +7,26 @@
 // off the frame, and the hook draws the GS output one texel to one pixel and publishes that picture, with PCSX2's
 // own rectangle giving only its shape; when BTREmu composes nothing PCSX2's own picture is drawn as before.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/paths.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.paths;
 
-class Ps2PictureSpecText {
-	class string section(string document, string header) {  // the lines under HEADER, up to the next section
-		int start = document.indexOf(header + "\n");
+public class Ps2PictureSpecText {
+	public static string section(string document, string header) {  // the lines under HEADER, up to the next section
+		i64 start = document.indexOf(header + "\n");
 		if (start < 0) { return ""; }
-		int from = start + header.length + 1;
-		string rest = document.substring(from, document.length - from);
-		int next = rest.indexOf("\n[");
-		return next < 0 ? rest : rest.substring(0, next + 1);
+		i64 from = start + header.length + 1;
+		string rest = document.sliceFrom(from);
+		i64 next = rest.indexOf("\n[");
+		return next < 0 ? rest : BtrEmuContractStr.sub(rest, i64(0), i64(next + 1));
 	}
 
-	class bool ordered(string text, Vector<string> parts) {  // each part found after the one before it
-		int position = 0;
+	public static bool ordered(string text, Vector<string> parts) {  // each part found after the one before it
+		i64 position = 0;
 		for part in parts {
-			string rest = text.substring(position, text.length - position);
-			int found = rest.indexOf(part);
+			string rest = text.sliceFrom(position);
+			i64 found = rest.indexOf(part);
 			if (found < 0) { return false; }
 			position = position + found + part.length;
 		}
@@ -34,12 +34,12 @@ class Ps2PictureSpecText {
 	}
 }
 
-class Ps2PictureSpecContract {
-	class void profile(Contract contract, string target) {  // the compiled PCSX2.ini: no notice over the frame, the PS2's own texture filtering
+public class Ps2PictureSpecContract {
+	public static void profile(Contract contract, string target) {  // the compiled PCSX2.ini: no notice over the frame, the PS2's own texture filtering
 		Fixture fixture = Fixture(target);
-		string main = fixture.profile("pcsx2", "config/PCSX2/inis/PCSX2.ini");
-		string core = Ps2PictureSpecText.section(main, "[EmuCore]");
-		string graphics = Ps2PictureSpecText.section(main, "[EmuCore/GS]");
+		string mainVal = fixture.profile("pcsx2", "config/PCSX2/inis/PCSX2.ini");
+		string core = Ps2PictureSpecText.section(mainVal, "[EmuCore]");
+		string graphics = Ps2PictureSpecText.section(mainVal, "[EmuCore/GS]");
 		contract.contains(core, "WarnAboutUnsafeSettings = false\n", target + " pcsx2 draws no unsafe-settings notice over the composed frame (VMManager::WarnAboutUnsafeSettings returns at once)");
 		contract.contains(graphics, "filter = 2\n", target + " pcsx2 filters textures as the PS2 asks (Bilinear (PS2), upstream's default), so no texture-filtering notice either");
 		contract.contains(graphics, "OsdMessagesPos = 0\n", target + " pcsx2 posts no OSD message over the composed TV (OsdOverlayPos::None drops them, ImGuiManager.cpp:702)");
@@ -48,7 +48,7 @@ class Ps2PictureSpecContract {
 		contract.expect(fixture.diagnostics.ok(), target + " the pcsx2 profile renders cleanly: " + fixture.diagnostics.render());
 	}
 
-	class void hook(Contract contract, string project) {  // the render hook publishes the GS output at its own size
+	public static void hook(Contract contract, string project) {  // the render hook publishes the GS output at its own size
 		string patch = FileSystem.readText(PathTools.join(project, "resources/emulators/pcsx2/btremu_render_hook.patch"));
 		contract.contains(patch, "+\tif (btremu_content && native_width <= ds.x && native_height <= ds.y)\n", "the hook draws the GS output at its own size whenever it fits the window");
 		contract.contains(patch, "+\t\tconst GSVector4 native_rect(static_cast<float>(native_left), static_cast<float>(native_bottom),\n+\t\t\tstatic_cast<float>(native_left + native_width), static_cast<float>(native_bottom + native_height));\n", "the native rectangle is exactly the GS output's size, on whole pixels");
@@ -62,7 +62,7 @@ class Ps2PictureSpecContract {
 		contract.expect(Strings.split(patch, "btremu_render_game_gl(&s_btremu_frame)").length == 2, "one call publishes every frame (BtrEmuPublishFrame)");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		for target in ["steam-deck", "linux-desktop"] { Ps2PictureSpecContract.profile(contract, target); }
 		Ps2PictureSpecContract.hook(contract, Fixture("steam-deck").project);
 	}

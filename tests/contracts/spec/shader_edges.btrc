@@ -11,77 +11,77 @@
 // tests/visual/pixel-grid.sh measures it on the render host: each edge strip against its inward twin, the interior
 // against the release before.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/bezel/preset.btrc;
-import ./gameboy.btrc;
-import ./core_colour.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.bezel.preset;
+import BtrEmuContracts.spec.gameboy;
+import BtrEmuContracts.spec.core_colour;
 
-class ShaderEdgeSpecPatch {  // a unified diff as patch(1) applies it: each hunk's old lines (context and removed) become its new lines
-	class string apply(string original, string diff) {
+public class ShaderEdgeSpecPatch {  // a unified diff as patch(1) applies it: each hunk's old lines (context and removed) become its new lines
+	public static string apply(string original, string diff) {
 		string text = original;
 		Vector<string> lines = Strings.split(diff, "\n");
-		int index = 0;
-		int hunks = 0;
+		i32 index = 0;
+		i32 hunks = 0;
 		while (index < lines.length) {
-			if (!lines.get(index).startsWith("@@")) { index++; continue; }
-			index++;
+			if (!lines.get(index).startsWith("@@")) { index += 1; continue; }
+			index += 1;
 			string before = "";
 			string after = "";
 			string last = "";
 			while (index < lines.length && !lines.get(index).startsWith("@@")) {
 				string line = lines.get(index);
-				string body = line.length > 0 ? line.substring(1, line.length - 1) + "\n" : "";
+				string body = line.length > 0 ? line.sliceFrom(1) + "\n" : "";
 				if (line.startsWith("-")) { before = before + body; last = "-"; }
 				if (line.startsWith("+")) { after = after + body; last = "+"; }
 				if (line.startsWith(" ")) { before = before + body; after = after + body; last = " "; }
 				if (line.startsWith("\\")) {  // "\ No newline at end of file": the line above ends the file without one
-					if (last != "+" && before.endsWith("\n")) { before = before.substring(0, before.length - 1); }
-					if (last != "-" && after.endsWith("\n")) { after = after.substring(0, after.length - 1); }
+					if (last != "+" && before.endsWith("\n")) { before = BtrEmuContractStr.sub(before, i64(0), i64(before.length - 1)); }
+					if (last != "-" && after.endsWith("\n")) { after = BtrEmuContractStr.sub(after, i64(0), i64(after.length - 1)); }
 				}
-				index++;
+				index += 1;
 			}
-			int at = before.isEmpty() ? -1 : Strings.find(text, before, 0);
+			i32 at = before.isEmpty ? -1 : Strings.find(text, before, i32(0));
 			if (at < 0) { return ""; }
-			text = text.substring(0, at) + after + text.substring(at + before.length, text.length - at - before.length);
-			hunks++;
+			text = BtrEmuContractStr.sub(text, i64(0), i64(at)) + after + BtrEmuContractStr.sub(text, i64(at + before.length), i64(text.length - at - before.length));
+			hunks += 1;
 		}
 		return hunks > 0 ? text : "";
 	}
 
-	class bool hex(string digest) { return digest.length == 64 && Strings.find(digest, " ", 0) < 0; }
+	public static bool hex(string digest) { return digest.length == 64 && Strings.find(digest, " ", i32(0)) < 0; }
 }
 
-class ShaderEdgeSpecLooks {  // the handheld looks: every shader variant of the systems whose pixels the owner counts
-	class Vector<JSONValue> variants(Fixture fixture) {
+public class ShaderEdgeSpecLooks {  // the handheld looks: every shader variant of the systems whose pixels the owner counts
+	public static Vector<JSONValue> variants(Fixture fixture) {
 		Vector<JSONValue> found = [];
 		for systemId in ["gb", "gbc", "gba", "nds", "n3ds"] {
 			JSONValue variants = fixture.systemOf(systemId).shaders.get("variants");
-			for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) { found.push(variants.at(index)); }
+			for (i64 index = 0; variants.isArray() && index < variants.length; index += 1) { found.push(variants.at(index)); }
 		}
 		return found;
 	}
 
-	class Vector<string> wrappers(JSONValue manifest, JSONValue variant) {  // the upstream presets a look's wrappers reference
+	public static Vector<string> wrappers(JSONValue manifest, JSONValue variant) {  // the upstream presets a look's wrappers reference
 		Vector<string> logicals = [BtrEmuJson.textAt(variant, "screen")];
 		JSONValue screens = variant.get("screens");
-		if (screens != null && screens.isObject()) { for name in screens.keys().sorted() { logicals.push(BtrEmuJson.text(screens.get(name))); } }
+		if (screens.isObject()) { for name in Strings.sorted(screens.keys()) { logicals.push(BtrEmuJson.text(screens.get(name))); } }
 		Vector<string> found = [];
 		for logical in logicals {
 			JSONValue recipe = manifest.get("assets").get(logical);
-			if (recipe != null && BtrEmuJson.textAt(recipe, "type") == "slang_wrapper" && !found.contains(BtrEmuJson.textAt(recipe, "reference.path"))) { found.push(BtrEmuJson.textAt(recipe, "reference.path")); }
+			if (!recipe.isNull() && BtrEmuJson.textAt(recipe, "type") == "slang_wrapper" && !found.contains(BtrEmuJson.textAt(recipe, "reference.path"))) { found.push(BtrEmuJson.textAt(recipe, "reference.path")); }
 		}
 		return found;
 	}
 }
 
-class ShaderEdgeSpecContract {
-	class string patched(Fixture fixture, JSONValue patches, string slang, string path) {  // the staged file: the pinned upstream with its patch applied, if one names it
+public class ShaderEdgeSpecContract {
+	public static string patched(Fixture fixture, JSONValue patches, string slang, string path) {  // the staged file: the pinned upstream with its patch applied, if one names it
 		string upstream = FileSystem.readText(PathTools.join(slang, path));
-		if (patches == null || !patches.isObject()) { return upstream; }
+		if (!patches.isObject()) { return upstream; }
 		for name in patches.keys() {
 			JSONValue patch = patches.get(name);
 			if (BtrEmuJson.textAt(patch, "path") == path) { return ShaderEdgeSpecPatch.apply(upstream, FileSystem.readText(PathTools.join(fixture.project, "resources/assets/" + BtrEmuJson.textAt(patch, "patch")))); }
@@ -89,29 +89,29 @@ class ShaderEdgeSpecContract {
 		return upstream;
 	}
 
-	class void reproduce(Contract contract, Fixture fixture, JSONValue patches, string slang) {  // each patch turns its pinned upstream file into its pinned output, as shaders.nix checks
+	public static void reproduce(Contract contract, Fixture fixture, JSONValue patches, string slang) {  // each patch turns its pinned upstream file into its pinned output, as shaders.nix checks
 		string scratch = PathTools.join(fixture.scratch, "patched");
-		for name in patches.keys().sorted() {
+		for name in Strings.sorted(patches.keys()) {
 			JSONValue patch = patches.get(name);
 			string path = BtrEmuJson.textAt(patch, "path");
 			string upstream = PathTools.join(slang, path);
 			contract.expect(BtrEmuJson.textAt(patch, "tree") == "shaders_slang" && FileSystem.isFile(upstream) && GameBoySpecFiles.sha256(upstream) == BtrEmuJson.textAt(patch, "source_sha256"), name + ": the upstream file it patches is the pinned tree's " + path);
 			string text = ShaderEdgeSpecContract.patched(fixture, patches, slang, path);
-			contract.expect(!text.isEmpty() && FileSystem.writeText(scratch, text) && GameBoySpecFiles.sha256(scratch) == BtrEmuJson.textAt(patch, "sha256"), name + ": " + BtrEmuJson.textAt(patch, "patch") + " applies to it and gives its pinned output");
+			contract.expect(!text.isEmpty && FileSystem.writeText(scratch, text) && GameBoySpecFiles.sha256(scratch) == BtrEmuJson.textAt(patch, "sha256"), name + ": " + BtrEmuJson.textAt(patch, "patch") + " applies to it and gives its pinned output");
 		}
 	}
 
-	class void cover(Contract contract, Fixture fixture, JSONValue manifest, JSONValue patches, string slang) {  // no handheld look reads past its picture's edge
-		int looks = 0;
-		int fetches = 0;
-		int clamped = 0;
-		int textures = 0;
+	public static void cover(Contract contract, Fixture fixture, JSONValue manifest, JSONValue patches, string slang) {  // no handheld look reads past its picture's edge
+		i32 looks = 0;
+		i32 fetches = 0;
+		i32 clamped = 0;
+		i32 textures = 0;
 		for variant in ShaderEdgeSpecLooks.variants(fixture) {
-			looks++;
+			looks += 1;
 			string label = BtrEmuJson.textAt(variant, "screen");
 			for pass in CoreColourSpecPipeline.passes(manifest, slang, variant) {
 				if (!FileSystem.readText(PathTools.join(slang, pass)).contains("texelFetch")) { continue; }
-				fetches++;
+				fetches += 1;
 				string text = ShaderEdgeSpecContract.patched(fixture, patches, slang, pass);
 				contract.expect(!text.contains("texelFetchOffset") && text.contains("texelFetch(Source, clamp((coord) + (offset), ivec2(0), ivec2(global.SourceSize.xy) - 1), 0)"), label + ": " + pass + " fetches its neighbours clamped onto the source, never black past the edge");
 			}
@@ -119,40 +119,40 @@ class ShaderEdgeSpecContract {
 				string path = PathTools.join(fixture.scratch, "preset.slangp");
 				FileSystem.writeText(path, ShaderEdgeSpecContract.patched(fixture, patches, slang, preset));
 				Map<string, string> values = MegaBezelPreset.fileValues(path);
-				for (int pass = 0; values.has(f"shader{pass}"); pass++) {
-					bool viewport = values.has(f"scale_type{pass}") && values.get(f"scale_type{pass}") == "viewport";
-					bool linear = values.has(f"filter_linear{pass}") && values.get(f"filter_linear{pass}") == "true";
-					bool taps = values.get(f"shader{pass}").endsWith("authentic_gbc/authentic_gbc.slang");  // the four nearest texels, through the sampler
+				for (i32 pass = 0; values.has(f"shader{pass}"); pass += 1) {
+					bool viewport = values.has(f"scale_type{pass}") && (values[f"scale_type{pass}"] || "") == "viewport";
+					bool linear = values.has(f"filter_linear{pass}") && (values[f"filter_linear{pass}"] || "") == "true";
+					bool taps = (values[f"shader{pass}"] || "").endsWith("authentic_gbc/authentic_gbc.slang");  // the four nearest texels, through the sampler
 					if (!viewport || (!linear && !taps)) { continue; }
-					clamped++;
-					contract.expect(values.has(f"wrap_mode{pass}") && values.get(f"wrap_mode{pass}") == "clamp_to_edge", label + ": " + preset + f" pass {pass} reads past the picture's edge through its sampler, so it clamps to the edge");
+					clamped += 1;
+					contract.expect(values.has(f"wrap_mode{pass}") && (values[f"wrap_mode{pass}"] || "") == "clamp_to_edge", label + ": " + preset + f" pass {pass} reads past the picture's edge through its sampler, so it clamps to the edge");
 				}
-				for key in values.keys().sorted() {  // a texture drawn across the picture with a linear filter (the Game Boy's backlight paper)
-					if (!key.endsWith("_linear") || values.get(key) != "true") { continue; }
-					string texture = key.substring(0, key.length - 7);
-					textures++;
-					contract.expect(values.has(texture + "_wrap_mode") && values.get(texture + "_wrap_mode") == "clamp_to_edge", label + ": " + preset + " filters " + texture + " linearly over the picture, so it clamps to the texture's edge, never blending its border's black into the outermost line");
+				for key in Strings.sorted(values.keys()) {  // a texture drawn across the picture with a linear filter (the Game Boy's backlight paper)
+					if (!key.endsWith("_linear") || (values[key] || "") != "true") { continue; }
+					string texture = BtrEmuContractStr.sub(key, i64(0), i64(key.length - 7));
+					textures += 1;
+					contract.expect(values.has(texture + "_wrap_mode") && (values[texture + "_wrap_mode"] || "") == "clamp_to_edge", label + ": " + preset + " filters " + texture + " linearly over the picture, so it clamps to the texture's edge, never blending its border's black into the outermost line");
 				}
 			}
 		}
 		contract.expect(looks >= 10 && fetches >= 4 && clamped >= 2 && textures >= 2, f"the handheld looks were checked: {looks} looks, {fetches} fetching passes, {clamped} passes and {textures} textures sampled past the edge");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		JSONValue manifest = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/assets/shaders.json"));
 		JSONValue patches = manifest.get("patches");
-		contract.expect(patches != null && patches.isObject() && patches.keys().length >= 3, "shaders.json declares the edge patches of the pinned slang tree");
-		if (patches == null || !patches.isObject()) { return; }
-		for name in patches.keys().sorted() {
+		contract.expect(patches.isObject() && patches.keys().length >= 3, "shaders.json declares the edge patches of the pinned slang tree");
+		if (!patches.isObject()) { return; }
+		for name in Strings.sorted(patches.keys()) {
 			JSONValue patch = patches.get(name);
-			contract.expect(ShaderEdgeSpecPatch.hex(BtrEmuJson.textAt(patch, "source_sha256")) && ShaderEdgeSpecPatch.hex(BtrEmuJson.textAt(patch, "sha256")) && BtrEmuJson.textAt(patch, "patch").startsWith("shader-patches/") && FileSystem.isFile(PathTools.join(fixture.project, "resources/assets/" + BtrEmuJson.textAt(patch, "patch"))) && !BtrEmuJson.textAt(patch, "doc.provenance").isEmpty(), name + ": a BTREmu-owned diff under resources/assets/shader-patches, pinned before and after, with its provenance");
+			contract.expect(ShaderEdgeSpecPatch.hex(BtrEmuJson.textAt(patch, "source_sha256")) && ShaderEdgeSpecPatch.hex(BtrEmuJson.textAt(patch, "sha256")) && BtrEmuJson.textAt(patch, "patch").startsWith("shader-patches/") && FileSystem.isFile(PathTools.join(fixture.project, "resources/assets/" + BtrEmuJson.textAt(patch, "patch"))) && !BtrEmuJson.textAt(patch, "doc.provenance").isEmpty, name + ": a BTREmu-owned diff under resources/assets/shader-patches, pinned before and after, with its provenance");
 		}
 		string interpreter = FileSystem.readText(PathTools.join(fixture.project, "resources/assets/shaders.nix"));
 		contract.expect(interpreter.contains("${lib.concatStrings (lib.mapAttrsToList applyPatch (sources.patches or { }))}") && interpreter.contains("patch --no-backup-if-mismatch --forward --silent \"${target}\" ${./. + \"/${spec.patch}\"}") && interpreter.contains("${verifyHash \"patched ${spec.path} (${name})\" target spec.sha256}"), "shaders.nix applies every declared patch to its staged file and checks the file it leaves");
 		string root = MegaBezelTree.locate(fixture.plan.configRoot, "");
 		string slang = BtrEmuPaths.normalize(PathTools.join(root, "shaders_slang"));
-		if (root.isEmpty() || !FileSystem.isDir(PathTools.join(slang, "handheld/shaders"))) {
+		if (root.isEmpty || !FileSystem.isDir(PathTools.join(slang, "handheld/shaders"))) {
 			contract.skip("shader edges", "no pinned slang tree (build it with `btrc-build task bezel-tree` or set BTREMU_BEZEL_TREE)");
 			return;
 		}

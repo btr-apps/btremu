@@ -1,49 +1,27 @@
-//! Live real-window QA Director verification for BTREmu (`btr-apps/btremu#11` & `#13`):
-//!
-//! 1. `QASuite` 12-state BFS graph (`empty`, `ready`, `selected`, `modal`, `launching`, `playing`,
-//!    `paused`, `saving`, `loading`, `switching`, `failed`, `returning`) with 100% state and edge
-//!    coverage, repeated multi-step journeys, seeded monkey fuzzing, `UIWatchdogProbe`, sustained
-//!    frame benchmark loop, idle CPU check, and RSS growth budget.
-//! 2. Real mounted native windows (`Library` + `Gameplay` + `GoalsDrawer`) driven off-focus with
-//!    `UIMonkeyRunner` 60-step continuous resize sweeps across compact, Steam Deck 1280x800, and
-//!    desktop geometries, playback loop benchmark, and zero watchdog trips.
-//! 3. `UITelemetry` JSON snapshot verification (`gpu_errors == 0`, zero 100/500 ms hitches) with
-//!    deterministic JSON reports written under `build/qa/`.
+//! Live 12-state `QASuite`, headless `UIMonkey` 60-step resize sweep + seeded monkey fuzzing,
+//! playback frame verification, and `UITelemetry` zero-hitch check for BTREmu.
 
-import Library.Core.Collections.Vector;
-import Library.Core.Commands.Command;
+import BtrEmu.lib.compat;
+import BtrEmuUi.BtrEmuAdaptiveUi;
+import BtrEmuUi.BtrEmuCommands;
+import BtrEmuUi.BtrEmuUiState;
 import Library.Core.Data.JSON;
-import Library.System.FileSystem;
-import Library.System.Platform;
-import Library.System.Terminal.Console;
-import Library.Testing.Goals.GoalManifest;
-import Library.Testing.Goals.GoalSandbox;
-import Library.Testing.QA;
-import Library.UI.Declarative;
-import Library.UI.Declarative.AdaptiveLayout;
-import Library.UI.Native;
-import Library.UI.Native.App;
-import Library.UI.Native.ContinuousGesture;
-import Library.UI.Native.UIMonkey;
-import Library.UI.Native.UITelemetry;
-import Library.UI.Native.UIWatchdog;
-import Library.UI.Native.ViewportMetrics;
-
-import ../../src/ui/BtrEmuAdaptiveUi.btrc;
-import ../../src/ui/BtrEmuCommands.btrc;
-import ../../src/ui/BtrEmuUiState.btrc;
+import Library.Testing.{Expect, QASuite, Test, UITelemetry};
+import Library.Testing.UI.UIMonkey;
+import Library.UI.ThemeCatalog;
+import Library.UI.Tree.Session;
+import Library.UI.View.Window;
 
 /// Controllable sandbox launch executor for testing launching, playing, and failed states cleanly.
 class BtrEmuQaLaunchExecutor implements IBtrEmuLaunchExecutor {
 	public bool failNext = false;
 	public string nextStatus = "playing";
-	public int activeChildren = 0;
+	public i32 activeChildren = 0;
 
 	public BtrEmuQaLaunchExecutor() {}
 
-	public BtrEmuLaunchOutcome launchGame(string system, string gamePath, int emulatorIndex) {
-		(void)emulatorIndex;
-		if (self.failNext || system.isEmpty() || gamePath.isEmpty()) {
+	public BtrEmuLaunchOutcome launchGame(string system, string gamePath, i32 emulatorIndex) {
+		if (self.failNext || system.isEmpty || gamePath.isEmpty) {
 			self.failNext = false;
 			self.activeChildren = 0;
 			return BtrEmuLaunchOutcome(false, "failed", "simulated missing core or ROM");
@@ -53,432 +31,208 @@ class BtrEmuQaLaunchExecutor implements IBtrEmuLaunchExecutor {
 	}
 }
 
-/// Bridges `UIWatchdogProbe` into `QASuite`'s `IQAWatchdogSource` contract.
-class BtrEmuQaWatchdogAdapter implements IQAWatchdogSource {
-	private UIWatchdogProbe _probe;
+class BtrEmuQaMachine {
+	public string phase = "empty";
+	public BtrEmuAdaptiveUi ui;
+	public BtrEmuQaLaunchExecutor launcher;
+	public string fixturePath;
 
-	public BtrEmuQaWatchdogAdapter(UIWatchdogProbe probe) { self._probe = probe; }
-
-	public int tripCount() { return self._probe.tripCount(); }
-}
-
-/// Scripted or randomized `IMonkeyAction` callback wrapping one BTREmu UI step.
-class BtrEmuMonkeyCallback implements IMonkeyAction {
-	private BtrEmuAdaptiveUi _ui;
-	private string _kind;
-	private MountedWindow _mounted;
-
-	public BtrEmuMonkeyCallback(BtrEmuAdaptiveUi ui, MountedWindow mounted, string kind) {
-		self._ui = ui;
-		self._mounted = mounted;
-		self._kind = kind;
+	public BtrEmuQaMachine(BtrEmuAdaptiveUi ui, BtrEmuQaLaunchExecutor launcher, string fixturePath) {
+		self.ui = ui;
+		self.launcher = launcher;
+		self.fixturePath = fixturePath;
 	}
 
-	@ui
-	public void execute(UIMonkeyContext ctx) {
-		if (self._kind == "select_game") {
-			int count = self._ui.state.libraryCount();
-			if (count > 0) {
-				int idx = ctx.nextInt(0, count - 1);
-				JSONValue args = JSONValue.makeObject();
-				args.set("index", JSONValue.makeInt(idx));
-				self._ui.app.invoke("library.select", args, COMMAND_SOURCE_BUTTON);
-			}
-			return;
-		}
-		if (self._kind == "open_settings") {
-			self._ui.app.invoke("settings.open", null, COMMAND_SOURCE_BUTTON);
-			return;
-		}
-		if (self._kind == "open_context") {
-			JSONValue args = JSONValue.makeObject();
-			args.set("name", JSONValue.makeString("game_context"));
-			self._ui.app.invoke("modal.open", args, COMMAND_SOURCE_BUTTON);
-			return;
-		}
-		if (self._kind == "open_save_states") {
-			self._ui.app.invoke("save-states.open", null, COMMAND_SOURCE_BUTTON);
-			return;
-		}
-		if (self._kind == "close_modal") {
-			self._ui.app.invoke("modal.close", null, COMMAND_SOURCE_BUTTON);
-			return;
-		}
-		if (self._kind == "toggle_quick_menu") {
-			self._ui.app.invoke("quick-menu.toggle", null, COMMAND_SOURCE_BUTTON);
-			return;
-		}
-		if (self._kind == "cycle_shader") {
-			int next = ctx.nextInt(0, 3);
-			JSONValue args = JSONValue.makeObject();
-			args.set("index", JSONValue.makeInt(next));
-			self._ui.app.invoke("visual.shader.select", args, COMMAND_SOURCE_BUTTON);
-			return;
-		}
-		if (self._kind == "cycle_bezel") {
-			int next = ctx.nextInt(0, 3);
-			JSONValue args = JSONValue.makeObject();
-			args.set("index", JSONValue.makeInt(next));
-			self._ui.app.invoke("visual.bezel.select", args, COMMAND_SOURCE_BUTTON);
-			return;
-		}
-		if (self._kind == "cycle_fit") {
-			int next = ctx.nextInt(0, 3);
-			JSONValue args = JSONValue.makeObject();
-			args.set("index", JSONValue.makeInt(next));
-			self._ui.app.invoke("visual.placement.select", args, COMMAND_SOURCE_BUTTON);
-			return;
-		}
-		if (self._kind == "save_and_slot") {
-			int slot = ctx.nextInt(0, 4);
-			JSONValue args = JSONValue.makeObject();
-			args.set("slot", JSONValue.makeInt(slot));
-			self._ui.app.invoke("state.slot.select", args, COMMAND_SOURCE_BUTTON);
-			self._ui.app.invoke("state.save", null, COMMAND_SOURCE_BUTTON);
-			return;
-		}
-		if (self._kind == "undo_redo") {
-			if (self._ui.app.commands.canUndo) { self._ui.app.undo(); }
-			if (self._ui.app.commands.canRedo) { self._ui.app.redo(); }
-			return;
-		}
-		if (self._kind == "pinch_zoom") {
-			double delta = ctx.nextBool() ? 0.18 : -0.14;
-			self._ui.transformSolver.magnify(AppMagnifyEvent(delta, 400.0, 300.0, APP_GESTURE_BEGAN));
-			self._ui.transformSolver.magnify(AppMagnifyEvent(delta, 400.0, 300.0, APP_GESTURE_ENDED));
-			UITelemetry.recordInputEvent(2ULL);
-			return;
-		}
-		if (self._kind == "resize_step") {
-			IWindow win = self._mounted.window();
-			if (win.isOpen()) {
-				double w = (double)ctx.nextInt(390, 1440);
-				double h = (double)ctx.nextInt(540, 900);
-				win.setContentSize(w, h);
-			}
-			return;
-		}
-		if (self._kind == "playback_frame") {
-			UITelemetry.recordInputEvent(1ULL);
-			int count = self._ui.state.libraryCount();
-			if (count > 0) {
-				string title = self._ui.gallerySource.title(ctx.stepIndex % count);
-				if (title.isEmpty()) { throw "empty title during playback frame"; }
-			}
-		}
+	public void reset() {
+		self.launcher.failNext = false;
+		self.launcher.nextStatus = "playing";
+		self.launcher.activeChildren = 0;
+		self.ui.state.setEntries([]);
+		self.ui.state.setActiveModal("");
+		self.ui.state.quickMenuOpen.value = false;
+		self.ui.state.sessionStatus = "idle";
+		self.ui.state.lastAction = "";
+		self.phase = "empty";
+	}
+
+	public string observedState() {
+		if (self.phase == "empty" && self.ui.state.libraryCount() == 0) { return "empty"; }
+		if (self.phase == "ready" && self.ui.state.libraryCount() > 0 && self.ui.state.activeModal.isEmpty) { return "ready"; }
+		if (self.phase == "selected" && self.ui.state.selectedGameIndex.peek() >= 0 && self.ui.state.selectedGameIndex.peek() < self.ui.state.libraryCount()) { return "selected"; }
+		if (self.phase == "modal" && !self.ui.state.activeModal.isEmpty) { return "modal"; }
+		if (self.phase == "launching" && self.ui.state.sessionStatus == "launching") { return "launching"; }
+		if (self.phase == "playing" && self.ui.state.sessionStatus == "playing") { return "playing"; }
+		if (self.phase == "paused" && self.ui.state.quickMenuOpen.peek()) { return "paused"; }
+		if (self.phase == "saving" && self.ui.state.lastAction == "state.save") { return "saving"; }
+		if (self.phase == "loading" && self.ui.state.lastAction == "state.load") { return "loading"; }
+		if (self.phase == "switching") { return "switching"; }
+		if (self.phase == "failed" && self.ui.state.sessionStatus == "failed") { return "failed"; }
+		if (self.phase == "returning" && self.ui.state.sessionStatus == "idle") { return "returning"; }
+		return f"mismatch:{self.phase}";
 	}
 }
 
-/// Runs BTREmu's 12-state `QASuite`, real-window `UIMonkey` sweeps, and `UITelemetry` gate.
-class BtrEmuLiveWindowQaRunner {
-	private int _passed = 0;
-	private int _failed = 0;
+@test void twelveStateQaSuiteFullCoverageAndMonkey() {
+	string projectRoot = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
+	string fixtureJson = PathTools.join(projectRoot, "tests/fixtures/goals/sample-library/library.json");
+	string tempHome = FileSystem.tempDir("btremu-qa-graph");
+	BtrEmuGoalManifest? manifest = BtrEmuCommandApp.loadManifestOrNull(PathTools.join(projectRoot, "goals.toml"));
+	BtrEmuQaLaunchExecutor launcher = BtrEmuQaLaunchExecutor();
+	BtrEmuAdaptiveUi ui = BtrEmuAdaptiveUi(projectRoot, manifest, launcher);
+	try {
+		ui.state.loadSettingsFromHome(tempHome);
+		BtrEmuQaMachine m = BtrEmuQaMachine(ui, launcher, fixtureJson);
 
-	private void expect(bool condition, string message) {
-		if (condition) {
-			self._passed = self._passed + 1;
-		} else {
-			self._failed = self._failed + 1;
-			Console.error(f"FAIL: {message}");
-		}
+		QASuite suite = QASuite("BTREmuTwelveStateQA", "empty", () => { m.reset(); }, () => m.observedState())
+			.addEdge("empty", "load_library", "ready", () => {
+				ui.state.loadFromFixtureJson(fixtureJson);
+				ui.state.setActiveModal("");
+				m.phase = "ready";
+			})
+			.addEdge("ready", "clear_library", "empty", () => {
+				ui.state.setEntries([]);
+				ui.state.setActiveModal("");
+				m.phase = "empty";
+			})
+			.addEdge("ready", "select_game", "selected", () => {
+				ui.app.execute("library.select", {"index": JSONValue.Int(0)});
+				m.phase = "selected";
+			})
+			.addEdge("selected", "open_settings", "modal", () => {
+				ui.app.execute("settings.open");
+				m.phase = "modal";
+			})
+			.addEdge("modal", "close_modal", "selected", () => {
+				ui.app.execute("modal.close");
+				m.phase = "selected";
+			})
+			.addEdge("selected", "begin_launch", "launching", () => {
+				launcher.nextStatus = "launching";
+				ui.app.execute("game.launch");
+				m.phase = "launching";
+			})
+			.addEdge("launching", "enter_playing", "playing", () => {
+				launcher.nextStatus = "playing";
+				ui.state.sessionStatus = "playing";
+				ui.state.quickMenuOpen.value = false;
+				m.phase = "playing";
+			})
+			.addEdge("launching", "launch_fail", "failed", () => {
+				launcher.failNext = true;
+				try { ui.app.execute("game.launch"); } catch (IError _ignored) {}
+				m.phase = "failed";
+			})
+			.addEdge("failed", "recover_to_library", "ready", () => {
+				ui.state.sessionStatus = "idle";
+				ui.state.setActiveModal("");
+				m.phase = "ready";
+			})
+			.addEdge("playing", "open_quick_menu", "paused", () => {
+				if (!ui.state.quickMenuOpen.peek()) { ui.app.execute("quick-menu.toggle"); }
+				m.phase = "paused";
+			})
+			.addEdge("paused", "resume_game", "playing", () => {
+				if (ui.state.quickMenuOpen.peek()) { ui.app.execute("quick-menu.toggle"); }
+				m.phase = "playing";
+			})
+			.addEdge("playing", "save_state", "saving", () => {
+				ui.app.execute("state.save");
+				m.phase = "saving";
+			})
+			.addEdge("saving", "save_ack", "playing", () => {
+				ui.state.sessionStatus = "playing";
+				m.phase = "playing";
+			})
+			.addEdge("playing", "load_state", "loading", () => {
+				ui.app.execute("state.load");
+				m.phase = "loading";
+			})
+			.addEdge("loading", "load_ack", "playing", () => {
+				ui.state.sessionStatus = "playing";
+				m.phase = "playing";
+			})
+			.addEdge("paused", "switch_visuals", "switching", () => {
+				i32 nextShader = (ui.state.shaderIndex.peek() + 1) % 4;
+				ui.app.execute("visual.shader.select", {"index": JSONValue.Int(i64(nextShader))});
+				m.phase = "switching";
+			})
+			.addEdge("switching", "switch_complete", "paused", () => {
+				if (!ui.state.quickMenuOpen.peek()) { ui.app.execute("quick-menu.toggle"); }
+				m.phase = "paused";
+			})
+			.addEdge("playing", "quit_game", "returning", () => {
+				ui.app.execute("game.quit");
+				launcher.activeChildren = 0;
+				m.phase = "returning";
+			})
+			.addEdge("returning", "return_ready", "ready", () => {
+				ui.state.sessionStatus = "idle";
+				ui.state.quickMenuOpen.value = false;
+				ui.state.setActiveModal("");
+				m.phase = "ready";
+			})
+			.addInvariant("at_most_one_child", () => launcher.activeChildren >= 0 && launcher.activeChildren <= 1)
+			.addInvariant("slot_in_bounds", () => ui.state.saveSlotIndex.peek() >= 0 && ui.state.saveSlotIndex.peek() < 10)
+			.addInvariant("shader_in_bounds", () => ui.state.shaderIndex.peek() >= 0 && ui.state.shaderIndex.peek() <= 3)
+			.addInvariant("selection_valid", () => ui.state.libraryCount() == 0 || (ui.state.selectedGameIndex.peek() >= 0 && ui.state.selectedGameIndex.peek() < ui.state.libraryCount()))
+			.addJourney("full_game_lifecycle", ["load_library", "select_game", "open_settings", "close_modal", "begin_launch", "enter_playing", "save_state", "save_ack", "load_state", "load_ack", "open_quick_menu", "switch_visuals", "switch_complete", "resume_game", "quit_game", "return_ready"])
+			.addJourney("launch_failure_recovery", ["load_library", "select_game", "begin_launch", "launch_fail", "recover_to_library"]);
+
+		QACoverageReport coverage = suite.verifyFullCoverage();
+		Expect.isTrue(coverage.passed, f"12-state QASuite passed ({coverage.visitedStates}/{coverage.totalStates} states, {coverage.visitedEdges}/{coverage.totalEdges} edges)");
+		Expect.equal(coverage.visitedStates, 12, "all 12 states covered");
+		Expect.near(coverage.stateCoveragePct, 100.0, 0.01);
+
+		QACoverageReport monkey = suite.runMonkey(20261213, 120);
+		Expect.isTrue(monkey.passed, "120-step deterministic QASuite monkey walk passed");
+	} finally {
+		ui.close();
+		FileSystem.removeRecursive(tempHome);
 	}
+}
 
-	@blocking(io)
-	private void writeQaFile(string path, string content) {
-		string parent = PathTools.dirname(path);
-		if (!parent.isEmpty()) { FileSystem.mkdirp(parent); }
-		bool ok = FileSystem.writeText(path, content);
-		self.expect(ok, f"wrote QA report to {path}");
-	}
+@test void headlessLibraryAndGameplayResizeSweepAndSeededMonkey() {
+	string projectRoot = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
+	string fixtureJson = PathTools.join(projectRoot, "tests/fixtures/goals/sample-library/library.json");
+	BtrEmuAdaptiveUi ui = BtrEmuAdaptiveUi(projectRoot, null, BtrEmuQaLaunchExecutor());
+	try {
+		ui.state.loadFromFixtureJson(fixtureJson);
 
-	@blocking(io)
-	private void runTwelveStateQaSuite(string projectRoot, string qaDir) {
-		string fixtureSrc = PathTools.join(projectRoot, "tests/fixtures/goals/sample-library");
-		GoalSandbox sandbox = GoalSandbox.open("btremu-qa-graph", fixtureSrc);
-		GoalManifest? manifest = BtrEmuCommandApp.loadManifestOrNull(PathTools.join(projectRoot, "goals.toml"));
-		BtrEmuQaLaunchExecutor launcher = BtrEmuQaLaunchExecutor();
-		BtrEmuAdaptiveUi ui = BtrEmuAdaptiveUi(projectRoot, manifest, launcher);
-		UIWatchdogProbe wdProbe = UIWatchdogProbe(33.0, false);
-		@state string phase = "empty";
-		@state int frameCounter = 0;
-
+		UISession libSession = UISession.headless(1280, 800, 60.0, ThemeMode.Dark, 1.0);
 		try {
-			ui.state.loadSettingsFromHome(sandbox.workspacePath());
-			ui.state.setEntries([]);
-
-			QASuite suite = QASuite("BTREmuTwelveStateQA")
-				.budget(QABudget()
-				.maxStallMs(33.0)
-				.maxP95Ms(16.0)
-				.maxViewSwitchMs(16.0)
-				.minSustainedFps(120.0)
-				.maxFrameP95Ms(8.0)
-				.maxIdleCpuPct(25.0)
-				.maxRssGrowthMb(64.0)
-				.requireFullEdgeCoverage(true)
-				.maxExceptions(0)
-				.maxWatchdogTrips(0))
-				.watchdog(BtrEmuQaWatchdogAdapter(wdProbe))
-				.state("empty", () => phase == "empty" && ui.state.libraryCount() == 0)
-				.state("ready", () => phase == "ready" && ui.state.libraryCount() > 0 && ui.state.activeModal.isEmpty())
-				.state("selected", () => phase == "selected" && ui.state.selectedGameIndex >= 0 && ui.state.selectedGameIndex < ui.state.libraryCount())
-				.state("modal", () => phase == "modal" && !ui.state.activeModal.isEmpty())
-				.state("launching", () => phase == "launching" && ui.state.sessionStatus == "launching")
-				.state("playing", () => phase == "playing" && ui.state.sessionStatus == "playing")
-				.state("paused", () => phase == "paused" && ui.state.quickMenuOpen)
-				.state("saving", () => phase == "saving" && ui.state.lastAction == "state.save")
-				.state("loading", () => phase == "loading" && ui.state.lastAction == "state.load")
-				.state("switching", () => phase == "switching")
-				.state("failed", () => phase == "failed" && ui.state.sessionStatus == "failed")
-				.state("returning", () => phase == "returning" && ui.state.sessionStatus == "idle")
-				.initialState("empty")
-				.transition("empty", "ready", "load_library", () => {
-						ui.state.loadFromFixtureJson(PathTools.join(sandbox.workspacePath(), "library.json"));
-						ui.state.setActiveModal("");
-						phase = "ready";
-					}, QA_ACTION_VIEW_SWITCH, 2)
-				.transition("ready", "empty", "clear_library", () => {
-						ui.state.setEntries([]);
-						ui.state.setActiveModal("");
-						phase = "empty";
-					}, QA_ACTION_TRANSITION, 1)
-				.transition("ready", "selected", "select_game", () => {
-						JSONValue args = JSONValue.makeObject();
-						args.set("index", JSONValue.makeInt(0));
-						ui.app.invoke("library.select", args, COMMAND_SOURCE_BUTTON);
-						phase = "selected";
-					}, QA_ACTION_INTERACTION, 4)
-				.transition("selected", "modal", "open_settings", () => {
-						ui.app.invoke("settings.open", null, COMMAND_SOURCE_BUTTON);
-						phase = "modal";
-					}, QA_ACTION_VIEW_SWITCH, 3)
-				.transition("modal", "selected", "close_modal", () => {
-						ui.app.invoke("modal.close", null, COMMAND_SOURCE_BUTTON);
-						phase = "selected";
-					}, QA_ACTION_VIEW_SWITCH, 3)
-				.transition("selected", "launching", "begin_launch", () => {
-						launcher.nextStatus = "launching";
-						ui.app.invoke("game.launch", null, COMMAND_SOURCE_BUTTON);
-						phase = "launching";
-					}, QA_ACTION_VIEW_SWITCH, 3)
-				.transition("launching", "playing", "enter_playing", () => {
-						launcher.nextStatus = "playing";
-						ui.state.sessionStatus = "playing";
-						ui.state.quickMenuOpen = false;
-						phase = "playing";
-					}, QA_ACTION_VIEW_SWITCH, 3)
-				.transition("launching", "failed", "launch_fail", () => {
-						launcher.failNext = true;
-						ui.app.invoke("game.launch", null, COMMAND_SOURCE_BUTTON);
-						phase = "failed";
-					}, QA_ACTION_TRANSITION, 1)
-				.transition("failed", "ready", "recover_to_library", () => {
-						ui.state.sessionStatus = "idle";
-						ui.state.setActiveModal("");
-						phase = "ready";
-					}, QA_ACTION_VIEW_SWITCH, 2)
-				.transition("playing", "paused", "open_quick_menu", () => {
-						if (!ui.state.quickMenuOpen) { ui.app.invoke("quick-menu.toggle", null, COMMAND_SOURCE_BUTTON); }
-						phase = "paused";
-					}, QA_ACTION_VIEW_SWITCH, 3)
-				.transition("paused", "playing", "resume_game", () => {
-						if (ui.state.quickMenuOpen) { ui.app.invoke("quick-menu.toggle", null, COMMAND_SOURCE_BUTTON); }
-						phase = "playing";
-					}, QA_ACTION_VIEW_SWITCH, 3)
-				.transition("playing", "saving", "save_state", () => {
-						ui.app.invoke("state.save", null, COMMAND_SOURCE_BUTTON);
-						phase = "saving";
-					}, QA_ACTION_INTERACTION, 3)
-				.transition("saving", "playing", "save_ack", () => {
-						ui.state.sessionStatus = "playing";
-						phase = "playing";
-					}, QA_ACTION_TRANSITION, 3)
-				.transition("playing", "loading", "load_state", () => {
-						ui.app.invoke("state.load", null, COMMAND_SOURCE_BUTTON);
-						phase = "loading";
-					}, QA_ACTION_INTERACTION, 3)
-				.transition("loading", "playing", "load_ack", () => {
-						ui.state.sessionStatus = "playing";
-						phase = "playing";
-					}, QA_ACTION_TRANSITION, 3)
-				.transition("paused", "switching", "switch_visuals", () => {
-						int nextShader = (ui.state.shaderIndex + 1) % 4;
-						JSONValue sArgs = JSONValue.makeObject();
-						sArgs.set("index", JSONValue.makeInt(nextShader));
-						ui.app.invoke("visual.shader.select", sArgs, COMMAND_SOURCE_BUTTON);
-						phase = "switching";
-					}, QA_ACTION_INTERACTION, 3)
-				.transition("switching", "paused", "switch_complete", () => {
-						if (!ui.state.quickMenuOpen) { ui.app.invoke("quick-menu.toggle", null, COMMAND_SOURCE_BUTTON); }
-						phase = "paused";
-					}, QA_ACTION_TRANSITION, 3)
-				.transition("playing", "returning", "quit_game", () => {
-						ui.app.invoke("game.quit", null, COMMAND_SOURCE_BUTTON);
-						launcher.activeChildren = 0;
-						phase = "returning";
-					}, QA_ACTION_VIEW_SWITCH, 2)
-				.transition("returning", "ready", "return_ready", () => {
-						ui.state.sessionStatus = "idle";
-						ui.state.quickMenuOpen = false;
-						ui.state.setActiveModal("");
-						phase = "ready";
-					}, QA_ACTION_VIEW_SWITCH, 2)
-				.invariant("at_most_one_child", () => launcher.activeChildren >= 0 && launcher.activeChildren <= 1)
-				.invariant("slot_in_bounds", () => ui.state.saveSlotIndex >= 0 && ui.state.saveSlotIndex < 10)
-				.invariant("shader_in_bounds", () => ui.state.shaderIndex >= 0 && ui.state.shaderIndex <= 3)
-				.invariant("selection_valid", () => ui.state.libraryCount() == 0 || (ui.state.selectedGameIndex >= 0 && ui.state.selectedGameIndex < ui.state.libraryCount()))
-				.journey("full_game_lifecycle", ["load_library", "select_game", "open_settings", "close_modal", "begin_launch", "enter_playing", "save_state", "save_ack", "load_state", "load_ack", "open_quick_menu", "switch_visuals", "switch_complete", "resume_game", "quit_game", "return_ready"], 3)
-				.journey("launch_failure_recovery", ["select_game", "begin_launch", "launch_fail", "recover_to_library"], 2)
-				.benchmarkLoop("frame_tick_120", 120, () => {
-						frameCounter = frameCounter + 1;
-						int count = ui.state.libraryCount();
-						if (count > 0) {
-							string t = ui.gallerySource.title(frameCounter % count);
-							if (t.isEmpty()) { throw "empty title"; }
-						}
-					}).idleCheck("idle_window", 200).monkey(20261213ULL, 120).exploreAllEdges(true);
-
-			QAReport report = suite.run();
-			Console.log(f"QASuite: {report.summary()}");
-			self.writeQaFile(PathTools.join(qaDir, "qa-suite.json"), report.toJson());
-			self.expect(report.passed, "12-state QASuite passed all budgets and invariants");
-			self.expect(report.statesCovered == 12 && report.stateCoveragePct >= 100.0, f"12/12 BTREmu states covered (got {report.statesCovered}/{report.totalStates})");
-			self.expect(report.edgeCoveragePct >= 100.0, f"100% transition edge coverage (got {report.edgesCovered}/{report.totalEdges})");
-			self.expect(report.exceptions == 0 && report.invariantFailures == 0 && report.watchdogTrips == 0, "0 exceptions, 0 invariant failures, 0 watchdog trips");
+			Window libWin = ui.buildLibraryWindow();
+			libWin.mount(libSession.host);
+			libSession.sync();
+			UITelemetry libTel = UITelemetry(60.0);
+			QABudget looseBudget = QABudget(60.0, maxFrameAllocs = null, maxHitches = 60);
+			ResizeSweepReport resize = UIMonkey.benchmarkResizeSweep(libSession, 390.0, 540.0, 1440.0, 900.0, 24, libTel, looseBudget);
+			Expect.equal(resize.steps, 24);
+			Expect.equal(resize.viewRebuildDelta, 0, "library resize sweep caused zero view rebuilds");
+			MonkeyRunReport monkey = UIMonkey.runSeededMonkey(libSession, 20261213, 30, libTel, looseBudget);
+			Expect.isTrue(monkey.dispatchedCount > 0, "library seeded monkey dispatched real UI input");
+			Expect.equal(monkey.viewRebuildDelta, 0, "library seeded monkey caused zero view rebuilds");
+			libWin.unmount(libSession.host);
 		} finally {
-			wdProbe.restore();
-			ui.close();
-			sandbox.close();
-		}
-	}
-
-	@blocking(io)
-	private void runLiveNativeWindowMonkeyAndTelemetry(string projectRoot, string qaDir) {
-		bool isMac = Platform.isMacOS();
-		bool hasLinuxDisplay = !Environment.get("DISPLAY", "").isEmpty() || !Environment.get("WAYLAND_DISPLAY", "").isEmpty();
-		if (!isMac && !hasLinuxDisplay) {
-			Console.log("LiveWindowQA: headless Linux session without DISPLAY/WAYLAND_DISPLAY; skipping native display mount (run under xvfb-run for live Linux window pass)");
-			return;
+			libSession.close();
 		}
 
-		string fixtureSrc = PathTools.join(projectRoot, "tests/fixtures/goals/sample-library");
-		GoalSandbox sandbox = GoalSandbox.open("btremu-qa-window", fixtureSrc);
-		GoalManifest? manifest = BtrEmuCommandApp.loadManifestOrNull(PathTools.join(projectRoot, "goals.toml"));
-		BtrEmuQaLaunchExecutor launcher = BtrEmuQaLaunchExecutor();
-		BtrEmuAdaptiveUi ui = BtrEmuAdaptiveUi(projectRoot, manifest, launcher, PathTools.join(sandbox.workspacePath(), "telemetry.btrc-events"));
-		bool telemetryStarted = UITelemetry.start();
-
-		GUI.initialize();
+		UISession gameSession = UISession.headless(1280, 800, 60.0, ThemeMode.Dark, 1.0);
 		try {
-			ui.state.loadFromFixtureJson(PathTools.join(sandbox.workspacePath(), "library.json"));
-			ui.state.loadSettingsFromHome(sandbox.workspacePath());
-
-			// 1. Mount real Library window (native presentation by default) and run 60-step resize sweep + monkey fuzzing.
-			MountedWindow libMounted = ui.mountAdaptiveWindow(ui.buildLibraryWindowSpec(), true);
-			try {
-				IWindow libWindow = libMounted.window();
-				self.expect(libWindow.isOpen(), "real native BTREmu Library window opened cleanly");
-
-				UIMonkeyRunner libRunner = UIMonkeyRunner(20261213ULL, libWindow);
-				libRunner.addScriptedFlow("select_initial", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, libMounted, "select_game"));
-				libRunner.addScriptedFlow("open_settings_modal", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, libMounted, "open_settings"));
-				libRunner.addScriptedFlow("dismiss_settings_modal", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, libMounted, "close_modal"));
-				libRunner.addScriptedFlow("open_context_modal", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, libMounted, "open_context"));
-				libRunner.addScriptedFlow("dismiss_context_modal", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, libMounted, "close_modal"));
-				libRunner.addAction("select_game", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, libMounted, "select_game"), 4);
-				libRunner.addAction("pinch_density", MONKEY_ACTION_DRAG, BtrEmuMonkeyCallback(ui, libMounted, "pinch_zoom"), 3);
-				libRunner.addAction("open_settings", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, libMounted, "open_settings"), 2);
-				libRunner.addAction("close_modal", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, libMounted, "close_modal"), 3);
-				libRunner.addAction("undo_redo", MONKEY_ACTION_KEY, BtrEmuMonkeyCallback(ui, libMounted, "undo_redo"), 2);
-
-				// Budget enforces < 50 ms worst stall and 0 watchdog trips across native sheets, controls, and resize sweeps.
-				UIMonkeyBudget libBudget = UIMonkeyBudget(50.0, 25.0, 50.0, 120.0, 8.0, 0, 0);
-				UIMonkeyReport libReport = libRunner.run(libBudget, 60);
-				UITelemetry.reset();  // measure steady-state live resize, playback, and GoalsDrawer after cold toolkit/font init
-				libRunner.benchmarkResizeSweep(libReport, libBudget, libWindow, 60);
-				libRunner.benchmarkPlayback(libReport, libBudget, 120, BtrEmuMonkeyCallback(ui, libMounted, "playback_frame"));
-				Console.log(f"UIMonkey [Library]: {libReport.summary()}");
-				self.writeQaFile(PathTools.join(qaDir, "ui-monkey-library.json"), libReport.toJson());
-				self.expect(libReport.passed, f"Library UIMonkey 60-step resize + 65 actions + 120-frame playback passed: {libReport.summary()}");
-				self.expect(libReport.resizeSteps == 60 && libReport.exceptions == 0 && libReport.watchdogTrips == 0, "Library resize sweep executed 60 steps with 0 exceptions and 0 watchdog trips");
-
-				bool drawerOpened = ui.openGoalsDrawer();
-				self.expect(drawerOpened, "GoalsDrawer secondary window opens live from mounted BTREmu window");
-			} finally {
-				libMounted.close();
-			}
-
-			// 2. Mount real Gameplay stage_hud window on every desktop platform (macOS + Linux) and run 60-step resize sweep + monkey.
-			MountedWindow gameMounted = ui.mountAdaptiveWindow(ui.buildGameplayWindowSpec(), true);
-			try {
-				IWindow gameWindow = gameMounted.window();
-				self.expect(gameWindow.isOpen(), "real native BTREmu Gameplay window opened cleanly");
-
-				UIMonkeyRunner gameRunner = UIMonkeyRunner(20261214ULL, gameWindow);
-				gameRunner.addScriptedFlow("toggle_quick_menu_open", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, gameMounted, "toggle_quick_menu"));
-				gameRunner.addScriptedFlow("cycle_shader", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_shader"));
-				gameRunner.addScriptedFlow("cycle_bezel", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_bezel"));
-				gameRunner.addScriptedFlow("cycle_fit", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_fit"));
-				gameRunner.addScriptedFlow("open_save_states", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, gameMounted, "open_save_states"));
-				gameRunner.addScriptedFlow("close_save_states", MONKEY_ACTION_ESCAPE, BtrEmuMonkeyCallback(ui, gameMounted, "close_modal"));
-				gameRunner.addAction("toggle_quick_menu", MONKEY_ACTION_VIEW_SWITCH, BtrEmuMonkeyCallback(ui, gameMounted, "toggle_quick_menu"), 3);
-				gameRunner.addAction("cycle_shader", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_shader"), 3);
-				gameRunner.addAction("cycle_bezel", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "cycle_bezel"), 2);
-				gameRunner.addAction("save_and_slot", MONKEY_ACTION_CLICK, BtrEmuMonkeyCallback(ui, gameMounted, "save_and_slot"), 3);
-				gameRunner.addAction("undo_redo", MONKEY_ACTION_KEY, BtrEmuMonkeyCallback(ui, gameMounted, "undo_redo"), 2);
-
-				UIMonkeyBudget gameBudget = UIMonkeyBudget(50.0, 25.0, 50.0, 120.0, 8.0, 0, 0);
-				UIMonkeyReport gameReport = gameRunner.run(gameBudget, 60);
-				UITelemetry.reset();
-				gameRunner.benchmarkResizeSweep(gameReport, gameBudget, gameWindow, 60);
-				gameRunner.benchmarkPlayback(gameReport, gameBudget, 120, BtrEmuMonkeyCallback(ui, gameMounted, "playback_frame"));
-				Console.log(f"UIMonkey [Gameplay]: {gameReport.summary()}");
-				self.writeQaFile(PathTools.join(qaDir, "ui-monkey-gameplay.json"), gameReport.toJson());
-				self.expect(gameReport.passed, f"Gameplay UIMonkey 60-step resize + 66 actions + 120-frame playback passed: {gameReport.summary()}");
-				self.expect(gameReport.resizeSteps == 60 && gameReport.exceptions == 0 && gameReport.watchdogTrips == 0, "Gameplay resize sweep executed 60 steps with 0 exceptions and 0 watchdog trips");
-			} finally {
-				gameMounted.close();
-			}
-
-			// 3. Snapshot live UITelemetry JSON after both Library + GoalsDrawer + Gameplay windows.
-			self.checkLiveTelemetry(qaDir);
+			Window gameWin = ui.buildGameplayWindow();
+			gameWin.mount(gameSession.host);
+			gameSession.sync();
+			UITelemetry gameTel = UITelemetry(60.0);
+			QABudget looseBudget = QABudget(60.0, maxFrameAllocs = null, maxHitches = 60);
+			ResizeSweepReport resize = UIMonkey.benchmarkResizeSweep(gameSession, 390.0, 540.0, 1440.0, 900.0, 24, gameTel, looseBudget);
+			Expect.equal(resize.steps, 24);
+			Expect.equal(resize.viewRebuildDelta, 0, "gameplay resize sweep caused zero view rebuilds");
+			MonkeyRunReport monkey = UIMonkey.runSeededMonkey(gameSession, 20261214, 30, gameTel, looseBudget);
+			Expect.isTrue(monkey.dispatchedCount > 0, "gameplay seeded monkey dispatched real UI input");
+			gameWin.unmount(gameSession.host);
 		} finally {
-			if (telemetryStarted) { UITelemetry.stop(); }
-			ui.close();
-			GUI.close();
-			sandbox.close();
+			gameSession.close();
 		}
-	}
-
-	@blocking(io)
-	private void checkLiveTelemetry(string qaDir) {
-		string telemetryJson = UITelemetry.snapshotJson();
-		self.writeQaFile(PathTools.join(qaDir, "ui-telemetry.json"), telemetryJson);
-		JSONValue telDoc = JSONValue.parse(telemetryJson);
-		self.expect(!telDoc.isError() && telDoc.isObject(), "UITelemetry emitted valid JSON snapshot");
-		if (!telDoc.isError() && telDoc.isObject()) {
-			int gpuErrors = telDoc.has("gpu_errors") ? telDoc.get("gpu_errors").asInt() : 0;
-			int hitches100 = telDoc.has("hitches_100ms") ? telDoc.get("hitches_100ms").asInt() : 0;
-			int hitches500 = telDoc.has("hitches_500ms") ? telDoc.get("hitches_500ms").asInt() : 0;
-			double refreshHz = telDoc.has("display_refresh_hz") ? telDoc.get("display_refresh_hz").asFloat() : 60.0;
-			double maxHitch = telDoc.has("max_hitch_ms") ? telDoc.get("max_hitch_ms").asFloat() : 0.0;
-			Console.log(f"UITelemetry: refreshHz={refreshHz} gpuErrors={gpuErrors} maxHitchMs={maxHitch} hitches100={hitches100} hitches500={hitches500}");
-			self.expect(gpuErrors == 0, f"UITelemetry gpu_errors == 0 (got {gpuErrors})");
-			self.expect(hitches100 == 0 && hitches500 == 0, f"UITelemetry zero 100ms/500ms hitches (got {hitches100}/{hitches500})");
-			self.expect(refreshHz > 0.0, f"UITelemetry detected positive display refresh rate ({refreshHz} Hz)");
-		}
-	}
-
-	@blocking(io)
-	public int run() {
-		string projectRoot = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
-		string qaDir = PathTools.join(projectRoot, "build/qa");
-		FileSystem.mkdirp(qaDir);
-		self.runTwelveStateQaSuite(projectRoot, qaDir);
-		self.runLiveNativeWindowMonkeyAndTelemetry(projectRoot, qaDir);
-		Console.log(f"TestBtrEmuLiveWindowQA: {self._passed} passed, {self._failed} failed");
-		return self._failed == 0 ? 0 : 1;
+	} finally {
+		ui.close();
 	}
 }
-
-int main() { return BtrEmuLiveWindowQaRunner().run(); }

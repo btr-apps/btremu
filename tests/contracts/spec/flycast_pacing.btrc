@@ -7,23 +7,23 @@
 // 120 Hz, where its frames come evenly. The Deck harnesses run their private gamescope at the refresh Game Mode's
 // display runs, so a case sees what the owner sees, and the Deck cases measure Sonic Adventure there.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/paths.btrc;
-import ./emulator_osd.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.paths;
+import BtrEmuContracts.spec.emulator_osd;
 
-class FlycastPacingSpecChecks {
-	class string read(string project, string relative) { return FileSystem.readText(PathTools.join(project, relative)); }
+public class FlycastPacingSpecChecks {
+	public static string read(string project, string relative) { return FileSystem.readText(PathTools.join(project, relative)); }
 
-	class bool before(string text, string first, string second) {  // FIRST appears, and SECOND after it
-		int at = text.indexOf(first);
-		return at >= 0 && Strings.find(text, second, at + first.length) >= 0;
+	public static bool before(string text, string first, string second) {  // FIRST appears, and SECOND after it
+		i64 at = text.indexOf(first);
+		return at >= 0 && Strings.find(text, second, i32(at + first.length)) >= 0;
 	}
 }
 
-class FlycastPacingSpecContract {
-	class void patch(Contract contract, string project) {
+public class FlycastPacingSpecContract {
+	public static void patch(Contract contract, string project) {
 		string flake = FlycastPacingSpecChecks.read(project, "resources/emulators/flycast/flake.nix");
 		string patch = FlycastPacingSpecChecks.read(project, "resources/emulators/flycast/btremu-swap-interval.patch");
 		contract.expect(EmulatorOsdSpecChecks.patched(flake, "btremu-swap-interval.patch"), "Flycast is built with the swap-interval patch");
@@ -34,14 +34,14 @@ class FlycastPacingSpecContract {
 		contract.lacks(patch, "+\t\t\tswapInterval = settings.display.refreshRate / 60.f * gameSwapInterval;", "and no added line keeps the truncated product");
 	}
 
-	class void configuration(Contract contract) {
+	public static void configuration(Contract contract) {
 		for target in ["steam-deck", "linux-desktop"] {
 			string document = Fixture(target).profile("flycast", "config/flycast/emu.cfg");
 			contract.expect(document.contains("\nrend.vsync = yes\n") && document.contains("\nrend.ThreadedRendering = yes\n") && document.contains("\nrend.DelayFrameSwapping = yes\n"), target + " Flycast runs as measured: vsync on (the patch's interval), threaded rendering, and only the frames the game draws presented");
 		}
 	}
 
-	class void harness(Contract contract, string project) {
+	public static void harness(Contract contract, string project) {
 		string probe = "$(DISPLAY=:0 xrandr --current 2>/dev/null | awk '/\\*/ { for (field = 2; field <= NF; field++) if ($field ~ /\\*/) { sub(/[*+]+$/, \"\", $field); printf \"%d\", $field + 0.5; exit } }')";
 		string check = FlycastPacingSpecChecks.read(project, "tests/deck/input-check.sh");
 		string matrix = FlycastPacingSpecChecks.read(project, "tests/deck/system-matrix.sh");
@@ -53,11 +53,11 @@ class FlycastPacingSpecContract {
 		contract.contains(check, "note \"gamescope: $(pacman -Q gamescope 2>/dev/null) at ${width}x${height}, ${refresh} Hz\"", "and a case's result names the refresh it ran at");
 	}
 
-	class void cases(Contract contract, string project) {
+	public static void cases(Contract contract, string project) {
 		string checks = FlycastPacingSpecChecks.read(project, "tests/deck/m16-check.cases");
 		Vector<string> fillers = [];
-		for (int index = 0; index < 23; index++) { fillers.push("key:shift"); }
-		string play = "dreamcast flycast - 30 start key:ctrl+shift+v " + fillers.join(" ") + " -- Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd";
+		for (i32 index = 0; index < 23; index += 1) { fillers.push("key:shift"); }
+		string play = "dreamcast flycast - 30 start key:ctrl+shift+v " + Strings.join(fillers, " ") + " -- Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd";
 		contract.contains(checks, "\n" + play + "\n", "m16-check.cases plays Sonic Adventure's attract mode at the Deck's refresh (D11)");
 		contract.contains(checks, "\n# D11. Item 8 in play", "and says what its shots and rates must show");
 		contract.expect(checks.contains("HUD's TIME gains 6.00 s from one shot to the next") && checks.contains("at least 29.8 per second with the longest gap under 50 ms"), "the bar: the game's 30-frame scenes at 30 per second, and the game's own clock at full speed");
@@ -67,7 +67,7 @@ class FlycastPacingSpecContract {
 		contract.contains(docked, "BTREMU_CHECK_REFRESH=60 BTREMU_CHECK_SIZE=1920x1080 input-check.sh", "and is run at the TV's refresh");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		string project = Fixture("steam-deck").project;
 		FlycastPacingSpecContract.patch(contract, project);
 		FlycastPacingSpecContract.configuration(contract);

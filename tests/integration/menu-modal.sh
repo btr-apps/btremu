@@ -51,16 +51,13 @@ if [ "$1" = "--build" ]; then
   cli="$(flake packages.x86_64-linux.btremu-cli)"
   baseline=""
   [ -n "${BTREMU_BASELINE_REV:-}" ] && baseline="$(flake packages.x86_64-linux.btremu-cli "$BTREMU_BASELINE_REV")"
-  btrcpy="$(flake packages.x86_64-linux.btrcpy)"
   gcc="$(package gcc)"
   {
     echo "cli=$cli"; echo "baseline=$baseline"; echo "baseline_rev=${BTREMU_BASELINE_REV:-}"
     for tool in sdl-jstest coreutils gawk; do echo "${tool%%-*}=$(package "$tool")"; done
   } > "$out/paths.env"
   mkdir -p "$out/tools"
-  work="$(mktemp -d)"
-  "$btrcpy/bin/btrcpy" --strict-imports --no-cache /src/tests/visual/virtual_pad.btrc -o "$work/virtual_pad.c" >/dev/null
-  "$gcc/bin/gcc" -std=c11 -O1 -w -I/src/src/launch "$work/virtual_pad.c" -o "$out/tools/virtual_pad"
+  "$gcc/bin/gcc" -std=c11 -O1 -Wall -I/src/src/native /src/tests/visual/virtual_pad.c -o "$out/tools/virtual_pad"
   cat "$out/paths.env"
   exit 0
 fi

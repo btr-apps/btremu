@@ -1,87 +1,87 @@
 // Game Boy spec: display, shader and bezel inventory, pinned assets, input, and the 12-case visual matrix.
 
-import Library.Crypto.Hash.SHA256;
-import Library.System.FileSystem;
+import BtrEmu.lib.compat;
+import Library.Crypto.SHA256;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/emit/rendering.btrc;
-import ../../../src/launch/actions.btrc;
-import ../../../src/steam/input_document.btrc;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.emit.rendering;
+import BtrEmu.launch.actions;
+import BtrEmu.steam.input_document;
 
-class GameBoySpecJson {
-	class bool exactStrings(JSONValue values, Vector<string> expected) {
-		if (values == null || !values.isArray() || values.length != expected.length) { return false; }
-		for (int index = 0; index < expected.length; index++) {
+public class GameBoySpecJson {
+	public static bool exactStrings(JSONValue values, Vector<string> expected) {
+		if (!values.isArray() || values.length != expected.length) { return false; }
+		for (i64 index = 0; index < expected.length; index += 1) {
 			if (BtrEmuJson.text(values.at(index)) != expected[index]) { return false; }
 		}
 		return true;
 	}
 
-	class bool containsString(JSONValue values, string expected) {
-		if (values == null || !values.isArray()) { return false; }
-		for (int index = 0; index < values.length; index++) {
+	public static bool containsString(JSONValue values, string expected) {
+		if (!values.isArray()) { return false; }
+		for (i64 index = 0; index < values.length; index += 1) {
 			if (BtrEmuJson.text(values.at(index)) == expected) { return true; }
 		}
 		return false;
 	}
 
-	class double number(JSONValue root, string path) {
+	public static f64 number(JSONValue root, string path) {
 		JSONValue value = BtrEmuJson.get(root, path);
-		return value != null && value.isNumber() ? value.asFloat() : -1.0;
+		return value.isNumber() ? value.asFloat() : -1.0;
 	}
 
-	class bool close(double left, double right) {
-		double difference = left - right;
+	public static bool close(f64 left, f64 right) {
+		f64 difference = left - right;
 		if (difference < 0.0) { difference = 0.0 - difference; }
 		return difference < 0.0000001;
 	}
 
-	class bool withinPercent(double actual, double declared) {  // relative mismatch under one percent
+	public static bool withinPercent(f64 actual, f64 declared) {  // relative mismatch under one percent
 		if (actual <= 0.0 || declared <= 0.0) { return false; }
-		double ratio = actual > declared ? actual / declared : declared / actual;
+		f64 ratio = actual > declared ? actual / declared : declared / actual;
 		return ratio - 1.0 <= 0.01;
 	}
 
-	class JSONValue variant(JSONValue manifest, string id) {
-		JSONValue? variants = manifest == null ? null : manifest.get("variants");
-		if (variants == null || !variants.isArray()) { return JSONValue.makeNull(); }
-		for (int index = 0; index < variants.length; index++) {
+	public static JSONValue variant(JSONValue manifest, string id) {
+		JSONValue variants = manifest.get("variants");
+		if (!variants.isArray()) { return JSONValue.makeNull(); }
+		for (i64 index = 0; index < variants.length; index += 1) {
 			if (BtrEmuJson.textAt(variants.at(index), "id") == id) { return variants.at(index); }
 		}
 		return JSONValue.makeNull();
 	}
 }
 
-class GameBoySpecFiles {
-	class string sha256(string path) { return FileSystem.isFile(path) ? SHA256.digestBytes(FileSystem.readBytes(path)) : ""; }
+public class GameBoySpecFiles {
+	public static string sha256(string path) { return FileSystem.isFile(path) ? SHA256.hashHex(FileSystem.readBytes(path)) : ""; }
 
-	class string wrapperText(JSONValue manifest, string logical) {  // the preset wrapper shaders.nix writes for this recipe
+	public static string wrapperText(JSONValue manifest, string logical) {  // the preset wrapper shaders.nix writes for this recipe
 		JSONValue recipe = manifest.get("assets").get(logical);
-		string relative = "btremu/" + logical.substring(15, logical.length - 15);
+		string relative = "btremu/" + logical.sliceFrom(15);
 		string climb = "";
-		for (int index = 0; index < relative.length; index++) { if (relative.charAt(index) == '/') { climb = climb + "../"; } }
+		for (i64 index = 0; index < relative.length; index += 1) { if (relative.byteAt(index) == '/') { climb = climb + "../"; } }
 		string stage = BtrEmuJson.textAt(manifest, "trees." + BtrEmuJson.textAt(recipe, "reference.tree") + ".stage");
 		string text = "#reference \"" + climb + stage + "/" + BtrEmuJson.textAt(recipe, "reference.path") + "\"\n";
 		JSONValue parameters = recipe.get("params");
-		if (parameters != null && parameters.isObject()) {
-			for name in parameters.keys().sorted() { text = text + name + " = \"" + BtrEmuRenderEnvironment.number(parameters.get(name)) + "\"\n"; }
+		if (parameters.isObject()) {
+			for name in Strings.sorted(parameters.keys()) { text = text + name + " = \"" + BtrEmuRenderEnvironment.number(parameters.get(name)) + "\"\n"; }
 		}
 		return text;
 	}
 
-	class bool wrapperHashes(string scratch, JSONValue manifest, string logical) {
+	public static bool wrapperHashes(string scratch, JSONValue manifest, string logical) {
 		string path = PathTools.join(scratch, "wrapper.slangp");
 		if (!FileSystem.writeText(path, GameBoySpecFiles.wrapperText(manifest, logical))) { return false; }
 		return GameBoySpecFiles.sha256(path) == BtrEmuJson.textAt(manifest.get("assets").get(logical), "output.sha256");
 	}
 }
 
-class GameBoySpecDefinition {
-	class void display(Contract contract, BtrEmuSystem system) {
+public class GameBoySpecDefinition {
+	public static void display(Contract contract, BtrEmuSystem system) {
 		JSONValue display = system.definition.get("display");
 		JSONValue screens = display.get("screens");
 		contract.expect(screens.isArray() && screens.length == 1 && BtrEmuJson.textAt(screens.at(0), "id") == "main", "gb has one screen named main");
@@ -93,12 +93,12 @@ class GameBoySpecDefinition {
 		contract.expect(BtrEmuJson.textAt(display, "scaling.fallback") == "fractional_downscale", "gb scaling falls back to fractional downscale");
 	}
 
-	class bool recipe(JSONValue manifest, string logical, string sourcePath, string sourceHash, string outputHash) {
+	public static bool recipe(JSONValue manifest, string logical, string sourcePath, string sourceHash, string outputHash) {
 		JSONValue entry = manifest.get("assets").get(logical);
 		return BtrEmuJson.textAt(entry, "type") == "slang_wrapper" && BtrEmuJson.textAt(entry, "reference.tree") == "shaders_slang" && BtrEmuJson.textAt(entry, "reference.path") == sourcePath && BtrEmuJson.textAt(entry, "reference.sha256") == sourceHash && BtrEmuJson.textAt(entry, "output.sha256") == outputHash;
 	}
 
-	class void shaders(Contract contract, Fixture fixture, BtrEmuSystem system) {
+	public static void shaders(Contract contract, Fixture fixture, BtrEmuSystem system) {
 		JSONValue shaders = system.shaders;
 		JSONValue dmg = GameBoySpecJson.variant(shaders, "dmg");
 		JSONValue pocket = GameBoySpecJson.variant(shaders, "pocket");
@@ -116,27 +116,27 @@ class GameBoySpecDefinition {
 	}
 }
 
-class GameBoySpecBezels {
-	class JSONValue picture(JSONValue package) {  // the calibrated picture rectangle, else the opening
+public class GameBoySpecBezels {
+	public static JSONValue picture(JSONValue package) {  // the calibrated picture rectangle, else the opening
 		JSONValue screen = BtrEmuBezelPackage.screen(package, "main");
 		JSONValue? image = screen.isObject() ? screen.get("image") : null;
 		return image != null && image.isObject() ? image : (screen.isObject() ? screen.get("tube") : JSONValue.makeNull());
 	}
 
-	class bool insideCanvas(JSONValue package) {
+	public static bool insideCanvas(JSONValue package) {
 		JSONValue rect = GameBoySpecBezels.picture(package);
-		int canvasWidth = BtrEmuJson.intAt(package, "canvas.w", 0);
-		int canvasHeight = BtrEmuJson.intAt(package, "canvas.h", 0);
+		i32 canvasWidth = BtrEmuJson.intAt(package, "canvas.w", 0);
+		i32 canvasHeight = BtrEmuJson.intAt(package, "canvas.h", 0);
 		return rect.isObject() && BtrEmuJson.intAt(rect, "x", -1) >= 0 && BtrEmuJson.intAt(rect, "y", -1) >= 0 && BtrEmuJson.intAt(rect, "x", 0) + BtrEmuJson.intAt(rect, "w", 0) <= canvasWidth && BtrEmuJson.intAt(rect, "y", 0) + BtrEmuJson.intAt(rect, "h", 0) <= canvasHeight;
 	}
 
-	class double pictureAspect(JSONValue package) {
+	public static f64 pictureAspect(JSONValue package) {
 		JSONValue rect = GameBoySpecBezels.picture(package);
-		double height = BtrEmuJson.intAt(rect, "h", 0);
+		f64 height = BtrEmuJson.intAt(rect, "h", 0);
 		return height > 0.0 ? BtrEmuJson.intAt(rect, "w", 0) / height : 0.0;
 	}
 
-	class void run(Contract contract, Fixture fixture, BtrEmuSystem system) {
+	public static void run(Contract contract, Fixture fixture, BtrEmuSystem system) {
 		JSONValue bezels = system.bezels;
 		contract.expect(BtrEmuJson.boolAt(bezels, "enabled", false) && BtrEmuJson.textAt(bezels, "default_variant") == "dmg", "gb bezels are enabled and default to dmg");
 		contract.expect(bezels.get("variants").length == 1 && BtrEmuJson.textAt(bezels, "variants.0.id") == "dmg", "gb's one bezel variant is dmg: the studio render was deleted at the owner's request (M16 item 3)");
@@ -144,7 +144,7 @@ class GameBoySpecBezels {
 		JSONValue dmg = BtrEmuBezelPackage.load(fixture.plan, "gb-dmg-shell");
 		contract.expect(BtrEmuJson.textAt(dmg, "art") == "assets/bezels/gb/dmg-shell.png", "gb's package draws the DMG shell");
 		JSONValue dmgGlass = BtrEmuBezelPackage.screen(dmg, "main").get("glass");
-		contract.expect(dmgGlass == null || !dmgGlass.isObject(), "the DMG lens is drawn as its glass layer, not as the picture's glass texture");
+		contract.expect(!dmgGlass.isObject(), "the DMG lens is drawn as its glass layer, not as the picture's glass texture");
 		contract.expect(GameBoySpecBezels.insideCanvas(dmg), "gb-dmg-shell: the picture lies inside the canvas");
 		contract.expect(GameBoySpecJson.withinPercent(GameBoySpecBezels.pictureAspect(dmg), 10.0 / 9.0), "gb-dmg-shell: the picture is 10:9 within one percent");
 		JSONValue manifest = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/assets/bezels.json"));
@@ -152,13 +152,13 @@ class GameBoySpecBezels {
 		bool gone = !FileSystem.exists(PathTools.join(fixture.project, "resources/bezels/gb-studio")) && !FileSystem.exists(PathTools.join(fixture.project, "resources/assets/bezels/gb/classic.png")) && !assets.has("assets/bezels/gb/classic.png");
 		contract.expect(gone, "the studio package, its render and the render's recipe are gone (M16 item 3, the owner asked for the deletion)");
 		for logical in ["assets/bezels/gb/dmg-shell.png", "assets/bezels/gb/dmg-glass.png"] {  // Duimon derivatives are baked at build time, never committed
-			contract.expect(!FileSystem.isFile(PathTools.join(fixture.project, "resources/" + logical)) && BtrEmuJson.intAt(assets.get(logical), "output.width", 0) > 0 && !BtrEmuJson.textAt(assets.get(logical), "from").isEmpty(), logical + ": baked from its recipe over the pinned upstream, not committed");
+			contract.expect(!FileSystem.isFile(PathTools.join(fixture.project, "resources/" + logical)) && BtrEmuJson.intAt(assets.get(logical), "output.width", 0) > 0 && !BtrEmuJson.textAt(assets.get(logical), "from").isEmpty, logical + ": baked from its recipe over the pinned upstream, not committed");
 		}
 	}
 }
 
-class GameBoySpecInput {
-	class void run(Contract contract, Fixture fixture) {
+public class GameBoySpecInput {
+	public static void run(Contract contract, Fixture fixture) {
 		string input = PathTools.join(fixture.project, "resources/input/steam-deck");
 		contract.expect(!FileSystem.isFile(PathTools.join(input, "systems/gb.json")), "gb has no per-system Deck input file: its actions are RetroArch's");
 		JSONValue global = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/input/steam/steam_input.json"));
@@ -170,7 +170,7 @@ class GameBoySpecInput {
 		Vector<string> radial = [];  // every ring slot and centre; a radial page switches Steam's preset and sends nothing
 		for name in document.radials() {
 			for slot in document.slots(name + "_slots") { if (document.page(slot) == null) { radial.push(slot); } }
-			if (!document.center(name + "_center").isEmpty() && document.page(document.center(name + "_center")) == null) { radial.push(document.center(name + "_center")); }
+			if (!document.center(name + "_center").isEmpty && document.page(document.center(name + "_center")) == null) { radial.push(document.center(name + "_center")); }
 		}
 		contract.expect(GameBoySpecJson.exactStrings(emulatorActions, actions), "RetroArch declares exactly the eleven gb actions it consumes, none of BTREmu's own");
 		contract.expect(!GameBoySpecJson.containsString(emulatorActions, "screen.swap"), "RetroArch offers no dead screen.swap");
@@ -183,23 +183,23 @@ class GameBoySpecInput {
 		bool mapped = true;
 		for binding in bindings {
 			string value = BtrEmuJson.textAt(autoconfig, "contract.gameplay_mapping." + binding);
-			if (value.isEmpty() || value == "nul") { mapped = false; }
+			if (value.isEmpty || value == "nul") { mapped = false; }
 		}
 		contract.expect(mapped, "the Deck autoconfig maps every gb gameplay binding");
 	}
 }
 
-class GameBoySpecMatrix {
-	class string overlay(string shader, string bezel, bool integer) {
+public class GameBoySpecMatrix {
+	public static string overlay(string shader, string bezel, bool integer) {
 		return "{\"visual\":{\"systems\":{\"gb\":{\"placement\":\"" + (integer ? "game" : "game_fractional") + "\",\"shader_variant\":\"" + shader + "\",\"bezel_variant\":\"" + bezel + "\"}}}}";  // Fit's integer or non-integer game
 	}
 
-	class string entry(Vector<string> environment, string name) {
-		for line in environment { if (line.startsWith(name + "=")) { return line.substring(name.length + 1, line.length - name.length - 1); } }
+	public static string entry(Vector<string> environment, string name) {
+		for line in environment { if (line.startsWith(name + "=")) { return BtrEmuContractStr.sub(line, i64(name.length + 1), i64(line.length - name.length - 1)); } }
 		return "";
 	}
 
-	class void run(Contract contract, Fixture fixture, BtrEmuSystem system) {
+	public static void run(Contract contract, Fixture fixture, BtrEmuSystem system) {
 		string assets = fixture.plan.assetRoot;
 		string shaderRoot = PathTools.join(assets, "share/libretro/shaders/btremu/gb");
 		FileSystem.mkdirp(shaderRoot);
@@ -219,22 +219,22 @@ class GameBoySpecMatrix {
 					Vector<string> environment = BtrEmuRenderEnvironment.compile(plan, system, "retroarch", "/state/retroarch", diagnostics);
 					string preset = shader == "dmg" ? PathTools.join(shaderRoot, "screen.slangp") : (shader == "pocket" ? PathTools.join(shaderRoot, "pocket.slangp") : "");
 					string package = bezel == "dmg" ? "gb-dmg-shell" : "";
-					contract.expect(GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_SHADERS") == (preset.isEmpty() ? "0" : "1") && GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_SHADER_PRESET") == preset, cell + ": the shader follows the variant setting");
-					contract.expect(GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_BEZELS") == (package.isEmpty() ? "0" : "1") && GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_BEZEL_ID") == package, cell + ": the bezel follows the variant setting");
+					contract.expect(GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_SHADERS") == (preset.isEmpty ? "0" : "1") && GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_SHADER_PRESET") == preset, cell + ": the shader follows the variant setting");
+					contract.expect(GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_BEZELS") == (package.isEmpty ? "0" : "1") && GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_BEZEL_ID") == package, cell + ": the bezel follows the variant setting");
 					string glass = GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_SCREEN_0_GLASS");
 					bool glassMatches = glass.length == 0;
 					contract.expect(glassMatches, cell + ": no package draws its lens over the picture");
-					contract.expect(GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_PLACEMENT") == (integer ? "game" : "game_fractional") && GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_INTEGER_SCALE").isEmpty(), cell + ": whole steps or not follow the Fit state, bezel or none, never a separate integer switch");
+					contract.expect(GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_PLACEMENT") == (integer ? "game" : "game_fractional") && GameBoySpecMatrix.entry(environment, "BTREMU_RENDER_INTEGER_SCALE").isEmpty, cell + ": whole steps or not follow the Fit state, bezel or none, never a separate integer switch");
 					contract.expect(environment.contains("BTREMU_RENDER_SURFACE_0_NATIVE=160x144") && environment.contains("BTREMU_RENDER_ASPECT=10:9"), cell + ": the surface stays 160x144 at 10:9");
-					seen.push(environment.join("\n"));
+					seen.push(Strings.join(environment, "\n"));
 				}
 			}
 		}
-		int distinct = 0;
-		for (int index = 0; index < seen.length; index++) {
+		i32 distinct = 0;
+		for (i64 index = 0; index < seen.length; index += 1) {
 			bool repeated = false;
-			for (int earlier = 0; earlier < index; earlier++) { if (seen[earlier] == seen[index]) { repeated = true; } }
-			if (!repeated) { distinct++; }
+			for (i32 earlier = 0; earlier < index; earlier += 1) { if (seen[earlier] == seen[index]) { repeated = true; } }
+			if (!repeated) { distinct += 1; }
 		}
 		contract.expect(seen.length == 12 && distinct == 12, f"the gb matrix has 12 distinct cells: {distinct} of {seen.length}");
 		BtrEmuPlan switchedOff = Fixture.resolved(fixture.model, "linux-desktop", fixture.plan.btremuHome, assets, "{\"visual\":{\"bezels\":false,\"crt_shaders\":false,\"systems\":{\"gb\":{\"shader_variant\":\"pocket\",\"bezel_variant\":\"dmg\"}}}}", diagnostics);
@@ -244,8 +244,8 @@ class GameBoySpecMatrix {
 	}
 }
 
-class GameBoySpecContract {
-	class void run(Contract contract) {
+public class GameBoySpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		BtrEmuSystem system = fixture.systemOf("gb");
 		GameBoySpecDefinition.display(contract, system);

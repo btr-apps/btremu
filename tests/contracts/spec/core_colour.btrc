@@ -1,36 +1,36 @@
 // Core colour correction: a shader variant with a colour-matrix pass turns the core's own correction off, so colours pass one matrix, and the launch writes it.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/emit/rendering.btrc;
-import ../../../src/launch/plan.btrc;
-import ../../../src/bezel/preset.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.emit.rendering;
+import BtrEmu.launch.plan;
+import BtrEmu.bezel.preset;
 
-class CoreColourSpecCorrections {  // RetroArch cores that correct colour themselves, from their libretro_core_options.h
-	class string key(string core) {
+public class CoreColourSpecCorrections {  // RetroArch cores that correct colour themselves, from their libretro_core_options.h
+	public static string key(string core) {
 		if (core == "gambatte") { return "gambatte_gbc_color_correction"; }  // default "GBC only", Pokefan531's accurate matrix
 		if (core == "mgba") { return "mgba_color_correction"; }  // default "OFF"
 		return "";
 	}
 
-	class string off(string core) { return core == "mgba" ? "OFF" : "disabled"; }
+	public static string off(string core) { return core == "mgba" ? "OFF" : "disabled"; }
 }
 
-class CoreColourSpecPipeline {  // the passes a BTREmu screen preset runs, as paths inside the pinned slang tree
-	class bool shaderKey(string key) { return key.startsWith("shader") && key.length > 6 && key.substring(6, key.length - 6).isDigit(); }
+public class CoreColourSpecPipeline {  // the passes a BTREmu screen preset runs, as paths inside the pinned slang tree
+	public static bool shaderKey(string key) { return key.startsWith("shader") && key.length > 6 && key.sliceFrom(6).parseI64() != null; }
 
-	class void add(JSONValue manifest, string slang, string logical, Vector<string> into) {  // a pipeline's own passes, or a wrapper's upstream preset and its #reference chain
+	public static void add(JSONValue manifest, string slang, string logical, Vector<string> into) {  // a pipeline's own passes, or a wrapper's upstream preset and its #reference chain
 		JSONValue assets = manifest.get("assets");
-		JSONValue? recipe = assets == null ? null : assets.get(logical);
-		if (recipe == null || !recipe.isObject()) { return; }
+		JSONValue recipe = assets.get(logical);
+		if (!recipe.isObject()) { return; }
 		JSONValue passes = recipe.get("passes");
-		if (passes != null && passes.isArray()) {
-			for (int index = 0; index < passes.length; index++) { into.push(BtrEmuJson.textAt(passes.at(index), "path")); }
+		if (passes.isArray()) {
+			for (i64 index = 0; index < passes.length; index += 1) { into.push(BtrEmuJson.textAt(passes.at(index), "path")); }
 			return;
 		}
 		Vector<string> files = [];
@@ -38,67 +38,67 @@ class CoreColourSpecPipeline {  // the passes a BTREmu screen preset runs, as pa
 		for file in files {
 			Map<string, string> values = MegaBezelPreset.fileValues(file);
 			for key in values.keys() {
-				string path = BezelPaths.resolve(file, values.get(key));
-				if (CoreColourSpecPipeline.shaderKey(key) && path.startsWith(slang + "/")) { into.push(path.substring(slang.length + 1, path.length - slang.length - 1)); }
+				string path = BezelPaths.resolve(file, (values[key] || ""));
+				if (CoreColourSpecPipeline.shaderKey(key) && path.startsWith(slang + "/")) { into.push(BtrEmuContractStr.sub(path, i64(slang.length + 1), i64(path.length - slang.length - 1))); }
 			}
 		}
 	}
 
-	class Vector<string> passes(JSONValue manifest, string slang, JSONValue variant) {  // the screen preset and any per-screen presets
+	public static Vector<string> passes(JSONValue manifest, string slang, JSONValue variant) {  // the screen preset and any per-screen presets
 		Vector<string> found = [];
 		CoreColourSpecPipeline.add(manifest, slang, BtrEmuJson.textAt(variant, "screen"), found);
 		JSONValue screens = variant.get("screens");
-		if (screens != null && screens.isObject()) {
-			for name in screens.keys().sorted() { CoreColourSpecPipeline.add(manifest, slang, BtrEmuJson.text(screens.get(name)), found); }
+		if (screens.isObject()) {
+			for name in Strings.sorted(screens.keys()) { CoreColourSpecPipeline.add(manifest, slang, BtrEmuJson.text(screens.get(name)), found); }
 		}
 		return found;
 	}
 
-	class bool colourMatrix(Vector<string> passes) {  // handheld/shaders/color holds the per-device colour matrices (gbc-color, NSO-gba-color, psp-color, ...)
+	public static bool colourMatrix(Vector<string> passes) {  // handheld/shaders/color holds the per-device colour matrices (gbc-color, NSO-gba-color, psp-color, ...)
 		for pass in passes { if (pass.startsWith("handheld/shaders/color/")) { return true; } }
 		return false;
 	}
 }
 
-class CoreColourSpecContract {
-	class string options(Fixture fixture, string systemId, string core, string overlay) {
+public class CoreColourSpecContract {
+	public static string options(Fixture fixture, string systemId, string core, string overlay) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuPlan plan = Fixture.resolved(fixture.model, fixture.plan.target.id, fixture.plan.btremuHome, fixture.plan.assetRoot, overlay, diagnostics);
 		return BtrEmuLauncher.coreOptions(plan, fixture.emulatorOf("retroarch").platform("linux"), core, fixture.systemOf(systemId));
 	}
 
-	class void bundle(Fixture fixture, string logical) {  // a stand-in preset, so the variant counts as drawn
+	public static void bundle(Fixture fixture, string logical) {  // a stand-in preset, so the variant counts as drawn
 		string path = PathTools.join(fixture.plan.assetRoot, "share/libretro/shaders/btremu/" + logical);
 		FileSystem.mkdirp(PathTools.dirname(path));
 		FileSystem.writeText(path, "#reference x\n");
 	}
 
-	class void variants(Contract contract, Fixture fixture, string slang) {  // every variant: a colour matrix turns the core's correction off, no matrix leaves it alone
+	public static void variants(Contract contract, Fixture fixture, string slang) {  // every variant: a colour matrix turns the core's correction off, no matrix leaves it alone
 		JSONValue manifest = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/assets/shaders.json"));
-		int matrices = 0;
+		i32 matrices = 0;
 		for systemId in fixture.model.systemIds() {
 			BtrEmuSystem system = fixture.systemOf(systemId);
 			JSONValue variants = system.shaders.get("variants");
-			for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
+			for (i64 index = 0; variants.isArray() && index < variants.length; index += 1) {
 				JSONValue variant = variants.at(index);
 				string label = systemId + "/" + BtrEmuJson.textAt(variant, "id");
 				Vector<string> passes = CoreColourSpecPipeline.passes(manifest, slang, variant);
-				contract.expect(!passes.isEmpty(), label + ": its presets resolve to passes in the pinned slang tree");
+				contract.expect(!passes.isEmpty, label + ": its presets resolve to passes in the pinned slang tree");
 				bool matrix = CoreColourSpecPipeline.colourMatrix(passes);
 				JSONValue declared = variant.get("core_options");
 				for binding in system.bindings {
 					string key = CoreColourSpecCorrections.key(binding.core);
-					if (binding.emulator != "retroarch" || key.isEmpty()) { continue; }
+					if (binding.emulator != "retroarch" || key.isEmpty) { continue; }
 					string value = BtrEmuJson.textAt(declared, binding.core + "." + key);
 					string off = CoreColourSpecCorrections.off(binding.core);
 					if (matrix) {
-						matrices++;
+						matrices += 1;
 						contract.expect(value == off, label + f": its colour-matrix pass sets {key} = {off}, so colours pass one matrix");
 					} else {
-						contract.expect(value.isEmpty(), label + f": without a colour matrix {binding.core} keeps its own {key}");
+						contract.expect(value.isEmpty, label + f": without a colour matrix {binding.core} keeps its own {key}");
 					}
 				}
-				if (declared == null || !declared.isObject()) { continue; }
+				if (!declared.isObject()) { continue; }
 				for core in declared.keys() {
 					contract.expect(system.bindingFor("linux", "retroarch", core) != null || system.bindingFor("macos", "retroarch", core) != null, label + ": core_options names a core the system binds: " + core);
 				}
@@ -107,7 +107,7 @@ class CoreColourSpecContract {
 		contract.expect(matrices >= 2, f"the colour-matrix variants of the self-correcting cores were checked: {matrices}");
 	}
 
-	class void launch(Contract contract) {  // the drawn variant's options reach the core options file; anything else leaves the core's own
+	public static void launch(Contract contract) {  // the drawn variant's options reach the core options file; anything else leaves the core's own
 		Fixture fixture = Fixture("linux-desktop");
 		string none = "{\"visual\":{\"systems\":{\"gbc\":{\"shader_variant\":\"none\"}}}}";
 		contract.lacks(CoreColourSpecContract.options(fixture, "gbc", "gambatte", "{}"), "gambatte_gbc_color_correction", "a preset the bundle lacks draws nothing, so Gambatte keeps its correction");
@@ -124,11 +124,11 @@ class CoreColourSpecContract {
 		contract.expect(merged == "gambatte_gbc_color_correction = \"disabled\"\ngambatte_gb_colorization = \"auto\"\n", "the drawn variant's value replaces an emulator literal for the same key in place: " + merged);
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string root = MegaBezelTree.locate(fixture.plan.configRoot, "");
 		string slang = BtrEmuPaths.normalize(PathTools.join(root, "shaders_slang"));
-		if (root.isEmpty() || !FileSystem.isDir(PathTools.join(slang, "handheld/shaders/color"))) {
+		if (root.isEmpty || !FileSystem.isDir(PathTools.join(slang, "handheld/shaders/color"))) {
 			contract.skip("core colour correction", "no pinned slang tree (build it with `btrc-build task bezel-tree` or set BTREMU_BEZEL_TREE)");
 		} else {
 			CoreColourSpecContract.variants(contract, fixture, slang);

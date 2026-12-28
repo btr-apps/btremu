@@ -1,69 +1,69 @@
 // Playlist spec: each emulator gets an .m3u in a form it opens, and its playlist arguments survive any folder name.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ./standalone.btrc;
-import ./flycast_config.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/check.btrc;
-import ../../../src/launch/plan.btrc;
-import ../../../src/launch/playlist.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmuContracts.spec.standalone;
+import BtrEmuContracts.spec.flycast_config;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.check;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.playlist;
 
-class PlaylistSpecParse {  // line handling over the library's real byte shapes
-	class void run(Contract contract) {
+public class PlaylistSpecParse {  // line handling over the library's real byte shapes
+	public static void run(Contract contract) {
 		Vector<string> dreamcast = BtrEmuPlaylist.entries("Resident Evil - Code - Veronica (USA) (Disc 1).chd\nResident Evil - Code - Veronica (USA) (Disc 2).chd");
-		contract.expect(dreamcast.join("|") == "Resident Evil - Code - Veronica (USA) (Disc 1).chd|Resident Evil - Code - Veronica (USA) (Disc 2).chd", "an LF playlist with no final newline lists both discs in order: " + dreamcast.join("|"));
+		contract.expect(Strings.join(dreamcast, "|") == "Resident Evil - Code - Veronica (USA) (Disc 1).chd|Resident Evil - Code - Veronica (USA) (Disc 2).chd", "an LF playlist with no final newline lists both discs in order: " + Strings.join(dreamcast, "|"));
 		Vector<string> carriageReturns = BtrEmuPlaylist.entries("Ace (Disc 1).chd\r\nAce (Disc 2).chd\r\n");
-		contract.expect(carriageReturns.length == 2 && carriageReturns.get(0) == "Ace (Disc 1).chd" && !carriageReturns.join("|").contains("\r"), "a CRLF playlist lists two discs with no carriage return: " + carriageReturns.join("|"));
-		Vector<string> marked = BtrEmuPlaylist.entries("\xEF\xBB\xBF#EXTM3U\n\n  Game (Disc 1).iso  \n# note\nGame (Disc 2).iso\n");
-		contract.expect(marked.join("|") == "Game (Disc 1).iso|Game (Disc 2).iso", "a BOM, comments, blank lines and surrounding spaces are dropped: " + marked.join("|"));
-		contract.expect(BtrEmuPlaylist.entries("").isEmpty() && BtrEmuPlaylist.entries("#EXTM3U\n\n").isEmpty(), "an empty or comment-only playlist lists no disc");
+		contract.expect(carriageReturns.length == 2 && carriageReturns.get(0) == "Ace (Disc 1).chd" && !Strings.join(carriageReturns, "|").contains("\r"), "a CRLF playlist lists two discs with no carriage return: " + Strings.join(carriageReturns, "|"));
+		Vector<string> marked = BtrEmuPlaylist.entries("\u{FEFF}#EXTM3U\n\n  Game (Disc 1).iso  \n# note\nGame (Disc 2).iso\n");
+		contract.expect(Strings.join(marked, "|") == "Game (Disc 1).iso|Game (Disc 2).iso", "a BOM, comments, blank lines and surrounding spaces are dropped: " + Strings.join(marked, "|"));
+		contract.expect(BtrEmuPlaylist.entries("").isEmpty && BtrEmuPlaylist.entries("#EXTM3U\n\n").isEmpty, "an empty or comment-only playlist lists no disc");
 		contract.expect(BtrEmuPlaylist.isPlaylist("X.m3u") && BtrEmuPlaylist.isPlaylist("X.M3U"), "a playlist is an .m3u in any case");
 		contract.expect(!BtrEmuPlaylist.isPlaylist("X.chd") && !BtrEmuPlaylist.isPlaylist("/roms/psx/Games"), "a disc image or a plain directory is no playlist");
 		contract.expect(BtrEmuPlaylist.mode(JSONValue.makeObject()) == "native" && BtrEmuPlaylist.mode(JSONValue.parse("{\"playlist\":{}}")) == "native", "a platform that declares no playlist.open passes playlists on (native is the default)");
 	}
 }
 
-class PlaylistSpecLaunch {  // exact argv per emulator over scratch multi-disc folders
-	class string veronica() { return "Resident Evil - Code - Veronica"; }
+public class PlaylistSpecLaunch {  // exact argv per emulator over scratch multi-disc folders
+	public static string veronica() { return "Resident Evil - Code - Veronica"; }
 
-	class string writeFolder(StandaloneSpecBed bed, string systemId, string name, string text, Vector<string> discs) {  // ES-DE's <name>.m3u/<name>.m3u layout
+	public static string writeFolder(StandaloneSpecBed bed, string systemId, string name, string text, Vector<string> discs) {  // ES-DE's <name>.m3u/<name>.m3u layout
 		string folder = bed.romPath(systemId, name + ".m3u");
 		for disc in discs { bed.write(PathTools.join(folder, disc), "disc"); }
 		bed.write(PathTools.join(folder, name + ".m3u"), text);
 		return folder;
 	}
 
-	class BtrEmuLaunchPlan launch(StandaloneSpecBed bed, string emulatorId, string systemId, string core, string rom) {
+	public static BtrEmuLaunchPlan launch(StandaloneSpecBed bed, string emulatorId, string systemId, string core, string rom) {
 		bed.write(bed.executable(emulatorId), "#!/bin/sh\n");
 		return BtrEmuLauncher.plan(bed.fixture.model, bed.fixture.plan, emulatorId, systemId, core, rom, BtrEmuDiagnostics());
 	}
 
-	class void expectArgv(Contract contract, string label, StandaloneSpecBed bed, BtrEmuLaunchPlan launch, Vector<string> middle, string last) {
+	public static void expectArgv(Contract contract, string label, StandaloneSpecBed bed, BtrEmuLaunchPlan launch, Vector<string> middle, string last) {
 		Vector<string> expected = [bed.executable(launch.emulator)];
 		for argument in middle { expected.push(argument); }
 		expected.push(last);
 		contract.expect(launch.ok(), label + " resolves: " + launch.error);
-		contract.expect(launch.argv.join(" | ") == expected.join(" | "), label + " argv is exact: " + launch.argv.join(" | "));
+		contract.expect(Strings.join(launch.argv, " | ") == Strings.join(expected, " | "), label + " argv is exact: " + Strings.join(launch.argv, " | "));
 	}
 
-	class void expectPassed(Contract contract, string label, BtrEmuLaunchPlan launch, string playlist) {  // a native emulator gets the .m3u itself
-		string joined = launch.argv.join(" | ");
-		contract.expect(launch.ok() && launch.argv.last() == playlist && launch.playlist.isEmpty(), label + " receives the .m3u unchanged: " + launch.error + " " + joined);
+	public static void expectPassed(Contract contract, string label, BtrEmuLaunchPlan launch, string playlist) {  // a native emulator gets the .m3u itself
+		string joined = Strings.join(launch.argv, " | ");
+		contract.expect(launch.ok() && launch.argv.last() == playlist && launch.playlist.isEmpty, label + " receives the .m3u unchanged: " + launch.error + " " + joined);
 		contract.expect(!joined.contains("(Disc 1)") && !joined.contains("Dreamcast.ContentPath"), label + " argv names no disc and no playlist folder: " + joined);
 	}
 
-	class StandaloneSpecBed dreamcastBed() {
+	public static StandaloneSpecBed dreamcastBed() {
 		StandaloneSpecBed bed = StandaloneSpecBed();
 		bed.write(PathTools.join(bed.bios, "dc/dc_boot.bin"), "boot");
 		return bed;
 	}
 
-	class void flycast(Contract contract) {
+	public static void flycast(Contract contract) {
 		StandaloneSpecBed bed = PlaylistSpecLaunch.dreamcastBed();
 		string name = PlaylistSpecLaunch.veronica();
 		string discOne = name + " (USA) (Disc 1).chd";
@@ -88,12 +88,12 @@ class PlaylistSpecLaunch {  // exact argv per emulator over scratch multi-disc f
 		bed.write(bed.romPath("dreamcast", "Taxi.chd"), "");
 		BtrEmuLaunchPlan taxi = PlaylistSpecLaunch.launch(bed, "flycast", "dreamcast", "", "Taxi.chd");
 		PlaylistSpecLaunch.expectArgv(contract, "flycast single disc after a playlist", bed, taxi, ["-config", "window:fullscreen=yes"], bed.romPath("dreamcast", "Taxi.chd"));
-		contract.expect(taxi.playlist.isEmpty() && bed.fixture.plan.tokens.get("playlist_dir").isEmpty() && bed.fixture.plan.tokens.get("playlist").isEmpty(), "a single disc records no playlist and leaves no playlist token set");
+		contract.expect(taxi.playlist.isEmpty && bed.fixture.plan.tokens.get("playlist_dir").isEmpty && bed.fixture.plan.tokens.get("playlist").isEmpty, "a single disc records no playlist and leaves no playlist token set");
 		PlaylistSpecLaunch.loose(contract, bed);
 		PlaylistSpecLaunch.refusals(contract, bed);
 	}
 
-	class void loose(Contract contract, StandaloneSpecBed bed) {  // a loose playlist in the system ROM folder leaves ContentPath out and explains why
+	public static void loose(Contract contract, StandaloneSpecBed bed) {  // a loose playlist in the system ROM folder leaves ContentPath out and explains why
 		string discOne = "Skies (Disc 1).chd";
 		string discTwo = "Skies (Disc 2).chd";
 		bed.write(bed.romPath("dreamcast", discOne), "disc");
@@ -103,19 +103,19 @@ class PlaylistSpecLaunch {  // exact argv per emulator over scratch multi-disc f
 		bed.write(loosePlaylist, discOne + "\n" + discTwo + "\n");
 		BtrEmuLaunchPlan looseLaunch = PlaylistSpecLaunch.launch(bed, "flycast", "dreamcast", "", "Skies.m3u");
 		PlaylistSpecLaunch.expectArgv(contract, "flycast loose playlist omits ContentPath", bed, looseLaunch, ["-config", "window:fullscreen=yes"], bed.romPath("dreamcast", discOne));
-		contract.lacks(looseLaunch.argv.join(" | "), "ContentPath", "a loose playlist never points Flycast's picker at the whole system ROM folder");
+		contract.lacks(Strings.join(looseLaunch.argv, " | "), "ContentPath", "a loose playlist never points Flycast's picker at the whole system ROM folder");
 		contract.expect(looseLaunch.playlist == loosePlaylist && looseLaunch.notice.contains("sits loose in the system ROM directory") && looseLaunch.json().contains("sits loose in the system ROM directory"), "a loose playlist records why ContentPath was left out in the plan notice: " + looseLaunch.notice);
 		string dedicatedFolder = PlaylistSpecLaunch.writeFolder(bed, "dreamcast", "Shenmue", "Shenmue (Disc 1).chd\nShenmue (Disc 2).chd\n", ["Shenmue (Disc 1).chd", "Shenmue (Disc 2).chd"]);
 		BtrEmuLaunchPlan dedicatedLaunch = PlaylistSpecLaunch.launch(bed, "flycast", "dreamcast", "", "Shenmue.m3u");
 		PlaylistSpecLaunch.expectFolder(contract, "flycast playlist in its own folder keeps ContentPath", dedicatedLaunch, dedicatedFolder);
 	}
 
-	class void refuse(Contract contract, StandaloneSpecBed bed, string rom, string named, string label) {  // a launch error, and nothing to spawn
+	public static void refuse(Contract contract, StandaloneSpecBed bed, string rom, string named, string label) {  // a launch error, and nothing to spawn
 		BtrEmuLaunchPlan launch = PlaylistSpecLaunch.launch(bed, "flycast", "dreamcast", "", rom);
-		contract.expect(!launch.ok() && launch.argv.isEmpty() && launch.error.contains(named), label + ": " + launch.error);
+		contract.expect(!launch.ok() && launch.argv.isEmpty && launch.error.contains(named), label + ": " + launch.error);
 	}
 
-	class void refusals(Contract contract, StandaloneSpecBed bed) {
+	public static void refusals(Contract contract, StandaloneSpecBed bed) {
 		Vector<string> none = [];  // refusal folders hold only their playlist
 		PlaylistSpecLaunch.writeFolder(bed, "dreamcast", "Missing", "Missing (Disc 1).chd\n", none);
 		PlaylistSpecLaunch.refuse(contract, bed, "Missing.m3u", "Missing (Disc 1).chd", "a first disc missing on disk is refused");
@@ -143,52 +143,52 @@ class PlaylistSpecLaunch {  // exact argv per emulator over scratch multi-disc f
 		PlaylistSpecLaunch.refuse(contract, bed, "Folder.m3u", "directory: Sub", "a first entry naming a folder is refused, not handed to the emulator");
 	}
 
-	class void expectFolder(Contract contract, string label, BtrEmuLaunchPlan launch, string folder) {  // read back through Flycast's own grammar
+	public static void expectFolder(Contract contract, string label, BtrEmuLaunchPlan launch, string folder) {  // read back through Flycast's own grammar
 		Vector<string> seen = FlycastConfigGrammar.contentPath(launch.argv);
-		contract.expect(launch.ok() && seen.length == 1 && seen.get(0) == folder, label + " reaches Flycast as exactly its folder: [" + seen.join("] [") + "] from " + launch.argv.join(" | "));
-		contract.expect(launch.notice.isEmpty(), label + " needs no notice: " + launch.notice);
+		contract.expect(launch.ok() && seen.length == 1 && seen.get(0) == folder, label + " reaches Flycast as exactly its folder: [" + Strings.join(seen, "] [") + "] from " + Strings.join(launch.argv, " | "));
+		contract.expect(launch.notice.isEmpty, label + " needs no notice: " + launch.notice);
 	}
 
-	class void quoting(Contract contract) {  // every folder name either reaches Flycast intact or is left out, and disc 1 always boots
+	public static void quoting(Contract contract) {  // every folder name either reaches Flycast intact or is left out, and disc 1 always boots
 		StandaloneSpecBed bed = PlaylistSpecLaunch.dreamcastBed();
 		for name in ["JoJo's Venture, Set", "Colon: Eq=1", "Say \"Hi\""] {
 			string folder = PlaylistSpecLaunch.writeFolder(bed, "dreamcast", name, name + " (Disc 1).chd\n", [name + " (Disc 1).chd"]);
 			PlaylistSpecLaunch.expectFolder(contract, "a folder named " + name, PlaylistSpecLaunch.launch(bed, "flycast", "dreamcast", "", name + ".m3u"), folder);
 		}
 		BtrEmuLaunchPlan single = PlaylistSpecLaunch.launch(bed, "flycast", "dreamcast", "", "Say \"Hi\".m3u");
-		contract.expect(single.argv.contains("config:Dreamcast.ContentPath='" + bed.romPath("dreamcast", "Say \"Hi\".m3u") + "'"), "a folder holding a double quote is single-quoted: " + single.argv.join(" | "));
+		contract.expect(single.argv.contains("config:Dreamcast.ContentPath='" + bed.romPath("dreamcast", "Say \"Hi\".m3u") + "'"), "a folder holding a double quote is single-quoted: " + Strings.join(single.argv, " | "));
 		for name in ["Semi;colon", "It's \"Both\""] {
 			string folder = PlaylistSpecLaunch.writeFolder(bed, "dreamcast", name, name + " (Disc 1).chd\n", [name + " (Disc 1).chd"]);
 			BtrEmuLaunchPlan launch = PlaylistSpecLaunch.launch(bed, "flycast", "dreamcast", "", name + ".m3u");
 			contract.expect(launch.ok() && launch.argv.last() == PathTools.join(folder, name + " (Disc 1).chd"), "a folder named " + name + " still boots disc 1: " + launch.error);
-			contract.lacks(launch.argv.join(" | "), "ContentPath", "a folder named " + name + " cannot be expressed, so the picker argument is left out");
+			contract.lacks(Strings.join(launch.argv, " | "), "ContentPath", "a folder named " + name + " cannot be expressed, so the picker argument is left out");
 			contract.expect(launch.notice.contains("cannot be quoted") && launch.json().contains("cannot be quoted"), "a folder named " + name + " says why in the plan: " + launch.notice);
 		}
 		Vector<string> cut = FlycastConfigGrammar.contentPath(["-config", "config:Dreamcast.ContentPath=\"/roms/dreamcast/Say \"Hi\".m3u\""]);
 		Vector<string> split = FlycastConfigGrammar.contentPath(["-config", "config:Dreamcast.ContentPath=\"/roms/dreamcast/Semi;colon.m3u\""]);
-		contract.expect(cut.join("|") == "/roms/dreamcast/Say " && split.join("|") == "/roms/dreamcast/Semi|colon.m3u", "the port reproduces the reviewed breakage of the always-double-quoted form: " + cut.join("|") + " / " + split.join("|"));
-		contract.expect(FlycastConfigGrammar.paths("\"a;b\";c").join("|") == "a;b|c" && FlycastConfigGrammar.paths("\"say \"\"hi\"\"\"").join("|") == "say \"hi\"", "the port reads the list loader's quoted entries");
+		contract.expect(Strings.join(cut, "|") == "/roms/dreamcast/Say " && Strings.join(split, "|") == "/roms/dreamcast/Semi|colon.m3u", "the port reproduces the reviewed breakage of the always-double-quoted form: " + Strings.join(cut, "|") + " / " + Strings.join(split, "|"));
+		contract.expect(Strings.join(FlycastConfigGrammar.paths("\"a;b\";c"), "|") == "a;b|c" && Strings.join(FlycastConfigGrammar.paths("\"say \"\"hi\"\"\""), "|") == "say \"hi\"", "the port reads the list loader's quoted entries");
 		JSONValue quote = JSONValue.parse("{\"marks\":[\"\\\"\",\"'\"],\"unquotable\":[\";\"]}");
-		contract.expect(BtrEmuPlaylist.quoted(quote, "/a/b") == "\"/a/b\"" && BtrEmuPlaylist.quoted(quote, "/a\"b") == "'/a\"b'" && BtrEmuPlaylist.quoted(quote, "/a\"'b").isEmpty() && BtrEmuPlaylist.quoted(quote, "/a;b").isEmpty(), "quoted takes the first mark the value lacks, and none for both marks or a semicolon");
+		contract.expect(BtrEmuPlaylist.quoted(quote, "/a/b") == "\"/a/b\"" && BtrEmuPlaylist.quoted(quote, "/a\"b") == "'/a\"b'" && BtrEmuPlaylist.quoted(quote, "/a\"'b").isEmpty && BtrEmuPlaylist.quoted(quote, "/a;b").isEmpty, "quoted takes the first mark the value lacks, and none for both marks or a semicolon");
 	}
 
-	class void pcsx2(Contract contract) {
+	public static void pcsx2(Contract contract) {
 		StandaloneSpecBed bed = StandaloneSpecBed();
 		string name = "Devil May Cry 2 (USA)";
 		string discOne = name + " (Disc 1).iso";
 		string discTwo = name + " (Disc 2).iso";
-		string folder = PlaylistSpecLaunch.writeFolder(bed, "ps2", name, "\xEF\xBB\xBF" + discOne + "\r\n" + discTwo + "\r\n", [discOne, discTwo]);
+		string folder = PlaylistSpecLaunch.writeFolder(bed, "ps2", name, "\u{FEFF}" + discOne + "\r\n" + discTwo + "\r\n", [discOne, discTwo]);
 		BtrEmuLaunchPlan launch = PlaylistSpecLaunch.launch(bed, "pcsx2", "ps2", "", name + ".m3u");
 		PlaylistSpecLaunch.expectArgv(contract, "pcsx2 DMC2 playlist with a BOM and CRLF", bed, launch, ["-nogui", "-fullscreen", "--"], PathTools.join(folder, discOne));
-		contract.lacks(launch.argv.join(" | "), "ContentPath", "pcsx2 takes no playlist arguments");
+		contract.lacks(Strings.join(launch.argv, " | "), "ContentPath", "pcsx2 takes no playlist arguments");
 		bed.write(bed.romPath("ps2", "LoosePs2 (Disc 1).iso"), "disc");
 		bed.write(bed.romPath("ps2", "LoosePs2.m3u"), "LoosePs2 (Disc 1).iso\n");
 		BtrEmuLaunchPlan loosePs2 = PlaylistSpecLaunch.launch(bed, "pcsx2", "ps2", "", "LoosePs2.m3u");
 		PlaylistSpecLaunch.expectArgv(contract, "pcsx2 loose playlist boots disc 1", bed, loosePs2, ["-nogui", "-fullscreen", "--"], bed.romPath("ps2", "LoosePs2 (Disc 1).iso"));
-		contract.expect(loosePs2.notice.isEmpty(), "pcsx2 has no playlist arguments so a loose playlist needs no notice: " + loosePs2.notice);
+		contract.expect(loosePs2.notice.isEmpty, "pcsx2 has no playlist arguments so a loose playlist needs no notice: " + loosePs2.notice);
 	}
 
-	class void passthrough(Contract contract) {
+	public static void passthrough(Contract contract) {
 		StandaloneSpecBed bed = StandaloneSpecBed();
 		for core in ["mednafen_psx", "flycast"] { bed.write(PathTools.join(bed.fixture.plan.assetRoot, "lib/retroarch/cores/" + core + "_libretro.so"), ""); }
 		string gameCubeName = "Resident Evil (USA)";
@@ -203,7 +203,7 @@ class PlaylistSpecLaunch {  // exact argv per emulator over scratch multi-disc f
 		PlaylistSpecLaunch.expectPassed(contract, "retroarch dreamcast flycast core", PlaylistSpecLaunch.launch(bed, "retroarch", "dreamcast", "flycast", dreamcastPlaylist), dreamcastPlaylist);
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		PlaylistSpecLaunch.flycast(contract);
 		PlaylistSpecLaunch.quoting(contract);
 		PlaylistSpecLaunch.pcsx2(contract);
@@ -211,16 +211,16 @@ class PlaylistSpecLaunch {  // exact argv per emulator over scratch multi-disc f
 	}
 }
 
-class PlaylistSpecDeclarations {  // every .m3u binding states how its emulator, or its core, opens one
-	class void table(Contract contract) {
+public class PlaylistSpecDeclarations {  // every .m3u binding states how its emulator, or its core, opens one
+	public static void table(Contract contract) {
 		for target in ["linux-desktop", "steam-deck", "macos"] {
 			Fixture fixture = Fixture(target);
-			int bindings = 0;
+			i32 bindings = 0;
 			for systemId in fixture.plan.systems {
 				BtrEmuSystem system = fixture.systemOf(systemId);
 				if (!BtrEmuChecker.listsPlaylists(system)) { continue; }
 				for binding in system.bindingsFor(fixture.plan.platform) {
-					bindings++;
+					bindings += 1;
 					BtrEmuEmulator emulator = fixture.emulatorOf(binding.emulator);
 					JSONValue platform = emulator.platform(fixture.plan.platform);
 					contract.expect(BtrEmuChecker.playlistDeclared(platform), f"{target} {binding.emulator} declares how it opens {systemId} playlists");
@@ -233,27 +233,27 @@ class PlaylistSpecDeclarations {  // every .m3u binding states how its emulator,
 		Fixture fixture = Fixture("linux-desktop");
 		Vector<string> listing = [];
 		for systemId in fixture.plan.systems { if (BtrEmuChecker.listsPlaylists(fixture.systemOf(systemId))) { listing.push(systemId); } }
-		contract.expect(listing.sorted().join(" ") == "dreamcast gc ps2 psx", "dreamcast, gc, ps2 and psx are the systems listing .m3u: " + listing.sorted().join(" "));
+		contract.expect(Strings.join(Strings.sorted(listing), " ") == "dreamcast gc ps2 psx", "dreamcast, gc, ps2 and psx are the systems listing .m3u: " + Strings.join(Strings.sorted(listing), " "));
 		for row in ["flycast linux first_entry", "pcsx2 linux first_entry", "dolphin linux native", "dolphin macos native", "retroarch linux native", "retroarch macos native"] {
 			Vector<string> parts = Strings.split(row, " ");
 			string open = BtrEmuJson.textAt(fixture.emulatorOf(parts.get(0)).platform(parts.get(1)), "playlist.open");
 			contract.expect(open == parts.get(2), f"{parts.get(0)} {parts.get(1)} playlist.open is {parts.get(2)}: {open}");
 		}
-		contract.expect(BtrEmuJson.strings(BtrEmuJson.get(fixture.emulatorOf("pcsx2").platform("linux"), "playlist.args")).isEmpty(), "pcsx2 needs no playlist arguments");
+		contract.expect(BtrEmuJson.strings(BtrEmuJson.get(fixture.emulatorOf("pcsx2").platform("linux"), "playlist.args")).isEmpty, "pcsx2 needs no playlist arguments");
 	}
 
-	class string diagnose(Fixture fixture) {  // checker diagnostics after an in-memory change
+	public static string diagnose(Fixture fixture) {  // checker diagnostics after an in-memory change
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		return BtrEmuChecker.check(fixture.model, fixture.plan, diagnostics) ? "" : diagnostics.render();
 	}
 
-	class string mutated(string emulatorId, string playlist) {  // one platform's playlist block replaced
+	public static string mutated(string emulatorId, string playlist) {  // one platform's playlist block replaced
 		Fixture fixture = Fixture("linux-desktop");
 		fixture.emulatorOf(emulatorId).platform("linux").set("playlist", JSONValue.parse(playlist));
 		return PlaylistSpecDeclarations.diagnose(fixture);
 	}
 
-	class void mutations(Contract contract) {
+	public static void mutations(Contract contract) {
 		string missing = PlaylistSpecDeclarations.mutated("flycast", "{}");
 		contract.expect(missing.contains("flycast must declare platforms.linux.playlist.open") && missing.contains("dreamcast lists .m3u"), "a dreamcast binding whose emulator declares no playlist.open fails the checker: " + missing);
 		contract.contains(PlaylistSpecDeclarations.mutated("flycast", "{\"open\":\"bogus\"}"), "playlist.open: must be native or first_entry", "an unknown playlist.open fails the checker");
@@ -272,7 +272,7 @@ class PlaylistSpecDeclarations {  // every .m3u binding states how its emulator,
 		contract.contains(PlaylistSpecDeclarations.diagnose(standalone), "dolphin passes .m3u on", "a native standalone emulator that declares no .m3u fails gc");
 	}
 
-	class void declarationDrives(Contract contract) {  // flip or empty the declaration, not the emulator, and argv follows
+	public static void declarationDrives(Contract contract) {  // flip or empty the declaration, not the emulator, and argv follows
 		for playlist in ["{\"open\":\"native\"}", "{}"] {
 			StandaloneSpecBed bed = StandaloneSpecBed();
 			bed.fixture.emulatorOf("flycast").platform("linux").set("playlist", JSONValue.parse(playlist));
@@ -282,22 +282,22 @@ class PlaylistSpecDeclarations {  // every .m3u binding states how its emulator,
 		}
 	}
 
-	class void sourceGuards(Contract contract, string project) {  // shared code names no emulator and holds only classes
+	public static void sourceGuards(Contract contract, string project) {  // shared code names no emulator and holds only classes
 		string source = FileSystem.readText(PathTools.join(project, "src/launch/playlist.btrc"));
-		string lowered = source.toLower();
-		contract.expect(!source.isEmpty(), "src/launch/playlist.btrc exists");
+		string lowered = source.toLowerASCII();
+		contract.expect(!source.isEmpty, "src/launch/playlist.btrc exists");
 		for name in ["flycast", "pcsx2", "dolphin", "retroarch", "dreamcast", "ps2", "contentpath"] { contract.lacks(lowered, name, "src/launch/playlist.btrc stays emulator- and system-generic"); }
-		int declarations = 0;
-		int strays = 0;
+		i32 declarations = 0;
+		i32 strays = 0;
 		for line in Strings.split(source, "\n") {
-			if (line.isEmpty() || line.startsWith(" ") || line.startsWith("\t") || line.startsWith("}") || line.startsWith("import ") || line.startsWith("//")) { continue; }
-			declarations++;
-			if (!line.startsWith("class ")) { strays++; }
+			if (line.isEmpty || line.startsWith(" ") || line.startsWith("\t") || line.startsWith("}") || line.startsWith("import ") || line.startsWith("//")) { continue; }
+			declarations += 1;
+			if (!line.startsWith("class ") && !line.startsWith("public class ")) { strays += 1; }
 		}
 		contract.expect(declarations == 2 && strays == 0, f"src/launch/playlist.btrc holds only its two classes at file scope: {declarations} declarations, {strays} not a class");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		PlaylistSpecDeclarations.table(contract);
 		PlaylistSpecDeclarations.mutations(contract);
 		PlaylistSpecDeclarations.declarationDrives(contract);
@@ -305,8 +305,8 @@ class PlaylistSpecDeclarations {  // every .m3u binding states how its emulator,
 	}
 }
 
-class PlaylistSpecContract {
-	class void run(Contract contract) {
+public class PlaylistSpecContract {
+	public static void run(Contract contract) {
 		PlaylistSpecParse.run(contract);
 		PlaylistSpecLaunch.run(contract);
 		PlaylistSpecDeclarations.run(contract);

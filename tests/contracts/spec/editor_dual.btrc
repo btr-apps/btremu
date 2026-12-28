@@ -6,33 +6,33 @@
 // carry's four sides and its hold, and the picture rectangle it carries from, in both languages (the M15 review found
 // a dropped bottom or right side, or a picture always the opening, moved the editor's 3DS touch lip with tests green).
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/paths.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.paths;
 
-class EditorDualSpecContract {
-	class void need(Vector<string> missing, string scope, string wanted) { if (!scope.contains(wanted)) { missing.push(wanted); } }
+public class EditorDualSpecContract {
+	public static void need(Vector<string> missing, string scope, string wanted) { if (!scope.contains(wanted)) { missing.push(wanted); } }
 
-	class string method(string source, string signature, int span) {  // SPAN characters from SIGNATURE on, "" when it is gone
-		int start = Strings.find(source, signature, 0);
+	public static string method(string source, string signature, i32 span) {  // SPAN characters from SIGNATURE on, "" when it is gone
+		i32 start = Strings.find(source, signature, i32(0));
 		if (start < 0) { return ""; }
-		int length = start + span > source.length ? source.length - start : span;
-		return source.substring(start, length);
+		i64 length = start + span > source.length ? source.length - start : span;
+		return BtrEmuContractStr.sub(source, i64(start), i64(length));
 	}
 
-	class string body(string source, string signature, string next) {  // SIGNATURE's text up to the following NEXT (the next method), "" when it is gone
-		int start = Strings.find(source, signature, 0);
+	public static string body(string source, string signature, string next) {  // SIGNATURE's text up to the following NEXT (the next method), "" when it is gone
+		i32 start = Strings.find(source, signature, i32(0));
 		if (start < 0) { return ""; }
-		int end = Strings.find(source, next, start + signature.length);
-		return source.substring(start, (end < 0 ? source.length : end) - start);
+		i64 end = Strings.find(source, next, i32(start + signature.length));
+		return BtrEmuContractStr.sub(source, i64(start), i64((end < 0 ? source.length : end)) - start);
 	}
 
-	class void carry(Contract contract, Fixture fixture, string source) {  // the carried lip in both languages, every side and the hold, from the same picture rectangle
-		string layout = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_layout.btrc"));
-		string mirror = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/renderer_mirror.btrc"));
-		string rendererCarry = EditorDualSpecContract.body(layout, "class void carry(struct RendererPixelRect* rectangle, struct RendererPixelRect* picture, struct RendererLaneGeometry* lane) {", "\n    class ");
-		string rendererPicture = EditorDualSpecContract.body(mirror, "class void picture(struct RendererScreenConfig* screen, struct RendererCanvasRect* canvas, struct RendererPixelRect* picture) {", "\n    class ");
+	public static void carry(Contract contract, Fixture fixture, string source) {  // the carried lip in both languages, every side and the hold, from the same picture rectangle
+		string layout = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/native/renderer_layout.c"));
+		string mirror = FileSystem.readText(PathTools.join(fixture.project, "src/renderer/native/renderer_mirror.c"));
+		string rendererCarry = EditorDualSpecContract.body(layout, "void RendererLayout_carry(struct RendererPixelRect* rectangle, struct RendererPixelRect* picture, struct RendererLaneGeometry* lane) {", "\nint RendererLayout_");
+		string rendererPicture = EditorDualSpecContract.body(mirror, "void RendererMirror_picture(struct RendererScreenConfig* screen, struct RendererCanvasRect* canvas, struct RendererPixelRect* picture) {", "\nvoid RendererMirror_");
 		string editorCarry = EditorDualSpecContract.body(source, "static carry(rect, picture, output) {", "\n    static ");
 		string editorPicture = EditorDualSpecContract.body(source, "static picture(canvas, screen) {", "\n    static ");
 		string uniforms = EditorDualSpecContract.method(source, "laneUniforms(screen, lane, canvas, framed, index) {", 1400);
@@ -45,7 +45,7 @@ class EditorDualSpecContract {
 		EditorDualSpecContract.need(missing, rendererCarry, "if (bottom > 0) { rectangle->y = rectangle->y - bottom; rectangle->height = rectangle->height + bottom; }");
 		EditorDualSpecContract.need(missing, rendererCarry, "if (right > 0) { rectangle->width = rectangle->width + right; }");
 		EditorDualSpecContract.need(missing, rendererCarry, "if (top > 0) { rectangle->height = rectangle->height + top; }");
-		EditorDualSpecContract.need(missing, rendererCarry, "RendererLayout.hold(rectangle, lane);");
+		EditorDualSpecContract.need(missing, rendererCarry, "RendererLayout_hold(rectangle, lane);");
 		EditorDualSpecContract.need(missing, rendererPicture, "struct RendererNormalizedHole* hole = screen->image.set != 0 ? &screen->image : &screen->tube;");
 		EditorDualSpecContract.need(missing, editorCarry, "const left = picture.x - output.x, bottom = picture.y - output.y, right = output.x + output.width - picture.x - picture.width, top = output.y + output.height - picture.y - picture.height;");
 		EditorDualSpecContract.need(missing, editorCarry, "if (left > 0) { carried.x -= left; carried.width += left; }");
@@ -55,10 +55,10 @@ class EditorDualSpecContract {
 		EditorDualSpecContract.need(missing, editorCarry, "return Geometry.hold(carried, output);");
 		EditorDualSpecContract.need(missing, editorPicture, "return CompositionContract.aperture(canvas, screen.image && screen.image.set ? screen.image : screen.tube);");
 		EditorDualSpecContract.need(missing, uniforms, "const picture = Geometry.picture(canvas, screen);");
-		contract.expect(missing.isEmpty(), "RendererLayout.carry and the editor's Geometry.carry move a drawn rectangle out by the picture's overrun on each of its four sides, then hold it a pixel past the picture; the picture rectangle is the calibrated image, else the opening, in both (RendererMirror.picture and Geometry.picture), so the editor's 3DS touch lip is the Deck's: missing " + missing.join(" | "));
+		contract.expect(missing.isEmpty, "RendererLayout.carry and the editor's Geometry.carry move a drawn rectangle out by the picture's overrun on each of its four sides, then hold it a pixel past the picture; the picture rectangle is the calibrated image, else the opening, in both (RendererMirror.picture and Geometry.picture), so the editor's 3DS touch lip is the Deck's: missing " + Strings.join(missing, " | "));
 	}
 
-	class void port(Contract contract, Fixture fixture) {
+	public static void port(Contract contract, Fixture fixture) {
 		string source = FileSystem.readText(PathTools.join(fixture.plan.configRoot, "editor/bezel-renderer.js"));
 		string canvasOn = EditorDualSpecContract.method(source, "static canvasOn(variant, preview, areaWidth, areaHeight) {", 1400);
 		string lanes = EditorDualSpecContract.method(source, "static lanes(variant, preview, canvas, target) {", 1400);
@@ -78,11 +78,11 @@ class EditorDualSpecContract {
 		EditorDualSpecContract.need(missing, source, "const step = integer(float(held * float(1.01)));");
 		EditorDualSpecContract.need(missing, source, "return held >= 0.5 ? 1 : 0;");
 		EditorDualSpecContract.need(missing, uniforms, "inner = Geometry.carry(inner, picture, lane.output); outer = Geometry.carry(outer, picture, lane.output);");
-		contract.expect(!canvasOn.isEmpty() && !lanes.isEmpty() && !shell.isEmpty() && !uniforms.isEmpty() && missing.isEmpty(), "the editor frames a DS or 3DS shell through its port of RendererDualShell (the canvas, both lanes, the whole-shell step, the game step, the second screen's step, the two non-integer states' gain and the carried opening and lip), so its preview matches the renderer: missing " + missing.join(" | "));
+		contract.expect(!canvasOn.isEmpty && !lanes.isEmpty && !shell.isEmpty && !uniforms.isEmpty && missing.isEmpty, "the editor frames a DS or 3DS shell through its port of RendererDualShell (the canvas, both lanes, the whole-shell step, the game step, the second screen's step, the two non-integer states' gain and the carried opening and lip), so its preview matches the renderer: missing " + Strings.join(missing, " | "));
 		EditorDualSpecContract.carry(contract, fixture, source);
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		EditorDualSpecContract.port(contract, fixture);
 	}

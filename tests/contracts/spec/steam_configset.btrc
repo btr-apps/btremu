@@ -2,33 +2,28 @@
 // with autosave 1. The upsert keeps every other byte, backs the old file up once, changes nothing on
 // a second run, and Steam's own root is refused while Steam runs (it rewrites the file on exit).
 
-import Library.System.FileSystem;
-import Library.System.Platform;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.native.OSNative;
+import BtrEmu.steam.configset;
+import BtrEmu.steam.input_template;
+import BtrEmuContracts.support;
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <unistd.h>
-import ../support.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/steam/configset.btrc;
-import ../../../src/steam/input_template.btrc;
-
-class SteamConfigsetSpecText {  // the text upsert alone
-	class string twoApps() {  // Steam's own layout: tabs, one key per line, sorted, a final newline
+public class SteamConfigsetSpecText {
+	public static string twoApps() {
 		return "\"controller_config\"\n{\n\t\"1336490\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n\t\"22320\"\n\t{\n\t\t\"template\"\t\t\"controller_xboxone_wasd.vdf\"\n\t}\n}\n";
 	}
 
-	class string upserted(string text) {
-		string error = "";
-		string result = SteamConfigset.upserted(text, "btremu", &error);
-		return error.isEmpty() ? result : "ERROR " + error;
+	public static string upserted(string text) {
+		var (result, error) = SteamConfigset.upserted(text, "btremu");
+		return error.isEmpty ? result : "ERROR " + error;
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		string block = SteamConfigset.block("btremu");
 		string fixture = SteamConfigsetSpecText.twoApps();
-		string kept = fixture.substring(0, fixture.length - 2);  // all but the closing brace line
+		string kept = BtrEmuContractStr.sub(fixture, 0, fixture.length - 2);
 		contract.expect(block == "\t\"btremu\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n", "the entry is Steam's autosave form for btremu");
 		contract.expect(SteamConfigsetSpecText.upserted(fixture) == kept + block + "}\n", "a new entry goes in before the closing brace and both other apps stay byte for byte");
 		string templated = kept + "\t\"btremu\"\n\t{\n\t\t\"template\"\t\t\"neptune-full-fixed2.vdf\"\n\t}\n}\n";
@@ -46,19 +41,19 @@ class SteamConfigsetSpecText {  // the text upsert alone
 	}
 }
 
-class SteamConfigsetSpecInstall {  // btremu steam input into scratch Steam roots
-	class int backups(string directory) {
-		int count = 0;
-		for name in BtrEmuModel.sortedEntries(directory) { if (name.startsWith("configset_controller_neptune.vdf.btremu-") && name.endsWith(".bak")) { count++; } }
+public class SteamConfigsetSpecInstall {
+	public static i32 backups(string directory) {
+		i32 count = 0;
+		for name in BtrEmuModel.sortedEntries(directory) { if (name.startsWith("configset_controller_neptune.vdf.btremu-") && name.endsWith(".bak")) { count += 1; } }
 		return count;
 	}
 
-	class string backup(string directory) {
+	public static string backup(string directory) {
 		for name in BtrEmuModel.sortedEntries(directory) { if (name.endsWith(".bak")) { return FileSystem.readText(PathTools.join(directory, name)); } }
 		return "";
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		string steam = PathTools.join(fixture.scratch, "configset-steam");
 		string configs = PathTools.join(steam, "steamapps/common/Steam Controller Configs");
@@ -69,41 +64,45 @@ class SteamConfigsetSpecInstall {  // btremu steam input into scratch Steam root
 		string fixtureText = SteamConfigsetSpecText.twoApps();
 		FileSystem.writeText(configset, fixtureText);
 		contract.expect(SteamInputTemplates.install(fixture.plan, steam, true) == 0, "steam input installs into a scratch root with an existing configset");
-		string expected = fixtureText.substring(0, fixtureText.length - 2) + SteamConfigset.block("btremu") + "}\n";
+		string expected = BtrEmuContractStr.sub(fixtureText, 0, fixtureText.length - 2) + SteamConfigset.block("btremu") + "}\n";
 		contract.expect(FileSystem.readText(configset) == expected, "the configset gains btremu autosave 1 and keeps both other apps byte for byte");
 		string directory = PathTools.dirname(configset);
 		contract.expect(SteamConfigsetSpecInstall.backups(directory) == 1 && SteamConfigsetSpecInstall.backup(directory) == fixtureText, "exactly one dated backup, holding the file as it was");
 		string fresh = PathTools.join(configs, "222/config/configset_controller_neptune.vdf");
 		contract.expect(FileSystem.readText(fresh) == "\"controller_config\"\n{\n" + SteamConfigset.block("btremu") + "}\n" && SteamConfigsetSpecInstall.backups(PathTools.dirname(fresh)) == 0, "a user without a configset gets a new one and no backup");
 		contract.expect(SteamInputTemplates.install(fixture.plan, steam, true) == 0 && FileSystem.readText(configset) == expected && SteamConfigsetSpecInstall.backups(directory) == 1, "a second run changes nothing and makes no second backup");
-		string outcome = "";
-		contract.expect(SteamConfigset.write(steam, configset, "btremu", &outcome) == 0 && outcome.contains("already loads btremu"), "with the entry there, the configset is not written at all");
+
+		var (noopRc, noopOutcome) = SteamConfigset.write(steam, configset, "btremu");
+		contract.expect(noopRc == 0 && noopOutcome.contains("already loads btremu"), "with the entry there, the configset is not written at all");
 		string real = PathTools.join(fixture.scratch, "someone-elses-configset.vdf");
 		FileSystem.writeText(real, fixtureText);
 		string linked = PathTools.join(directory, "configset_controller_triton.vdf");
 		FileSystem.symlink(real, linked);
-		contract.expect(SteamConfigset.write(steam, linked, "btremu", &outcome) < 0 && FileSystem.readText(real) == fixtureText, "a symlinked configset is refused and its target left alone");
+		var (linkRc, _linkOutcome) = SteamConfigset.write(steam, linked, "btremu");
+		contract.expect(linkRc < 0 && FileSystem.readText(real) == fixtureText, "a symlinked configset is refused and its target left alone");
 		string blank = PathTools.join(directory, "configset_controller_ps5.vdf");
 		FileSystem.writeText(blank, "\n");
-		contract.expect(SteamConfigset.write(steam, blank, "btremu", &outcome) < 0 && FileSystem.readText(blank) == "\n", "an existing file that reads as empty is never replaced");
+		var (blankRc, _blankOutcome) = SteamConfigset.write(steam, blank, "btremu");
+		contract.expect(blankRc < 0 && FileSystem.readText(blank) == "\n", "an existing file that reads as empty is never replaced");
+
 		string home = Environment.get("HOME", "");
 		string fakeHome = PathTools.join(fixture.scratch, "running-steam-home");
 		FileSystem.mkdirp(PathTools.join(fakeHome, ".steam"));
-		FileSystem.writeText(PathTools.join(fakeHome, ".steam/steam.pid"), Strings.fromInt((int)getpid()) + "\n");  // a live pid: Steam looks running
-		setenv("HOME", fakeHome, 1);
+		FileSystem.writeText(PathTools.join(fakeHome, ".steam/steam.pid"), Strings.fromInt(i64(btremu_os_pid())) + "\n");
+		Environment.set("HOME", fakeHome);
 		string untouched = PathTools.join(fixture.scratch, "steam-while-running");
 		FileSystem.mkdirp(PathTools.join(untouched, "userdata/111/config"));
-		int refused = SteamInputTemplates.install(fixture.plan, untouched, false);
+		i32 refused = SteamInputTemplates.install(fixture.plan, untouched, false);
 		bool wroteNothing = !FileSystem.isDir(PathTools.join(untouched, "controller_base")) && !FileSystem.isDir(PathTools.join(untouched, "steamapps"));
-		int chosen = SteamInputTemplates.install(fixture.plan, untouched, true);
-		setenv("HOME", home, 1);
+		i32 chosen = SteamInputTemplates.install(fixture.plan, untouched, true);
+		Environment.set("HOME", home);
 		contract.expect(refused != 0 && wroteNothing, "Steam's own root is refused while Steam runs, before anything is written");
 		contract.expect(chosen == 0 && FileSystem.isFile(PathTools.join(untouched, "controller_base/templates/neptune-full.vdf")), "an explicit --steam-root is written even then");
 	}
 }
 
-class SteamConfigsetSpecContract {
-	class void run(Contract contract) {
+public class SteamConfigsetSpecContract {
+	public static void run(Contract contract) {
 		SteamConfigsetSpecText.run(contract);
 		SteamConfigsetSpecInstall.run(contract);
 	}

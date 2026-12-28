@@ -1,27 +1,27 @@
 // Content spec: ES-DE offers each system only the extensions one of its bound emulators, or cores, declares it opens.
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/check.btrc;
-import ../../../src/emit/esde.btrc;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.check;
+import BtrEmu.emit.esde;
 
-class ContentSpecEvery {  // the real config, every target, every extension
-	class void run(Contract contract) {
+public class ContentSpecEvery {  // the real config, every target, every extension
+	public static void run(Contract contract) {
 		for target in ["linux-desktop", "steam-deck", "macos"] {
 			Fixture fixture = Fixture(target);
-			int extensions = 0;
+			i32 extensions = 0;
 			for systemId in fixture.plan.systems {
 				BtrEmuSystem system = fixture.systemOf(systemId);
 				for extension in system.extensions {
-					extensions++;
+					extensions += 1;
 					Vector<string> openers = [];
 					for binding in system.bindingsFor(fixture.plan.platform) {
 						BtrEmuEmulator emulator = fixture.emulatorOf(binding.emulator);
 						if (BtrEmuContent.opens(emulator, emulator.platform(fixture.plan.platform), binding.core, extension)) { openers.push(BtrEmuContent.label(binding)); }
 					}
-					contract.expect(!openers.isEmpty(), f"{target} {systemId} {extension} is opened by a bound emulator");
+					contract.expect(!openers.isEmpty, f"{target} {systemId} {extension} is opened by a bound emulator");
 				}
 			}
 			contract.expect(extensions > 80, f"{target} offers its systems' extensions: {extensions}");
@@ -34,26 +34,26 @@ class ContentSpecEvery {  // the real config, every target, every extension
 	}
 }
 
-class ContentSpecPins {  // the formats that showed the gap, by name
-	class void expectExtensions(Contract contract, Fixture fixture, string systemId, Vector<string> kept, Vector<string> dropped) {
+public class ContentSpecPins {  // the formats that showed the gap, by name
+	public static void expectExtensions(Contract contract, Fixture fixture, string systemId, Vector<string> kept, Vector<string> dropped) {
 		Vector<string> extensions = fixture.systemOf(systemId).extensions;
 		for extension in kept { contract.expect(extensions.contains(extension), f"{systemId} still offers {extension}"); }
 		for extension in dropped { contract.expect(!extensions.contains(extension), f"{systemId} no longer offers {extension}, which no bound emulator declares it opens"); }
 	}
 
-	class int count(Vector<string> values, string wanted) {
-		int found = 0;
-		for value in values { if (value == wanted) { found++; } }
+	public static i32 count(Vector<string> values, string wanted) {
+		i32 found = 0;
+		for value in values { if (value == wanted) { found += 1; } }
 		return found;
 	}
 
-	class string entry(string systems, string systemId) {  // one <system> of es_systems.xml
-		int start = systems.indexOf("<name>" + systemId + "</name>");
-		string rest = start < 0 ? "" : systems.substring(start, systems.length - start);
-		return rest.contains("</system>") ? rest.substring(0, rest.indexOf("</system>")) : "";
+	public static string entry(string systems, string systemId) {  // one <system> of es_systems.xml
+		i64 start = systems.indexOf("<name>" + systemId + "</name>");
+		string rest = start < 0 ? "" : systems.sliceFrom(start);
+		return rest.contains("</system>") ? BtrEmuContractStr.sub(rest, i64(0), i64(rest.indexOf("</system>"))) : "";
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		ContentSpecPins.expectExtensions(contract, fixture, "wii", [".rvz", ".wbfs", ".wad", ".nkit.iso"], [".7z", ".zip"]);
 		ContentSpecPins.expectExtensions(contract, fixture, "switch", [".nsp", ".xci", ".nro"], [".7z", ".zip"]);
@@ -85,13 +85,13 @@ class ContentSpecPins {  // the formats that showed the gap, by name
 	}
 }
 
-class ContentSpecMutations {  // each rule fails the checker when its declaration is broken in memory
-	class string diagnose(Fixture fixture) {
+public class ContentSpecMutations {  // each rule fails the checker when its declaration is broken in memory
+	public static string diagnose(Fixture fixture) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		return BtrEmuChecker.check(fixture.model, fixture.plan, diagnostics) ? "" : diagnostics.render();
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture wii = Fixture("linux-desktop");
 		wii.systemOf("wii").extensions.push(".zip");
 		contract.contains(ContentSpecMutations.diagnose(wii), "wii/system.json: rom.extensions: .zip: no emulator bound on linux declares that it opens it", "a wii .zip, which Dolphin cannot open, fails the checker");
@@ -120,8 +120,8 @@ class ContentSpecMutations {  // each rule fails the checker when its declaratio
 	}
 }
 
-class ContentSpecContract {
-	class void run(Contract contract) {
+public class ContentSpecContract {
+	public static void run(Contract contract) {
 		ContentSpecEvery.run(contract);
 		ContentSpecPins.run(contract);
 		ContentSpecMutations.run(contract);

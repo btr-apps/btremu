@@ -1,28 +1,35 @@
 // Shared contract helpers: the check counter and a fixture over the real config tree.
 
-import Library.System.Terminal.Console;
-import Library.System.FileSystem;
-import Library.System.Platform;
+import BtrEmu.bezel.editor;
+import BtrEmu.check;
+import BtrEmu.cli;
+import BtrEmu.emit.esde;
+import BtrEmu.emit.profiles;
+import BtrEmu.emit.rendering;
+import BtrEmu.emit.settings_ui;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.supervisor;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.steam.input_template;
+import BtrEmu.steam.shortcuts;
 
-import ../../src/lib/json.btrc;
-import ../../src/lib/paths.btrc;
-import ../../src/model.btrc;
-import ../../src/resolve.btrc;
-import ../../src/check.btrc;
-import ../../src/emit/esde.btrc;
-import ../../src/emit/profiles.btrc;
-import ../../src/launch/plan.btrc;
-import ../../src/emit/rendering.btrc;
-import ../../src/emit/settings_ui.btrc;
-import ../../src/steam/shortcuts.btrc;
-import ../../src/cli.btrc;
-import ../../src/launch/supervisor.btrc;
-import ../../src/steam/input_template.btrc;
-import ../../src/bezel/editor.btrc;
+public class BtrEmuContractStr {
+	public static string sub(string text, i64 start, i64 length) {
+		i64 s = start < 0 ? 0 : start;
+		if (s >= text.length || length <= 0) { return ""; }
+		i64 end = s + length;
+		if (end > text.length) { end = text.length; }
+		return text.slice(s, end);
+	}
+}
 
-class Contract {
-	public int failures;
-	public int checks;
+public class Contract {
+	public i32 failures;
+	public i32 checks;
 
 	public Contract() {
 		self.failures = 0;
@@ -30,18 +37,18 @@ class Contract {
 	}
 
 	public void expect(bool condition, string message) {
-		self.checks++;
+		self.checks += 1;
 		if (!condition) {
-			self.failures++;
-			Console.error("FAIL: " + message);
+			self.failures += 1;
+			Console.printError("FAIL: " + message);
 		}
 	}
 
 	public void skip(string label, string reason) {  // a skip fails unless BTREMU_ALLOW_SKIP=1 says the host lacks it
 		bool allowed = Environment.get("BTREMU_ALLOW_SKIP", "") == "1";
-		Console.error((allowed ? "SKIP: " : "FAIL: ") + label + ": " + reason);
-		self.checks++;
-		if (!allowed) { self.failures++; }
+		Console.printError((allowed ? "SKIP: " : "FAIL: ") + label + ": " + reason);
+		self.checks += 1;
+		if (!allowed) { self.failures += 1; }
 	}
 
 	public void contains(string haystack, string needle, string message) { self.expect(haystack.contains(needle), f"{message}: missing '{needle}'"); }
@@ -49,7 +56,7 @@ class Contract {
 	public void lacks(string haystack, string needle, string message) { self.expect(!haystack.contains(needle), f"{message}: unexpected '{needle}'"); }
 }
 
-class Fixture {
+public class Fixture {
 	public string project;
 	public string scratch;
 	public BtrEmuDiagnostics diagnostics;
@@ -57,58 +64,62 @@ class Fixture {
 	public BtrEmuPlan plan;
 
 	public Fixture(string target) {
-		self.project = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
-		self.scratch = FileSystem.tempDir("btremu-contract");
-		self.diagnostics = BtrEmuDiagnostics();
-		self.model = BtrEmuModel.load(PathTools.join(self.project, "resources"), self.diagnostics);
-		string assets = PathTools.join(self.scratch, "assets");
+		string project = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
+		string scratch = FileSystem.tempDir("btremu-contract");
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+		BtrEmuModel model = BtrEmuModel.load(PathTools.join(project, "resources"), diagnostics);
+		string assets = PathTools.join(scratch, "assets");
 		FileSystem.mkdirp(PathTools.join(assets, "bin"));
-		string home = PathTools.join(self.scratch, "btremu-home");
-		string overlay = "{\"paths\":{\"root\":\"" + PathTools.join(self.scratch, "library") + "\",\"state_root\":\"" + PathTools.join(self.scratch, "state") + "\",\"content_root\":\"" + PathTools.join(self.scratch, "content") + "\",\"mods\":\"" + PathTools.join(self.scratch, "mods") + "\",\"bios\":\"" + PathTools.join(self.scratch, "bios") + "\",\"emulation_root\":\"" + PathTools.join(self.scratch, "emulation") + "\"}}";  // a scratch library: contracts never read the owner's mods, firmware or ROMs
-		BtrEmuPlan? resolved = BtrEmuResolver.plan(self.model, target, home, assets, overlay, self.diagnostics);
-		if (resolved == null) { throw "contracts: target " + target + " did not resolve:\n" + self.diagnostics.render(); }  // a broken fixture, not a failed contract
+		string home = PathTools.join(scratch, "btremu-home");
+		string overlay = "{\"paths\":{\"root\":\"" + PathTools.join(scratch, "library") + "\",\"state_root\":\"" + PathTools.join(scratch, "state") + "\",\"content_root\":\"" + PathTools.join(scratch, "content") + "\",\"mods\":\"" + PathTools.join(scratch, "mods") + "\",\"bios\":\"" + PathTools.join(scratch, "bios") + "\",\"emulation_root\":\"" + PathTools.join(scratch, "emulation") + "\"}}";
+		BtrEmuPlan? resolved = BtrEmuResolver.plan(model, target, home, assets, overlay, diagnostics);
+		if (resolved == null) { throw StateError("contracts: target " + target + " did not resolve:\n" + diagnostics.render()); }
+		self.project = project;
+		self.scratch = scratch;
+		self.diagnostics = diagnostics;
+		self.model = model;
 		self.plan = resolved;
 	}
 
-	class BtrEmuPlan resolved(BtrEmuModel model, string target, string home, string assets, string overlay, BtrEmuDiagnostics diagnostics) {  // a contract's own plan: a target that does not resolve is a broken fixture
+	public static BtrEmuPlan resolved(BtrEmuModel model, string target, string home, string assets, string overlay, BtrEmuDiagnostics diagnostics) {
 		BtrEmuPlan? plan = BtrEmuResolver.plan(model, target, home, assets, overlay, diagnostics);
-		if (plan == null) { throw "contracts: target " + target + " did not resolve:\n" + diagnostics.render(); }
+		if (plan == null) { throw StateError("contracts: target " + target + " did not resolve:\n" + diagnostics.render()); }
 		return plan;
 	}
 
-	class JSONValue definitionOf(BtrEmuPlan plan) {  // the plan's input definition; a contract reaching for it needs one
+	public static JSONValue definitionOf(BtrEmuPlan plan) {
 		BtrEmuInput? input = plan.input;
-		if (input == null) { throw "contracts: target " + plan.target.id + " declares no input definition"; }
+		if (input == null) { throw StateError("contracts: target " + plan.target.id + " declares no input definition"); }
 		return input.definition;
 	}
 
-	class JSONValue padsOf(BtrEmuPlan plan) {  // the roster a contract's bed took
+	public static JSONValue padsOf(BtrEmuPlan plan) {
 		JSONValue? pads = plan.pads;
-		if (pads == null) { throw "contracts: target " + plan.target.id + " took no pad roster"; }
+		if (pads == null) { throw StateError("contracts: target " + plan.target.id + " took no pad roster"); }
 		return pads;
 	}
 
-	public BtrEmuSystem systemOf(string id) {  // a contract names systems this config declares
+	public BtrEmuSystem systemOf(string id) {
 		BtrEmuSystem? system = self.model.system(id);
-		if (system == null) { throw "contracts: no system " + id; }
+		if (system == null) { throw StateError("contracts: no system " + id); }
 		return system;
 	}
 
 	public BtrEmuEmulator emulatorOf(string id) {
 		BtrEmuEmulator? emulator = self.model.emulator(id);
-		if (emulator == null) { throw "contracts: no emulator " + id; }
+		if (emulator == null) { throw StateError("contracts: no emulator " + id); }
 		return emulator;
 	}
 
 	public BtrEmuInput inputOf(string id) {
 		BtrEmuInput? input = self.model.input(id);
-		if (input == null) { throw "contracts: no input definition " + id; }
+		if (input == null) { throw StateError("contracts: no input definition " + id); }
 		return input;
 	}
 
-	public BtrEmuInput input() {  // the target's own input definition
+	public BtrEmuInput input() {
 		BtrEmuInput? input = self.plan.input;
-		if (input == null) { throw "contracts: target " + self.plan.target.id + " declares no input definition"; }
+		if (input == null) { throw StateError("contracts: target " + self.plan.target.id + " declares no input definition"); }
 		return input;
 	}
 
@@ -121,4 +132,3 @@ class Fixture {
 		return "";
 	}
 }
-

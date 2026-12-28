@@ -1,0 +1,11 @@
+//! Test runner for BTREmu UI, project, goals, and live-window QA suites.
+
+import BtrEmuUiTests.TestBtrEmuAdaptiveUi;
+import BtrEmuUiTests.TestBtrEmuGoalsSuite;
+import BtrEmuUiTests.TestBtrEmuLiveWindowQA;
+import BtrEmuUiTests.TestBtrEmuProject;
+import Library.Testing.TestProgram;
+
+i32 main(Vector<string> args) {
+	return TestProgram.run(@tests(), args);
+}

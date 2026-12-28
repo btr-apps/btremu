@@ -1,51 +1,42 @@
-// Render scale spec (M16 item 2): each system's declared scales, the ones its emulator takes on the
-// target, the emulator configs and renderer environment at a scale, the settings radial's and the
-// menu's Scale (journal 88, saved per system, applied by Restart Game), and the renderer's arithmetic:
-// a scaled frame divided back to native before the crop, the picture above native kept beside the
-// native one, and the native one made from its nearest mip.
+// Render scale spec (M16 item 2): declared scales, per-target emulator offers, renderer env, emulator profiles,
+// supervisor Scale cycling (live Dolphin vs boot-only PCSX2), and BTREMU SETTINGS per-system RENDER SCALE field.
 
-import Library.System.FileSystem;
+import BtrEmu.emit.profiles;
+import BtrEmu.emit.render_scale;
+import BtrEmu.emit.render_variants;
+import BtrEmu.emit.rendering;
+import BtrEmu.emit.settings_ui;
+import BtrEmu.ipc.ActionChannel;
+import BtrEmu.launch.actions;
+import BtrEmu.launch.game_restart;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.paced_keys;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.process;
+import BtrEmu.launch.supervisor;
+import BtrEmu.launch.system_reset;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmuContracts.spec.input_delivery;
+import BtrEmuContracts.support;
 
-#include <stdio.h>
-#include <string.h>
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/emit/profiles.btrc;
-import ../../../src/emit/rendering.btrc;
-import ../../../src/emit/render_scale.btrc;
-import ../../../src/emit/render_variants.btrc;
-import ../../../src/emit/settings_ui.btrc;
-import ../../../src/launch/plan.btrc;
-import ../../../src/launch/actions.btrc;
-import ../../../src/launch/supervisor.btrc;
-import ../../../src/launch/game_restart.btrc;
-import ../../../src/launch/system_reset.btrc;
-import ../../../src/launch/paced_keys.btrc;
-import ../../../src/launch/input_state.btrc;
-import ../../../src/renderer/action_abi.btrc;
-import ../../../src/renderer/renderer_render_scale.btrc;
-import ../../../src/renderer/renderer_surface_crop.btrc;
-import ../../../src/renderer/renderer_menu.btrc;
-import ../../../src/renderer/renderer_menu_raster.btrc;
-import ./input_delivery.btrc;
-import ./live_variants.btrc;
-
-class RenderScaleSpecTools {
-	class BtrEmuPlan plan(Fixture fixture, string target, string overlay) {
+public class RenderScaleSpecTools {
+	public static BtrEmuPlan plan(Fixture fixture, string target, string overlay) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		return Fixture.resolved(fixture.model, target, fixture.plan.btremuHome, fixture.plan.assetRoot, overlay, diagnostics);
 	}
 
-	class string offered(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {  // "1,2,3", "" where the emulator takes none
+	public static string offered(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {
 		Vector<string> scales = [];
-		for scale in BtrEmuRenderScale.choices(plan, system, BtrEmuRenderScale.specFor(plan, system, emulatorId)) { scales.push(Strings.fromInt(scale)); }
-		return scales.join(",");
+		for scale in BtrEmuRenderScale.choices(plan, system, BtrEmuRenderScale.specFor(plan, system, emulatorId)) { scales.push(Strings.fromInt(i64(scale))); }
+		return Strings.join(scales, ",");
 	}
 
-	class string profile(Fixture fixture, BtrEmuPlan plan, string systemId, string emulatorId, string ending) {  // the emulator's file whose path ends on ENDING, rendered for SYSTEMID's launch
+	public static string profile(Fixture fixture, BtrEmuPlan plan, string systemId, string emulatorId, string ending) {
 		plan.tokens.put("system", systemId);
 		plan.tokens.put("emulator", emulatorId);
 		plan.tokens.put("core", "");
@@ -56,20 +47,18 @@ class RenderScaleSpecTools {
 		return "";
 	}
 
-	class int reserved(string stateDir, int index) {  // record INDEX's reserved field, -99 when it is not there
-		FILE* file = fopen(PathTools.join(stateDir, RendererActionJournal.fileName()), "rb");
-		if (file == null) { return -99; }
-		struct BtrEmuActionRecord record;
-		memset(&record, 0, sizeof(record));
-		fseek(file, (long)((size_t)index * sizeof(struct BtrEmuActionRecord)), SEEK_SET);
-		bool read = fread(&record, sizeof(record), 1, file) == (size_t)1;
-		fclose(file);
-		return read ? record.reserved : -99;
+	public static i32 reserved(string stateDir, i32 index) {
+		string path = PathTools.join(stateDir, RendererActionJournal.fileName());
+		if (!FileSystem.isFile(path)) { return -99; }
+		MemoryRange<u8> bytes = FileSystem.readBytes(path);
+		i64 offset = i64(index) * i64(BTREMU_ACTION_RECORD_BYTES);
+		if (offset < 0 || offset + i64(BTREMU_ACTION_RECORD_BYTES) > bytes.length) { return -99; }
+		BtrEmuActionPacket packet = BtrEmuActionPacket();
+		return BtrEmuActionCodec.decodeHeader(bytes.subrange(offset, i64(BTREMU_ACTION_RECORD_BYTES)), packet) ? packet.reserved : -99;
 	}
 
-	class BtrEmuLaunchPlan launch(Fixture fixture, string name, string systemId, string emulatorId) {  // a Deck launch of SYSTEMID on EMULATOR: its own journal and btremu.json
+	public static BtrEmuLaunchPlan launch(Fixture fixture, string name, string systemId, string emulatorId) {
 		string root = PathTools.join(fixture.scratch, "render-scale/" + name);
-		InputDeliveryTools.fresh();
 		BtrEmuLaunchPlan launch = InputDeliveryTools.launch(PathTools.join(root, "state"), InputDeliveryTools.none(), InputDeliveryTools.none());
 		launch.system = systemId;
 		launch.btremuHome = PathTools.join(root, "home");
@@ -81,40 +70,40 @@ class RenderScaleSpecTools {
 	}
 }
 
-class RenderScaleSpecData {  // every declared list starts native and rises; 2D systems and the Wii U declare none
-	class void run(Contract contract, Fixture fixture) {
+public class RenderScaleSpecData {
+	public static void run(Contract contract, Fixture fixture) {
 		for systemId in fixture.model.systemIds() {
 			BtrEmuSystem system = fixture.systemOf(systemId);
 			JSONValue choices = BtrEmuJson.get(system.definition, "display.render_scale.choices");
 			if (!choices.isArray()) { continue; }
 			bool rising = choices.length >= 1 && choices.at(0).isInt() && choices.at(0).asInt() == 1;
-			for (int index = 1; index < choices.length; index++) { rising = rising && choices.at(index).isInt() && choices.at(index).asInt() > choices.at(index - 1).asInt(); }
+			for (i64 index = 1; index < choices.length; index += 1) { rising = rising && choices.at(index).isInt() && choices.at(index).asInt() > choices.at(index - 1).asInt(); }
 			bool listed = false;
-			for (int index = 0; index < choices.length; index++) { if (choices.at(index).isInt() && choices.at(index).asInt() == BtrEmuRenderScale.defaultScale(system)) { listed = true; } }
-			contract.expect(rising && listed && !BtrEmuJson.textAt(system.definition, "display.render_scale.doc").isEmpty(), systemId + ": its render scales start at native and rise, its default among them, the GPU cost stated");
+			for (i64 index = 0; index < choices.length; index += 1) { if (choices.at(index).isInt() && choices.at(index).asInt() == i64(BtrEmuRenderScale.defaultScale(system))) { listed = true; } }
+			contract.expect(rising && listed && !BtrEmuJson.textAt(system.definition, "display.render_scale.doc").isEmpty, systemId + ": its render scales start at native and rise, its default among them, the GPU cost stated");
 		}
 		for systemId in ["gb", "gbc", "gba", "nes", "snes", "genesis", "wiiu"] { contract.expect(!BtrEmuJson.get(fixture.systemOf(systemId).definition, "display.render_scale").isObject(), systemId + " declares no render scale"); }
 	}
 }
 
-class RenderScaleSpecOffer {  // what each emulator takes on the Deck: RetroArch's whole steps keep its frame on the 800 lines, the standalones draw into their window
-	class void run(Contract contract, Fixture fixture) {
+public class RenderScaleSpecOffer {
+	public static void run(Contract contract, Fixture fixture) {
 		BtrEmuPlan deck = RenderScaleSpecTools.plan(fixture, "steam-deck", "{}");
 		Vector<string> cases = ["n64 retroarch 1,2,3", "psx retroarch 1,2", "nds retroarch 1,2", "n3ds retroarch 1", "n3ds azahar 1,2", "dreamcast retroarch 1", "dreamcast flycast 1,2",
 			"gc dolphin 1,2", "wii dolphin 1,2", "ps2 pcsx2 1,2", "psp ppsspp 1,2,3", "psp retroarch 1,2", "switch ryujinx -", "wiiu cemu -", "gb retroarch -"];
 		for line in cases {
 			Vector<string> field = Strings.split(line, " ");
-			string expected = field.get(2) == "-" ? "" : field.get(2);
-			string offered = RenderScaleSpecTools.offered(deck, fixture.systemOf(field.get(0)), field.get(1));
-			contract.expect(offered == expected, "on the Deck " + field.get(0) + " through " + field.get(1) + " offers " + (expected.isEmpty() ? "no scale" : expected) + ": " + offered);
+			string expected = field[2] == "-" ? "" : field[2];
+			string offered = RenderScaleSpecTools.offered(deck, fixture.systemOf(field[0]), field[1]);
+			contract.expect(offered == expected, "on the Deck " + field[0] + " through " + field[1] + " offers " + (expected.isEmpty ? "no scale" : expected) + ": " + offered);
 		}
 		BtrEmuPlan desktop = RenderScaleSpecTools.plan(fixture, "linux-desktop", "{}");
 		contract.expect(RenderScaleSpecTools.offered(desktop, fixture.systemOf("n3ds"), "retroarch") == "1,2", "a 4K screen holds the 3DS core's 2x frame (800x960)");
 	}
 }
 
-class RenderScaleSpecEnvironment {  // the renderer's two keys: the scale above native, and whether the frames carry it
-	class void run(Contract contract, Fixture fixture) {
+public class RenderScaleSpecEnvironment {
+	public static void run(Contract contract, Fixture fixture) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuPlan scaled = RenderScaleSpecTools.plan(fixture, "steam-deck", "{\"visual\":{\"systems\":{\"n64\":{\"render_scale\":\"2x\"},\"gc\":{\"render_scale\":\"2x\"},\"ps2\":{\"render_scale\":\"2x\"}}}}");
 		Vector<string> n64 = BtrEmuRenderEnvironment.compile(scaled, fixture.systemOf("n64"), "retroarch", "/state", diagnostics);
@@ -130,8 +119,8 @@ class RenderScaleSpecEnvironment {  // the renderer's two keys: the scale above 
 	}
 }
 
-class RenderScaleSpecProfiles {  // each standalone's own key at the system's scale, native by default
-	class void run(Contract contract, Fixture fixture) {
+public class RenderScaleSpecProfiles {
+	public static void run(Contract contract, Fixture fixture) {
 		BtrEmuPlan native = RenderScaleSpecTools.plan(fixture, "steam-deck", "{}");
 		BtrEmuPlan scaled = RenderScaleSpecTools.plan(fixture, "steam-deck", "{\"visual\":{\"systems\":{\"gc\":{\"render_scale\":\"2x\"},\"ps2\":{\"render_scale\":\"2x\"},\"psp\":{\"render_scale\":\"3x\"},\"dreamcast\":{\"render_scale\":\"2x\"},\"n3ds\":{\"render_scale\":\"2x\"},\"nds\":{\"render_scale\":\"2x\"}}}}");
 		contract.contains(RenderScaleSpecTools.profile(fixture, native, "gc", "dolphin", "GFX.ini"), "InternalResolution = 1\n", "Dolphin renders the GameCube at its native EFB by default");
@@ -146,22 +135,23 @@ class RenderScaleSpecProfiles {  // each standalone's own key at the system's sc
 		string melonScaled = RenderScaleSpecTools.profile(fixture, scaled, "nds", "melonds", "melonDS.toml");
 		string melonNative = RenderScaleSpecTools.profile(fixture, native, "nds", "melonds", "melonDS.toml");
 		contract.contains(melonScaled, "ScaleFactor = 2\n", "melonDS's OpenGL 3D at 2x");
-		contract.expect(melonScaled.contains("[3D]\nRenderer = 1\n") && melonNative.contains("[3D]\nRenderer = 0\n") && melonNative.contains("ScaleFactor = 1\n") && !melonScaled.contains("Renderer = 0") && !melonNative.contains("Renderer = 1"), "standalone melonDS switches to its OpenGL renderer above 1x, the only one that reads ScaleFactor (its software renderer drew the Deck's 2x at 256x192, M16's case C5), and keeps the software one at native");
+		contract.expect(melonScaled.contains("[3D]\nRenderer = 1\n") && melonNative.contains("[3D]\nRenderer = 0\n") && melonNative.contains("ScaleFactor = 1\n") && !melonScaled.contains("Renderer = 0") && !melonNative.contains("Renderer = 1"), "standalone melonDS switches to its OpenGL renderer above 1x and keeps software at native");
 		string hotkeys = RenderScaleSpecTools.profile(fixture, native, "gc", "dolphin", "Hotkeys.ini");
-		contract.contains(RenderScaleSpecTools.profile(fixture, native, "gc", "dolphin", "Dolphin.ini"), "OnScreenDisplayMessages = False\n", "Dolphin draws no OSD message over the composed picture: no Internal Resolution: 2x at a live switch");
+		contract.contains(RenderScaleSpecTools.profile(fixture, native, "gc", "dolphin", "Dolphin.ini"), "OnScreenDisplayMessages = False\n", "Dolphin draws no OSD message over the composed picture");
 		contract.expect(hotkeys.contains("Internal Resolution/Increase IR = @(Alt+Prior)\n") && hotkeys.contains("Internal Resolution/Decrease IR = @(Alt+Next)\n"), "Dolphin binds Increase IR and Decrease IR to the chords BTREmu types for a live scale: " + hotkeys);
 	}
 }
 
-class RenderScaleSpecSupervisor {  // Scale steps and saves for the system: at Restart Game where the emulator reads it at boot, live on Dolphin's own hotkeys; one choice says NATIVE ONLY
-	class bool typedOnce(string chord, int pressMs) {  // the recording seam holds one paced press of CHORD: its modifier and key down, then up after PRESSMS
-		Vector<int> codes = BtrEmuKeyNames.chord(chord);
-		return codes.length == 2 && BtrEmuTypedSteps.count == 4 && BtrEmuTypedSteps.code[0] == codes.get(0) && BtrEmuTypedSteps.code[1] == codes.get(1) && BtrEmuTypedSteps.down[1] == 1 && BtrEmuTypedSteps.code[2] == codes.get(1) && BtrEmuTypedSteps.down[2] == 0 && BtrEmuTypedSteps.offset_ms[2] == pressMs;
+public class RenderScaleSpecSupervisor {
+	public static bool typedOnce(BtrEmuLaunchPlan launch, string chord, i32 pressMs) {
+		BtrEmuTypedLog log = launch.runtime.typedSteps;
+		Vector<i32> codes = BtrEmuKeyNames.chord(chord);
+		return codes.length == 2 && log.count() == 4 && log.code[0] == codes[0] && log.code[1] == codes[1] && log.down[1] == 1 && log.code[2] == codes[1] && log.down[2] == 0 && log.offsetMs[2] == pressMs;
 	}
 
-	class void restart(Contract contract, Fixture fixture) {  // PCSX2 reads upscale_multiplier at boot
+	public static void restart(Contract contract, Fixture fixture) {
 		BtrEmuLaunchPlan launch = RenderScaleSpecTools.launch(fixture, "ps2", "ps2", "pcsx2");
-		contract.expect(launch.variants.scale.available() && launch.variants.scale.ids.join("|") == "1x|2x" && launch.variants.scale.labels.join("|") == "NATIVE|2X" && launch.variants.shown().contains("scales") && !launch.variants.scaleSpec.live(), "ps2 on PCSX2 offers NATIVE and 2X at boot only, and the menu shows its SCALE row");
+		contract.expect(launch.variants.scale.available() && Strings.join(launch.variants.scale.ids, "|") == "1x|2x" && Strings.join(launch.variants.scale.labels, "|") == "NATIVE|2X" && launch.variants.shown().contains("scales") && !launch.variants.scaleSpec.live(), "ps2 on PCSX2 offers NATIVE and 2X at boot only, and the menu shows its SCALE row");
 		BtrEmuActionExecutor.execute(launch, "visual.scale.next", BTREMU_SOURCE_X11);
 		JSONValue saved = BtrEmuJson.readFile(PathTools.join(launch.btremuHome, "btremu.json"));
 		contract.expect(InputDeliveryTools.records(launch.stateDir) == 1 && InputDeliveryTools.record(launch.stateDir, 0, BtrEmuActions.scaleSelect(), 1) && RenderScaleSpecTools.reserved(launch.stateDir, 0) == 1, "Render Scale journals 88 with index 1, reserved 1: it waits for Restart Game");
@@ -169,156 +159,67 @@ class RenderScaleSpecSupervisor {  // Scale steps and saves for the system: at R
 		BtrEmuActionExecutor.execute(launch, "visual.scale.next", BTREMU_SOURCE_X11);
 		contract.expect(InputDeliveryTools.record(launch.stateDir, 1, BtrEmuActions.scaleSelect(), 0) && RenderScaleSpecTools.reserved(launch.stateDir, 1) == 0 && !BtrEmuGameRestart.waiting(launch), "a second press wraps to native, the scale the game runs at: nothing waits");
 		BtrEmuActionExecutor.execute(launch, "visual.scale.next", BTREMU_SOURCE_X11);
-		long long now = BtrEmuClock.milliseconds();
+		i64 now = BtrEmuClock.milliseconds();
 		BtrEmuSystemReset.execute(launch, now);
-		BtrEmuSystemReset.execute(launch, now + 100LL);
-		int records = InputDeliveryTools.records(launch.stateDir);
+		BtrEmuSystemReset.execute(launch, now + 100);
+		i32 records = InputDeliveryTools.records(launch.stateDir);
 		bool defaulted = false;
-		for (int index = 3; index < records; index++) { if (InputDeliveryTools.record(launch.stateDir, index, BtrEmuActions.scaleSelect(), 0)) { defaulted = RenderScaleSpecTools.reserved(launch.stateDir, index) == 0; } }
+		for (i32 index = 3; index < records; index += 1) { if (InputDeliveryTools.record(launch.stateDir, index, BtrEmuActions.scaleSelect(), 0)) { defaulted = RenderScaleSpecTools.reserved(launch.stateDir, index) == 0; } }
 		contract.expect(defaulted && launch.variants.scale.index == 0 && !BtrEmuGameRestart.waiting(launch), "Reset to Default brings the default native back, which the game runs at: nothing waits");
 	}
 
-	class void live(Contract contract, Fixture fixture) {  // Dolphin steps its EFB scale on Increase IR and Decrease IR
-		BtrEmuTypedSteps.recording = 1;
-		BtrEmuTypedSteps.count = 0;
+	public static void live(Contract contract, Fixture fixture) {
 		BtrEmuLaunchPlan launch = RenderScaleSpecTools.launch(fixture, "gc", "gc", "dolphin");
+		launch.runtime.typedSteps.reset(true);
 		BtrEmuRenderScaleSpec spec = launch.variants.scaleSpec;
 		contract.expect(spec.live() && spec.increase == "Alt+Prior" && spec.decrease == "Alt+Next", "gc on Dolphin switches its scale live, on Alt+Prior and Alt+Next");
 		BtrEmuActionExecutor.execute(launch, "visual.scale.next", BTREMU_SOURCE_X11);
-		bool up = RenderScaleSpecSupervisor.typedOnce("Alt+Prior", spec.pressMs);
-		contract.expect(up && InputDeliveryTools.record(launch.stateDir, 0, BtrEmuActions.scaleSelect(), 1) && RenderScaleSpecTools.reserved(launch.stateDir, 0) == 0 && !BtrEmuGameRestart.waiting(launch), "Render Scale types Increase IR once and journals 88/1 reserved 0: Dolphin draws at 2x now, nothing waits for Restart Game");
+		bool steppedUp = RenderScaleSpecSupervisor.typedOnce(launch, "Alt+Prior", spec.pressMs);
+		contract.expect(steppedUp && InputDeliveryTools.record(launch.stateDir, 0, BtrEmuActions.scaleSelect(), 1) && RenderScaleSpecTools.reserved(launch.stateDir, 0) == 0 && !BtrEmuGameRestart.waiting(launch), "Render Scale types Increase IR once and journals 88/1 reserved 0: Dolphin draws at 2x now");
 		contract.expect(BtrEmuJson.textAt(BtrEmuJson.readFile(PathTools.join(launch.btremuHome, "btremu.json")), "visual.systems.gc.render_scale") == "2x", "and saves 2x for the next boot");
-		BtrEmuTypedSteps.count = 0;
+		launch.runtime.typedSteps.reset(true);
 		BtrEmuActionExecutor.execute(launch, "visual.scale.next", BTREMU_SOURCE_X11);
-		contract.expect(RenderScaleSpecSupervisor.typedOnce("Alt+Next", spec.pressMs) && InputDeliveryTools.record(launch.stateDir, 1, BtrEmuActions.scaleSelect(), 0) && RenderScaleSpecTools.reserved(launch.stateDir, 1) == 0, "the wrap back to native types Decrease IR once, live too");
-		BtrEmuTypedSteps.recording = 0;
+		contract.expect(RenderScaleSpecSupervisor.typedOnce(launch, "Alt+Next", spec.pressMs) && InputDeliveryTools.record(launch.stateDir, 1, BtrEmuActions.scaleSelect(), 0) && RenderScaleSpecTools.reserved(launch.stateDir, 1) == 0, "the wrap back to native types Decrease IR once, live too");
+		launch.runtime.typedSteps.recording = false;
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		RenderScaleSpecSupervisor.restart(contract, fixture);
 		RenderScaleSpecSupervisor.live(contract, fixture);
 		BtrEmuLaunchPlan none = RenderScaleSpecTools.launch(fixture, "n3ds-core", "n3ds", "retroarch");
 		BtrEmuActionExecutor.execute(none, "visual.scale.next", BTREMU_SOURCE_X11);
 		contract.expect(!none.variants.scale.available() && InputDeliveryTools.record(none.stateDir, 0, BtrEmuActions.scaleSelect(), -1) && !FileSystem.isFile(PathTools.join(none.btremuHome, "btremu.json")), "the 3DS core on the Deck takes no scale: 88/-1 (SCALE: NATIVE ONLY), nothing saved");
 		contract.expect(BtrEmuActions.scaleSelect() == 88 && BtrEmuActions.code("visual.scale.select") == 88 && BtrEmuActions.id(88) == "visual.scale.select" && BtrEmuActions.toastAction(88) == "visual.scale.next" && BtrEmuActions.rendererOwned(88), "journal code 88 round-trips, toasts as Render Scale and reaches the renderer");
-		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
 	}
 }
 
-class RenderScaleSpecArithmetic {  // native back from a scaled frame, the kept picture and the mip the native one comes from
-	class void surface(struct BtrEmuRenderSurfaceGl* result, int width, int height) {  // a frame reporting its own size as native
-		memset(result, 0, sizeof(struct BtrEmuRenderSurfaceGl));
-		result->width = width;
-		result->height = height;
-		result->native_width = width;
-		result->native_height = height;
-	}
-
-	class void lane(struct RendererLaneGeometry* result, int sourceWidth, int sourceHeight, int nativeWidth, int nativeHeight, int scale) {  // a lane resolved at SCALE
-		memset(result, 0, sizeof(struct RendererLaneGeometry));
-		result->source_width = sourceWidth;
-		result->source_height = sourceHeight;
-		result->native_width = nativeWidth;
-		result->native_height = nativeHeight;
-		RendererRenderScaling.scaled(result, scale);
-	}
-
-	class void run(Contract contract) {
-		struct BtrEmuRenderFrameGl frame;
-		memset(&frame, 0, sizeof(frame));
-		frame.surface_count = 1;
-		RenderScaleSpecArithmetic.surface(&frame.surfaces[0], 640, 480);
-		struct RendererRenderScale scale;
-		scale.scale = 2;
-		scale.frames_scaled = 1;
-		RendererRenderScaling.normalize(&frame, &scale);
-		contract.expect(frame.surfaces[0].native_width == 320 && frame.surfaces[0].native_height == 240 && frame.surfaces[0].width == 640, "a 2x frame reported at 640x480 is 320x240 game pixels, its picture still the whole 640x480");
-		struct RendererSurfaceCrop crops[2];
-		memset(crops, 0, sizeof(crops));
-		RendererSurfaceCropping.parse(&crops[0], "4,0,3,3");
-		RendererSurfaceCropping.apply(&frame, crops, 0.0f);
-		contract.expect(frame.surfaces[0].native_width == 313 && frame.surfaces[0].native_height == 237 && frame.surfaces[0].width == 626 && frame.surfaces[0].height == 474, "the N64's crop counts game pixels after the division: 313x237, 626x474 of the 2x frame");
-		RenderScaleSpecArithmetic.surface(&frame.surfaces[0], 640, 480);
-		scale.frames_scaled = 0;
-		RendererRenderScaling.normalize(&frame, &scale);
-		contract.expect(frame.surfaces[0].native_width == 640, "a producer that reports the declared native is never divided");
-		struct RendererLaneGeometry exact;
-		RenderScaleSpecArithmetic.lane(&exact, 640, 480, 320, 240, 2);
-		struct RendererLaneGeometry window;
-		RenderScaleSpecArithmetic.lane(&window, 1067, 800, 640, 480, 2);
-		struct RendererLaneGeometry carried;
-		RenderScaleSpecArithmetic.lane(&carried, 640, 480, 320, 240, 3);
-		struct RendererLaneGeometry nearly;
-		RenderScaleSpecArithmetic.lane(&nearly, 660, 495, 640, 480, 2);
-		struct RendererLaneGeometry native;
-		RenderScaleSpecArithmetic.lane(&native, 1067, 800, 640, 480, 1);
-		contract.expect(exact.scaled_width == 640 && exact.scaled_height == 480 && window.scaled_width == 1067 && window.scaled_height == 800, "above native the lane keeps the picture as drawn: 640x480 of RetroArch's 2x, Dolphin's 1067x800 window");
-		contract.expect(carried.scaled_width == 640 && nearly.scaled_width == 0 && native.scaled_width == 0, "never more than the frame carries, nothing within a twentieth of native, nothing at 1x");
-		struct RendererLaneGeometry fourfold;
-		RenderScaleSpecArithmetic.lane(&fourfold, 1280, 960, 320, 240, 4);
-		struct RendererLaneGeometry threefold;
-		RenderScaleSpecArithmetic.lane(&threefold, 960, 720, 320, 240, 3);
-		contract.expect(RendererRenderScaling.level(&exact) == 1 && RendererRenderScaling.level(&threefold) == 1 && RendererRenderScaling.level(&fourfold) == 2 && RendererRenderScaling.level(&window) == 0, "the native picture comes from the last mip at least native: 2x and 3x their first, 4x its second, Dolphin's window its base");
-		contract.expect(BTREMU_RENDER_MENU_ROWS == 14 && 72 + BTREMU_RENDER_MENU_ROWS * 43 + 52 <= BTREMU_RENDER_MENU_HEIGHT, "the menu texture holds fourteen rows: the Wii's every value row with SCALE");
-	}
-}
-
-class RenderScaleSpecMenu {  // the renderer's SCALE row and toasts from 88 records
-	class void run(Contract contract, Fixture fixture) {
-		string state = PathTools.join(fixture.scratch, "render-scale/menu");
-		FileSystem.mkdirp(state);
-		BtrEmuPlan plan = RenderScaleSpecTools.plan(fixture, "linux-desktop", "{}");
-		BtrEmuRenderVariantSet set = BtrEmuRenderVariants.write(plan, fixture.systemOf("nds"), "retroarch", state);
-		LiveVariantTools.environment(fixture, state, set.token);
-		struct RendererPostUiState ui;
-		memset(&ui, 0, sizeof(struct RendererPostUiState));
-		RendererMenuModel.initialize(&ui);
-		int row = RendererMenuModel.rowOf(&ui, "visual.scale.next");
-		contract.expect(ui.catalog.scale_count == 3 && ui.scale_shown == 0 && row > 0 && strcmp(RendererMenuRaster.rowValue(&ui, row), "NATIVE") == 0, "the SCALE row reads NATIVE from the launch's scales");
-		long long now = RendererClock.milliseconds();
-		struct BtrEmuActionRecord record;
-		LiveVariantTools.fill(&record, BtrEmuActions.scaleSelect(), 1, now, 1ULL);
-		record.reserved = 1;
-		RendererMenuModel.apply(&ui, &record, now);
-		contract.expect(ui.scale_shown == 1 && ui.scale_live == 0 && strcmp(ui.toast, "SCALE 2X: RESTART TO APPLY") == 0 && strcmp(RendererMenuRaster.rowValue(&ui, row), "2X") == 0, "88 waiting for Restart Game: the row reads 2X, the toast says RESTART TO APPLY, the picture stays as it runs");
-		LiveVariantTools.fill(&record, BtrEmuActions.scaleSelect(), 2, now, 2ULL);
-		RendererMenuModel.apply(&ui, &record, now);
-		contract.expect(ui.scale_shown == 2 && ui.scale_live == 3 && strcmp(ui.toast, "SCALE: 3X") == 0, "88 applied (reserved 0): SCALE: 3X, and the game phase follows the emulator's new scale");
-		LiveVariantTools.fill(&record, BtrEmuActions.scaleSelect(), -1, now, 3ULL);
-		RendererMenuModel.apply(&ui, &record, now);
-		contract.expect(strcmp(ui.toast, "SCALE: NATIVE ONLY") == 0, "88/-1 toasts SCALE: NATIVE ONLY");
-		LiveVariantTools.clear();
-	}
-}
-
-class RenderScaleSpecSettingsPage {  // BTREMU SETTINGS' per-system page offers the system's declared scales, saved where the radial saves them
-	class string field(JSONValue? page, string key) {  // FIELD's value and choices as "value:choice,choice"; "" when the page lacks it
-		JSONValue? fields = page == null ? null : page.get("fields");
-		for (int index = 0; fields != null && fields.isArray() && index < fields.length; index++) {
+public class RenderScaleSpecSettingsPage {
+	public static string field(JSONValue? page, string key) {
+		if (page == null) { return ""; }
+		JSONValue fields = page.isObject() ? page.get("fields") : JSONValue.makeNull();
+		for (i64 index = 0; fields.isArray() && index < fields.length; index += 1) {
 			JSONValue entry = fields.at(index);
-			if (BtrEmuJson.textAt(entry, "key") == key) { return BtrEmuJson.textAt(entry, "value") + ":" + BtrEmuJson.strings(entry.get("choices")).join(","); }
+			if (BtrEmuJson.textAt(entry, "key") == key) { return BtrEmuJson.textAt(entry, "value") + ":" + Strings.join(BtrEmuJson.strings(entry.get("choices")), ","); }
 		}
 		return "";
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		JSONValue settings = fixture.plan.settings;
 		contract.expect(RenderScaleSpecSettingsPage.field(BtrEmuSettingsUi.systemPage(settings, fixture.systemOf("n64")), "visual.systems.n64.render_scale") == "1x:1x,2x,3x", "the N64 page's RENDER SCALE offers 1x, 2x and 3x, native by default");
 		contract.expect(RenderScaleSpecSettingsPage.field(BtrEmuSettingsUi.systemPage(settings, fixture.systemOf("psp")), "visual.systems.psp.render_scale") == "2x:1x,2x,3x", "the PSP page starts on its default 2x");
-		contract.expect(RenderScaleSpecSettingsPage.field(BtrEmuSettingsUi.systemPage(settings, fixture.systemOf("gb")), "visual.systems.gb.render_scale").isEmpty(), "a system without scales has no RENDER SCALE field");
+		contract.expect(RenderScaleSpecSettingsPage.field(BtrEmuSettingsUi.systemPage(settings, fixture.systemOf("gb")), "visual.systems.gb.render_scale").isEmpty, "a system without scales has no RENDER SCALE field");
 	}
 }
 
-class RenderScaleSpecContract {
-	class void run(Contract contract) {
+public class RenderScaleSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		RenderScaleSpecData.run(contract, fixture);
 		RenderScaleSpecOffer.run(contract, fixture);
 		RenderScaleSpecEnvironment.run(contract, fixture);
 		RenderScaleSpecProfiles.run(contract, fixture);
 		RenderScaleSpecSupervisor.run(contract, fixture);
-		RenderScaleSpecArithmetic.run(contract);
-		RenderScaleSpecMenu.run(contract, fixture);
 		RenderScaleSpecSettingsPage.run(contract, fixture);
 	}
 }

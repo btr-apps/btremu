@@ -5,37 +5,38 @@
 // time, records each move so a second run moves nothing and --reverse renames them back, and deletes nothing.
 // Every tree is scratch (decision M6): the bed's emulation root and library are inside the fixture's scratch.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/migration_files.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/mods/kind.btrc;
-import ../../../src/mods/layout.btrc;
-import ../../../src/mods/migrate.btrc;
-import ./standalone.btrc;
-import ./render_variants.btrc;
-import ./mods_paths.btrc;
-#include <fcntl.h>
-#include <stdio.h>
-#include <sys/wait.h>
-#include <unistd.h>
+import BtrEmu.lib.compat;
+import BtrEmu.native.OSNative;
+import BtrEmuContracts.support;
+import Library.System.File;
+import BtrEmu.lib.migration_files;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.mods.kind;
+import BtrEmu.mods.layout;
+import BtrEmu.mods.migrate;
+import BtrEmuContracts.spec.standalone;
+import BtrEmuContracts.spec.render_variants;
+import BtrEmuContracts.spec.mods_paths;
 
-class ModsSpecMigrateBed {  // the owner's old trees in a scratch emulation root, the library beside them
+public class ModsSpecMigrateBed {  // the owner's old trees in a scratch emulation root, the library beside them
 	public StandaloneSpecBed bed;
 	public string root;  // the emulation root as the plan spells it
 	public string mods;
 	public BtrEmuModMigration migration;
 
 	public ModsSpecMigrateBed(string spelling) {  // SPELLING: the emulation root relative to scratch, maybe through a link
-		self.bed = StandaloneSpecBed();
-		self.root = PathTools.join(self.bed.fixture.scratch, spelling);
-		self.mods = PathTools.join(self.root, "mods");
-		for name in ["emulation_root", "paths.emulation_root"] { self.bed.fixture.plan.tokens.put(name, self.root); }
-		for name in ["mods", "paths.mods"] { self.bed.fixture.plan.tokens.put(name, self.mods); }
-		self.migration = BtrEmuModMigration(self.bed.fixture.model, self.bed.fixture.plan, false);
+		StandaloneSpecBed bed = StandaloneSpecBed();
+		string root = PathTools.join(bed.fixture.scratch, spelling);
+		string mods = PathTools.join(root, "mods");
+		for name in ["emulation_root", "paths.emulation_root"] { bed.fixture.plan.tokens.put(name, root); }
+		for name in ["mods", "paths.mods"] { bed.fixture.plan.tokens.put(name, mods); }
+		self.bed = bed;
+		self.root = root;
+		self.mods = mods;
+		self.migration = BtrEmuModMigration(bed.fixture.model, bed.fixture.plan, false);
 	}
 
 	public string old(string relative) { return PathTools.join(self.root, relative); }
@@ -56,72 +57,45 @@ class ModsSpecMigrateBed {  // the owner's old trees in a scratch emulation root
 		ModsSpecTree.write(self.old("Ryujinx/config/mods/contents/0100f2c0115b6000/!!!TOTK Optimizer/exefs/main.npdm"), "npdm");
 	}
 
-	class Vector<string> moved() {  // old tree -> library, for the six entries
+	public static Vector<string> moved() {  // old tree -> library, for the six entries
 		return ["Azahar/data/load/mods/0004000000033600>azahar/mods/0004000000033600", "Azahar/data/load/mods/0004000000125500>azahar/mods/0004000000125500", "Azahar/data/load/textures/0004000000033600>azahar/textures/0004000000033600", "Azahar/data/load/textures/00040000000EC300>azahar/textures/00040000000EC300", "Azahar/data/load/textures/0004000000125500>azahar/textures/0004000000125500", "Ryujinx/config/mods/contents/0100f2c0115b6000/!!!TOTK Optimizer>ryujinx/contents/0100f2c0115b6000/!!!TOTK Optimizer"];
 	}
 
-	class string side(string pair, int which) { return Strings.split(pair, ">").get(which); }
+	public static string side(string pair, i32 which) { return Strings.split(pair, ">").get(which); }
 
-	class long inode(string path) {  // of the entry itself, never of what a link names; -1 when there is nothing there
-		var found = FileSystem.inspectExact(path);
-		return found.ok() ? (long)found.value().inode() : -1;
+	public static i64 inode(string path) {  // of the entry itself, never of what a link names; -1 when there is nothing there
+		return btremu_os_lstat_inode(path);
 	}
 
-	public string inodes(int which) {  // the six entries' inodes in the old trees (0) or the library (1), comma-separated
+	public string inodes(i32 which) {  // the six entries' inodes in the old trees (0) or the library (1), comma-separated
 		Vector<string> result = [];
 		for pair in ModsSpecMigrateBed.moved() {
-			long found = ModsSpecMigrateBed.inode(which == 0 ? self.old(ModsSpecMigrateBed.side(pair, 0)) : self.library(ModsSpecMigrateBed.side(pair, 1)));
+			i64 found = ModsSpecMigrateBed.inode(which == 0 ? self.old(ModsSpecMigrateBed.side(pair, 0)) : self.library(ModsSpecMigrateBed.side(pair, 1)));
 			result.push(found < 0 ? "absent" : f"{found}");
 		}
-		return result.join(",");
+		return Strings.join(result, ",");
 	}
 
-	class int silence() {  // the migration prints a line per decision; the contract run stays readable
-		fflush(stdout);
-		fflush(stderr);
-		int saved = dup(1);
-		int sink = open("/dev/null", O_WRONLY);
-		dup2(sink, 1);
-		close(sink);
-		return saved;
-	}
+	public i32 run() { return self.migration.run(); }
 
-	class void speak(int saved) {
-		fflush(stdout);
-		dup2(saved, 1);
-		close(saved);
-	}
-
-	public int run() {
-		int saved = ModsSpecMigrateBed.silence();
-		int code = self.migration.run();
-		ModsSpecMigrateBed.speak(saved);
-		return code;
-	}
-
-	public int reverse() {
-		int saved = ModsSpecMigrateBed.silence();
-		int code = self.migration.reverse();
-		ModsSpecMigrateBed.speak(saved);
-		return code;
-	}
+	public i32 reverse() { return self.migration.reverse(); }
 
 	public string snapshot() { return ModsSpecTree.snapshot(self.bed.fixture.scratch); }
 
-	public int records() {
+	public i32 records() {
 		string path = self.migration.place("tsv");
 		return FileSystem.isFile(path) ? ModsSpecTree.count(Strings.split(FileSystem.readText(path), "\n"), "\tmoved\t") : 0;
 	}
 
-	public int count(string outcome) {
-		int found = 0;
-		for move in self.migration.planned() { if (move.outcome.startsWith(outcome)) { found++; } }
+	public i32 count(string outcome) {
+		i32 found = 0;
+		for move in self.migration.planned() { if (move.outcome.startsWith(outcome)) { found += 1; } }
 		return found;
 	}
 }
 
-class ModsSpecMigrate {
-	class void owner(Contract contract) {
+public class ModsSpecMigrate {
+	public static void owner(Contract contract) {
 		ModsSpecMigrateBed bed = ModsSpecMigrateBed("Emulation");
 		bed.owner();
 		string before = bed.snapshot();
@@ -138,7 +112,7 @@ class ModsSpecMigrate {
 		contract.expect(FileSystem.isDir(bed.old("Azahar/data/load/textures/00040000000AEB00")) && FileSystem.readText(bed.old("Azahar/data/load/textures/notatitle/tex.png")) == "stray", "the empty pack and the non-title folder stay");
 		contract.expect(FileSystem.readText(bed.old("Lime3DS/data/load/textures/0004000000033600/tex.png")) == "png-lime" && FileSystem.readText(bed.library("azahar/textures/0004000000033600/tex.png")) == "png-0004000000033600", "the Lime3DS duplicate stays, and the first source (Azahar) is the one in the library");
 		contract.expect(FileSystem.readText(bed.old("Lime3DS/data/load/mods/README.txt")) == "readme" && FileSystem.readText(bed.old("Azahar/data/nand/keep.bin")) == "nand", "a README and the nand are untouched");
-		contract.expect(FileSystem.isDir(bed.old("Ryujinx/config/mods/contents/0100f2c0115b6000")) && FileSystem.listDir(bed.old("Ryujinx/config/mods/contents/0100f2c0115b6000")).isEmpty(), "the old Switch title folder stays, empty");
+		contract.expect(FileSystem.isDir(bed.old("Ryujinx/config/mods/contents/0100f2c0115b6000")) && FileSystem.listDir(bed.old("Ryujinx/config/mods/contents/0100f2c0115b6000")).isEmpty, "the old Switch title folder stays, empty");
 		contract.expect(BtrEmuMigrationFiles.totals(bed.root) == totals, "every file is still there: " + BtrEmuMigrationFiles.totals(bed.root) + " against " + totals);
 		contract.expect(bed.records() == 6 && !FileSystem.exists(bed.migration.place("lock")), f"six moves are recorded and the lock is released: {bed.records()}");
 		string after = bed.snapshot();
@@ -152,16 +126,16 @@ class ModsSpecMigrate {
 		for line in Strings.split(FileSystem.readText(bed.migration.place("tsv")), "\n") { if (line.contains("\tmoved\t") && line.contains("load/mods/0004000000033600")) { recordLine = line; } }
 		contract.expect(bed.migration.restore(recordLine).outcome == "left: something is back at the old place", "reverse leaves an entry whose old place is taken again, and says so");
 		contract.expect(bed.reverse() == 0, "a reverse that leaves such an entry still succeeds: leaving is no failure");
-		contract.expect(FileSystem.isFile(bed.library("azahar/mods/0004000000033600/code.ips")) && FileSystem.listDir(bed.old("Azahar/data/load/mods/0004000000033600")).isEmpty() && FileSystem.isDir(bed.old("Azahar/data/load/mods/0004000000125500")), "reverse leaves an entry whose old place was taken again, and restores the rest");
+		contract.expect(FileSystem.isFile(bed.library("azahar/mods/0004000000033600/code.ips")) && FileSystem.listDir(bed.old("Azahar/data/load/mods/0004000000033600")).isEmpty && FileSystem.isDir(bed.old("Azahar/data/load/mods/0004000000125500")), "reverse leaves an entry whose old place was taken again, and restores the rest");
 	}
 
-	class void refusals(Contract contract) {
+	public static void refusals(Contract contract) {
 		contract.expect(BtrEmuModMigration.decide(false, false).startsWith("refused: other filesystem") && BtrEmuModMigration.decide(false, true) == "copy" && BtrEmuModMigration.decide(true, false) == "move" && BtrEmuModMigration.decide(true, true) == "move", "another filesystem is refused unless a copy is allowed; one filesystem is always a rename");
 		ModsSpecMigrateBed bed = ModsSpecMigrateBed("Emulation");
 		bed.owner();
 		string before = bed.snapshot();
 		FileSystem.mkdirp(bed.bed.fixture.plan.stateRoot());
-		FileSystem.writeText(bed.migration.place("lock"), Strings.fromInt((int)getpid()) + "\n");
+		FileSystem.writeText(bed.migration.place("lock"), Strings.fromInt(i64(btremu_os_pid())) + "\n");
 		before = bed.snapshot();
 		contract.expect(bed.run() == 1 && bed.snapshot() == before, "a lock held by a live process refuses the run, moving nothing");
 		FileSystem.writeText(bed.migration.place("lock"), "999999\n");
@@ -176,7 +150,7 @@ class ModsSpecMigrate {
 		contract.expect(BtrEmuMigrationFiles.device(loop, true) == -1 && ModsSpecMigrateBed.inode(PathTools.join(loop, "entry")) == -1, "following a link loop reports an unknown identity");
 		string elsewhere = PathTools.join(linked.bed.fixture.scratch, "elsewhere");
 		ModsSpecTree.write(PathTools.join(elsewhere, "0004000000099900/code.ips"), "PATCH-elsewhere");
-		rename(linked.old("Lime3DS/data/load/mods"), linked.old("Lime3DS/data/load/mods-aside"));
+		File.rename(linked.old("Lime3DS/data/load/mods"), linked.old("Lime3DS/data/load/mods-aside"));
 		FileSystem.symlink(elsewhere, linked.old("Lime3DS/data/load/mods"));
 		FileSystem.symlink(PathTools.join(elsewhere, "0004000000099900"), linked.old("Azahar/data/load/textures/0004000000099900"));
 		ModsSpecTree.write(linked.library("ryujinx/contents/0100f2c0115b6000/!!!TOTK Optimizer/mine.txt"), "mine");
@@ -186,7 +160,7 @@ class ModsSpecMigrate {
 		ModsSpecMigrateBed off = ModsSpecMigrateBed("Emulation");
 		off.owner();
 		for name in ["mods", "paths.mods"] { off.bed.fixture.plan.tokens.put(name, ""); }
-		contract.expect(off.run() == 1 && !off.migration.refusal().isEmpty(), "with paths.mods empty nothing is migrated");
+		contract.expect(off.run() == 1 && !off.migration.refusal().isEmpty, "with paths.mods empty nothing is migrated");
 		ModsSpecMigrateBed through = ModsSpecMigrateBed("Linked");
 		through.owner();
 		string target = PathTools.join(through.bed.fixture.scratch, "library-elsewhere");
@@ -194,25 +168,25 @@ class ModsSpecMigrate {
 		FileSystem.symlink(target, through.mods);
 		string linkedBefore = through.snapshot();
 		contract.expect(through.migration.refusal() == through.mods + " is a link; BTREmu never moves mods through it" && through.run() == 1, "a library that is itself a link is refused");
-		contract.expect(through.snapshot() == linkedBefore && FileSystem.listDir(target).isEmpty() && FileSystem.isFile(through.old("Azahar/data/load/mods/0004000000033600/code.ips")), "and neither the old trees nor the link's target change");
+		contract.expect(through.snapshot() == linkedBefore && FileSystem.listDir(target).isEmpty && FileSystem.isFile(through.old("Azahar/data/load/mods/0004000000033600/code.ips")), "and neither the old trees nor the link's target change");
 		ModsSpecMigrateBed unmounted = ModsSpecMigrateBed("SD/Emulation");
 		contract.expect(unmounted.run() == 1 && !FileSystem.exists(PathTools.join(unmounted.bed.fixture.scratch, "SD")), "an unmounted card refuses, creating no library on the root disk");
 	}
 
-	class void copies(Contract contract) {
+	public static void copies(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string source = PathTools.join(fixture.scratch, "copy/source");
 		ModsSpecTree.write(PathTools.join(source, "romfs/a.bin"), "aaaa");
 		ModsSpecTree.write(PathTools.join(source, "code.ips"), "PATCH");
 		string destination = PathTools.join(fixture.scratch, "copy/library/title");
 		string copied = BtrEmuMigrationFiles.copyEntry(source, destination);
-		contract.expect(copied.isEmpty(), "copyEntry copies a whole entry: " + copied);
+		contract.expect(copied.isEmpty, "copyEntry copies a whole entry: " + copied);
 		contract.expect(BtrEmuMigrationFiles.totals(destination) == BtrEmuMigrationFiles.totals(source) && BtrEmuMigrationFiles.totals(source) == "2 files, 9 bytes, 0 links" && !BtrEmuMigrationFiles.present(destination + ".btremu-partial"), "the copy is counted against its source and no .btremu-partial is left");
 		contract.expect(FileSystem.readText(PathTools.join(source, "code.ips")) == "PATCH", "the source stays: a copy never removes it");
 		string second = PathTools.join(fixture.scratch, "copy/library/second");
 		string unfinished = PathTools.join(second + ".btremu-partial", "entry");
 		ModsSpecTree.write(unfinished, "previous");
-		contract.expect(!BtrEmuMigrationFiles.copyEntry(source, second).isEmpty() && !BtrEmuMigrationFiles.present(second) && FileSystem.readText(unfinished) == "previous", "a partial copy left from before is never overwritten or removed");
+		contract.expect(!BtrEmuMigrationFiles.copyEntry(source, second).isEmpty && !BtrEmuMigrationFiles.present(second) && FileSystem.readText(unfinished) == "previous", "a partial copy left from before is never overwritten or removed");
 		contract.expect(BtrEmuMigrationFiles.renameExclusive(PathTools.join(source, "code.ips"), PathTools.join(source, "romfs/a.bin")) == "the destination appeared" && FileSystem.readText(PathTools.join(source, "romfs/a.bin")) == "aaaa", "the exclusive rename refuses an existing destination");
 		string shortCopy = PathTools.join(fixture.scratch, "copy/library/short");
 		ModsSpecTree.write(PathTools.join(shortCopy + ".btremu-partial", "code.ips"), "PATCH");
@@ -222,18 +196,23 @@ class ModsSpecMigrate {
 		contract.expect(BtrEmuMigrationFiles.renameExclusive(PathTools.join(source, "romfs"), PathTools.join(fixture.scratch, "copy/empty")) == "the destination appeared" && FileSystem.isFile(PathTools.join(source, "romfs/a.bin")), "it refuses even an empty folder, which plain rename would replace");
 	}
 
-	class void background(Contract contract) {
+	public static void background(Contract contract) {
 		ModsSpecMigrateBed bed = ModsSpecMigrateBed("Emulation");
 		bed.owner();
-		int child = bed.migration.detach();
-		int status = 0;
-		bool reaped = child > 0 && waitpid((pid_t)child, &status, 0) == (pid_t)child;
-		contract.expect(reaped && WIFEXITED(status) && WEXITSTATUS(status) == 0, "--detach runs the migration in a child that exits cleanly");
+		i32 child = bed.migration.detach();
+		bool exited = false;
+		i32 exitCode = -1;
+		for (i32 step = 0; step < 200 && !exited; step += 1) {
+			var (code, done) = btremu_os_poll_exit(child);
+			if (done != 0) { exited = true; exitCode = code; }
+			else { btremu_os_sleep_ms(20); }
+		}
+		contract.expect(child > 0 && exited && exitCode == 0, "--detach runs the migration in a child that exits cleanly");
 		contract.contains(FileSystem.readText(bed.migration.place("log")), "done: 6 moved, 1 empty, 1 not a mod, 1 duplicate", "the background run writes its decisions and summary to the log");
 		contract.expect(bed.records() == 6, "the background run records its moves");
 	}
 
-	class void commandLine(Contract contract) {
+	public static void commandLine(Contract contract) {
 		ModsSpecMigrateBed bed = ModsSpecMigrateBed("Emulation");
 		bed.owner();
 		string before = bed.snapshot();
@@ -241,14 +220,14 @@ class ModsSpecMigrate {
 		string overlay = "{\"paths\":{\"state_root\":\"" + PathTools.join(fixture.scratch, "state") + "\",\"content_root\":\"" + PathTools.join(fixture.scratch, "content") + "\",\"emulation_root\":\"" + bed.root + "\",\"mods\":\"" + bed.mods + "\"}}";
 		Vector<string> words = ["btremu", "mods", "migrate", "--dry-run", "--target", "linux-desktop", "--project", fixture.project, "--asset-root", fixture.plan.assetRoot, "--btremu-home", fixture.plan.btremuHome, "--settings-json", overlay];
 		contract.expect(RenderVariantTools.cliQuietly(words) && bed.snapshot() == before, "btremu mods migrate --dry-run runs through the command line and changes nothing");
-		words.set(3, "--allow-copy");
+		words[3] = "--allow-copy";
 		contract.expect(RenderVariantTools.cliQuietly(words) && bed.records() == 6, "btremu mods migrate moves through the command line");
 		for kind in BtrEmuModLayout.kinds(fixture.model, fixture.plan) {
 			for root in kind.migrateFrom { contract.expect(BtrEmuPaths.inside(fixture.scratch, root), "the bed's old tree is scratch, never the owner's: " + root); }
 		}
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		ModsSpecMigrate.owner(contract);
 		ModsSpecMigrate.refusals(contract);
 		ModsSpecMigrate.copies(contract);

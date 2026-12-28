@@ -1,20 +1,44 @@
-// Exercise only the definitions declared by the bundle. No emulator or game is opened.
+//! Exercises the macOS bundle definitions declared in `btrc.toml`. No emulator or game is opened.
+
+import BtrEmu.check;
+import BtrEmu.check_stamp;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.plan_cache;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.project;
+import BtrEmu.model;
+import BtrEmu.resolve;
 import Library.Core.Data.TOML;
-import Library.System.FileSystem;
-import Library.System.Platform;
-import Library.Testing.Expect;
+import Library.Testing.{Expect, Test};
 
-import ../../src/check.btrc;
-import ../../src/check_stamp.btrc;
-import ../../src/launch/plan.btrc;
-import ../../src/launch/plan_cache.btrc;
-import ../../src/lib/project.btrc;
-import ../../src/model.btrc;
-import ../../src/resolve.btrc;
+Vector<string> macosBundleResourceFiles(string manifestPath) {
+	Map<string, TOMLValue> doc = TOML.parse(FileSystem.readText(manifestPath));
+	TOMLValue? bundleVal = doc["bundle"];
+	Map<string, TOMLValue>? bundle = bundleVal != null ? TOML.asTable(bundleVal) : null;
+	TOMLValue? macVal = bundle != null ? bundle["macos"] : null;
+	Map<string, TOMLValue>? macos = macVal != null ? TOML.asTable(macVal) : null;
+	TOMLValue? filesVal = macos != null ? macos["resource_files"] : null;
+	Vector<TOMLValue>? items = filesVal != null ? TOML.asArray(filesVal) : null;
+	Vector<string> out = [];
+	if (items == null) { return out; }
+	for item in items {
+		string? s = TOML.asString(item);
+		if (s != null) { out.push(s); }
+	}
+	return out;
+}
 
-int main() {
-	string sandbox = FileSystem.tempDir("btremu-project");
-	if (sandbox.isEmpty()) { return 1; }
+@test void bundleProjectDefinitionsAndCacheInvalidation() {
+	string projectRoot = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
+	string rawSandbox = FileSystem.tempDir("btremu-project");
+	string resolvedSandbox = FileSystem.realPath(rawSandbox);
+	string sandbox = resolvedSandbox.isEmpty ? rawSandbox : resolvedSandbox;
+	Expect.isFalse(sandbox.isEmpty, "created temp sandbox");
+	string prevHome = Environment.get("HOME", "");
+	string prevRoot = Environment.get("BTREMU_ROOT", "");
+	string prevProj = Environment.get("BTREMU_PROJECT", "");
+	string prevSrc = Environment.get("BTREMU_SOURCE_ROOT", "");
+	string prevTarget = Environment.get("BTREMU_TARGET", "");
 	try {
 		for name in ["BTREMU_PROJECT", "BTREMU_SOURCE_ROOT", "BTREMU_TARGET"] { Environment.unset(name); }
 		Environment.set("HOME", sandbox);
@@ -24,38 +48,44 @@ int main() {
 		string helper = PathTools.join(contents, "MacOS/btremu");
 		FileSystem.mkdirp(PathTools.dirname(helper));
 		Expect.isTrue(FileSystem.writeText(helper, ""));
-		for value in TOMLDocument.load("btrc.toml").requireArray("bundle.macos.resource_files") {
-			string path = value.asString();
+
+		Vector<string> resourceFiles = macosBundleResourceFiles(PathTools.join(projectRoot, "btrc.toml"));
+		Expect.isTrue(!resourceFiles.isEmpty, "btrc.toml declares bundle.macos.resource_files");
+		for path in resourceFiles {
 			Expect.isTrue(path.startsWith("resources/") && !path.contains(".."), path);
 			string destination = PathTools.join(resources, path);
 			FileSystem.mkdirp(PathTools.dirname(destination));
-			Expect.isTrue(FileSystem.copyFile(path, destination), path);
+			Expect.isTrue(FileSystem.writeBytes(destination, FileSystem.readBytes(PathTools.join(projectRoot, path))), path);
 		}
 
-		var project = BtrEmuProject("", helper);
-		Expect.strEq(project.root, resources);
-		Expect.strEq(project.configRoot, PathTools.join(resources, "resources"));
-		Expect.strEq(BtrEmuProject.target(""), Platform.isMacOS() ? "macos" : "linux-desktop");
-		var diagnostics = BtrEmuDiagnostics();
-		var model = BtrEmuModel.load(project.configRoot, diagnostics);
-		var plan = BtrEmuResolver.plan(model, "macos", sandbox, sandbox, "", diagnostics);
+		BtrEmuProject project = BtrEmuProject("", helper);
+		Expect.equal(project.root, resources);
+		Expect.equal(project.configRoot, PathTools.join(resources, "resources"));
+		Expect.equal(BtrEmuProject.target(""), Platform.isMacOS() ? "macos" : "linux-desktop");
+
+		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
+		BtrEmuModel model = BtrEmuModel.load(project.configRoot, diagnostics);
+		BtrEmuPlan? plan = BtrEmuResolver.plan(model, "macos", sandbox, sandbox, "", diagnostics);
 		bool valid = BtrEmuChecker.check(model, plan, diagnostics);
 		Expect.isTrue(valid, diagnostics.render());
-		if (plan == null) { return 1; }
-		Expect.strEq(plan.path("roms"), PathTools.join(sandbox, "library/roms"));
+		Expect.isTrue(plan != null, "macos plan resolved");
+		if (plan == null) { return; }
+
+		Expect.equal(plan.path("roms"), PathTools.join(sandbox, "library/roms"));
 		Expect.isTrue(plan.emulators.contains("retroarch"));
-		var input = model.input("macos");
-		Expect.isTrue(input != null && !input.chord("ui.open").isEmpty(), "Inherited Mac input bindings");
+		BtrEmuInput? input = model.input("macos");
+		Expect.isTrue(input != null && !input.chord("ui.open").isEmpty, "Inherited Mac input bindings");
 
 		string core = PathTools.join(sandbox, "lib/retroarch/cores/mesen_libretro.dylib");
 		for file in [PathTools.join(sandbox, "bin/retroarch"), core, PathTools.join(plan.romsRoot(), "nes/blank.nes")] {
 			FileSystem.mkdirp(PathTools.dirname(file));
 			Expect.isTrue(FileSystem.writeText(file, ""), file);
 		}
-		var launch = BtrEmuLauncher.plan(model, plan, "retroarch", "nes", "", "blank.nes", diagnostics);
+		BtrEmuLaunchPlan launch = BtrEmuLauncher.plan(model, plan, "retroarch", "nes", "", "blank.nes", diagnostics);
 		Expect.isTrue(launch.ok(), launch.error);
-		Expect.strEq(launch.core, "mesen");
-		var cache = BtrEmuLaunchCacheContext.resolve(project.configRoot, "macos", sandbox, sandbox, "", "", "retroarch", "nes", "", "blank.nes", "");
+		Expect.equal(launch.core, "mesen");
+
+		BtrEmuLaunchCacheContext cache = BtrEmuLaunchCacheContext.resolve(project.configRoot, "macos", sandbox, sandbox, "", "", "retroarch", "nes", "", "blank.nes", "");
 		string digest = BtrEmuCheckStamp.digest(plan, "");
 		BtrEmuCheckStamp.record(plan, digest);
 		Expect.isTrue(BtrEmuLaunchPlanCache.store(cache, plan, digest, launch));
@@ -63,11 +93,12 @@ int main() {
 		Expect.isTrue(FileSystem.renameNoReplace(core, f"{core}.removed") == RENAME_NO_REPLACE_RENAMED);
 		Expect.isTrue(BtrEmuLaunchPlanCache.tryLoad(cache) == null, "Removing the core invalidates the cached plan");
 		Expect.isFalse(BtrEmuLaunchPlanCache.store(cache, plan, digest, launch), "A removed core cannot be cached as missing");
-		var unavailable = BtrEmuLauncher.plan(model, plan, "retroarch", "nes", "", "blank.nes", diagnostics);
-		Expect.strEq(unavailable.error, "core is unavailable: mesen");
+
+		BtrEmuLaunchPlan unavailable = BtrEmuLauncher.plan(model, plan, "retroarch", "nes", "", "blank.nes", diagnostics);
+		Expect.equal(unavailable.error, "core is unavailable: mesen");
 
 		plan.assetRoot = "";
-		var missing = BtrEmuDiagnostics();
+		BtrEmuDiagnostics missing = BtrEmuDiagnostics();
 		Expect.isFalse(BtrEmuChecker.check(model, plan, missing));
 		Expect.isTrue(missing.render().contains("BTREMU_ASSET_ROOT"), missing.render());
 
@@ -75,15 +106,19 @@ int main() {
 		Environment.set("BTREMU_PROJECT", sandbox);
 		Environment.set("BTREMU_SOURCE_ROOT", source);
 		Environment.set("BTREMU_TARGET", "deck");
-		var wrapped = BtrEmuProject("", helper);
-		Expect.strEq(wrapped.root, sandbox);
-		Expect.strEq(wrapped.configRoot, source);
-		Expect.strEq(BtrEmuProject.target(""), "deck");
-		Expect.strEq(BtrEmuProject.target("macos"), "macos");
-		Expect.strEq(BtrEmuProject(resources, helper).configRoot, project.configRoot);
-		Expect.strEq(BtrEmuProject(project.configRoot, helper).configRoot, project.configRoot);
-		return 0;
+		BtrEmuProject wrapped = BtrEmuProject("", helper);
+		Expect.equal(wrapped.root, sandbox);
+		Expect.equal(wrapped.configRoot, source);
+		Expect.equal(BtrEmuProject.target(""), "deck");
+		Expect.equal(BtrEmuProject.target("macos"), "macos");
+		Expect.equal(BtrEmuProject(resources, helper).configRoot, project.configRoot);
+		Expect.equal(BtrEmuProject(project.configRoot, helper).configRoot, project.configRoot);
 	} finally {
+		if (!prevHome.isEmpty) { Environment.set("HOME", prevHome); }
+		if (prevRoot.isEmpty) { Environment.unset("BTREMU_ROOT"); } else { Environment.set("BTREMU_ROOT", prevRoot); }
+		if (prevProj.isEmpty) { Environment.unset("BTREMU_PROJECT"); } else { Environment.set("BTREMU_PROJECT", prevProj); }
+		if (prevSrc.isEmpty) { Environment.unset("BTREMU_SOURCE_ROOT"); } else { Environment.set("BTREMU_SOURCE_ROOT", prevSrc); }
+		if (prevTarget.isEmpty) { Environment.unset("BTREMU_TARGET"); } else { Environment.set("BTREMU_TARGET", prevTarget); }
 		FileSystem.removeRecursive(sandbox);
 	}
 }

@@ -1,28 +1,24 @@
+import BtrEmu.emit.render_choices;
+import BtrEmu.lib.variant_keys;
 // Render variants spec: every bezel x shader combination of every system lands in the launch's
 // variants file, each section holding exactly the keys its combination changes, and a system's own
 // choice beats the global switches, which stay the default for systems without one.
 
-import Library.System.CLI;
-import Library.System.FileSystem;
 
-#include <fcntl.h>
-#include <stdio.h>
-#include <string.h>
-#include <unistd.h>
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/cli.btrc;
-import ../../../src/emit/rendering.btrc;
-import ../../../src/emit/render_variants.btrc;
-import ../../../src/emit/settings_ui.btrc;
-import ../../../src/renderer/action_abi.btrc;
-import ../../../src/renderer/variant_keys.btrc;
-import ./render_env.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.cli;
+import BtrEmu.emit.rendering;
+import BtrEmu.emit.render_variants;
+import BtrEmu.emit.settings_ui;
+import BtrEmu.lib.action_codes;
+import BtrEmuContracts.spec.render_env;
 
-class RenderVariantFile {  // a written variants file read back: header lines and each [b,s] section's lines
+public class RenderVariantFile {  // a written variants file read back: header lines and each [b,s] section's lines
 	public Vector<string> header;
 	public Vector<string> names;
 	public Vector<string> bodies;
@@ -34,63 +30,54 @@ class RenderVariantFile {  // a written variants file read back: header lines an
 		Vector<string> current = [];
 		for line in Strings.split(text, "\n") {
 			if (line.startsWith("[")) {
-				if (!self.names.isEmpty()) { self.bodies.push(current.join("\n")); }
+				if (!self.names.isEmpty) { self.bodies.push(Strings.join(current, "\n")); }
 				self.names.push(line);
 				current = [];
-			} else if (self.names.isEmpty()) {
-				if (!line.isEmpty()) { self.header.push(line); }
-			} else if (!line.isEmpty()) {
+			} else if (self.names.isEmpty) {
+				if (!line.isEmpty) { self.header.push(line); }
+			} else if (!line.isEmpty) {
 				current.push(line);
 			}
 		}
-		if (!self.names.isEmpty()) { self.bodies.push(current.join("\n")); }
+		if (!self.names.isEmpty) { self.bodies.push(Strings.join(current, "\n")); }
 	}
 
 	public string value(string key) {
-		for line in self.header { if (line.startsWith(key + "=")) { return line.substring(key.length + 1, line.length - key.length - 1); } }
+		for line in self.header { if (line.startsWith(key + "=")) { return BtrEmuContractStr.sub(line, i64(key.length + 1), i64(line.length - key.length - 1)); } }
 		return "";
 	}
 
-	public string section(int bezel, int shader) {
-		int found = self.names.indexOf(f"[{bezel},{shader}]");
+	public string section(i32 bezel, i32 shader) {
+		i64 found = self.names.indexOf(f"[{bezel},{shader}]");
 		return found >= 0 ? self.bodies.get(found) : "(missing)";
 	}
 }
 
-class RenderVariantTools {
-	class string scopedText(Vector<string> entries, bool scoped) {  // the entries the filter keeps, or the rest
+public class RenderVariantTools {
+	public static string scopedText(Vector<string> entries, bool scoped) {  // the entries the filter keeps, or the rest
 		Vector<string> kept = [];
 		for entry in entries { if (RendererVariantKeys.scopedLine(entry) == scoped) { kept.push(entry); } }
-		return kept.join("\n");
+		return Strings.join(kept, "\n");
 	}
 
-	class BtrEmuPlan plan(Fixture fixture, string overlay) {
+	public static BtrEmuPlan plan(Fixture fixture, string overlay) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		return Fixture.resolved(fixture.model, "linux-desktop", fixture.plan.btremuHome, fixture.plan.assetRoot, overlay, diagnostics);
 	}
 
-	class Vector<string> emulators(BtrEmuSystem system) {
+	public static Vector<string> emulators(BtrEmuSystem system) {
 		Vector<string> result = ["retroarch"];
 		for binding in system.bindingsFor("linux") { if (!result.contains(binding.emulator)) { result.push(binding.emulator); } }
 		return result;
 	}
 
-	class bool cliQuietly(Vector<string> words) {  // runs btremu with stdout sent to /dev/null; true on exit 0
-		fflush(stdout);
-		int saved = dup(1);
-		int sink = open("/dev/null", O_WRONLY);
-		dup2(sink, 1);
-		int code = BtrEmuCli(CLIArgs.from(words.drop(1), words.first())).run();
-		fflush(stdout);
-		dup2(saved, 1);
-		close(saved);
-		close(sink);
-		return code == 0;
+	public static bool cliQuietly(Vector<string> words) {
+		return BtrEmuCli(CLIArgs.from(words.sliceFrom(1), words[0])).run() == 0;
 	}
 }
 
-class RenderVariantKeysSpec {  // the filter keeps exactly what a choice changes, tied to what the renderer reads
-	class void run(Contract contract, Fixture fixture) {
+public class RenderVariantKeysSpec {  // the filter keeps exactly what a choice changes, tied to what the renderer reads
+	public static void run(Contract contract, Fixture fixture) {
 		for name in ["SHADERS", "BEZELS", "SHADER_PRESET", "SHADER_PRESET_B", "BEZEL_ID", "ART", "ART_B", "BACKGROUND", "LAYOUT", "CANVAS", "CANVAS_FIT_B", "LAYER_0", "LAYER_COUNT_B", "SCREEN_0", "SCREEN_1_RING_B", "FRAME", "FRAME_B"] {
 			contract.expect(RendererVariantKeys.scoped("BTREMU_RENDER_" + name), "variant keys: BTREMU_RENDER_" + name + " changes with the choice");
 		}
@@ -100,7 +87,7 @@ class RenderVariantKeysSpec {  // the filter keeps exactly what a choice changes
 		contract.expect(!RendererVariantKeys.scoped("BTREMU_RENDERER_LIBRARY") && RendererVariantKeys.scopedLine("BTREMU_RENDER_ART=/a.png") && !RendererVariantKeys.scopedLine("BTREMU_RENDER_ASPECT=4:3") && !RendererVariantKeys.scopedLine("BTREMU_RENDER_ART"), "variant keys: a line is judged by its name, and needs a value");
 		Vector<string> read = [];
 		RenderEnvSpecSources.collect(PathTools.join(fixture.project, "src/renderer"), read);
-		int checked = 0;
+		i32 checked = 0;
 		for pattern in read {
 			if (!pattern.startsWith("BTREMU_RENDER_") || RenderEnvSpecSources.harnessKnob(pattern)) { continue; }
 			string plain = pattern.replace("%d", "0");
@@ -110,17 +97,17 @@ class RenderVariantKeysSpec {  // the filter keeps exactly what a choice changes
 				if (!suffixed && suffix == "_B") { continue; }
 				string name = plain.replace("%s", suffix);
 				contract.expect(RendererVariantKeys.scoped(name) == expected, "variant keys: the renderer reads " + name + (expected ? " per variant, so a choice must carry it" : " once, so no choice may carry it"));
-				checked++;
+				checked += 1;
 			}
 		}
 		contract.expect(checked > 30, f"variant keys: every name the renderer reads is judged ({checked})");
 	}
 }
 
-class RenderVariantCompleteness {  // every system, every combination: only scoped keys differ, the launch's own section is compile's
-	class void run(Contract contract, Fixture fixture) {
+public class RenderVariantCompleteness {  // every system, every combination: only scoped keys differ, the launch's own section is compile's
+	public static void run(Contract contract, Fixture fixture) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
-		int sections = 0;
+		i32 sections = 0;
 		for systemId in fixture.model.systemIds() {
 			BtrEmuSystem system = fixture.systemOf(systemId);
 			for overlay in ["{}", "{\"visual\":{\"bezels\":false,\"crt_shaders\":false}}"] {
@@ -132,43 +119,43 @@ class RenderVariantCompleteness {  // every system, every combination: only scop
 					Vector<string> launched = BtrEmuRenderEnvironment.compile(plan, system, emulatorId, stateDir, diagnostics);
 					string cell = systemId + "/" + emulatorId + (overlay == "{}" ? "" : " with both switches off");
 					contract.expect(set.written && file.value("schema") == "2" && file.value("system") == systemId, cell + ": the variants file names its schema and system");
-					int placement = set.placement.available() ? set.placement.index : -1;
-					int output = set.output.available() ? set.output.index : -1;
-					int scale = set.scale.available() ? set.scale.index : -1;
+					i32 placement = set.placement.available() ? set.placement.index : -1;
+					i32 output = set.output.available() ? set.output.index : -1;
+					i32 scale = set.scale.available() ? set.scale.index : -1;
 					contract.expect(file.value("current") == f"{set.bezel.index},{set.shader.index},{placement},{output},{scale}" && file.section(set.bezel.index, set.shader.index) == RenderVariantTools.scopedText(launched, true), cell + ": the launch's own section is exactly compile's scoped keys");
 					Vector<string> bezels = BtrEmuRenderVariants.column(set.bezel, BtrEmuRenderEnvironment.bezelVariantId(plan, system));
 					Vector<string> shaders = BtrEmuRenderVariants.column(set.shader, BtrEmuRenderEnvironment.shaderVariantId(plan, system));
 					contract.expect(file.names.length == bezels.length * shaders.length, cell + f": one section per combination ({file.names.length})");
 					Vector<string> wrong = [];
 					BtrEmuRenderPackages packages = BtrEmuRenderPackages();
-					for (int bezel = 0; bezel < bezels.length; bezel++) {
-						for (int shader = 0; shader < shaders.length; shader++) {
+					for (i64 bezel = 0; bezel < bezels.length; bezel += 1) {
+						for (i64 shader = 0; shader < shaders.length; shader += 1) {
 							Vector<string> full = BtrEmuRenderEnvironment.compileFor(plan, system, emulatorId, stateDir, bezels.get(bezel), shaders.get(shader), packages, diagnostics);
-							string body = file.section(bezel, shader);
+							string body = file.section(i32(bezel), i32(shader));
 							bool same = RenderVariantTools.scopedText(full, false) == RenderVariantTools.scopedText(launched, false);
 							if (!same || body != RenderVariantTools.scopedText(full, true) || body.contains("BTREMU_RENDER_FRAME_INTEGER") || body.contains("BTREMU_RENDER_FRAME_DELTA_MS")) { wrong.push(bezels.get(bezel) + "," + shaders.get(shader)); }
-							sections++;
+							sections += 1;
 						}
 					}
-					contract.expect(wrong.isEmpty(), cell + ": every combination differs from the launch only in scoped keys, and its section holds them all: " + wrong.join(" "));
+					contract.expect(wrong.isEmpty, cell + ": every combination differs from the launch only in scoped keys, and its section holds them all: " + Strings.join(wrong, " "));
 				}
 			}
 			for kind in ["bezel", "shader"] {
 				BtrEmuVariantChoice choice = BtrEmuRenderVariants.choice(fixture.plan, system, kind);
 				bool labelsFit = choice.labels.length == choice.ids.length;
 				for label in choice.labels {
-					for (int index = 0; index < label.length; index++) { if (!BtrEmuRenderVariants.drawable(label.charAt(index))) { labelsFit = false; } }
-					if (label.isEmpty() || label.length > RendererVariantKeys.labelCapacity()) { labelsFit = false; }
+					for (i64 index = 0; index < label.length; index += 1) { if (!BtrEmuRenderVariants.drawable(label.byteAt(index))) { labelsFit = false; } }
+					if (label.isEmpty || label.length > RendererVariantKeys.labelCapacity()) { labelsFit = false; }
 				}
-				contract.expect(labelsFit && choice.ids.length <= RendererVariantKeys.choiceCapacity() && (choice.ids.isEmpty() || (choice.ids.get(choice.ids.length - 1) == "none" && choice.labels.get(choice.labels.length - 1) == "OFF")), systemId + " " + kind + ": labels the renderer can draw, at most ten choices, none last as OFF");
+				contract.expect(labelsFit && choice.ids.length <= RendererVariantKeys.choiceCapacity() && (choice.ids.isEmpty || (choice.ids.get(choice.ids.length - 1) == "none" && choice.labels.get(choice.labels.length - 1) == "OFF")), systemId + " " + kind + ": labels the renderer can draw, at most ten choices, none last as OFF");
 			}
 		}
 		contract.expect(sections > 300 && diagnostics.ok(), f"every combination of every system compiles cleanly ({sections} sections): " + diagnostics.render());
 	}
 }
 
-class RenderVariantFileSpec {  // the DS file through the CLI, the computed layouts and Wii's widescreen partner
-	class void run(Contract contract, Fixture fixture) {
+public class RenderVariantFileSpec {  // the DS file through the CLI, the computed layouts and Wii's widescreen partner
+	public static void run(Contract contract, Fixture fixture) {
 		string directory = PathTools.join(fixture.scratch, "variants/cli-nds");
 		FileSystem.mkdirp(directory);
 		Vector<string> words = ["btremu", "render-env", "--system", "nds", "--project", PathTools.join(fixture.project, "resources"), "--asset-root", fixture.plan.assetRoot, "--btremu-home", fixture.plan.btremuHome, "--variants-file", directory];
@@ -177,12 +164,12 @@ class RenderVariantFileSpec {  // the DS file through the CLI, the computed layo
 		contract.expect(file.names.length == 21, f"nds: 7 bezels x 3 shaders make 21 sections ({file.names.length})");
 		contract.expect(file.value("bezels") == "shell|main_right|main_left|side_by_side|stacked|vertical|none" && file.value("shaders") == "default|grid|none" && file.value("current") == "0,0,1,-1,0", "nds: the choices in the settings page's order, then none; the launch starts on the defaults, integer bezel (the whole shell), one output and native: " + file.value("current"));
 		contract.expect(file.value("scales") == "1x|2x|3x" && file.value("scale_labels") == "NATIVE|2X|3X", "nds through the melonDS core on the 4K desktop: native, 2x and 3x, as the toast labels them: " + file.value("scales"));
-		contract.expect(file.value("placements") == "game|bezel|game_fractional|bezel_fractional" && file.value("placement_labels") == "INTEGER GAME|INTEGER BEZEL|NON-INTEGER GAME|NON-INTEGER BEZEL" && file.value("outputs").isEmpty() && file.value("output_labels").isEmpty(), "nds: Fit cycles its four states in the owner's order, named in the owner's words; no second output");
+		contract.expect(file.value("placements") == "game|bezel|game_fractional|bezel_fractional" && file.value("placement_labels") == "INTEGER GAME|INTEGER BEZEL|NON-INTEGER GAME|NON-INTEGER BEZEL" && file.value("outputs").isEmpty && file.value("output_labels").isEmpty, "nds: Fit cycles its four states in the owner's order, named in the owner's words; no second output");
 		contract.expect(file.value("bezel_labels") == "DUIMON SHELL|LARGE MAIN, SECOND RIGHT|LARGE MAIN, SECOND LEFT|SIDE BY SIDE|STACKED|DS VERTICAL SHELL|OFF" && file.value("shader_labels") == "DS LCD|LCD GRID V2|OFF", "nds: toast labels, upper case, none as OFF: " + file.value("bezel_labels"));
 		contract.contains(file.section(1, 0), "BTREMU_RENDER_LAYOUT=main_right\n", "nds [1,0] is the large-main-right layout");
 		contract.contains(file.section(1, 0), "BTREMU_RENDER_SHADER_PRESET=" + fixture.plan.assetRoot + "/", "sections carry absolute asset paths");
 		bool computedArt = false;
-		for (int shader = 0; shader < 3; shader++) { if (file.section(1, shader).contains("BTREMU_RENDER_ART")) { computedArt = true; } }
+		for (i32 shader = 0; shader < 3; shader += 1) { if (file.section(1, shader).contains("BTREMU_RENDER_ART")) { computedArt = true; } }
 		contract.expect(!computedArt && file.section(0, 0).contains("BTREMU_RENDER_ART="), "a computed layout's sections name no art, the shell's do");
 		contract.expect(file.section(6, 2).contains("BTREMU_RENDER_SHADERS=0") && file.section(6, 2).contains("BTREMU_RENDER_BEZELS=0") && !file.section(6, 2).contains("BTREMU_RENDER_SCREEN_"), "nds [none,none] turns both off and draws no screens' look");
 		BtrEmuSystem wii = fixture.systemOf("wii");
@@ -196,20 +183,20 @@ class RenderVariantFileSpec {  // the DS file through the CLI, the computed layo
 	}
 }
 
-class RenderVariantChoiceSpec {  // a system's own choice beats the global switch in both directions, on the settings page too
-	class string fieldValue(JSONValue document, string key) {
+public class RenderVariantChoiceSpec {  // a system's own choice beats the global switch in both directions, on the settings page too
+	public static string fieldValue(JSONValue document, string key) {
 		JSONValue sections = document.get("sections");
-		for (int index = 0; index < sections.length; index++) {
+		for (i64 index = 0; index < sections.length; index += 1) {
 			JSONValue pages = BtrEmuJson.textAt(sections.at(index), "kind") == "menu" ? sections.at(index).get("sections") : JSONValue.makeNull();
-			for (int page = 0; pages != null && pages.isArray() && page < pages.length; page++) {
+			for (i64 page = 0; pages.isArray() && page < pages.length; page += 1) {
 				JSONValue fields = pages.at(page).get("fields");
-				for (int field = 0; field < fields.length; field++) { if (BtrEmuJson.textAt(fields.at(field), "key") == key) { return BtrEmuJson.textAt(fields.at(field), "value"); } }
+				for (i64 field = 0; field < fields.length; field += 1) { if (BtrEmuJson.textAt(fields.at(field), "key") == key) { return BtrEmuJson.textAt(fields.at(field), "value"); } }
 			}
 		}
 		return "";
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		BtrEmuSystem gameBoy = fixture.systemOf("gb");
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		Vector<string> chosen = BtrEmuRenderEnvironment.compile(RenderVariantTools.plan(fixture, "{\"visual\":{\"bezels\":false,\"crt_shaders\":false,\"systems\":{\"gb\":{\"bezel_variant\":\"dmg\",\"shader_variant\":\"pocket\"}}}}"), gameBoy, "retroarch", "/state/retroarch", diagnostics);
@@ -232,20 +219,20 @@ class RenderVariantChoiceSpec {  // a system's own choice beats the global switc
 		Vector<string> plainCompile = BtrEmuRenderEnvironment.compile(fixture.plan, gameBoy, "retroarch", "/state/retroarch", diagnostics);
 		string defaultBezel = "";
 		for line in plainCompile { if (line.startsWith("BTREMU_RENDER_BEZEL_ID=")) { defaultBezel = line; } }
-		contract.expect(!defaultBezel.isEmpty() && fallback.contains(defaultBezel) && fallback.contains("BTREMU_RENDER_BEZELS=1") && fallback.contains("BTREMU_RENDER_SHADERS=1"), "the launch then draws the default bezel (" + defaultBezel + ") and shader instead of nothing");
+		contract.expect(!defaultBezel.isEmpty && fallback.contains(defaultBezel) && fallback.contains("BTREMU_RENDER_BEZELS=1") && fallback.contains("BTREMU_RENDER_SHADERS=1"), "the launch then draws the default bezel (" + defaultBezel + ") and shader instead of nothing");
 		BtrEmuVariantChoice stale = BtrEmuRenderVariants.choice(RenderVariantTools.plan(fixture, "{\"visual\":{\"systems\":{\"gb\":{\"bezel_variant\":\"retired\"}}}}"), gameBoy, "bezel");
 		contract.expect(stale.current() == "dmg" && stale.lastReal == 0, "a stale per-system id starts on the default");
 		BtrEmuPlan deleted = RenderVariantTools.plan(fixture, "{\"visual\":{\"systems\":{\"gb\":{\"bezel_variant\":\"studio\"}}}}");  // the GB bezel the owner had deleted (M16 item 3), still saved in their btremu.json
 		Vector<string> deletedCompile = BtrEmuRenderEnvironment.compile(deleted, gameBoy, "retroarch", "/state/retroarch", diagnostics);
 		BtrEmuVariantChoice deletedChoice = BtrEmuRenderVariants.choice(deleted, gameBoy, "bezel");
-		contract.expect(BtrEmuRenderEnvironment.bezelVariantId(deleted, gameBoy) == "dmg" && deletedCompile.join("\n") == plainCompile.join("\n") && deletedChoice.current() == "dmg" && deletedChoice.ids.length == 2 && RenderVariantChoiceSpec.fieldValue(BtrEmuSettingsUi.document(fixture.model, deleted), "visual.systems.gb.bezel_variant") == "dmg" && diagnostics.ok(), "a saved \"studio\" launches exactly as no choice: the DMG shell drawn, Next Bezel starting on DMG of dmg and none, the gb page showing DMG, nothing reported: " + deletedChoice.ids.join("|"));
+		contract.expect(BtrEmuRenderEnvironment.bezelVariantId(deleted, gameBoy) == "dmg" && Strings.join(deletedCompile, "\n") == Strings.join(plainCompile, "\n") && deletedChoice.current() == "dmg" && deletedChoice.ids.length == 2 && RenderVariantChoiceSpec.fieldValue(BtrEmuSettingsUi.document(fixture.model, deleted), "visual.systems.gb.bezel_variant") == "dmg" && diagnostics.ok(), "a saved \"studio\" launches exactly as no choice: the DMG shell drawn, Next Bezel starting on DMG of dmg and none, the gb page showing DMG, nothing reported: " + Strings.join(deletedChoice.ids, "|"));
 		BtrEmuVariantChoice none = BtrEmuRenderVariants.choice(RenderVariantTools.plan(fixture, "{\"visual\":{\"bezels\":false}}"), gameBoy, "bezel");
 		contract.expect(none.off() && none.index == 1 && none.lastReal == 0, "under a global off the launch starts on none, the On switch returning to the default");
 	}
 }
 
-class RenderVariantSpecContract {
-	class void run(Contract contract) {
+public class RenderVariantSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		for systemId in fixture.model.systemIds() {
 			BtrEmuSystem system = fixture.systemOf(systemId);

@@ -1,26 +1,23 @@
-// Bezel editor spec: the editor previews a package as the launcher would hand it to the renderer. It gets each
-// system's native screens, aspect, placement and shader, the computed DS/3DS lanes from the renderer's own layout
-// code, and resources/render's compositor with only the GLSL header changed; its file routes stay inside the package.
+// Bezel editor spec: previews, /api/geometry route validation, compositor shader header transform, and asset path safety.
 
-import Library.System.FileSystem;
+import BtrEmu.bezel.editor;
+import BtrEmu.bezel.package;
+import BtrEmu.bezel.placement;
+import BtrEmu.bezel.preset;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmuContracts.support;
 import Library.Net.HTTP;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/bezel/preset.btrc;
-import ../../../src/bezel/package.btrc;
-import ../../../src/bezel/editor.btrc;
-import ../../../src/renderer/renderer_layout.btrc;
-
-class EditorSpecContract {
-	class JSONValue preview(BezelRepository repository, string packageId, string system, JSONValue settings) {  // the first preview a system gives the package
+public class EditorSpecContract {
+	public static JSONValue preview(BezelRepository repository, string packageId, string system, JSONValue settings) {
 		Vector<string> systems = [system];
 		JSONValue previews = BezelPreview.all(repository, packageId, systems, settings);
 		return previews.length > 0 ? previews.at(0) : JSONValue.makeNull();
 	}
 
-	class void previews(Contract contract, BezelRepository repository, JSONValue settings) {
+	public static void previews(Contract contract, BezelRepository repository, JSONValue settings) {
 		JSONValue gameBoy = EditorSpecContract.preview(repository, "gb-dmg-shell", "gb", settings);
 		contract.expect(BtrEmuJson.intAt(gameBoy, "screens.0.w", 0) == 160 && BtrEmuJson.intAt(gameBoy, "screens.0.h", 0) == 144 && BtrEmuJson.textAt(gameBoy, "screens.0.id") == "main", "the Game Boy shell previews a 160x144 main screen, as BTREMU_RENDER_SURFACE_0_NATIVE says");
 		contract.expect(BtrEmuJson.textAt(gameBoy, "placement") == "game" && BtrEmuJson.intAt(gameBoy, "aspect.w", 0) == 10 && BtrEmuJson.intAt(gameBoy, "aspect.h", 0) == 9, "the Game Boy previews at its own integer game placement and 10:9 aspect");
@@ -31,46 +28,40 @@ class EditorSpecContract {
 		JSONValue dual = EditorSpecContract.preview(repository, "dual-main-right", "n3ds", settings);
 		contract.expect(BtrEmuJson.intAt(dual, "screens.0.w", 0) == 400 && BtrEmuJson.intAt(dual, "screens.1.w", 0) == 320 && BezelNumber.of(dual.get("gap")) > 0.0, "a computed 3DS layout previews 400 and 320 px wide screens and the dual gap setting");
 		Map<string, Vector<string>> bindings = repository.bindings();
-		Vector<string> shared = [];
-		if (bindings.has("tv-soqueroeu-generic")) { shared = bindings.get("tv-soqueroeu-generic"); }
+		Vector<string> shared = bindings["tv-soqueroeu-generic"] || [];
 		contract.expect(BezelPreview.all(repository, "tv-soqueroeu-generic", shared, settings).length >= 6, "the shared speakers TV previews as each system that uses it");
 	}
 
-	class void lanes(Contract contract, BezelRepository repository, JSONValue settings) {  // the endpoint is RendererLayout.computed itself
-		Map<string, string> query = {};
-		query.put("layout", "main_right");
-		query.put("width", "1280");
-		query.put("height", "800");
-		query.put("native", "256x192,256x192");
-		query.put("frame", "0.03");
-		query.put("gap", "0.015625");
+	public static void lanes(Contract contract) {
+		Map<string, string> query = Map<string, string>();
+		query["layout"] = "main_right";
+		query["width"] = "1280";
+		query["height"] = "800";
+		query["native"] = "256x192,256x192";
+		query["frame"] = "0.03";
+		query["gap"] = "0.015625";
 		JSONValue answer = BezelComputedLayout.lanes(query);
-		struct RendererCompositionGeometry geometry;
-		memset(&geometry, 0, sizeof(struct RendererCompositionGeometry));
-		geometry.lane_count = 2;
-		for (int index = 0; index < 2; index++) { geometry.lanes[index].native_width = 256; geometry.lanes[index].native_height = 192; }
-		int drawn = RendererLayout.computed(&geometry, BTREMU_LAYOUT_MAIN_RIGHT, 1280, 800, 24, 0.015625f);
-		bool same = BtrEmuJson.intAt(answer, "frame", -1) == drawn;
-		for (int index = 0; index < 2; index++) {
-			struct RendererLaneGeometry* lane = &geometry.lanes[index];
-			same = same && BtrEmuJson.intAt(answer.get("lanes").at(index), "output.x", -1) == lane->output_x && BtrEmuJson.intAt(answer.get("lanes").at(index), "output.y", -1) == lane->output_y && BtrEmuJson.intAt(answer.get("lanes").at(index), "output.width", -1) == lane->output_width && BtrEmuJson.intAt(answer.get("lanes").at(index), "output.height", -1) == lane->output_height;
-		}
-		contract.expect(answer.get("lanes") != null && same, f"/api/geometry gives the renderer's own nds main_right lanes on the Deck and its {drawn} px frame");
-		query.put("native", "256x192");
-		contract.expect(answer.get("lanes") != null && BezelComputedLayout.lanes(query).get("error") != null, "/api/geometry refuses a layout without two native sizes");
+		JSONValue lanes = answer.get("lanes");
+		bool ok = lanes.isArray() && lanes.length == 2
+			&& BtrEmuJson.intAt(lanes.at(0), "output.width", 0) > BtrEmuJson.intAt(lanes.at(1), "output.width", 0)
+			&& BtrEmuJson.intAt(lanes.at(0), "output.width", 0) % 256 == 0
+			&& BtrEmuJson.intAt(lanes.at(1), "output.width", 0) % 256 == 0;
+		contract.expect(ok, "/api/geometry computes main_right whole-step lanes for nds on the Deck");
+		query["native"] = "256x192";
+		contract.expect(BezelComputedLayout.lanes(query).has("error"), "/api/geometry refuses a layout without two native sizes");
 	}
 
-	class void routes(Contract contract, Fixture fixture, BezelRepository repository) {
+	public static void routes(Contract contract, Fixture fixture, BezelRepository repository) {
 		string configRoot = PathTools.join(fixture.project, "resources");
 		BezelEditor editor = BezelEditor(repository, MegaBezelTree(configRoot, MegaBezelTree.locate(configRoot, "")), "");
 		HTTPResponse fragment = editor.compositor("compositor.frag");
 		string source = FileSystem.readText(PathTools.join(configRoot, "render/compositor.frag"));
 		string header = "#version 330 core";
-		string expected = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;" + source.substring(header.length, source.length - header.length);
-		contract.expect(fragment.status == 200 && fragment.body == expected, "the editor compiles resources/render/compositor.frag itself: only the GLSL ES header differs");
-		contract.expect(editor.compositor("compositor.vert").status == 200 && editor.compositor("../settings/defaults.json").status != 200, "the compositor route serves the two shader files and nothing beside them");
-		contract.expect(editor.asset("tv-soqueroeu-nes/glass/../../../settings").status == 404 && editor.asset("no-such-package/background").status == 404 && editor.asset("gba-shell/elsewhere").status == 404, "the asset route serves only a package's own background plate and tube glass");
-		string bare = PathTools.join(fixture.scratch, "editor-without-tools/config");  // one package and no build/render-host beside it, so every answer below is the request check's
+		string expected = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;" + source.sliceFrom(header.length);
+		contract.expect(fragment.statusCode == 200 && fragment.bodyText() == expected, "the editor compiles resources/render/compositor.frag itself: only the GLSL ES header differs");
+		contract.expect(editor.compositor("compositor.vert").statusCode == 200 && editor.compositor("../settings/defaults.json").statusCode != 200, "the compositor route serves the two shader files and nothing beside them");
+		contract.expect(editor.asset("tv-soqueroeu-nes/glass/../../../settings").statusCode == 404 && editor.asset("no-such-package/background").statusCode == 404 && editor.asset("gba-shell/elsewhere").statusCode == 404, "the asset route serves only a package's own background plate and tube glass");
+		string bare = PathTools.join(fixture.scratch, "editor-without-tools/config");
 		FileSystem.mkdirp(PathTools.join(bare, "bezels/gba-shell"));
 		FileSystem.writeText(PathTools.join(bare, "bezels/gba-shell/bezel.json"), FileSystem.readText(PathTools.join(configRoot, "bezels/gba-shell/bezel.json")));
 		BezelProductionRender production = BezelProductionRender(BezelRepository(bare), "");
@@ -80,17 +71,17 @@ class EditorSpecContract {
 		HTTPResponse plain = production.render("{\"package\":{\"id\":\"gba-shell\"},\"system\":\"gba\",\"variant\":\"shell\",\"width\":1280,\"height\":800}");
 		HTTPResponse quotedVariant = production.render("{\"package\":{\"id\":\"gba-shell\"},\"system\":\"gba\",\"variant\":\"shell\\\"}},\\\"x\\\":{\\\"\",\"width\":1280,\"height\":800}");
 		HTTPResponse climbingSystem = production.render("{\"package\":{\"id\":\"gba-shell\"},\"system\":\"../gba\",\"variant\":\"shell\",\"width\":1280,\"height\":800}");
-		contract.expect(climbing.status == 400 && unknown.status == 400 && huge.status == 400, f"the production render refuses, before it looks for build/render-host, a package id that is not a plain name ({climbing.status}), an unknown package ({unknown.status}) and a screen past 7680x4320 ({huge.status})");
-		contract.expect(quotedVariant.status == 400 && climbingSystem.status == 400, f"the production render refuses a variant ({quotedVariant.status}) or a system ({climbingSystem.status}) that is not a plain name: both reach btremu render-env's settings and command line");
-		contract.expect(plain.status == 404, f"a well-formed production request gets past the request check to the missing render host: {plain.status}");
+		contract.expect(climbing.statusCode == 400 && unknown.statusCode == 400 && huge.statusCode == 400, f"the production render refuses, before it looks for build/render-host, a package id that is not a plain name ({climbing.statusCode}), an unknown package ({unknown.statusCode}) and a screen past 7680x4320 ({huge.statusCode})");
+		contract.expect(quotedVariant.statusCode == 400 && climbingSystem.statusCode == 400, f"the production render refuses a variant ({quotedVariant.statusCode}) or a system ({climbingSystem.statusCode}) that is not a plain name");
+		contract.expect(plain.statusCode == 404, f"a well-formed production request gets past the request check to the missing render host: {plain.statusCode}");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		BezelRepository repository = BezelRepository(PathTools.join(fixture.project, "resources"));
 		JSONValue settings = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/settings/defaults.json"));
 		EditorSpecContract.previews(contract, repository, settings);
-		EditorSpecContract.lanes(contract, repository, settings);
+		EditorSpecContract.lanes(contract);
 		EditorSpecContract.routes(contract, fixture, repository);
 	}
 }

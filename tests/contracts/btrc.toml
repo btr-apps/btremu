@@ -1,0 +1,8 @@
+[package]
+name = "BtrEmuContracts"
+stdlib = ["Library.Core", "Library.Crypto", "Library.Net", "Library.System", "Library.Testing"]
+
+[dependencies]
+BtrEmu = { path = "../../src" }
+BtrEmuRenderer = { path = "../../src/renderer" }
+Steam = { path = "../../build/steam-cli" }

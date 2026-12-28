@@ -4,21 +4,19 @@
 // with its pass bar; m16-docked.cases runs the docked sizes at 1920x1080 (input-check.sh's BTREMU_CHECK_SIZE);
 // system-matrix.cases runs Sonic Adventure for item 8's isolation; PLAN.md M16 records the round and its open Deck steps.
 
-import Library.System.FileSystem;
-import Library.System.Platform;
-import Library.System.Process;
 
-import ../support.btrc;
-import ../../../src/lib/paths.btrc;
-import ./deck_harness.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.paths;
+import BtrEmuContracts.spec.deck_harness;
 
-class M16ReviewSpecContract {
-	class void planned(Contract contract, string script, string path, string name) {  // input-check.sh plans every case of PATH
+public class M16ReviewSpecContract {
+	public static void planned(Contract contract, string script, string path, string name) {  // input-check.sh plans every case of PATH
 		ExecResult planned = DeckHarnessShell.run(script, ["--plan", path]);
 		contract.expect(planned.ok() && !planned.stdout().contains("not run"), "input-check.sh --plan " + name + " accepts every case: " + planned.stderr());
 	}
 
-	class void cases(Contract contract, string project) {
+	public static void cases(Contract contract, string project) {
 		string script = PathTools.join(project, "tests/deck/input-check.sh");
 		string checks = PathTools.join(project, "tests/deck/m16-check.cases");
 		string docked = PathTools.join(project, "tests/deck/m16-docked.cases");
@@ -35,35 +33,35 @@ class M16ReviewSpecContract {
 			"ps2 pcsx2 - 60 key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+v -- Def Jam - Fight for NY (USA).iso",
 			"gc dolphin - 60 key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+v -- Legend of Zelda, The - The Wind Waker (USA).rvz",
 			"wii dolphin - 60 key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+f key:ctrl+shift+v -- New Super Mario Bros. Wii*.wbfs"] {
-			contract.contains(text, "\n" + line + "\n", "m16-check.cases runs " + line.substring(0, line.indexOf(" --")));
+			contract.contains(text, "\n" + line + "\n", "m16-check.cases runs " + BtrEmuContractStr.sub(line, i64(0), i64(line.indexOf(" --"))));
 		}
 		Vector<string> fillers = [];  // item 9's comparison: four shots on GDV-NTSC at integer bezel, four in non-integer game, four on Sharp CRT
-		for (int index = 0; index < 4; index++) { fillers.push("key:shift"); }
-		string windows = " " + fillers.join(" ") + " key:ctrl+shift+f " + fillers.join(" ") + " key:ctrl+shift+v " + fillers.join(" ") + " -- ";
+		for (i32 index = 0; index < 4; index += 1) { fillers.push("key:shift"); }
+		string windows = " " + Strings.join(fillers, " ") + " key:ctrl+shift+f " + Strings.join(fillers, " ") + " key:ctrl+shift+v " + Strings.join(fillers, " ") + " -- ";
 		string reset = "key:ctrl+shift+r,ctrl+shift+r";
 		for line in ["dreamcast flycast - 30 start " + reset + windows + "Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd",
 			"ps2 pcsx2 - 40 " + reset + " key:ctrl+shift+d key:shift key:shift" + windows + "Def Jam - Fight for NY (USA).iso",
 			"gc dolphin - 40 " + reset + windows + "Legend of Zelda, The - The Wind Waker (USA).rvz",
 			"wii dolphin - 40 " + reset + windows + "Mario Kart Wii (USA)*.wbfs"] {
-			contract.contains(text, "\n" + line + "\n", "m16-check.cases compares GDV-NTSC with Sharp CRT on " + line.substring(0, line.indexOf(" ")) + " (D12 to D15)");
+			contract.contains(text, "\n" + line + "\n", "m16-check.cases compares GDV-NTSC with Sharp CRT on " + BtrEmuContractStr.sub(line, i64(0), i64(line.indexOf(" "))) + " (D12 to D15)");
 		}
 		for label in ["# F5. ", "# S5. ", "# S6. ", "# S7. ", "# C4. ", "# C5. ", "# D7. ", "# D8. ", "# D9. ", "# D10. ", "# D12 to D15. "] { contract.contains(text, "\n" + label, "each review case says what its shots must show: " + label.trim()); }
 		contract.expect(text.contains("longest gap under 25 ms") && !text.contains("under 34 ms") && text.contains("at least 59.8 per second") && !text.contains("700x525"), "a dropped frame fails: the rate bar is 59.8 per second and a gap under 25 ms (one and a half frames), and the TV's non-integer bezel names the picture the renderer draws");
 		contract.expect(text.contains("each rate line as Sharp\n# CRT's in the same scene") && text.contains("with the GPU never the limit") && !text.contains("GPU time at most 4 ms"), "the GDV cases state the bar that keeps a 480-line console on GDV-NTSC: Sharp CRT's frame rates in the same scenes with the GPU never the limit, not the composition's clock-bound GPU time");
 		string dockedText = FileSystem.readText(docked);
 		for start in ["psx retroarch mednafen_psx 45 key:ctrl+shift+f", "ps2 pcsx2 - 60 key:ctrl+shift+f", "nes retroarch mesen 20 key:ctrl+shift+f", "wiiu cemu - 60 key:ctrl+shift+f"] {
-			contract.contains(dockedText, "\n" + start, "m16-docked.cases runs " + start.substring(0, start.indexOf(" ")) + " at 1920x1080");
+			contract.contains(dockedText, "\n" + start, "m16-docked.cases runs " + BtrEmuContractStr.sub(start, i64(0), i64(start.indexOf(" "))) + " at 1920x1080");
 		}
 		contract.contains(dockedText, "BTREMU_CHECK_SIZE=1920x1080 input-check.sh", "and says how to run it docked");
 		string matrix = FileSystem.readText(PathTools.join(project, "tests/deck/system-matrix.cases"));
 		for line in ["dreamcast flycast - 30 60 90 -- Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd", "dreamcast retroarch flycast 30 60 90 -- Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd"] {
-			contract.contains(matrix, "\n" + line + "\n", "system-matrix.cases measures item 8 on " + line.substring(0, line.indexOf(" 30")));
+			contract.contains(matrix, "\n" + line + "\n", "system-matrix.cases measures item 8 on " + BtrEmuContractStr.sub(line, i64(0), i64(line.indexOf(" 30"))));
 		}
 		contract.expect(matrix.contains("BTREMU_MATRIX_SETTINGS='{\"visual\":{\"crt_shaders\":false}}'") && matrix.contains("BTREMU_MATRIX_SETTINGS='{\"visual\":{\"bezels\":false,\"crt_shaders\":false}}'") && matrix.contains("BTREMU_MATRIX_LAUNCH_ARGS='--project TRIAL'"), "and writes down the isolation runs: the shader off, both off, and BTREmu's renderer not loaded");
 		contract.contains(FileSystem.readText(PathTools.join(project, "tests/deck/system-matrix.sh")), "\"$core_argument\" \"${BTREMU_MATRIX_LAUNCH_ARGS:-}\"", "system-matrix.sh launches a trial config tree when asked");
 	}
 
-	class void tools(Contract contract, string project) {  // the harness and the visual tools the round's checks run on
+	public static void tools(Contract contract, string project) {  // the harness and the visual tools the round's checks run on
 		string injector = FileSystem.readText(PathTools.join(project, "tests/deck/inject.sh"));
 		string check = FileSystem.readText(PathTools.join(project, "tests/deck/input-check.sh"));
 		contract.expect(injector.contains("[0-9]*x[0-9]*) echo \"0 0 ${BTREMU_INJECT_SCREEN%x*} ${BTREMU_INJECT_SCREEN#*x} ${BTREMU_INJECT_SCREEN%x*} ${BTREMU_INJECT_SCREEN#*x} screen\"; return 0 ;;") && check.contains("BTREMU_INJECT_EVIDENCE_FROM=\"$from\" BTREMU_INJECT_SCREEN=\"$size\""), "a move or tap on an emulator BTREmu does not compose (standalone melonDS, C5) lands at fractions of the whole screen the case's gamescope draws, docked or not, instead of being skipped");
@@ -73,7 +71,7 @@ class M16ReviewSpecContract {
 		contract.lacks(FileSystem.readText(PathTools.join(project, "tests/visual/edge-seam.sh")), "rm -rf", "edge-seam.sh leaves its scratch behind, so a track can run it under the no-deletion rule");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		string project = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
 		M16ReviewSpecContract.cases(contract, project);
 		M16ReviewSpecContract.tools(contract, project);

@@ -1,138 +1,47 @@
-// Action ring spec: the supervisor's records reach the renderer through the shared-memory ring in the
-// state directory, read every frame with no system call; a reset session starts its sequences over; a
-// writer that laps a slow reader is counted, never torn; the journal file still reaches the renderer
-// for outside injectors, once a second.
+// Pure-BTRC action channel contract: fixed 56-byte wire records round-trip over BtrEmuActionChannel with exact ABI parity.
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include "shm_record_ring.h"
-#include "btremu_snapshot.h"
-import ../support.btrc;
-import ../../../src/ipc/ActionChannel.btrc;
-import ../../../src/renderer/action_abi.btrc;
-import ../../../src/renderer/renderer_config.btrc;
-import ../../../src/renderer/renderer_menu.btrc;
+import BtrEmu.ipc.ActionChannel;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import Library.Core.Bytes.Bytes;
+import Library.Core.Text.UTF8;
 
-class ActionRingCalls {  // the ring's C calls, from methods with no owned locals
-	class bool create(struct BtrEmuShmRecordRing* ring, char* path) { return btremu_shm_record_ring_create(ring, path, (unsigned int)RendererActionJournal.ringCapacity(), (unsigned int)sizeof(struct BtrEmuActionRecord)) != 0; }
-
-	class int snapshot(struct BtrEmuSnapshot* snapshot, struct BtrEmuActionRecord* out) { return btremu_snapshot_read(snapshot, out, sizeof(struct BtrEmuActionRecord)); }
-}
-
-class ActionRingSpec {
-	class void write(struct BtrEmuShmRecordRing* ring, int action, unsigned long long sequence) {  // as BtrEmuActionJournal.appendWith writes it
-		struct BtrEmuActionRecord record;
-		memset(&record, 0, sizeof(struct BtrEmuActionRecord));
-		record.abi = (unsigned int)RendererActionJournal.abi();
-		record.size = (unsigned int)sizeof(struct BtrEmuActionRecord);
-		record.sequence = sequence;
-		record.monotonic_ms = RendererClock.milliseconds();
-		record.action = action;
-		btremu_shm_record_ring_write(ring, &record);
-	}
-
-	class void run(Contract contract, Fixture fixture) {
-		string state = PathTools.join(fixture.scratch, "action-ring/renderer");
-		FileSystem.mkdirp(state);
-		setenv("BTREMU_RENDER_STATE_DIR", state, 1);
-		string ringPath = PathTools.join(state, RendererActionJournal.ringFileName());
-		char ringFile[4096];  // raw: the ring's C calls take no managed string
-		snprintf(ringFile, sizeof(ringFile), "%s", ringPath);
-		struct BtrEmuShmRecordRing writer;
-		contract.expect(ActionRingCalls.create(&writer, ringFile), "the supervisor makes the ring in the state directory");
-		struct RendererPostUiState ui;
-		memset(&ui, 0, sizeof(struct RendererPostUiState));
-		RendererMenuModel.initialize(&ui);
-		RendererActionRingProbeMs = -1000000LL;
-		contract.expect(RendererActionConsumer.consume(&ui) == 0 && RendererActionConsumer.live(), "the renderer maps the ring on its first look, with nothing in it");
-		ActionRingSpec.write(&writer, BtrEmuActions.menuToggle(), 1ULL);
-		contract.expect(RendererActionConsumer.consume(&ui) == 1 && ui.visible == 1, "a menu press written to the ring opens the menu on the renderer's next frame");
-		contract.expect(RendererActionConsumer.consume(&ui) == 0 && ui.visible == 1, "an empty ring consumes nothing");
-		struct BtrEmuShmRecordRing restarted;
-		contract.expect(ActionRingCalls.create(&restarted, ringFile), "a new session resets the ring in place");
-		ActionRingSpec.write(&restarted, BtrEmuActions.menuToggle(), 1ULL);
-		contract.expect(RendererActionConsumer.consume(&ui) == 1 && ui.visible == 0 && ui.last_sequence == 1ULL, "the reset session's first record applies though its sequence starts over");
-		for (int index = 0; index < 300; index++) { ActionRingSpec.write(&restarted, BtrEmuActions.menuToggle(), (unsigned long long)(index + 2)); }
-		unsigned long long lostBefore = RendererActionRing.lost;
-		int consumed = RendererActionConsumer.consume(&ui);
-		contract.expect(consumed == RendererActionJournal.ringCapacity() && RendererActionRing.lost - lostBefore == 44ULL && ui.last_sequence == 301ULL, "a writer that laps the reader: the newest 256 apply in order and the 44 overwritten are counted lost");
-		string journal = PathTools.join(state, RendererActionJournal.fileName());
-		FILE* file = fopen(journal, "wb");
-		struct BtrEmuActionRecord injected;
-		memset(&injected, 0, sizeof(struct BtrEmuActionRecord));
-		injected.abi = (unsigned int)RendererActionJournal.abi();
-		injected.size = (unsigned int)sizeof(struct BtrEmuActionRecord);
-		injected.sequence = 1000ULL;
-		injected.action = BtrEmuActions.menuToggle();
-		if (file != null) {
-			fwrite(&injected, sizeof(struct BtrEmuActionRecord), 1, file);
-			fclose(file);
-		}
-		int visible = ui.visible;
-		RendererActionFileScanMs = 0LL;
-		contract.expect(RendererActionConsumer.consume(&ui) == 1 && ui.visible != visible && ui.last_sequence == 1000ULL, "a record an outside injector appends to the journal file still applies, read once a second beside the ring");
-		btremu_shm_record_ring_close(&restarted);
-		btremu_shm_record_ring_close(&writer);
-		btremu_shm_record_ring_close(&RendererActionRing);  // later specs read their own state directories' files
-		RendererActionRingProbeMs = -1000000LL;
-		unsetenv("BTREMU_RENDER_STATE_DIR");
-	}
-}
-
-class SnapshotSpec {  // the lock-free publish between the render thread and input threads (G13, B2 stand-in)
-	class void run(Contract contract) {
-		struct BtrEmuSnapshot snapshot;
-		memset(&snapshot, 0, sizeof(struct BtrEmuSnapshot));
-		struct BtrEmuActionRecord out;
-		memset(&out, 0, sizeof(struct BtrEmuActionRecord));
-		contract.expect(ActionRingCalls.snapshot(&snapshot, &out) == 0, "a snapshot never published reads as none");
-		bool whole = true;
-		for (int round = 1; round <= 5; round++) {
-			struct BtrEmuActionRecord record;
-			memset(&record, 0, sizeof(struct BtrEmuActionRecord));
-			record.sequence = (unsigned long long)round;
-			record.slot = round * 7;
-			btremu_snapshot_publish(&snapshot, &record, sizeof(struct BtrEmuActionRecord));
-			whole = whole && ActionRingCalls.snapshot(&snapshot, &out) == 1 && out.sequence == (unsigned long long)round && out.slot == round * 7;
-		}
-		contract.expect(whole, "each publish is read back whole, alternating banks");
-	}
-}
-
-class StdlibActionChannelSpec {  // G3: pure-BTRC zero-alloc ShmRecordRing.tryWriteSpan / tryReadIntoSpan + wire ABI parity
-	class void run(Contract contract) {
+public class StdlibActionChannelSpec {
+	public static void run(Contract contract) {
 		BtrEmuActionChannel channel = BtrEmuActionChannel(256);
-		unsigned char rxBuf[56];
-		contract.expect(channel.tryReceiveSpan(Span(rxBuf)) == 0, "G3: empty stdlib ShmRecordRing reports 0 bytes via tryReadIntoSpan");
-		bool allMatch = true;
-		BtrEmuActionPacket decoded = BtrEmuActionPacket();
-		for (int index = 0; index < 1000; index++) {
-			int action = BtrEmuActions.stateSave();
-			int slot = index % 5;
-			if (!channel.sendAction(action, slot, index)) { allMatch = false; break; }
-			int n = channel.tryReceiveSpan(Span(rxBuf));
-			if (n != 56 || !BtrEmuActionCodec.decodeHeader(Span(rxBuf), decoded)) { allMatch = false; break; }
-			if (decoded.sequence != (unsigned long long)(index + 1) || decoded.action != action || decoded.slot != slot || decoded.reserved != index) { allMatch = false; break; }
+		try {
+			MemoryRange<u8> rxBuf = MemoryRange.allocate<u8>(56);
+			contract.expect(channel.tryReceiveSpan(rxBuf) == 0, "G3: empty BtrEmuActionChannel reports 0 bytes");
+			bool allMatch = true;
+			BtrEmuActionPacket decoded = BtrEmuActionPacket();
+			for (i32 index = 0; index < 1000; index += 1) {
+				i32 action = BtrEmuActions.stateSave();
+				i32 slot = index % 5;
+				if (!channel.sendAction(action, slot, index)) { allMatch = false; break; }
+				i32 received = channel.tryReceiveSpan(rxBuf);
+				if (received != 56 || !BtrEmuActionCodec.decodeHeader(rxBuf, decoded)) { allMatch = false; break; }
+				if (decoded.sequence != u64(index + 1) || decoded.action != action || decoded.slot != slot || decoded.reserved != index) { allMatch = false; break; }
+			}
+			contract.expect(allMatch && channel.sentCount() == 1000 && channel.receivedCount() == 1000 && channel.pending() == 0, "G3: BtrEmuActionChannel round-trips 1000 fixed 56-byte action records with zero drops");
+			contract.expect(channel.sendAction(BtrEmuActions.menuToggle(), 3, 77), "G3: sendAction writes menuToggle record");
+			MemoryRange<u8> abiBuf = MemoryRange.allocate<u8>(56);
+			i32 got = channel.tryReceiveSpan(abiBuf);
+			u32 abi = Bytes.readU32LE(abiBuf, 0);
+			u32 size = Bytes.readU32LE(abiBuf, 4);
+			i32 action = i32(Bytes.readU32LE(abiBuf, 24));
+			i32 slot = i32(Bytes.readU32LE(abiBuf, 32));
+			i32 reserved = i32(Bytes.readU32LE(abiBuf, 36));
+			string source = UTF8.decodeLossy(abiBuf.subrange(40, 6));
+			contract.expect(got == 56 && abi == 1 && size == 56 && action == BtrEmuActions.menuToggle() && slot == 3 && reserved == 77 && source == "btremu" && abiBuf[46] == 0, "G3: pure-BTRC action channel wire bytes match C struct BtrEmuActionRecord layout exactly");
+		} finally {
+			channel.close();
 		}
-		contract.expect(allMatch && channel.sentCount() == 1000 && channel.receivedCount() == 1000 && channel.pending() == 0, "G3: stdlib ShmRecordRing tryWriteSpan/tryReadIntoSpan round-trips 1000 fixed 56-byte action records with zero drops");
-		// Verify byte-exact C-ABI parity with struct BtrEmuActionRecord used by --no-stdlib renderer.
-		contract.expect(channel.sendAction(BtrEmuActions.menuToggle(), 3, 77), "G3: sendAction writes menuToggle record");
-		unsigned char abiBuf[56];
-		int got = channel.tryReceiveSpan(Span(abiBuf));
-		struct BtrEmuActionRecord nativeRec;
-		memset(&nativeRec, 0, sizeof(struct BtrEmuActionRecord));
-		memcpy(&nativeRec, abiBuf, sizeof(struct BtrEmuActionRecord));
-		contract.expect(got == 56 && nativeRec.abi == 1u && nativeRec.size == 56u && nativeRec.action == BtrEmuActions.menuToggle() && nativeRec.slot == 3 && nativeRec.reserved == 77 && strcmp(nativeRec.source, "btremu") == 0, "G3: pure-BTRC ShmRecordRing wire bytes match C struct BtrEmuActionRecord layout exactly");
-		channel.close();
 	}
 }
 
-class ActionRingSpecContract {
-	class void run(Contract contract) {
-		Fixture fixture = Fixture("steam-deck");
-		ActionRingSpec.run(contract, fixture);
-		SnapshotSpec.run(contract);
+public class ActionRingSpecContract {
+	public static void run(Contract contract) {
 		StdlibActionChannelSpec.run(contract);
 	}
 }

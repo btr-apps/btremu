@@ -6,22 +6,22 @@
 // a whole multiple of the content's rate (5.6% there, 60.10 frames a second) and keeps RetroArch's own sync on a whole
 // multiple, where it locks the game to the screen. The Deck harnesses play the sound into a null sink by default.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/paths.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.paths;
 
-class RetroArchPacingSpecChecks {
-	class string read(string project, string relative) { return FileSystem.readText(PathTools.join(project, relative)); }
+public class RetroArchPacingSpecChecks {
+	public static string read(string project, string relative) { return FileSystem.readText(PathTools.join(project, relative)); }
 
-	class bool before(string text, string first, string second) {  // FIRST appears, and SECOND after it
-		int at = text.indexOf(first);
-		return at >= 0 && Strings.find(text, second, at + first.length) >= 0;
+	public static bool before(string text, string first, string second) {  // FIRST appears, and SECOND after it
+		i64 at = text.indexOf(first);
+		return at >= 0 && Strings.find(text, second, i32(at + first.length)) >= 0;
 	}
 }
 
-class RetroArchPacingSpecContract {
-	class void patch(Contract contract, string project) {
+public class RetroArchPacingSpecContract {
+	public static void patch(Contract contract, string project) {
 		string package = RetroArchPacingSpecChecks.read(project, "resources/emulators/retroarch/package.nix");
 		string patch = RetroArchPacingSpecChecks.read(project, "resources/emulators/retroarch/retroarch_exact_rate.patch");
 		contract.contains(package, "./retroarch_get_status_null_safety.patch ./retroarch_exact_rate.patch ];", "the Linux RetroArch (the Deck's) is built with the exact-rate patch");
@@ -34,16 +34,16 @@ class RetroArchPacingSpecContract {
 		contract.expect(RetroArchPacingSpecChecks.before(patch, "       runloop_st->frame_time_last = 0;\n    }\n", "+      btremu_exact_rate_select(settings, video_st);") && RetroArchPacingSpecChecks.before(patch, "+      btremu_exact_rate_select(settings, video_st);", " /* Regular display refresh rate startup autoswitch based on content av_info. */"), "the choice is made once the video driver is up and before RetroArch adjusts its audio and swap interval to it");
 	}
 
-	class void profile(Contract contract) {
+	public static void profile(Contract contract) {
 		for target in ["steam-deck", "linux-desktop", "macos"] {
 			string document = Fixture(target).profile("retroarch", "retroarch.cfg");
-			contract.expect(!document.isEmpty(), target + " renders retroarch.cfg");
+			contract.expect(!document.isEmpty, target + " renders retroarch.cfg");
 			contract.lacks(document, "vrr_runloop_enable", target + " retroarch.cfg leaves Sync to Exact Content Framerate to the screen it runs on");
 			contract.contains(document, "video_vsync = \"true\"", target + " RetroArch keeps vsync, which the patch's choice and RetroArch's own sync both rely on");
 		}
 	}
 
-	class void harness(Contract contract, string project) {
+	public static void harness(Contract contract, string project) {
 		string check = RetroArchPacingSpecChecks.read(project, "tests/deck/input-check.sh");
 		string matrix = RetroArchPacingSpecChecks.read(project, "tests/deck/system-matrix.sh");
 		contract.contains(check, "sound=\"${BTREMU_CHECK_SOUND:-sink}\"", "input-check.sh plays the sound into a null sink unless told to cut it");
@@ -61,12 +61,12 @@ class RetroArchPacingSpecContract {
 		contract.contains(matrix, "timeout 1 dd bs=4096 count=1 status=none <&3", "the counter takes RetroArch's reply in one read (a byte-wise read drops the rest of a datagram)");
 	}
 
-	class void cases(Contract contract, string project) {
+	public static void cases(Contract contract, string project) {
 		string checks = RetroArchPacingSpecChecks.read(project, "tests/deck/m16-check.cases");
 		string docked = RetroArchPacingSpecChecks.read(project, "tests/deck/m16-docked.cases");
 		Vector<string> fillers = [];
-		for (int index = 0; index < 8; index++) { fillers.push("key:shift"); }
-		string line = "snes retroarch snes9x 30 " + fillers.join(" ") + " -- Super Mario World (USA).zip";
+		for (i32 index = 0; index < 8; index += 1) { fillers.push("key:shift"); }
+		string line = "snes retroarch snes9x 30 " + Strings.join(fillers, " ") + " -- Super Mario World (USA).zip";
 		contract.contains(checks, "\n" + line + "\n", "m16-check.cases measures RetroArch's pace at Game Mode's refresh (R1)");
 		contract.contains(checks, "\n# R1. ", "and says what it must show");
 		contract.contains(checks, "frames timed at the content's own rate (Sync to Exact Content Framerate)", "R1 reads the patch's choice at 90 Hz");
@@ -74,7 +74,7 @@ class RetroArchPacingSpecContract {
 		contract.contains(docked, "RetroArch's own sync (a whole multiple)", "K6 reads the choice that keeps RetroArch's own sync there");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		string project = Fixture("steam-deck").project;
 		RetroArchPacingSpecContract.patch(contract, project);
 		RetroArchPacingSpecContract.profile(contract);

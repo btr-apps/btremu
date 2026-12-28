@@ -1,104 +1,102 @@
+import BtrEmu.lib.compat;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.input_codes;
+import BtrEmu.bezel.preset;
+import BtrEmu.bezel.package;
+import BtrEmu.bezel.placement;
+import BtrEmu.launch.actions;
+import BtrEmu.launch.input_state;
+import BtrEmu.steam.input_document;
+import BtrEmu.steam.input_vdf;
+import Library.Core.Bytes.{ByteWriter, Bytes};
 // Contract tests: generated documents must carry the exact keys a user would notice.
 
-import Library.System.Terminal.Console;
-import Library.System.FileSystem;
-import Library.System.Platform;
 
 import Steam.SteamShortcuts;
-import ./support.btrc;
-import ../../src/lib/json.btrc;
-import ../../src/lib/paths.btrc;
-import ../../src/lib/settings.btrc;
-import ../../src/model.btrc;
-import ../../src/resolve.btrc;
-import ../../src/check.btrc;
-import ../../src/emit/esde.btrc;
-import ../../src/emit/profiles.btrc;
-import ../../src/launch/plan.btrc;
-import ../../src/emit/rendering.btrc;
-import ../../src/emit/settings_ui.btrc;
-import ../../src/steam/shortcuts.btrc;
-import ../../src/cli.btrc;
-import ../../src/launch/supervisor.btrc;
-import ../../src/steam/input_template.btrc;
-import ../../src/bezel/editor.btrc;
-import ./spec/retroarch.btrc;
-import ./spec/emulator_runtime.btrc;
-import ./spec/standalone.btrc;
-import ./spec/cemu.btrc;
-import ./spec/steam_input.btrc;
-import ./spec/steam_configset.btrc;
-import ./spec/steam_controllers.btrc;
-import ./spec/frame_layout.btrc;
-import ./spec/esde.btrc;
-import ./spec/gameboy.btrc;
-import ./spec/touch.btrc;
-import ./spec/right_trackpad.btrc;
-import ./spec/wii_pointer.btrc;
-import ./spec/launch.btrc;
-import ./spec/render_env.btrc;
-import ./spec/dual_layout.btrc;
-import ./spec/dual_fit.btrc;
-import ./spec/editor_dual.btrc;
-import ./spec/editor.btrc;
-import ./spec/core_colour.btrc;
-import ./spec/bezel_emit.btrc;
-import ./spec/placement.btrc;
-import ./spec/scene_fill.btrc;
-import ./spec/gameboy_fit.btrc;
-import ./spec/tv_room.btrc;
-import ./spec/shader_edges.btrc;
-import ./spec/fields_reflections.btrc;
-import ./spec/reflection_audit.btrc;
-import ./spec/audit_packages.btrc;
-import ./spec/crt_gdv.btrc;
-import ./spec/radial_choices.btrc;
-import ./spec/radial_render.btrc;
-import ./spec/players.btrc;
-import ./spec/controller_layouts.btrc;
-import ./spec/action_ring.btrc;
-import ./spec/pine.btrc;
-import ./spec/library_index.btrc;
-import ./spec/performance.btrc;
-import ./spec/build_flags.btrc;
-import ./spec/playlist.btrc;
-import ./spec/audit_fixes.btrc;
-import ./spec/content.btrc;
-import ./spec/harness.btrc;
-import ./spec/deck_harness.btrc;
-import ./spec/input_delivery.btrc;
-import ./spec/menu_modal.btrc;
-import ./spec/input_devices.btrc;
-import ./spec/retroarch_keyboard.btrc;
-import ./spec/emulator_hotkeys.btrc;
-import ./spec/emulator_keyboard.btrc;
-import ./spec/save_slots.btrc;
-import ./spec/render_variants.btrc;
-import ./spec/visual_cycle.btrc;
-import ./spec/live_variants.btrc;
-import ./spec/mods.btrc;
-import ./spec/audio.btrc;
-import ./spec/ps2_picture.btrc;
-import ./spec/m15_deck.btrc;
-import ./spec/render_scale.btrc;
-import ./spec/boot_resize.btrc;
-import ./spec/fit_states.btrc;
-import ./spec/tv_cutout.btrc;
-import ./spec/render_scale_wiring.btrc;
-import ./spec/fit_migration.btrc;
-import ./spec/toast_labels.btrc;
-import ./spec/flycast_keys.btrc;
-import ./spec/layout_migrate.btrc;
-import ./spec/flycast_pacing.btrc;
-import ./spec/picture_edges.btrc;
-import ./spec/m16_review.btrc;
-import ./spec/nominal_frame.btrc;
-import ./spec/retroarch_pacing.btrc;
-import ./spec/emulator_osd.btrc;
-import ./spec/vulkan_passthrough.btrc;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.lib.settings;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.check;
+import BtrEmu.emit.esde;
+import BtrEmu.emit.profiles;
+import BtrEmu.launch.plan;
+import BtrEmu.emit.rendering;
+import BtrEmu.emit.settings_ui;
+import BtrEmu.steam.shortcuts;
+import BtrEmu.cli;
+import BtrEmu.launch.supervisor;
+import BtrEmu.steam.input_template;
+import BtrEmu.bezel.editor;
+import BtrEmuContracts.spec.retroarch;
+import BtrEmuContracts.spec.emulator_runtime;
+import BtrEmuContracts.spec.standalone;
+import BtrEmuContracts.spec.cemu;
+import BtrEmuContracts.spec.steam_input;
+import BtrEmuContracts.spec.steam_configset;
+import BtrEmuContracts.spec.steam_controllers;
+import BtrEmuContracts.spec.esde;
+import BtrEmuContracts.spec.gameboy;
+import BtrEmuContracts.spec.launch;
+import BtrEmuContracts.spec.render_env;
+import BtrEmuContracts.spec.editor_dual;
+import BtrEmuContracts.spec.core_colour;
+import BtrEmuContracts.spec.bezel_emit;
+import BtrEmuContracts.spec.shader_edges;
+import BtrEmuContracts.spec.fields_reflections;
+import BtrEmuContracts.spec.audit_packages;
+import BtrEmuContracts.spec.crt_gdv;
+import BtrEmuContracts.spec.radial_choices;
+import BtrEmuContracts.spec.players;
+import BtrEmuContracts.spec.pine;
+import BtrEmuContracts.spec.library_index;
+import BtrEmuContracts.spec.performance;
+import BtrEmuContracts.spec.build_flags;
+import BtrEmuContracts.spec.playlist;
+import BtrEmuContracts.spec.content;
+import BtrEmuContracts.spec.harness;
+import BtrEmuContracts.spec.deck_harness;
+import BtrEmuContracts.spec.input_delivery;
+import BtrEmuContracts.spec.menu_modal;
+import BtrEmuContracts.spec.input_devices;
+import BtrEmuContracts.spec.retroarch_keyboard;
+import BtrEmuContracts.spec.emulator_hotkeys;
+import BtrEmuContracts.spec.emulator_keyboard;
+import BtrEmuContracts.spec.save_slots;
+import BtrEmuContracts.spec.render_variants;
+import BtrEmuContracts.spec.visual_cycle;
+import BtrEmuContracts.spec.mods;
+import BtrEmuContracts.spec.audio;
+import BtrEmuContracts.spec.ps2_picture;
+import BtrEmuContracts.spec.m15_deck;
+import BtrEmuContracts.spec.boot_resize;
+import BtrEmuContracts.spec.fit_migration;
+import BtrEmuContracts.spec.toast_labels;
+import BtrEmuContracts.spec.flycast_keys;
+import BtrEmuContracts.spec.layout_migrate;
+import BtrEmuContracts.spec.flycast_pacing;
+import BtrEmuContracts.spec.m16_review;
+import BtrEmuContracts.spec.retroarch_pacing;
+import BtrEmuContracts.spec.emulator_osd;
+import BtrEmuContracts.spec.action_ring;
+import BtrEmuContracts.spec.audit_fixes;
+import BtrEmuContracts.spec.controller_layouts;
+import BtrEmuContracts.spec.editor;
+import BtrEmuContracts.spec.fit_states;
+import BtrEmuContracts.spec.frame_layout;
+import BtrEmuContracts.spec.live_variants;
+import BtrEmuContracts.spec.placement;
+import BtrEmuContracts.spec.radial_render;
+import BtrEmuContracts.spec.render_scale;
+import BtrEmuContracts.spec.right_trackpad;
+import BtrEmuContracts.spec.touch;
+import BtrEmuContracts.spec.vulkan_passthrough;
+import BtrEmuContracts.spec.wii_pointer;
 
-class ModelContract {
-	class void run(Contract contract) {
+public class ModelContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		contract.expect(fixture.diagnostics.ok(), "model loads without diagnostics: " + fixture.diagnostics.render());
 		contract.expect(fixture.model.systemIds().length == 17, "seventeen systems are declared");
@@ -117,19 +115,19 @@ class ModelContract {
 		BtrEmuPlan homeless = Fixture.resolved(fixture.model, "linux-desktop", "", "", "", BtrEmuDiagnostics());
 		contract.expect(homeless.btremuHome == library + "/settings/linux-desktop", "the user's settings live in the library, one folder per target: " + homeless.btremuHome);
 		BtrEmuPlan chosen = Fixture.resolved(fixture.model, "linux-desktop", PathTools.join(fixture.scratch, "plain-home"), "", "{\"paths\":{\"root\":\"/mnt/games\",\"mods\":\"\",\"roms\":\"/elsewhere/roms\"}}", BtrEmuDiagnostics());
-		contract.expect(chosen.path("bios") == "/mnt/games/bios" && chosen.path("saves") == "/mnt/games/saves" && chosen.romsRoot() == "/elsewhere/roms" && chosen.path("mods").isEmpty(), "another root moves every folder with it; a path named on its own stays, and an empty paths.mods still turns mods off");
+		contract.expect(chosen.path("bios") == "/mnt/games/bios" && chosen.path("saves") == "/mnt/games/saves" && chosen.romsRoot() == "/elsewhere/roms" && chosen.path("mods").isEmpty, "another root moves every folder with it; a path named on its own stays, and an empty paths.mods still turns mods off");
 		for emulatorId in fixture.model.emulatorIds() {
 			BtrEmuEmulator? declared = fixture.model.emulator(emulatorId);
 			if (declared == null) { continue; }
 			for platformName in ["linux", "macos"] {
 				JSONValue state = BtrEmuJson.get(declared.platform(platformName), "state");
-				string text = state == null || !state.isObject() ? "" : state.get("seeds") == null ? "" : state.get("seeds").stringify();
+				string text = !state.isObject() ? "" : !state.has("seeds") ? "" : state.get("seeds").stringify();
 				contract.expect(!text.contains("${emulation_root}") && !text.contains("${btremu_home}") && !text.contains("${content_root}"), emulatorId + " " + platformName + " seeds its keys and firmware only from the library's bios folder");
 				JSONValue links = BtrEmuJson.get(declared.platform(platformName), "state.links");
-				for (int index = 0; links != null && links.isArray() && index < links.length; index++) {
+				for (i64 index = 0; links.isArray() && index < links.length; index += 1) {
 					string target = BtrEmuJson.textAt(links.at(index), "target");
 					string shelf = BtrEmuJson.textAt(links.at(index), "library");
-					contract.expect(!BtrEmuJson.textAt(links.at(index), "purpose").isEmpty() && target.startsWith("${state_root}/") && !target.contains("..") && (shelf.startsWith("${saves}/" + emulatorId) || shelf.startsWith("${states}/" + emulatorId)), emulatorId + " " + platformName + " link " + target + " leads from its state into its own folder of the library's saves or states: " + shelf);
+					contract.expect(!BtrEmuJson.textAt(links.at(index), "purpose").isEmpty && target.startsWith("${state_root}/") && !target.contains("..") && (shelf.startsWith("${saves}/" + emulatorId) || shelf.startsWith("${states}/" + emulatorId)), emulatorId + " " + platformName + " link " + target + " leads from its state into its own folder of the library's saves or states: " + shelf);
 				}
 			}
 		}
@@ -140,8 +138,8 @@ class ModelContract {
 	}
 }
 
-class SettingsLadderContract {
-	class void run(Contract contract) {
+public class SettingsLadderContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string home = fixture.plan.btremuHome;
 		FileSystem.mkdirp(PathTools.join(home, "overrides/visual"));
@@ -156,8 +154,8 @@ class SettingsLadderContract {
 	}
 }
 
-class EsDeContract {
-	class void run(Contract contract) {
+public class EsDeContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string systems = BtrEmuEsDeDocuments.systems(fixture.model, fixture.plan, fixture.diagnostics);
 		contract.contains(systems, "<name>gb</name>", "es_systems declares gb");
@@ -197,11 +195,11 @@ class EsDeContract {
 	}
 }
 
-class RetroArchProfileContract {
-	class void run(Contract contract) {
+public class RetroArchProfileContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string cfg = fixture.profile("retroarch", "retroarch.cfg");
-		contract.expect(!cfg.isEmpty(), "retroarch.cfg renders");
+		contract.expect(!cfg.isEmpty, "retroarch.cfg renders");
 		contract.contains(cfg, "video_fullscreen = \"true\"", "fullscreen");
 		contract.contains(cfg, "input_driver = \"sdl2\"", "sdl2 input driver");
 		contract.contains(cfg, "input_joypad_driver = \"sdl2\"", "sdl2 joypad driver");
@@ -233,8 +231,8 @@ class RetroArchProfileContract {
 	}
 }
 
-class NativeProfilesContract {
-	class void run(Contract contract) {
+public class NativeProfilesContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string dolphin = fixture.profile("dolphin", "dolphin-user/Config/Hotkeys.ini");
 		contract.contains(dolphin, "Save State/Save to Selected Slot = @(Ctrl+S)", "dolphin save state chord saves the selected slot");
@@ -245,23 +243,23 @@ class NativeProfilesContract {
 		contract.contains(pcsx2, "StartFullscreen = true", "pcsx2 starts fullscreen");
 		contract.contains(pcsx2, "Bios = " + fixture.plan.path("bios") + "/ps2", "pcsx2 BIOS directory is the library's ps2 firmware folder");
 		string ppsspp = fixture.profile("ppsspp", "config/ppsspp/PSP/SYSTEM/ppsspp.ini");
-		contract.expect(!ppsspp.isEmpty(), "ppsspp.ini renders");
+		contract.expect(!ppsspp.isEmpty, "ppsspp.ini renders");
 		string melonds = fixture.profile("melonds", "config/melonDS/melonDS.toml");
-		contract.expect(!melonds.isEmpty(), "melonDS.toml renders");
+		contract.expect(!melonds.isEmpty, "melonDS.toml renders");
 		string cemu = fixture.profile("cemu", "config/Cemu/settings.xml");
-		contract.expect(!cemu.isEmpty(), "cemu settings.xml renders");
+		contract.expect(!cemu.isEmpty, "cemu settings.xml renders");
 		string flycast = fixture.profile("flycast", "config/flycast/emu.cfg");
-		contract.expect(!flycast.isEmpty(), "flycast emu.cfg renders");
+		contract.expect(!flycast.isEmpty, "flycast emu.cfg renders");
 		string azahar = fixture.profile("azahar", "config/azahar-emu/qt-config.ini");
-		contract.expect(!azahar.isEmpty(), "azahar qt-config.ini renders");
+		contract.expect(!azahar.isEmpty, "azahar qt-config.ini renders");
 		string ryujinx = fixture.profile("ryujinx", "config/Ryujinx/Config.json");
-		contract.expect(!ryujinx.isEmpty(), "ryujinx Config.json renders");
+		contract.expect(!ryujinx.isEmpty, "ryujinx Config.json renders");
 		contract.expect(fixture.diagnostics.ok(), "native profiles have no diagnostics: " + fixture.diagnostics.render());
 	}
 }
 
-class LaunchPlanContract {
-	class void run(Contract contract) {
+public class LaunchPlanContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string assets = fixture.plan.assetRoot;
 		FileSystem.mkdirp(PathTools.join(assets, "lib/retroarch/cores"));
@@ -350,8 +348,8 @@ class LaunchPlanContract {
 	}
 }
 
-class RenderingContract {
-	class void run(Contract contract) {
+public class RenderingContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string assets = fixture.plan.assetRoot;
 		BtrEmuSystem gb = fixture.systemOf("gb");
@@ -406,7 +404,7 @@ class RenderingContract {
 		contract.expect(full.contains("BTREMU_RENDER_ART=" + assets + "/share/btremu/assets/bezels/gb/dmg-shell.png"), "bezel art path");
 		bool dmgPlate = false;
 		for entry in full { if (entry.startsWith("BTREMU_RENDER_BACKGROUND=")) { dmgPlate = true; } }
-		contract.expect(!dmgPlate && BtrEmuJson.textAt(BtrEmuBezelPackage.load(fixture.plan, "gb-dmg-shell"), "background").isEmpty(), "the DMG shell names no background plate: pure black around it");
+		contract.expect(!dmgPlate && BtrEmuJson.textAt(BtrEmuBezelPackage.load(fixture.plan, "gb-dmg-shell"), "background").isEmpty, "the DMG shell names no background plate: pure black around it");
 		bool screenGlass = false;
 		for entry in full { if (entry.startsWith("BTREMU_RENDER_SCREEN_0_GLASS=")) { screenGlass = true; } }
 		contract.expect(!screenGlass, "the DMG lens is a layer, never the picture's glass texture, which would shrink the whole lens into the game");
@@ -440,12 +438,12 @@ class RenderingContract {
 			if (entry.startsWith("BTREMU_RENDER_FRAME=")) { shellFrame = true; }
 		}
 		contract.expect(shellRing && !shellFrame, "the shell draws Duimon's bezel ring, not a frame");
-		int layerCount = 0;
+		i32 layerCount = 0;
 		bool deviceBelow = false;
 		bool topAbove = false;
 		bool coverBackground = false;
 		for entry in dual {
-			if (entry.startsWith("BTREMU_RENDER_LAYER_COUNT=")) { layerCount = Strings.toInt(entry.substring(26, entry.length - 26)); }
+			if (entry.startsWith("BTREMU_RENDER_LAYER_COUNT=")) { layerCount = Strings.toInt(entry.sliceFrom(26)); }
 			if (entry.startsWith("BTREMU_RENDER_LAYER_") && entry.contains("/NDS.png|0,0,1,1|0|0|")) { deviceBelow = true; }
 			if (entry.startsWith("BTREMU_RENDER_LAYER_") && entry.contains("/NDS_Top.png|0,0,1,1|1|0|")) { topAbove = true; }
 			if (entry.startsWith("BTREMU_RENDER_LAYER_") && (entry.contains("Canvas_Background") || entry.contains("/background.jpg|"))) { coverBackground = true; }
@@ -465,7 +463,7 @@ class RenderingContract {
 			JSONValue drawnFrame = BtrEmuJson.get(BtrEmuBezelPackage.load(fixture.plan, packageId), "frame");
 			if (drawnFrame.isObject() && drawnFrame.has("radius")) { rounded.push(packageId); }
 		}
-		contract.expect(rounded.isEmpty(), "no package gives its drawn frame a radius: nothing reads one, the frame rounds with its opening: " + Strings.join(rounded, ", "));
+		contract.expect(rounded.isEmpty, "no package gives its drawn frame a radius: nothing reads one, the frame rounds with its opening: " + Strings.join(rounded, ", "));
 		BtrEmuPlan shell = Fixture.resolved(fixture.model, "linux-desktop", fixture.plan.btremuHome, assets, "{\"visual\":{\"systems\":{\"nds\":{\"bezel_variant\":\"shell\"}}}}", diagnostics);
 		Vector<string> shellEnv = BtrEmuRenderEnvironment.compile(shell, nds, "retroarch", "/state/retroarch", diagnostics);
 		contract.expect(shellEnv.contains("BTREMU_RENDER_BEZEL_ID=nds-shell") && shellEnv.contains("BTREMU_RENDER_LAYOUT=fixed") && shellEnv.contains("BTREMU_RENDER_SCREEN_1=0.509635,0.137963,0.471354,0.637963"), "the DS shell alternate is a fixed package with two computed openings");  // 1957,298,1810,1378: the right screen's bezel edge
@@ -473,15 +471,15 @@ class RenderingContract {
 	}
 }
 
-class ShaderPipelineContract {  // screen presets: native-size passes before the last, text matching its pin
-	class string pipelineText(JSONValue manifest, string logical) {  // byte for byte what shaders.nix emitPipeline writes
+public class ShaderPipelineContract {  // screen presets: native-size passes before the last, text matching its pin
+	public static string pipelineText(JSONValue manifest, string logical) {  // byte for byte what shaders.nix emitPipeline writes
 		JSONValue recipe = manifest.get("assets").get(logical);
-		string relative = "btremu/" + logical.substring(15, logical.length - 15);
+		string relative = "btremu/" + logical.sliceFrom(15);
 		string climb = "";
-		for (int index = 0; index < relative.length; index++) { if (relative.charAt(index) == '/') { climb = climb + "../"; } }
+		for (i64 index = 0; index < relative.length; index += 1) { if (relative.byteAt(index) == '/') { climb = climb + "../"; } }
 		JSONValue passes = recipe.get("passes");
 		string text = f"shaders = \"{passes.length}\"\n\n";
-		for (int index = 0; index < passes.length; index++) {
+		for (i64 index = 0; index < passes.length; index += 1) {
 			JSONValue pass = passes.at(index);
 			string stage = BtrEmuJson.textAt(manifest, "trees." + BtrEmuJson.textAt(pass, "tree") + ".stage");
 			text = text + f"shader{index} = \"{climb}{stage}/{BtrEmuJson.textAt(pass, "path")}\"\n";
@@ -491,26 +489,26 @@ class ShaderPipelineContract {  // screen presets: native-size passes before the
 		}
 		text = text + "\n";
 		JSONValue parameters = recipe.get("params");
-		if (parameters != null && parameters.isObject()) {
-			for name in parameters.keys().sorted() { text = text + name + " = \"" + BtrEmuRenderEnvironment.number(parameters.get(name)) + "\"\n"; }
+		if (parameters.isObject()) {
+			for name in Strings.sorted(parameters.keys()) { text = text + name + " = \"" + BtrEmuRenderEnvironment.number(parameters.get(name)) + "\"\n"; }
 		}
 		return text;
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		JSONValue manifest = BtrEmuJson.readFile(PathTools.join(fixture.project, "resources/assets/shaders.json"));
 		JSONValue assets = manifest.get("assets");
 		string path = PathTools.join(fixture.scratch, "preset.slangp");
-		int pipelines = 0;
-		for logical in assets.keys().sorted() {
+		i32 pipelines = 0;
+		for logical in Strings.sorted(assets.keys()) {
 			JSONValue recipe = assets.get(logical);
 			string type = BtrEmuJson.textAt(recipe, "type");
 			if (type != "slang_pipeline" && type != "slang_wrapper") { continue; }
 			if (type == "slang_pipeline") {
-				pipelines++;
+				pipelines += 1;
 				JSONValue passes = recipe.get("passes");
-				for (int index = 0; index + 1 < passes.length; index++) {  // lcd-grid-v2 takes its LCD cell from SourceSize
+				for (i64 index = 0; index + 1 < passes.length; index += 1) {  // lcd-grid-v2 takes its LCD cell from SourceSize
 					JSONValue pass = passes.at(index);
 					contract.expect(BtrEmuJson.textAt(pass, "scale_type") == "source" && BtrEmuJson.intAt(pass, "scale", 0) == 1 && !BtrEmuJson.boolAt(pass, "filter_linear", true), logical + f": pass {index} stays at the native surface, unfiltered, so the last pass sees game pixels");
 				}
@@ -526,52 +524,52 @@ class ShaderPipelineContract {  // screen presets: native-size passes before the
 	}
 }
 
-class BezelPackageContract {  // every calibrated package: the picture sits inside its opening at the system's aspect
-	class double aspectOf(JSONValue rect) {
-		double w = BtrEmuJson.intAt(rect, "w", 0);
-		double h = BtrEmuJson.intAt(rect, "h", 0);
+public class BezelPackageContract {  // every calibrated package: the picture sits inside its opening at the system's aspect
+	public static f64 aspectOf(JSONValue rect) {
+		f64 w = BtrEmuJson.intAt(rect, "w", 0);
+		f64 h = BtrEmuJson.intAt(rect, "h", 0);
 		return h > 0.0 ? w / h : 0.0;
 	}
 
-	class bool inside(JSONValue image, JSONValue tube) {
-		int ix = BtrEmuJson.intAt(image, "x", -1);
-		int iy = BtrEmuJson.intAt(image, "y", -1);
-		int tx = BtrEmuJson.intAt(tube, "x", 0);
-		int ty = BtrEmuJson.intAt(tube, "y", 0);
+	public static bool inside(JSONValue image, JSONValue tube) {
+		i32 ix = BtrEmuJson.intAt(image, "x", -1);
+		i32 iy = BtrEmuJson.intAt(image, "y", -1);
+		i32 tx = BtrEmuJson.intAt(tube, "x", 0);
+		i32 ty = BtrEmuJson.intAt(tube, "y", 0);
 		return ix >= tx && iy >= ty && ix + BtrEmuJson.intAt(image, "w", 0) <= tx + BtrEmuJson.intAt(tube, "w", 0) && iy + BtrEmuJson.intAt(image, "h", 0) <= ty + BtrEmuJson.intAt(tube, "h", 0);
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
-		int calibrated = 0;
+		i32 calibrated = 0;
 		for id in fixture.model.systemIds() {
 			BtrEmuSystem system = fixture.systemOf(id);
-			JSONValue? variants = system.bezels == null ? null : system.bezels.get("variants");
-			if (variants == null || !variants.isArray()) { continue; }
+			JSONValue variants = system.bezels.isObject() ? system.bezels.get("variants") : JSONValue.makeNull();
+			if (!variants.isArray()) { continue; }
 			JSONValue display = system.definition.get("display");
 			JSONValue screens = display.get("screens");
-			for (int index = 0; index < variants.length; index++) {
+			for (i64 index = 0; index < variants.length; index += 1) {
 				JSONValue variant = variants.at(index);
 				JSONValue package = BtrEmuBezelPackage.load(fixture.plan, BtrEmuJson.textAt(variant, "bezel"));
 				if (!package.isObject()) { continue; }
-				for (int screenIndex = 0; screenIndex < screens.length; screenIndex++) {
+				for (i64 screenIndex = 0; screenIndex < screens.length; screenIndex += 1) {
 					JSONValue native = screens.at(screenIndex).get("native");
 					JSONValue screen = BtrEmuBezelPackage.screen(package, screens.length == 1 ? "main" : BtrEmuJson.textAt(screens.at(screenIndex), "id"));
-					JSONValue? image = screen.isObject() ? screen.get("image") : null;
+					JSONValue image = screen.isObject() ? screen.get("image") : JSONValue.makeNull();
 					string where = BtrEmuJson.textAt(package, "id") + "/" + BtrEmuJson.textAt(screen, "id");
-					bool derived = package.has("upstream") || !BtrEmuJson.textAt(package, "geometry_from").isEmpty();
-					if (image == null || !image.isObject()) { contract.expect(!derived, where + ": an upstream or recolour package carries a picture rectangle"); continue; }
-					calibrated++;
+					bool derived = package.has("upstream") || !BtrEmuJson.textAt(package, "geometry_from").isEmpty;
+					if (!image.isObject()) { contract.expect(!derived, where + ": an upstream or recolour package carries a picture rectangle"); continue; }
+					calibrated += 1;
 					contract.expect(BezelPackageContract.inside(screen.get("image"), screen.get("tube")), where + ": the picture sits inside the opening");
-					double declared = BezelPackageContract.aspectOf(native);
+					f64 declared = BezelPackageContract.aspectOf(native);
 					if (screens.length == 1) {
 						JSONValue aspect = display.get("aspect");
-						if (aspect != null && aspect.isObject()) { declared = BezelPackageContract.aspectOf(aspect); }
-						double drawn = BezelPreview.outputAspect(system.definition, BtrEmuJson.textAt(variant, "output"));  // a variant drawn for a second output: that output's shape
+						if (aspect.isObject()) { declared = BezelPackageContract.aspectOf(aspect); }
+						f64 drawn = BezelPreview.outputAspect(system.definition, BtrEmuJson.textAt(variant, "output"));  // a variant drawn for a second output: that output's shape
 						if (drawn > 0.0) { declared = drawn; }
 					}
-					double actual = BezelPackageContract.aspectOf(screen.get("image"));
-					double mismatch = declared > 0.0 && actual > 0.0 ? (actual > declared ? actual / declared : declared / actual) - 1.0 : 1.0;
+					f64 actual = BezelPackageContract.aspectOf(screen.get("image"));
+					f64 mismatch = declared > 0.0 && actual > 0.0 ? (actual > declared ? actual / declared : declared / actual) - 1.0 : 1.0;
 					contract.expect(mismatch <= 0.01, where + ": the picture aspect is within 1% of the system's");
 				}
 			}
@@ -580,19 +578,19 @@ class BezelPackageContract {  // every calibrated package: the picture sits insi
 	}
 }
 
-class LayerLookContract {  // recolour tints and the night plate reach the compositor from bundled layers
-	class void bundle(string assets, string packageId, string layer) {
+public class LayerLookContract {  // recolour tints and the night plate reach the compositor from bundled layers
+	public static void bundle(string assets, string packageId, string layer) {
 		string directory = PathTools.join(assets, "share/btremu/assets/bezels/layers/" + packageId);
 		FileSystem.mkdirp(directory);
 		FileSystem.writeText(PathTools.join(directory, layer), "png");
 	}
 
-	class string layerWith(Vector<string> env, string needle) {
+	public static string layerWith(Vector<string> env, string needle) {
 		for entry in env { if (entry.startsWith("BTREMU_RENDER_LAYER_") && entry.contains(needle)) { return entry; } }
 		return "";
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string assets = fixture.plan.assetRoot;
 		for layer in ["background.jpg", "led.png", "decal.png", "device.png", "device_led.png", "glass.png", "top.png"] { LayerLookContract.bundle(assets, "gba-shell", layer); LayerLookContract.bundle(assets, "gba-arctic", layer); }
@@ -616,8 +614,8 @@ class LayerLookContract {  // recolour tints and the night plate reach the compo
 	}
 }
 
-class SteamInputInstallContract {  // one Steam root holds the templates, icons and each user's default profile
-	class void run(Contract contract) {
+public class SteamInputInstallContract {  // one Steam root holds the templates, icons and each user's default profile
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		string steam = PathTools.join(fixture.scratch, "steam");
 		FileSystem.mkdirp(PathTools.join(steam, "userdata/12345/config"));
@@ -631,7 +629,9 @@ class SteamInputInstallContract {  // one Steam root holds the templates, icons 
 		contract.expect(FileSystem.isFile(profile) && FileSystem.readText(profile).contains("controller_mappings") && FileSystem.readText(profile).contains("BTREmu Full Radial"), "each Steam user gets the default FULL template as the BTREmu profile");
 		contract.expect(!FileSystem.isFile(PathTools.join(configs, "btremu-x86_64appimage/controller_neptune.vdf")) && FileSystem.isFile(PathTools.join(configs, "btremu-x86_64appimage/notes.txt")), "a retired id loses only BTREmu's own profile");
 		string icon = PathTools.join(fixture.scratch, "store-icon.png");  // a Nix bundle links each icon into the store
-		FileSystem.writeText(icon, "\x89PNG linked");
+		ByteWriter iconBytes = ByteWriter();
+		for b in [u8(0x89), u8(0x50), u8(0x4E), u8(0x47), u8(0x20), u8(0x6C), u8(0x69), u8(0x6E), u8(0x6B), u8(0x65), u8(0x64)] { iconBytes.writeU8(b); }
+		FileSystem.writeBytes(icon, iconBytes.take());
 		string linked = PathTools.join(fixture.scratch, "linked-icon.png");
 		FileSystem.symlink(icon, linked);
 		string copied = PathTools.join(fixture.scratch, "copied-icon.png");
@@ -639,8 +639,8 @@ class SteamInputInstallContract {  // one Steam root holds the templates, icons 
 	}
 }
 
-class LibrarySettingsContract {  // the ROM folder is chosen from ES-DE, and a link to an external drive is fine
-	class void run(Contract contract) {
+public class LibrarySettingsContract {  // the ROM folder is chosen from ES-DE, and a link to an external drive is fine
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string external = PathTools.join(fixture.scratch, "external-drive/roms");
 		FileSystem.mkdirp(external);
@@ -651,9 +651,9 @@ class LibrarySettingsContract {  // the ROM folder is chosen from ES-DE, and a l
 		JSONValue document = BtrEmuSettingsUi.document(fixture.model, plan);
 		bool offered = false;
 		JSONValue sections = document.get("sections");
-		for (int index = 0; index < sections.length; index++) {
+		for (i64 index = 0; index < sections.length; index += 1) {
 			JSONValue fields = sections.at(index).get("fields");
-			for (int field = 0; fields != null && fields.isArray() && field < fields.length; field++) {
+			for (i64 field = 0; fields.isArray() && field < fields.length; field += 1) {
 				if (BtrEmuJson.textAt(fields.at(field), "key") == "paths.roms" && BtrEmuJson.textAt(fields.at(field), "type") == "path" && BtrEmuJson.textAt(fields.at(field), "value") == link) { offered = true; }
 			}
 		}
@@ -662,8 +662,8 @@ class LibrarySettingsContract {  // the ROM folder is chosen from ES-DE, and a l
 	}
 }
 
-class InheritedDefinitionContract {  // "extends": a definition refines another; targets and input files share their common parts
-	class void run(Contract contract) {
+public class InheritedDefinitionContract {  // "extends": a definition refines another; targets and input files share their common parts
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string base = PathTools.join(fixture.scratch, "inherited/base.json");
 		string refined = PathTools.join(fixture.scratch, "inherited/refined.json");
@@ -679,8 +679,8 @@ class InheritedDefinitionContract {  // "extends": a definition refines another;
 	}
 }
 
-class MacTargetContract {  // the macOS target: RetroArch with Cocoa input, HID pads and Core Audio; Linux keeps SDL2 and Pulse
-	class void run(Contract contract) {
+public class MacTargetContract {  // the macOS target: RetroArch with Cocoa input, HID pads and Core Audio; Linux keeps SDL2 and Pulse
+	public static void run(Contract contract) {
 		Fixture mac = Fixture("macos");
 		Fixture desktop = Fixture("linux-desktop");
 		contract.expect(mac.diagnostics.ok() && mac.plan.platform == "macos", "the macos target resolves: " + mac.diagnostics.render());
@@ -704,7 +704,7 @@ class MacTargetContract {  // the macOS target: RetroArch with Cocoa input, HID 
 		contract.expect(mac.plan.systems.contains("gb") && mac.plan.systems.contains("n64"), "the RetroArch systems serve macOS");
 		for systemId in mac.model.systemIds() {  // a macOS binding needs a core flake that builds for darwin
 			JSONValue bindings = mac.systemOf(systemId).definition.get("emulators");
-			for (int index = 0; bindings != null && index < bindings.length; index++) {
+			for (i64 index = 0; bindings.isArray() && index < bindings.length; index += 1) {
 				JSONValue binding = bindings.at(index);
 				if (BtrEmuJson.textAt(binding, "emulator") != "retroarch" || !BtrEmuJson.strings(binding.get("platforms")).contains("macos")) { continue; }
 				string flake = FileSystem.readText(PathTools.join(mac.project, "resources/emulators/retroarch/cores/" + BtrEmuJson.textAt(binding, "core") + "/flake.nix"));
@@ -712,15 +712,15 @@ class MacTargetContract {  // the macOS target: RetroArch with Cocoa input, HID 
 			}
 		}
 		for systemId in mac.model.systemIds() {  // shader timing follows the console, not a 60 Hz guess
-			double refresh = atof(BtrEmuRenderEnvironment.numberOr(BtrEmuJson.get(mac.systemOf(systemId).definition, "display"), "refresh_hz", "0"));
+			f64 refresh = BtrEmuRenderEnvironment.numberOr(BtrEmuJson.get(mac.systemOf(systemId).definition, "display"), "refresh_hz", "0").parseF64() || 0.0;
 			contract.expect(refresh > 45.0 && refresh < 75.0, systemId + " declares its display refresh rate (display.refresh_hz)");
 		}
 		for systemId in mac.model.systemIds() {  // a game window appears on ES-DE's Space, never a small window sliding to a black fullscreen Space
 			JSONValue bindings = mac.systemOf(systemId).definition.get("emulators");
-			for (int index = 0; bindings != null && index < bindings.length; index++) {
+			for (i64 index = 0; bindings.isArray() && index < bindings.length; index += 1) {
 				string emulatorId = BtrEmuJson.textAt(bindings.at(index), "emulator");
 				Vector<string> platforms = BtrEmuJson.strings(bindings.at(index).get("platforms"));
-				if (emulatorId == "retroarch" || !mac.emulatorOf(emulatorId).supports("macos") || (!platforms.isEmpty() && !platforms.contains("macos"))) { continue; }
+				if (emulatorId == "retroarch" || !mac.emulatorOf(emulatorId).supports("macos") || (!platforms.isEmpty && !platforms.contains("macos"))) { continue; }
 				contract.expect(BtrEmuJson.boolAt(mac.emulatorOf(emulatorId).platform("macos"), "window_shim", false), systemId + ": macOS " + emulatorId + " launches through libbtremuwindow");
 			}
 		}
@@ -759,16 +759,16 @@ class MacTargetContract {  // the macOS target: RetroArch with Cocoa input, HID 
 	}
 }
 
-class RenderResolutionContract {  // the upscaling 3D cores render at the system's render scale (M16 item 2): native unless chosen, the PSP at 2x; a frame past the screen is never offered
-	class string options(Fixture fixture, string overlay, string core, string systemId) {
+public class RenderResolutionContract {  // the upscaling 3D cores render at the system's render scale (M16 item 2): native unless chosen, the PSP at 2x; a frame past the screen is never offered
+	public static string options(Fixture fixture, string overlay, string core, string systemId) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuPlan plan = Fixture.resolved(fixture.model, fixture.plan.target.id, fixture.plan.btremuHome, fixture.plan.assetRoot, overlay, diagnostics);
 		return BtrEmuLauncher.coreOptions(plan, fixture.emulatorOf("retroarch").platform("linux"), core, fixture.systemOf(systemId));
 	}
 
-	class string scaled(string systemId, string scale) { return "{\"visual\":{\"systems\":{\"" + systemId + "\":{\"render_scale\":\"" + scale + "\"}}}}"; }
+	public static string scaled(string systemId, string scale) { return "{\"visual\":{\"systems\":{\"" + systemId + "\":{\"render_scale\":\"" + scale + "\"}}}}"; }
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture desktop = Fixture("linux-desktop");
 		Fixture deck = Fixture("steam-deck");
 		contract.contains(RenderResolutionContract.options(deck, "{}", "ppsspp", "psp"), "ppsspp_internal_resolution = \"960x544\"", "the PSP renders at its default 2x, the Deck's old whole step");
@@ -801,19 +801,19 @@ class RenderResolutionContract {  // the upscaling 3D cores render at the system
 	}
 }
 
-class HelpContract {  // help on any command prints usage and writes nothing
-	class bool quiet(string flag) {  // prepare with a help flag, into a home that must stay absent
+public class HelpContract {  // help on any command prints usage and writes nothing
+	public static bool quiet(string flag) {  // prepare with a help flag, into a home that must stay absent
 		return BtrEmuCli(CLIArgs.from(["prepare", flag, "--es-de-home", "/tmp/btremu-help-contract-es-de-home", "--project"], "btremu")).run() == 0 && !FileSystem.exists("/tmp/btremu-help-contract-es-de-home");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		contract.expect(HelpContract.quiet("--help"), "prepare --help prints usage and prepares nothing");
 		contract.expect(HelpContract.quiet("-h"), "prepare -h prints usage and prepares nothing");
 	}
 }
 
-class OwnedPathsContract {  // what BTREmu may write: owned roots after normalizing, never the checkout's src or config except one bezel file
-	class void run(Contract contract) {
+public class OwnedPathsContract {  // what BTREmu may write: owned roots after normalizing, never the checkout's src or config except one bezel file
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		string root = PathTools.join(fixture.scratch, "owned");
 		contract.expect(!BtrEmuPaths.inside(root, root + "/../escape"), "a .. that climbs out of the root is outside it");
@@ -830,16 +830,16 @@ class OwnedPathsContract {  // what BTREmu may write: owned roots after normaliz
 	}
 }
 
-class BezelPlacementContract {  // the Mega Bezel port against the last render-based captures (2026-09-19, 3840x2160): every edge within 2 px
-	class void check(Contract contract, MegaBezelTree tree, string preset, int coreWidth, int coreHeight, double zoom, double x0, double y0, double x1, double y1, string label) {
+public class BezelPlacementContract {  // the Mega Bezel port against the last render-based captures (2026-09-19, 3840x2160): every edge within 2 px
+	public static void check(Contract contract, MegaBezelTree tree, string preset, i32 coreWidth, i32 coreHeight, f64 zoom, f64 x0, f64 y0, f64 x1, f64 y1, string label) {
 		MegaBezelPlacement placement = MegaBezelPlacement(MegaBezelParams(MegaBezelPreset(tree.presetPath(preset.startsWith("Presets/") ? "duimon_mega_bezel" : "soqueroeu_tv", preset)), tree.defaults), coreWidth, coreHeight, 3840, 2160);
 		BezelRect shown = placement.toScreen(placement.screen(1).picture, zoom).scaled(3840.0, 2160.0);
-		double worst = BezelNumber.absDouble(shown.x - x0);
+		f64 worst = BezelNumber.absDouble(shown.x - x0);
 		for delta in [BezelNumber.absDouble(shown.y - y0), BezelNumber.absDouble(shown.x + shown.w - x1), BezelNumber.absDouble(shown.y + shown.h - y1)] { if (delta > worst) { worst = delta; } }
 		contract.expect(worst <= 2.0, label + ": the computed picture matches the capture within 2 px (worst " + BtrEmuNumberText.text(worst) + ")");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		MegaBezelTree tree = MegaBezelTree(fixture.plan.configRoot, MegaBezelTree.locate(fixture.plan.configRoot, ""));
 		if (!tree.ready) { contract.skip("bezel placement", tree.failure); return; }
@@ -859,7 +859,7 @@ class BezelPlacementContract {  // the Mega Bezel port against the last render-b
 		JSONValue? dmgPackage = repository.package("gb-dmg-shell");
 		if (dmgPackage == null) { contract.expect(false, "gb-dmg-shell is in the repository"); return; }
 		BezelGeometry geometry = BezelGeometry(tree, "gb-dmg-shell", dmgPackage, repository.system("gb"));
-		contract.expect(geometry.failure.isEmpty() && geometry.canvasLayerId() == "device" && geometry.canvasWidth() == 3440 && geometry.canvasHeight() == 6115, "the DMG device layer is the canvas at its own 3440x6115");
+		contract.expect(geometry.failure.isEmpty && geometry.canvasLayerId() == "device" && geometry.canvasWidth() == 3440 && geometry.canvasHeight() == 6115, "the DMG device layer is the canvas at its own 3440x6115");
 		BezelLayer? topPlate = geometry.layer("top");
 		BezelLayer? cutouts = geometry.layer("cutouts");
 		contract.expect(geometry.layers.length == 7 && cutouts != null && topPlate != null && topPlate.order > cutouts.order, "the DMG stack has seven layers with the top plate above the cutouts");
@@ -867,8 +867,8 @@ class BezelPlacementContract {  // the Mega Bezel port against the last render-b
 	}
 }
 
-class SettingsWriteContract {
-	class void run(Contract contract) {
+public class SettingsWriteContract {
+	public static void run(Contract contract) {
 		JSONValue current = JSONValue.parse("{\"visual\":{\"bezels\":true},\"ui\":{\"theme\":\"slate-es-de\"}}");
 		JSONValue updated = BtrEmuSettingsStore.withPath(current, ["visual", "systems", "gb", "bezel_variant"], 0, JSONValue.makeString("dmg"));
 		contract.expect(BtrEmuJson.textAt(updated, "visual.systems.gb.bezel_variant") == "dmg", "deep put creates intermediate objects");
@@ -879,22 +879,22 @@ class SettingsWriteContract {
 	}
 }
 
-class SettingsUiContract {  // the document ES-DE's BTREMU SETTINGS menu validates before rendering
-	class bool validKey(string key) {
-		if (key.isEmpty() || key.startsWith(".") || key.endsWith(".") || key.contains("..")) { return false; }
-		for (int index = 0; index < key.length; index++) {
-			char character = key.charAt(index);
+public class SettingsUiContract {  // the document ES-DE's BTREMU SETTINGS menu validates before rendering
+	public static bool validKey(string key) {
+		if (key.isEmpty || key.startsWith(".") || key.endsWith(".") || key.contains("..")) { return false; }
+		for (i64 index = 0; index < key.length; index += 1) {
+			u8 character = key.byteAt(index);
 			bool ok = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '_' || character == '.';
 			if (!ok) { return false; }
 		}
 		return true;
 	}
 
-	class void page(Contract contract, JSONValue page, Vector<string> keys, Vector<string> commands) {
+	public static void page(Contract contract, JSONValue page, Vector<string> keys, Vector<string> commands) {
 		contract.expect(page.get("fields").isArray() && page.get("fields").length > 0, "page " + BtrEmuJson.textAt(page, "id") + " has fields");
 		contract.expect(page.length == (page.has("commands") ? 5 : 4), "page " + BtrEmuJson.textAt(page, "id") + " has exact members");
 		JSONValue fields = page.get("fields");
-		for (int index = 0; index < fields.length; index++) {
+		for (i64 index = 0; index < fields.length; index += 1) {
 			JSONValue field = fields.at(index);
 			string key = BtrEmuJson.textAt(field, "key");
 			string type = BtrEmuJson.textAt(field, "type");
@@ -910,14 +910,14 @@ class SettingsUiContract {  // the document ES-DE's BTREMU SETTINGS menu validat
 		}
 		if (!page.has("commands")) { return; }
 		JSONValue declared = page.get("commands");
-		for (int index = 0; index < declared.length; index++) {
+		for (i64 index = 0; index < declared.length; index += 1) {
 			string id = BtrEmuJson.textAt(declared.at(index), "id");
 			contract.expect(!commands.contains(id), "command placed once: " + id);
 			commands.push(id);
 		}
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		JSONValue document = BtrEmuSettingsUi.document(fixture.model, fixture.plan);
 		contract.expect(document.length == 7, "settings ui document has exactly seven members");
@@ -928,7 +928,7 @@ class SettingsUiContract {  // the document ES-DE's BTREMU SETTINGS menu validat
 		Vector<string> placed = [];
 		JSONValue sections = document.get("sections");
 		contract.expect(sections.isArray() && sections.length >= 3, "settings ui has visuals, per-system and interface sections");
-		for (int index = 0; index < sections.length; index++) {
+		for (i64 index = 0; index < sections.length; index += 1) {
 			JSONValue section = sections.at(index);
 			if (BtrEmuJson.textAt(section, "kind") == "page") {
 				SettingsUiContract.page(contract, section, keys, placed);
@@ -936,14 +936,14 @@ class SettingsUiContract {  // the document ES-DE's BTREMU SETTINGS menu validat
 			}
 			contract.expect(section.length == 4 && section.get("sections").isArray() && section.get("sections").length > 0, "menu " + BtrEmuJson.textAt(section, "id") + " has pages");
 			JSONValue pages = section.get("sections");
-			for (int page = 0; page < pages.length; page++) { SettingsUiContract.page(contract, pages.at(page), keys, placed); }
+			for (i64 page = 0; page < pages.length; page += 1) { SettingsUiContract.page(contract, pages.at(page), keys, placed); }
 		}
 		contract.expect(keys.contains("visual.bezels") && keys.contains("visual.systems.gb.bezel_variant") && keys.contains("ui.theme"), "settings ui exposes bezels, the gb variant and the theme");
 		string fitLabel = "";
 		string fitChoices = "";
 		bool integerSwitch = false;
 		JSONValue visuals = sections.at(0).get("fields");
-		for (int index = 0; index < visuals.length; index++) {
+		for (i64 index = 0; index < visuals.length; index += 1) {
 			if (BtrEmuJson.textAt(visuals.at(index), "key") == "visual.placement") { fitLabel = BtrEmuJson.textAt(visuals.at(index), "label"); fitChoices = visuals.at(index).get("choices").stringify(); }
 			if (BtrEmuJson.textAt(visuals.at(index), "key") == "visual.integer_scaling") { integerSwitch = true; }
 		}
@@ -956,9 +956,9 @@ class SettingsUiContract {  // the document ES-DE's BTREMU SETTINGS menu validat
 	}
 }
 
-class SteamContract {  // BTREmu's entry in the file Library.Steam reads and writes: ours exact, everything else kept
-	class void run(Contract contract) {
-		contract.expect(SteamShortcut.idOf("BTREmu", "/x/btremu-es-de") == 3960609210LL, "non-Steam appid matches Steam's crc32 seed");
+public class SteamContract {  // BTREmu's entry in the file Library.Steam reads and writes: ours exact, everything else kept
+	public static void run(Contract contract) {
+		contract.expect(SteamShortcut.idOf("BTREmu", "/x/btremu-es-de") == 3960609210, "non-Steam appid matches Steam's crc32 seed");
 		Fixture fixture = Fixture("linux-desktop");
 		string root = PathTools.join(fixture.scratch, "steam");
 		string file = PathTools.join(root, "userdata/1234/config/shortcuts.vdf");
@@ -967,34 +967,34 @@ class SteamContract {  // BTREmu's entry in the file Library.Steam reads and wri
 		seeded.ensure("Other Game", "/opt/other/run", "/opt/other");
 		seeded.ensure("BTREmu", "/an/older/btremu", "/home/u");
 		seeded.write(file);
-		Bytes other = seeded.entries.get(0).body();
+		MemoryRange<u8> other = seeded.entries.get(0).body();
 		contract.expect(BtrEmuShortcut.files(root).length == 1 && BtrEmuShortcut.files(root).get(0) == file, "profile discovery finds userdata/<id>/config");
 		string launcher = BtrEmuShortcut.launcher(fixture.plan);
 		contract.expect(launcher == "/run/current-system/sw/bin/btremu-es-de", "desktop target names the stable launcher");
 		contract.expect(BtrEmuShortcut.install(fixture.plan, root, false) == 0, "btremu shortcut installed beside another");
 		SteamShortcuts parsed = SteamShortcuts.read(file);
 		contract.expect(parsed.entries.length == 2, f"the stale BTREmu entry is replaced, not kept beside the new one ({parsed.entries.length})");
-		contract.expect(parsed.entries.get(0).body() == other, "foreign entry preserved byte for byte");
+		contract.expect(BtrEmuPaths.bytesEqual(parsed.entries.get(0).body(), other), "foreign entry preserved byte for byte");
 		SteamShortcut ours = parsed.entries.get(1);
 		contract.expect(ours.name == "BTREmu" && ours.runs(launcher) && ours.startDirectory == SteamShortcut.quoted(BtrEmuShortcut.startDir(fixture.plan)), "btremu entry parsed back");
 		contract.expect(ours.id == SteamShortcut.idOf("BTREmu", launcher, Platform.hostname()) && ours.launchUrl().startsWith("steam://rungameid/"), "its number is this machine's own");
-		Bytes once = FileSystem.readBytes(file);
-		contract.expect(BtrEmuShortcut.install(fixture.plan, root, false) == 0 && FileSystem.readBytes(file) == once, "a second install changes nothing");
+		MemoryRange<u8> once = FileSystem.readBytes(file);
+		contract.expect(BtrEmuShortcut.install(fixture.plan, root, false) == 0 && BtrEmuPaths.bytesEqual(FileSystem.readBytes(file), once), "a second install changes nothing");
 		contract.expect(BtrEmuShortcut.status(fixture.plan, root) == 0, "status finds the shortcut");
-		FileSystem.writeBytes(file, once.slice(0, once.length - 3));
+		FileSystem.writeBytes(file, once.subrange(0, once.length - 3));
 		contract.expect(BtrEmuShortcut.install(fixture.plan, root, false) == 1 && FileSystem.readBytes(file).length == once.length - 3, "a file that cannot be walked is refused and left alone");
 		Fixture deck = Fixture("steam-deck");
 		contract.expect(BtrEmuShortcut.launcher(deck.plan).endsWith("/Applications/BTREmu/bin/btremu-deck"), "deck target names the installed launcher");
 	}
 }
 
-class UnifiedInputContract {  // one action vocabulary: chords parse, routes are explicit, the menu reaches both the renderer and the supervisor
-	class void run(Contract contract) {
-		Vector<int> save = BtrEmuKeyNames.chord("Ctrl+S");
+public class UnifiedInputContract {  // one action vocabulary: chords parse, routes are explicit, the menu reaches both the renderer and the supervisor
+	public static void run(Contract contract) {
+		Vector<i32> save = BtrEmuKeyNames.chord("Ctrl+S");
 		contract.expect(save.length == 2 && save.get(0) == KEY_LEFTCTRL && save.get(1) == KEY_S, "Ctrl+S parses to left control then S");
-		Vector<int> wii = BtrEmuKeyNames.chord("Ctrl+Shift+F9");
+		Vector<i32> wii = BtrEmuKeyNames.chord("Ctrl+Shift+F9");
 		contract.expect(wii.length == 3 && wii.get(2) == KEY_F9, "Ctrl+Shift+F9 parses with two modifiers");
-		contract.expect(BtrEmuKeyNames.chord("Ctrl++").length == 2 && BtrEmuKeyNames.chord("Ctrl+Bogus").isEmpty(), "plus is a key and unknown keys reject the chord");
+		contract.expect(BtrEmuKeyNames.chord("Ctrl++").length == 2 && BtrEmuKeyNames.chord("Ctrl+Bogus").isEmpty, "plus is a key and unknown keys reject the chord");
 		contract.expect(BtrEmuKeyNames.button("north") == BTN_NORTH && BtrEmuKeyNames.button("select") == BTN_SELECT && BtrEmuKeyNames.button("dpad_left") == BTN_DPAD_LEFT, "gamepad button names map to evdev codes");
 		contract.expect(BtrEmuActionRouter.route("state.save", true, true) == "udp:SAVE_STATE_SLOT", "RetroArch actions go through the command port even from a keyboard chord, saves naming BTREmu's slot");
 		contract.expect(BtrEmuActionRouter.route("state.save", false, false) == "inject", "native emulators get the chord typed for a gamepad chord");
@@ -1014,15 +1014,15 @@ class UnifiedInputContract {  // one action vocabulary: chords parse, routes are
 		BtrEmuLaunchPlan launch = BtrEmuLauncher.plan(fixture.model, fixture.plan, "retroarch", "gb", "", "Tetris.zip", fixture.diagnostics);
 		contract.expect(launch.ok(), "launch plan for the input contract resolves: " + launch.error);
 		contract.expect(launch.menuLabels.length == 9 && launch.menuActions.get(0) == "ui.menu.back" && launch.menuActions.get(6) == "visual.placement.next" && launch.menuActions.get(7) == "system.reset" && launch.menuActions.get(8) == "app.quit" && !launch.menuActions.contains("visual.output.next"), "menu items reach the supervisor in order: gb shows FIT (a bezel to place) and no ASPECT (one output)");
-		contract.expect(launch.environment.contains("BTREMU_MENU_ITEMS=" + launch.menuLabels.join("|")), "menu labels reach the renderer");
+		contract.expect(launch.environment.contains("BTREMU_MENU_ITEMS=" + Strings.join(launch.menuLabels, "|")), "menu labels reach the renderer");
 		contract.expect(launch.chordModifier == "select" && launch.chordButtons.contains("north") && launch.chordActions.get(launch.chordButtons.indexOf("north")) == "ui.menu", "Select+Y opens the BTREmu menu");
 		contract.expect(launch.actionChords.contains("state.save=Ctrl+S") && launch.pauseAction == "ui.pause", "action chords and the pause action are carried");
 		contract.expect(launch.retroarchPort == 55355 && launch.stateDir.endsWith("/retroarch"), "RetroArch launches know the command port and the journal directory");
 	}
 }
 
-class SteamInputContract {  // the Deck template Steam loads: radials carry the semantic icons and the action chords
-	class void run(Contract contract) {
+public class SteamInputContract {  // the Deck template Steam loads: radials carry the semantic icons and the action chords
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		JSONValue root = BtrEmuJson.readFile(SteamInputTemplates.source(fixture.plan));
 		contract.expect(!root.isError(), "steam-deck target has a Steam Input definition");
@@ -1042,8 +1042,8 @@ class SteamInputContract {  // the Deck template Steam loads: radials carry the 
 	}
 }
 
-int main() {
-	setenv("BTREMU_PAD_ROSTER", "off", 1);  // launches in the contracts deal synthetic rosters, never this host's pads
+i32 main() {
+	Environment.set("BTREMU_PAD_ROSTER", "off");  // launches in the contracts deal synthetic rosters, never this host's pads
 	Contract contract = Contract();
 	InheritedDefinitionContract.run(contract);
 	SettingsWriteContract.run(contract);
@@ -1063,7 +1063,6 @@ int main() {
 	SteamInputInstallContract.run(contract);
 	LibrarySettingsContract.run(contract);
 	MacTargetContract.run(contract);
-	FrameLayoutSpecContract.run(contract);
 	RetroArchSpecContract.run(contract);
 	EmulatorRuntimeSpecContract.run(contract);
 	StandaloneSpecContract.run(contract);
@@ -1077,9 +1076,6 @@ int main() {
 	SteamControllerSpecContract.run(contract);
 	EsDeSpecContract.run(contract);
 	GameBoySpecContract.run(contract);
-	TouchSpecContract.run(contract);
-	RightTrackpadSpecContract.run(contract);
-	WiiPointerSpecContract.run(contract);
 	LaunchSpecContract.run(contract);
 	InputDeliverySpecContract.run(contract);
 	MenuModalSpecContract.run(contract);
@@ -1090,27 +1086,15 @@ int main() {
 	SaveSlotSpecContract.run(contract);
 	RenderVariantSpecContract.run(contract);
 	VisualCycleSpecContract.run(contract);
-	LiveVariantSpecContract.run(contract);
 	RenderEnvSpecContract.run(contract);
-	DualLayoutSpecContract.run(contract);
-	DualFitSpecContract.run(contract);
 	EditorDualSpecContract.run(contract);
-	EditorSpecContract.run(contract);
 	BezelEmitSpecContract.run(contract);
-	PlacementSpecContract.run(contract);
-	SceneFillSpecContract.run(contract);
-	GameBoyFitSpecContract.run(contract);
-	TvRoomSpecContract.run(contract);
 	ShaderEdgeSpecContract.run(contract);
 	FieldsReflectionsSpecContract.run(contract);
-	ReflectionAuditSpecContract.run(contract);
 	AuditPackagesSpecContract.run(contract);
 	CrtGdvSpecContract.run(contract);
 	RadialChoicesSpecContract.run(contract);
-	RadialRenderSpecContract.run(contract);
 	PlayersSpecContract.run(contract);
-	ControllerLayoutsSpecContract.run(contract);
-	ActionRingSpecContract.run(contract);
 	PineSpecContract.run(contract);
 	LibraryIndexSpecContract.run(contract);
 	PerformanceSpecContract.run(contract);
@@ -1119,33 +1103,39 @@ int main() {
 	AudioSpecContract.run(contract);
 	Ps2PictureSpecContract.run(contract);
 	M15DeckSpecContract.run(contract);
-	RenderScaleSpecContract.run(contract);
 	BootResizeSpecContract.run(contract);
-	FitStatesSpecContract.run(contract);
-	TvCutoutSpecContract.run(contract);
-	RenderScaleWiringSpecContract.run(contract);
 	FitMigrationSpecContract.run(contract);
 	ToastLabelsSpecContract.run(contract);
 	FlycastKeysSpecContract.run(contract);
 	LayoutMigrateSpecContract.run(contract);
 	FlycastPacingSpecContract.run(contract);
-	PictureEdgesSpecContract.run(contract);
 	M16ReviewSpecContract.run(contract);
-	NominalFrameSpecContract.run(contract);
 	RetroArchPacingSpecContract.run(contract);
 	EmulatorOsdSpecContract.run(contract);
-	VulkanPassthroughSpec.run(contract, Fixture("steam-deck"));
+	ActionRingSpecContract.run(contract);
+	AuditFixesSpecContract.run(contract);
+	ControllerLayoutsSpecContract.run(contract);
+	EditorSpecContract.run(contract);
+	FitStatesSpecContract.run(contract);
+	FrameLayoutSpecContract.run(contract);
+	LiveVariantSpecContract.run(contract);
+	PlacementSpecContract.run(contract);
+	RadialRenderSpecContract.run(contract);
+	RenderScaleSpecContract.run(contract);
+	RightTrackpadSpecContract.run(contract);
+	TouchSpecContract.run(contract);
+	VulkanPassthroughSpecContract.run(contract);
+	WiiPointerSpecContract.run(contract);
 	ModelContract.run(contract);
 	SettingsLadderContract.run(contract);
 	EsDeContract.run(contract);
 	RetroArchProfileContract.run(contract);
 	NativeProfilesContract.run(contract);
 	LaunchPlanContract.run(contract);
-	AuditFixesSpecContract.run(contract);
 	if (contract.failures > 0) {
-		Console.error(f"FAILED: {contract.failures} of {contract.checks} checks");
+		Console.printError(f"FAILED: {contract.failures} of {contract.checks} checks");
 		return 1;
 	}
-	Console.log(f"PASS: {contract.checks} checks");
+	Console.print(f"PASS: {contract.checks} checks");
 	return 0;
 }

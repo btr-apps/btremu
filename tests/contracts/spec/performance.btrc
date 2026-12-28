@@ -1,26 +1,27 @@
-// Performance spec (M13 item 4, the Wii and Wii U lag). The SD card is the main limit and only the owner can
+// Performance spec (M13 item 4, the Wii and Wii U lag). The SD card is the mainVal limit and only the owner can
 // change it; these are the settings BTREmu owns. Dolphin runs dual core with hybrid ubershaders and never blocks
 // its boot on precompiling them; the speed overlay also logs Dolphin's frame and VI times, the measure on the
 // Deck, where the overlay sits outside the 4:3 cut. The Deck plays the Switch undocked with the pad as the
 // Handheld controller, the pairing Ryujinx 1.3.3's controller applet accepts undocked, while a TV keeps it
 // docked with a Pro Controller at Player1 (NpadDevices.cs:103, 142-145, 186).
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/emit/profiles.btrc;
-import ../../../src/emit/settings_ui.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.emit.profiles;
+import BtrEmu.emit.settings_ui;
 
-class PerformanceSpecRender {  // one rendered profile file for a target under a settings overlay, state in the fixture's scratch
-	class BtrEmuPlan plan(Fixture fixture, string target, string settings, BtrEmuDiagnostics diagnostics) {
+public class PerformanceSpecRender {  // one rendered profile file for a target under a settings overlay, state in the fixture's scratch
+	public static BtrEmuPlan plan(Fixture fixture, string target, string settings, BtrEmuDiagnostics diagnostics) {
 		string paths = "{\"paths\":{\"state_root\":\"" + PathTools.join(fixture.scratch, "state") + "\",\"content_root\":\"" + PathTools.join(fixture.scratch, "content") + "\"}}";
 		JSONValue overlay = BtrEmuJson.merge(JSONValue.parse(paths), JSONValue.parse(settings));
 		return Fixture.resolved(fixture.model, target, fixture.plan.btremuHome, fixture.plan.assetRoot, overlay.stringify(), diagnostics);
 	}
 
-	class string file(Fixture fixture, string target, string settings, string emulatorId, string relative, BtrEmuDiagnostics diagnostics) {
+	public static string file(Fixture fixture, string target, string settings, string emulatorId, string relative, BtrEmuDiagnostics diagnostics) {
 		BtrEmuPlan plan = PerformanceSpecRender.plan(fixture, target, settings, diagnostics);
 		for rendered in BtrEmuProfiles.render(fixture.model, plan, fixture.emulatorOf(emulatorId), diagnostics) {
 			if (rendered.path == relative) { return rendered.content; }
@@ -28,7 +29,7 @@ class PerformanceSpecRender {  // one rendered profile file for a target under a
 		return "";
 	}
 
-	class string section(string text, string name) {  // the lines of one INI section, each ending in a newline
+	public static string section(string text, string name) {  // the lines of one INI section, each ending in a newline
 		string result = "";
 		bool inside = false;
 		for line in Strings.split(text, "\n") {
@@ -39,8 +40,8 @@ class PerformanceSpecRender {  // one rendered profile file for a target under a
 	}
 }
 
-class PerformanceSpecDolphin {
-	class void overlay(Contract contract, Fixture fixture, string target, string settings, string wanted) {
+public class PerformanceSpecDolphin {
+	public static void overlay(Contract contract, Fixture fixture, string target, string settings, string wanted) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		string graphics = PerformanceSpecRender.section(PerformanceSpecRender.file(fixture, target, settings, "dolphin", "dolphin-user/Config/GFX.ini", diagnostics), "Settings");
 		for key in ["ShowFPS", "ShowSpeed", "LogRenderTimeToFile"] {
@@ -48,14 +49,14 @@ class PerformanceSpecDolphin {
 		}
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		for target in ["linux-desktop", "steam-deck", "macos"] {
 			BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
-			string main = PerformanceSpecRender.file(fixture, target, "{}", "dolphin", "dolphin-user/Config/Dolphin.ini", diagnostics);
+			string mainVal = PerformanceSpecRender.file(fixture, target, "{}", "dolphin", "dolphin-user/Config/Dolphin.ini", diagnostics);
 			string graphics = PerformanceSpecRender.file(fixture, target, "{}", "dolphin", "dolphin-user/Config/GFX.ini", diagnostics);
 			contract.expect(diagnostics.ok(), target + " dolphin renders cleanly: " + diagnostics.render());
 			// Dolphin 2606a turns dual core on only on Android (MainSettings.cpp:59-65); a game INI saying False still wins
-			contract.contains(PerformanceSpecRender.section(main, "Core"), "CPUThread = True\n", target + " dolphin runs dual core");
+			contract.contains(PerformanceSpecRender.section(mainVal, "Core"), "CPUThread = True\n", target + " dolphin runs dual core");
 			// AsynchronousUberShaders (VideoConfig.h:43-49): an ubershader draws while the specialised shader compiles
 			contract.contains(PerformanceSpecRender.section(graphics, "Settings"), "ShaderCompilationMode = 2\n", target + " dolphin compiles shaders behind hybrid ubershaders");
 			// with ubershaders on, waiting queues every ubershader pipeline before the boot (ShaderCache.cpp:69-75)
@@ -67,7 +68,7 @@ class PerformanceSpecDolphin {
 		JSONValue document = BtrEmuSettingsUi.document(fixture.model, plan);
 		JSONValue fields = BtrEmuJson.get(document, "sections").at(0).get("fields");
 		bool offered = false;
-		for (int index = 0; index < fields.length; index++) {
+		for (i64 index = 0; index < fields.length; index += 1) {
 			JSONValue field = fields.at(index);
 			if (BtrEmuJson.textAt(field, "key") == "visual.performance_overlay") { offered = BtrEmuJson.textAt(field, "type") == "boolean" && BtrEmuJson.boolAt(field, "value", false); }
 		}
@@ -75,25 +76,25 @@ class PerformanceSpecDolphin {
 	}
 }
 
-class PerformanceSpecSwitch {
-	class void expectMode(Contract contract, Fixture fixture, string target, string settings, string mode) {
+public class PerformanceSpecSwitch {
+	public static void expectMode(Contract contract, Fixture fixture, string target, string settings, string mode) {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		JSONValue config = JSONValue.parse(PerformanceSpecRender.file(fixture, target, settings, "ryujinx", "config/Ryujinx/Config.json", diagnostics));
-		JSONValue? players = config == null || config.isError() ? null : config.get("input_config");
-		JSONValue player = players != null && players.isArray() && players.length == 1 ? players.at(0) : JSONValue.makeObject();
-		JSONValue? docked = config == null || config.isError() ? null : config.get("docked_mode");
+		JSONValue players = config.isError() ? JSONValue.makeNull() : config.get("input_config");
+		JSONValue player = players.isArray() && players.length == 1 ? players.at(0) : JSONValue.makeObject();
+		JSONValue docked = config.isError() ? JSONValue.makeNull() : config.get("docked_mode");
 		bool handheld = mode == "handheld";
-		bool undocked = docked != null && docked.isBool() && !docked.asBool();
+		bool undocked = docked.isBool() && !docked.asBool();
 		string slot = BtrEmuJson.textAt(player, "player_index");
 		string kind = BtrEmuJson.textAt(player, "controller_type");
 		string label = f"{target} with settings {settings}: Ryujinx runs {mode} (docked_mode {BtrEmuJson.text(docked)}, {kind} at {slot})";
-		contract.expect(diagnostics.ok() && docked != null && docked.isBool() && undocked == handheld, label + ", docked_mode a JSON boolean: " + diagnostics.render());
+		contract.expect(diagnostics.ok() && docked.isBool() && undocked == handheld, label + ", docked_mode a JSON boolean: " + diagnostics.render());
 		contract.expect(slot == (handheld ? "Handheld" : "Player1") && kind == (handheld ? "Handheld" : "ProController"), label + ", one pad in the slot that mode uses");
 		// Ryujinx's own rules: a Handheld controller sits at the Handheld index and only while undocked
 		contract.expect((kind == "Handheld") == (slot == "Handheld") && (kind == "Handheld") == undocked, label + ", a pairing Ryujinx's controller applet accepts");
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		PerformanceSpecSwitch.expectMode(contract, fixture, "steam-deck", "{}", "handheld");
 		PerformanceSpecSwitch.expectMode(contract, fixture, "linux-desktop", "{}", "docked");
 		PerformanceSpecSwitch.expectMode(contract, fixture, "macos", "{}", "docked");
@@ -105,8 +106,8 @@ class PerformanceSpecSwitch {
 	}
 }
 
-class PerformanceSpecContract {
-	class void run(Contract contract) {
+public class PerformanceSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("linux-desktop");
 		PerformanceSpecDolphin.run(contract, fixture);
 		PerformanceSpecSwitch.run(contract, fixture);

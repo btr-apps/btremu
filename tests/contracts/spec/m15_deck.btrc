@@ -4,35 +4,34 @@
 // the radial's Fit and Next Bezel with input.json's chords; the plan must name the list and the file, and the
 // live Status block must carry M14 and M15.
 
-import Library.System.FileSystem;
-import Library.System.Process;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ./deck_harness.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmuContracts.spec.deck_harness;
 
-class M15DeckSpecCases {
-	class Vector<string> lines(string text) {  // the case lines, comments and blanks left out
+public class M15DeckSpecCases {
+	public static Vector<string> lines(string text) {  // the case lines, comments and blanks left out
 		Vector<string> found = [];
-		for line in Strings.split(text, "\n") { if (!line.isEmpty() && !line.startsWith("#")) { found.push(line); } }
+		for line in Strings.split(text, "\n") { if (!line.isEmpty && !line.startsWith("#")) { found.push(line); } }
 		return found;
 	}
 
-	class bool covers(Vector<string> lines, string system, string game) {  // a case of SYSTEM runs GAME
+	public static bool covers(Vector<string> lines, string system, string game) {  // a case of SYSTEM runs GAME
 		for line in lines { if (line.startsWith(system + " ") && line.endsWith(" -- " + game)) { return true; } }
 		return false;
 	}
 
-	class string chord(JSONValue input, string action) {  // input.json's chord for ACTION, as an input-check key: token
+	public static string chord(JSONValue input, string action) {  // input.json's chord for ACTION, as an input-check key: token
 		JSONValue entry = BtrEmuJson.get(input, "actions").get(action);  // ids hold dots, so not one path
-		string chord = entry == null ? "" : BtrEmuJson.textAt(entry, "chord").toLower();
-		return chord.isEmpty() ? "" : "key:" + chord;
+		string chord = entry.isNull() ? "" : BtrEmuJson.textAt(entry, "chord").toLowerASCII();
+		return chord.isEmpty ? "" : "key:" + chord;
 	}
 }
 
-class M15DeckSpecContract {
-	class void cases(Contract contract, string project) {
+public class M15DeckSpecContract {
+	public static void cases(Contract contract, string project) {
 		string script = PathTools.join(project, "tests/deck/input-check.sh");
 		string path = PathTools.join(project, "tests/deck/m15-check.cases");
 		string text = FileSystem.readText(path);
@@ -52,12 +51,12 @@ class M15DeckSpecContract {
 		JSONValue input = BtrEmuJson.readFile(PathTools.join(project, "resources/input/linux-desktop/input.json"));
 		string fit = M15DeckSpecCases.chord(input, "visual.placement.next");
 		string bezel = M15DeckSpecCases.chord(input, "visual.bezel.next");
-		int fits = 0;
-		int bezels = 0;
+		i32 fits = 0;
+		i32 bezels = 0;
 		for line in lines {
-			for token in Strings.split(line.substring(0, line.indexOf(" -- ")), " ") {
-				if (!fit.isEmpty() && token == fit) { fits++; }
-				if (!bezel.isEmpty() && token == bezel) { bezels++; }
+			for token in Strings.split(BtrEmuContractStr.sub(line, i64(0), i64(line.indexOf(" -- "))), " ") {
+				if (!fit.isEmpty && token == fit) { fits += 1; }
+				if (!bezel.isEmpty && token == bezel) { bezels += 1; }
 			}
 		}
 		contract.expect(fits >= 12 && bezels >= 12, f"the cases press Fit ({fit}, {fits} times) and Next Bezel ({bezel}, {bezels} times) with input.json's chords");
@@ -66,7 +65,7 @@ class M15DeckSpecContract {
 		contract.contains(text, "btremu-render-final.ppm", "the PS2 case names the frame-60 capture that would hold PCSX2's notice");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		string project = Fixture("steam-deck").project;
 		M15DeckSpecContract.cases(contract, project);
 	}

@@ -3,40 +3,39 @@
 // offers a CPU-level build. PLAN.md M14 item 9 holds the table and its evidence. The builds themselves print the flags
 // that reached the compiler and fail without them (postConfigure, preConfigure), so these checks pin the flake text.
 
-import Library.System.FileSystem;
-import Library.System.Platform;
 
-import ../support.btrc;
-import ../../../src/lib/paths.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.paths;
 
-class BuildFlagsSpecText {
-	class bool ordered(string text, Vector<string> needles) {  // every needle appears after the previous one
+public class BuildFlagsSpecText {
+	public static bool ordered(string text, Vector<string> needles) {  // every needle appears after the previous one
 		string remaining = text;
 		for needle in needles {
-			int position = remaining.indexOf(needle);
+			i64 position = remaining.indexOf(needle);
 			if (position < 0) { return false; }
-			int start = position + needle.length;
-			remaining = remaining.substring(start, remaining.length - start);
+			i64 start = position + needle.length;
+			remaining = remaining.sliceFrom(start);
 		}
 		return true;
 	}
 
-	class int occurrences(string text, string needle) {
-		int count = 0;
+	public static i32 occurrences(string text, string needle) {
+		i32 count = 0;
 		string remaining = text;
 		while (remaining.contains(needle)) {
-			int start = remaining.indexOf(needle) + needle.length;
-			remaining = remaining.substring(start, remaining.length - start);
-			count++;
+			i64 start = remaining.indexOf(needle) + needle.length;
+			remaining = remaining.sliceFrom(start);
+			count += 1;
 		}
 		return count;
 	}
 }
 
-class BuildFlagsSpecContract {
-	class string flake(string project, string relative) { return FileSystem.readText(PathTools.join(project, "resources/emulators/" + relative + "/flake.nix")); }
+public class BuildFlagsSpecContract {
+	public static string flake(string project, string relative) { return FileSystem.readText(PathTools.join(project, "resources/emulators/" + relative + "/flake.nix")); }
 
-	class Vector<string> flakeDirectories(string project) {  // every standalone, RetroArch and core flake, relative to resources/emulators
+	public static Vector<string> flakeDirectories(string project) {  // every standalone, RetroArch and core flake, relative to resources/emulators
 		Vector<string> directories = [];
 		for name in FileSystem.listDir(PathTools.join(project, "resources/emulators")) {
 			if (FileSystem.isFile(PathTools.join(project, "resources/emulators/" + name + "/flake.nix"))) { directories.push(name); }
@@ -47,7 +46,7 @@ class BuildFlagsSpecContract {
 		return directories;
 	}
 
-	class void pcsx2(Contract contract, string project) {  // linux_build_qt.yml:135-148 at v2.6.3
+	public static void pcsx2(Contract contract, string project) {  // linux_build_qt.yml:135-148 at v2.6.3
 		string flake = BuildFlagsSpecContract.flake(project, "pcsx2");
 		contract.contains(flake, "(lib.cmakeBool \"CMAKE_INTERPROCEDURAL_OPTIMIZATION\" true)", "pcsx2 builds with upstream's release LTO");
 		contract.contains(flake, "llvm.clang.override { bintools = llvm.bintools; }", "pcsx2 links its ThinLTO objects with lld and llvm-ar, as upstream's release links with lld");
@@ -55,7 +54,7 @@ class BuildFlagsSpecContract {
 		contract.lacks(flake, "DISABLE_ADVANCE_SIMD", "pcsx2 keeps upstream's Multi-ISA release (the recipe's DISABLE_ADVANCE_SIMD), which runs the AVX2 GS on the Deck");
 	}
 
-	class void cemu(Contract contract, string project) {  // CMakeLists.txt:73-75 and build.yml:69 at v2.6
+	public static void cemu(Contract contract, string project) {  // CMakeLists.txt:73-75 and build.yml:69 at v2.6
 		string flake = BuildFlagsSpecContract.flake(project, "cemu");
 		// CMake's own Release flags are upstream's -O3 -DNDEBUG; the recipe's -DNDEBUG alone left the hardening wrapper's -O2
 		contract.contains(flake, "cmakeFlags = lib.filter (flag: !(lib.hasInfix \"_FLAGS_RELEASE\" flag)) (previous.cmakeFlags or [ ]);", "cemu drops the recipe's -DNDEBUG-only Release flags and sets none of its own");
@@ -63,7 +62,7 @@ class BuildFlagsSpecContract {
 		contract.contains(flake, "awk '/-O3 -DNDEBUG/ && /-flto/", "the cemu build fails unless the compile flags carry -O3 and upstream's LTO");
 	}
 
-	class void azahar(Contract contract, string project, string relative) {  // ENABLE_NATIVE_OPTIMIZATION, CMakeLists.txt:158, 252-266 at 2126.0
+	public static void azahar(Contract contract, string project, string relative) {  // ENABLE_NATIVE_OPTIMIZATION, CMakeLists.txt:158, 252-266 at 2126.0
 		string flake = BuildFlagsSpecContract.flake(project, relative);
 		string guard = "lib.optionalAttrs (pkgs.stdenv.hostPlatform.isLinux && pkgs.stdenv.hostPlatform.isx86_64) {";
 		string level = "\" -march=x86-64-v3 -mtune=znver2\"";
@@ -73,7 +72,7 @@ class BuildFlagsSpecContract {
 		contract.expect(!flake.contains(darwin) || BuildFlagsSpecText.ordered(flake, [guard, level, darwin]), relative + " keeps the CPU level out of the macOS build");
 	}
 
-	class void levels(Contract contract, string project) {  // the CPU level only where upstream offers a CPU-level build
+	public static void levels(Contract contract, string project) {  // the CPU level only where upstream offers a CPU-level build
 		Vector<string> leveled = ["azahar", "retroarch/cores/azahar"];
 		Vector<string> directories = BuildFlagsSpecContract.flakeDirectories(project);
 		contract.expect(directories.length >= 22, f"every emulator, RetroArch and core flake is checked ({directories.length})");
@@ -86,7 +85,7 @@ class BuildFlagsSpecContract {
 		}
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		string project = Environment.get("BTREMU_PROJECT", Platform.currentDirectory());
 		BuildFlagsSpecContract.pcsx2(contract, project);
 		BuildFlagsSpecContract.cemu(contract, project);

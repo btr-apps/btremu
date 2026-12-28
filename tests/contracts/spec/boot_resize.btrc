@@ -8,26 +8,25 @@
 // launch's renderer logs each framebuffer size it composes into and the frame rate (BTREMU_RENDER_DEBUG), which
 // boot-capture.sh films and input-check.sh records.
 
-import Library.System.FileSystem;
-import Library.System.Process;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ./deck_harness.btrc;
-import ./emulator_osd.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmuContracts.spec.deck_harness;
+import BtrEmuContracts.spec.emulator_osd;
 
-class BootResizeSpecChecks {
-	class string read(string project, string relative) { return FileSystem.readText(PathTools.join(project, relative)); }
+public class BootResizeSpecChecks {
+	public static string read(string project, string relative) { return FileSystem.readText(PathTools.join(project, relative)); }
 
-	class bool before(string text, string first, string second) {  // FIRST appears, and before SECOND
-		int at = text.indexOf(first);
+	public static bool before(string text, string first, string second) {  // FIRST appears, and before SECOND
+		i64 at = text.indexOf(first);
 		return at >= 0 && text.indexOf(second) > at;
 	}
 }
 
-class BootResizeSpecContract {
-	class void dolphin(Contract contract, string project) {
+public class BootResizeSpecContract {
+	public static void dolphin(Contract contract, string project) {
 		string flake = BootResizeSpecChecks.read(project, "resources/emulators/dolphin/flake.nix");
 		string patch = BootResizeSpecChecks.read(project, "resources/emulators/dolphin/btremu-fullscreen-at-boot.patch");
 		contract.contains(flake, "patches = (previous.patches or [ ]) ++ [ ./btremu-fullscreen-at-boot.patch ];", "Dolphin is built with the full-screen-at-boot patch");
@@ -40,7 +39,7 @@ class BootResizeSpecContract {
 		contract.contains(arguments, "Dolphin.Display.Fullscreen=True", "Linux launches Dolphin full screen, the setting the patch keys on");
 	}
 
-	class void otherWindows(Contract contract, string project) {  // the Deck's boot films (2026-10-06): the two other emulator windows seen at boot
+	public static void otherWindows(Contract contract, string project) {  // the Deck's boot films (2026-10-06): the two other emulator windows seen at boot
 		JSONValue pcsx2 = BtrEmuJson.readFile(PathTools.join(project, "resources/emulators/pcsx2/emulator.json"));
 		Vector<string> pcsx2Arguments = BtrEmuJson.strings(BtrEmuJson.get(pcsx2, "platforms.linux.args"));
 		contract.expect(pcsx2Arguments.contains("-nogui") && !pcsx2Arguments.contains("-batch"), "PCSX2 starts in no-GUI mode, so its game list never shows before the game (under -batch it showed until the VM ran, QtHost.cpp:2428-2433)");
@@ -56,7 +55,7 @@ class BootResizeSpecContract {
 		BootResizeSpecContract.ryujinx(contract, project);
 	}
 
-	class void ryujinx(Contract contract, string project) {  // a frame of the 1278x776 window with its menu bar before full screen (1 of 4 films)
+	public static void ryujinx(Contract contract, string project) {  // a frame of the 1278x776 window with its menu bar before full screen (1 of 4 films)
 		string flake = BootResizeSpecChecks.read(project, "resources/emulators/ryujinx/flake.nix");
 		string patch = BootResizeSpecChecks.read(project, "resources/emulators/ryujinx/btremu-fullscreen-at-boot.patch");
 		contract.expect(BootResizeSpecChecks.before(flake, "} // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {", "patches = (previous.patches or [ ]) ++ [ ./btremu-fullscreen-at-boot.patch ];"), "Ryujinx's Linux build carries the full-screen-at-boot patch, its macOS build none");
@@ -66,15 +65,15 @@ class BootResizeSpecContract {
 		contract.expect(BtrEmuJson.strings(BtrEmuJson.get(emulator, "platforms.linux.args")).contains("--fullscreen"), "Linux launches Ryujinx with --fullscreen, the flag the patch keys on");
 	}
 
-	class void renderer(Contract contract, string project) {
-		string entry = BootResizeSpecChecks.read(project, "src/renderer/libbtremurenderer.btrc");
-		string timing = BootResizeSpecChecks.read(project, "src/renderer/renderer_frame_timing.btrc");
-		contract.expect(BootResizeSpecChecks.before(entry, "\tRendererFrameTiming.begin(frame);", "\t\tstatus = RendererCompositor.game(") && BootResizeSpecChecks.before(entry, "\t\tstatus = RendererCompositor.game(", "\tRendererFrameTiming.end();\n\tRendererGlStateGuard.restore(&BtrEmuRenderer.gl, &BtrEmuRenderer.game_state);"), "the game phase is timed around its composition, inside the saved GL state");
+	public static void renderer(Contract contract, string project) {
+		string entry = BootResizeSpecChecks.read(project, "src/renderer/native/libbtremurenderer.c");
+		string timing = BootResizeSpecChecks.read(project, "src/renderer/native/renderer_frame_timing.c");
+		contract.expect(BootResizeSpecChecks.before(entry, "\tRendererFrameTiming_begin(frame);", "\t\tstatus = RendererCompositor_game(") && BootResizeSpecChecks.before(entry, "\t\tstatus = RendererCompositor_game(", "\tRendererFrameTiming_end();\n\tRendererGlStateGuard_restore(&BtrEmuRenderer.gl, &BtrEmuRenderer.game_state);"), "the game phase is timed around its composition, inside the saved GL state");
 		string size = "btremu-renderer: framebuffer %dx%d (was %dx%d) at frame %llu ms=%lld\\n";
 		string rate = "btremu-renderer: %d frames in %lld ms (%.1f per second), longest gap %.1f ms, composing %.2f ms mean %.2f max%s ms=%lld\\n";
 		contract.contains(timing, size, "the renderer logs every framebuffer size it composes into, with the frame and the wall clock");
 		contract.contains(timing, rate, "and every two seconds the frame rate, the longest gap and the composition's cost");
-		contract.contains(timing, "RendererFrameClock.debug = getenv(\"BTREMU_RENDER_DEBUG\") != null;", "only under BTREMU_RENDER_DEBUG");
+		contract.contains(timing, "RendererFrameClock.debug = getenv(\"BTREMU_RENDER_DEBUG\") != NULL;", "only under BTREMU_RENDER_DEBUG");
 		contract.contains(timing, "0x88BFu", "BTREMU_RENDER_GPU_TIME measures the composition with GL_TIME_ELAPSED queries");
 		string film = BootResizeSpecChecks.read(project, "tests/deck/boot-capture.sh");
 		string check = BootResizeSpecChecks.read(project, "tests/deck/input-check.sh");
@@ -90,7 +89,7 @@ class BootResizeSpecContract {
 		contract.contains(matrix, "threads() {  # PID: its four busiest threads over one second", "with each wait's busiest threads, the GPU load and clock");
 	}
 
-	class void film(Contract contract, string project) {
+	public static void film(Contract contract, string project) {
 		string text = BootResizeSpecChecks.read(project, "tests/deck/boot-capture.cases");
 		Vector<string> wanted = ["gc dolphin - ", "wii dolphin - ", "ps2 pcsx2 - ", "dreamcast flycast - ", "n3ds azahar - ", "wiiu cemu - ",
 			"switch ryujinx - ", "psp ppsspp - ", "nds melonds - ", "psx retroarch "];
@@ -108,17 +107,17 @@ class BootResizeSpecContract {
 		contract.expect(!usage.ok(), "--analyse without OUT is refused");
 	}
 
-	class void cases(Contract contract, string project) {  // the Deck checks live in the runnable case file
+	public static void cases(Contract contract, string project) {  // the Deck checks live in the runnable case file
 		string cases = BootResizeSpecChecks.read(project, "tests/deck/m16-check.cases");
 		for line in ["gc dolphin - 30 -- Legend of Zelda, The - The Wind Waker (USA).rvz", "wii dolphin - 30 -- New Super Mario Bros. Wii*.wbfs",
 			"dreamcast flycast - 90 -- Sonic Adventure (USA) (En,Ja,Fr,De,Es) (Rev A).chd", "nes retroarch mesen 20 -- Super Mario Bros. 3 (USA) (Rev 1).zip"] {
-			contract.contains(cases, "\n" + line + "\n", "m16-check.cases runs " + line.substring(0, line.indexOf(" --")));
+			contract.contains(cases, "\n" + line + "\n", "m16-check.cases runs " + BtrEmuContractStr.sub(line, i64(0), i64(line.indexOf(" --"))));
 		}
 		for label in ["# D1. ", "# D2. ", "# D3. ", "# D4. ", "# D5. ", "# D6. "] { contract.contains(cases, "\n" + label, "each deck case says what its shots must show: " + label.trim()); }
 		contract.contains(BootResizeSpecChecks.read(project, "tests/deck/input-check.sh"), "sed 's/^btremu-renderer: /pitch: /'", "input-check.sh records each CRT chain's scanline pitch");
 	}
 
-	class void run(Contract contract) {
+	public static void run(Contract contract) {
 		string project = Fixture("steam-deck").project;
 		BootResizeSpecContract.dolphin(contract, project);
 		BootResizeSpecContract.otherWindows(contract, project);

@@ -1,46 +1,47 @@
+import Library.Core.Bytes.Bytes;
 // Steam Input spec: the Deck binding table, its icons, the RetroArch pad autoconfig and one chord vocabulary.
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/resolve.btrc;
-import ../../../src/steam/input_document.btrc;
-import ../../../src/steam/input_rules.btrc;
-import ../../../src/steam/input_template.btrc;
-import ../../../src/steam/input_vdf.btrc;
-import ../../../src/renderer/action_abi.btrc;
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import BtrEmu.steam.input_document;
+import BtrEmu.steam.input_rules;
+import BtrEmu.steam.input_template;
+import BtrEmu.steam.input_vdf;
+import BtrEmu.lib.action_codes;
 
-class SteamInputSpecFiles {
-	class string definitionPath(Fixture fixture) { return SteamInputTemplates.source(fixture.plan); }
+public class SteamInputSpecFiles {
+	public static string definitionPath(Fixture fixture) { return SteamInputTemplates.source(fixture.plan); }
 
-	class JSONValue definition(Fixture fixture) { return BtrEmuJson.readFile(SteamInputSpecFiles.definitionPath(fixture)); }
+	public static JSONValue definition(Fixture fixture) { return BtrEmuJson.readFile(SteamInputSpecFiles.definitionPath(fixture)); }
 
-	class string iconDirectory(Fixture fixture) { return PathTools.join(PathTools.dirname(SteamInputSpecFiles.definitionPath(fixture)), "icons"); }
+	public static string iconDirectory(Fixture fixture) { return PathTools.join(PathTools.dirname(SteamInputSpecFiles.definitionPath(fixture)), "icons"); }
 
-	class bool sameBytes(string leftPath, string rightPath) {
-		Bytes left = FileSystem.readBytes(leftPath);
-		Bytes right = FileSystem.readBytes(rightPath);
-		return !left.isEmpty() && left == right;
+	public static bool sameBytes(string leftPath, string rightPath) {
+		MemoryRange<u8> left = FileSystem.readBytes(leftPath);
+		MemoryRange<u8> right = FileSystem.readBytes(rightPath);
+		return !left.isEmpty && left == right;
 	}
 
-	class string source(Fixture fixture, string relative) { return FileSystem.readText(PathTools.join(fixture.project, relative)); }
+	public static string source(Fixture fixture, string relative) { return FileSystem.readText(PathTools.join(fixture.project, relative)); }
 }
 
-class SteamInputSpecAutoconfig {  // the SDL index-0 pad RetroArch sees on the Deck, packaged by retroarch/package.json
-	class void profile(Contract contract, JSONValue profile, JSONValue contractSection) {
+public class SteamInputSpecAutoconfig {  // the SDL index-0 pad RetroArch sees on the Deck, packaged by retroarch/package.json
+	public static void profile(Contract contract, JSONValue profile, JSONValue contractSection) {
 		string device = BtrEmuJson.textAt(profile, "device_name");
 		Vector<string> lines = BtrEmuJson.strings(profile.get("lines"));
-		contract.expect(!device.isEmpty(), "autoconfig profile names its device");
+		contract.expect(!device.isEmpty, "autoconfig profile names its device");
 		contract.expect(lines.contains("input_driver = \"sdl2\""), "autoconfig profile uses SDL2: " + device);
 		contract.expect(lines.contains("input_device = \"" + device + "\""), "autoconfig profile matches its own device name: " + device);
 		contract.expect(lines.contains("input_device_display_name = \"Steam Virtual Gamepad\""), "autoconfig profile displays as the Steam pad: " + device);
 		contract.expect(lines.contains("input_enable_hotkey_btn = \"nul\""), "autoconfig profile leaves the hotkey button unbound: " + device);
 		for group in ["gameplay_mapping", "gameplay_labels"] {
 			JSONValue mapping = contractSection.get(group);
-			bool complete = mapping != null && mapping.isObject() && mapping.length > 0;
+			bool complete = mapping.isObject() && mapping.length > 0;
 			if (complete) {
 				for key in mapping.keys() {
 					if (!lines.contains(key + " = \"" + BtrEmuJson.textAt(mapping, key) + "\"")) { complete = false; }
@@ -50,7 +51,7 @@ class SteamInputSpecAutoconfig {  // the SDL index-0 pad RetroArch sees on the D
 		}
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		string path = PathTools.join(fixture.project, "resources/input/steam-deck/retroarch_autoconfig.json");
 		JSONValue root = BtrEmuJson.readFile(path);
 		contract.expect(!root.isError() && root.isObject(), "RetroArch autoconfig declaration is a JSON object");
@@ -58,12 +59,12 @@ class SteamInputSpecAutoconfig {  // the SDL index-0 pad RetroArch sees on the D
 		JSONValue contractSection = root.get("contract");
 		JSONValue identity = BtrEmuJson.get(root, "contract.identity");
 		Vector<string> names = BtrEmuJson.strings(identity.get("accepted_device_names"));
-		contract.expect(contractSection != null && contractSection.isObject() && identity.isObject(), "autoconfig declares its contract identity");
+		contract.expect(contractSection.isObject() && identity.isObject(), "autoconfig declares its contract identity");
 		contract.expect(!identity.has("reservation") && !FileSystem.readText(path).contains("exclusive player-one reservation"), "autoconfig reserves no player by device name");
 		contract.expect(names.length == 2 && names.contains("Steam Virtual Gamepad") && names.contains("Microsoft X-Box 360 pad 0"), "autoconfig accepts exactly the two SDL names of the Steam pad");
 		JSONValue profiles = root.get("profiles");
-		contract.expect(profiles != null && profiles.isArray() && profiles.length == 2, "autoconfig declares one profile per accepted name");
-		for (int index = 0; profiles != null && profiles.isArray() && index < profiles.length; index++) {
+		contract.expect(profiles.isArray() && profiles.length == 2, "autoconfig declares one profile per accepted name");
+		for (i64 index = 0; profiles.isArray() && index < profiles.length; index += 1) {
 			SteamInputSpecAutoconfig.profile(contract, profiles.at(index), contractSection);
 		}
 		string packageText = SteamInputSpecFiles.source(fixture, "resources/emulators/retroarch/package.json");
@@ -71,8 +72,8 @@ class SteamInputSpecAutoconfig {  // the SDL index-0 pad RetroArch sees on the D
 	}
 }
 
-class SteamInputSpecTable {  // every rendered template: semantic radials, isolated gamepad, Start+Select quit
-	class void semanticBindings(Contract contract, string vdf, bool wii) {
+public class SteamInputSpecTable {  // every rendered template: semantic radials, isolated gamepad, Start+Select quit
+	public static void semanticBindings(Contract contract, string vdf, bool wii) {
 		Vector<string> bindings = [
 			"Save State, btremu-save.png", "Load State, btremu-load.png", "Quit Emulator, btremu-quit.png", "Next Bezel, btremu-bezel.png", "Next Shader, btremu-shader.png",
 			"Open Menu, btremu-menu.png", "Take Screenshot, btremu-screenshot.png", "Previous State Slot, btremu-previous.png", "Next State Slot, btremu-next.png", "Menu Up, btremu-up.png",
@@ -83,7 +84,7 @@ class SteamInputSpecTable {  // every rendered template: semantic radials, isola
 		for binding in bindings { contract.contains(vdf, binding + ", #232323 #FFFFFF", "radial slot carries its semantic icon"); }
 	}
 
-	class void gamepad(Contract contract, string vdf) {
+	public static void gamepad(Contract contract, string vdf) {
 		for button in ["A", "B", "X", "Y"] { contract.contains(vdf, "xinput_button " + button + ", , ", "native face button passes through"); }
 		contract.contains(vdf, "\"id\" \"0\" \"name\" \"Default\"", "the default preset is the plain gamepad");
 		contract.contains(vdf, "\"0\" \"button_diamond active\"", "default preset uses the plain face buttons");
@@ -94,7 +95,7 @@ class SteamInputSpecTable {  // every rendered template: semantic radials, isola
 		contract.contains(vdf, "\"release\" { \"bindings\" { \"binding\" \"controller_action CHANGE_PRESET 1 0 0, , \"", "releasing returns to the gamepad preset");
 	}
 
-	class void labels(Contract contract, string vdf) {
+	public static void labels(Contract contract, string vdf) {
 		contract.contains(vdf, "key_press DOWN_ARROW, Menu Down", "menu radial moves down with the arrow key");
 		contract.lacks(vdf, "key_press UP, Menu Up", "menu up uses the Steam arrow key name");
 		contract.lacks(vdf, "key_press DOWN, Menu Down", "menu down uses the Steam arrow key name");
@@ -103,7 +104,7 @@ class SteamInputSpecTable {  // every rendered template: semantic radials, isola
 		contract.lacks(vdf, ", LEFT_CONTROL,", "no radial slot is labelled with a key name");
 	}
 
-	class void quit(Contract contract, string vdf) {
+	public static void quit(Contract contract, string vdf) {
 		contract.contains(vdf, "xinput_button SELECT, , ", "View emits a plain Select");
 		contract.contains(vdf, "xinput_button START, , ", "Menu emits a plain Start");
 		contract.contains(vdf, "Start+Select quit", "the template describes the quit chord");
@@ -114,7 +115,7 @@ class SteamInputSpecTable {  // every rendered template: semantic radials, isola
 		}
 	}
 
-	class void wiiLayer(Contract contract, string vdf) {
+	public static void wiiLayer(Contract contract, string vdf) {
 		contract.contains(vdf, "\"name\" \"Wii Controller Mode\"", "the Wii controller-mode radial exists");
 		contract.contains(vdf, "\"title\" \"Wii Controller Mode\"", "the Wii controller-mode preset exists");
 		for key in ["F9", "F10", "F11", "F12"] { contract.contains(vdf, "key_press " + key + ", ", "Wii mode chord key is pressed"); }
@@ -124,13 +125,13 @@ class SteamInputSpecTable {  // every rendered template: semantic radials, isola
 		contract.expect(RendererActionJournal.systemRadial() == 3, "the journal names the system radial 3");
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		JSONValue root = SteamInputSpecFiles.definition(fixture);
 		SteamInputDocument document = SteamInputDocument(root);
 		JSONValue templates = root.get("templates");
-		int defaults = 0;
-		for (int index = 0; index < templates.length; index++) {
-			if (BtrEmuJson.boolAt(templates.at(index), "default", false)) { defaults++; }
+		i32 defaults = 0;
+		for (i64 index = 0; index < templates.length; index += 1) {
+			if (BtrEmuJson.boolAt(templates.at(index), "default", false)) { defaults += 1; }
 			string vdf = SteamInputVdf.render(document, templates.at(index));
 			contract.contains(vdf, "\"title\"\t\t\"" + BtrEmuJson.textAt(templates.at(index), "title") + "\"", "each template carries its own title");
 			bool deck = BtrEmuJson.textAt(document.entry("controllers", BtrEmuJson.textAt(templates.at(index), "controller")), "layout") == "deck";
@@ -142,21 +143,21 @@ class SteamInputSpecTable {  // every rendered template: semantic radials, isola
 			SteamInputSpecTable.wiiLayer(contract, vdf);
 		}
 		contract.expect(templates.length == 4 && defaults == 1 && BtrEmuJson.textAt(document.defaultTemplate(), "id") == "neptune_full", "two Deck templates and one per Steam Controller, the Deck FULL one the default");
-		contract.expect(SteamInputRules.problems(document).isEmpty(), "the shipped definition passes its own rules");
+		contract.expect(SteamInputRules.problems(document).isEmpty, "the shipped definition passes its own rules");
 	}
 }
 
-class SteamInputSpecVocabulary {  // Steam's chords and the supervisor's chords are the same table
-	class void run(Contract contract, Fixture fixture) {
+public class SteamInputSpecVocabulary {  // Steam's chords and the supervisor's chords are the same table
+	public static void run(Contract contract, Fixture fixture) {
 		JSONValue root = SteamInputSpecFiles.definition(fixture);
 		SteamInputDocument document = SteamInputDocument(root);
 		BtrEmuInput input = fixture.input();
 		JSONValue actions = root.get("actions");
 		for id in actions.keys() {
 			contract.expect(document.chord(id) == input.chord(id), "Steam and supervisor agree on the chord for " + id);
-			contract.expect(!document.chord(id).toLower().contains("alt+f4"), "no action falls back to Alt+F4: " + id);
+			contract.expect(!document.chord(id).toLowerASCII().contains("alt+f4"), "no action falls back to Alt+F4: " + id);
 			string supervisorChord = BtrEmuJson.textAt(actions.get(id), "supervisor_chord");
-			if (!supervisorChord.isEmpty()) { contract.expect(supervisorChord == document.chord(id), "held controller-mode chord is one chord: " + id); }
+			if (!supervisorChord.isEmpty) { contract.expect(supervisorChord == document.chord(id), "held controller-mode chord is one chord: " + id); }
 		}
 		contract.expect(document.chord("state.save") == "Ctrl+S" && BtrEmuActions.code("state.save") == 6, "save is Ctrl+S and journal code 6");
 		contract.expect(document.chord("state.load") == "Ctrl+A" && BtrEmuActions.code("state.load") == 7, "load is Ctrl+A and journal code 7");
@@ -170,15 +171,15 @@ class SteamInputSpecVocabulary {  // Steam's chords and the supervisor's chords 
 	}
 }
 
-class SteamInputSpecControllerModes {  // the Wii layer's slot order is the extension ABI order
-	class void run(Contract contract, Fixture fixture) {
+public class SteamInputSpecControllerModes {  // the Wii layer's slot order is the extension ABI order
+	public static void run(Contract contract, Fixture fixture) {
 		JSONValue root = SteamInputSpecFiles.definition(fixture);
 		JSONValue layer = BtrEmuJson.get(root, "radial.system_layers.0");
 		Vector<string> slots = BtrEmuJson.strings(layer.get("slots"));
 		contract.expect(BtrEmuJson.textAt(layer, "id") == "wii_controller" && slots.length == 4, "the Wii layer declares four controller modes");
 		BtrEmuActions.resetExtensions();
-		for (int index = 0; index < slots.length; index++) {
-			int code = BtrEmuActions.code(slots.get(index));
+		for (i64 index = 0; index < slots.length; index += 1) {
+			i32 code = BtrEmuActions.code(slots.get(index));
 			contract.expect(code == BtrEmuActions.extensionBase() + index && BtrEmuActions.id(code) == slots.get(index) && BtrEmuActions.controllerModeSlot(code) == index, "declared slot order gives a stable ABI slot: " + slots.get(index));
 		}
 		BtrEmuActions.resetExtensions();
@@ -189,20 +190,20 @@ class SteamInputSpecControllerModes {  // the Wii layer's slot order is the exte
 	}
 }
 
-class SteamInputSpecRules {  // a definition that would corrupt the VDF or show key glyphs is refused
-	class bool rejected(Fixture fixture, string path, JSONValue value, string fragment) {
+public class SteamInputSpecRules {  // a definition that would corrupt the VDF or show key glyphs is refused
+	public static bool rejected(Fixture fixture, string path, JSONValue value, string fragment) {
 		JSONValue root = SteamInputSpecFiles.definition(fixture);
 		Vector<string> segments = Strings.split(path, "/");
 		JSONValue parent = root;
-		for (int index = 0; index < segments.length - 1; index++) { parent = parent.get(segments.get(index)); }
-		parent.set(segments.last(), value);
+		for (i64 index = 0; index < segments.length - 1; index += 1) { parent = parent.get(segments.get(index)); }
+		string? lastSeg = segments.last(); if (lastSeg != null) { parent.set(lastSeg, value); }
 		for problem in SteamInputRules.problems(SteamInputDocument(root)) {
 			if (problem.contains(fragment)) { return true; }
 		}
 		return false;
 	}
 
-	class void run(Contract contract, Fixture fixture) {
+	public static void run(Contract contract, Fixture fixture) {
 		contract.expect(SteamInputSpecRules.rejected(fixture, "radial/show_labels", JSONValue.makeBool(true), "radial.show_labels"), "visible keyboard-label fallback is rejected");
 		contract.expect(SteamInputSpecRules.rejected(fixture, "quit_chord/window_ms", JSONValue.makeInt(25), "50..1000 ms"), "an out-of-contract quit window is rejected");
 		contract.expect(SteamInputSpecRules.rejected(fixture, "actions/state.save/chord", JSONValue.makeString("Ctrl+S,Injected"), "safe key chord"), "unsafe VDF chord text is rejected");
@@ -214,8 +215,8 @@ class SteamInputSpecRules {  // a definition that would corrupt the VDF or show 
 	}
 }
 
-class SteamInputSpecIcons {  // every action shows a BTREmu PNG, and publishing copies it byte for byte
-	class void run(Contract contract, Fixture fixture) {
+public class SteamInputSpecIcons {  // every action shows a BTREmu PNG, and publishing copies it byte for byte
+	public static void run(Contract contract, Fixture fixture) {
 		JSONValue root = SteamInputSpecFiles.definition(fixture);
 		string icons = SteamInputSpecFiles.iconDirectory(fixture);
 		Vector<string> declared = BtrEmuJson.strings(BtrEmuJson.get(root, "binding_icons.files"));
@@ -243,13 +244,13 @@ class SteamInputSpecIcons {  // every action shows a BTREmu PNG, and publishing 
 	}
 }
 
-class SteamInputSpecSources {  // declarative data stays data: no action, device or Wii identity in code
-	class void run(Contract contract, Fixture fixture) {
+public class SteamInputSpecSources {  // declarative data stays data: no action, device or Wii identity in code
+	public static void run(Contract contract, Fixture fixture) {
 		string template = "";
 		for file in ["input_document", "input_presets", "input_groups", "input_vdf", "input_rules", "input_template"] { template = template + SteamInputSpecFiles.source(fixture, "src/steam/" + file + ".btrc"); }
 		string supervisor = SteamInputSpecFiles.source(fixture, "src/launch/supervisor.btrc");
-		string actionAbi = SteamInputSpecFiles.source(fixture, "src/renderer/action_abi.btrc");
-		contract.expect(!template.isEmpty() && !supervisor.isEmpty() && !actionAbi.isEmpty(), "the input sources are readable");
+		string actionAbi = SteamInputSpecFiles.source(fixture, "src/renderer/native/action_abi.c") + SteamInputSpecFiles.source(fixture, "src/lib/action_codes.btrc");
+		contract.expect(!template.isEmpty && !supervisor.isEmpty && !actionAbi.isEmpty, "the input sources are readable");
 		for needle in ["Ctrl+S", "F13", "steamdeck.skm", "quitExtraBindings", "alt_f4"] { contract.lacks(template, needle, "the Steam template generator hard-codes no configured action"); }
 		for needle in ["controller_neptune", "controller_triton", "controller_steamcontroller_gordon", "button_back_", "trackpad active", "joystick active", "touch_menu_button_1\""] { contract.lacks(template, needle, "controllers, grips, sources and ring slots come from the definition"); }
 		for needle in ["28de:11ff", "28de:1205"] {
@@ -261,8 +262,8 @@ class SteamInputSpecSources {  // declarative data stays data: no action, device
 	}
 }
 
-class SteamInputSpecContract {
-	class void run(Contract contract) {
+public class SteamInputSpecContract {
+	public static void run(Contract contract) {
 		Fixture fixture = Fixture("steam-deck");
 		contract.expect(FileSystem.isFile(SteamInputSpecFiles.definitionPath(fixture)), "steam-deck target has a Steam Input definition");
 		SteamInputSpecAutoconfig.run(contract, fixture);

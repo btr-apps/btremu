@@ -5,43 +5,42 @@
 // What makes the rule hold off whole steps (Fit: Screen draws a 480-line picture at 1.67x on the Deck) is the
 // renderer setting guest's intres per screen, so every scanline spans whole output rows (RendererScanlinePitch).
 
-import Library.System.FileSystem;
 
-import ../support.btrc;
-import ../../../src/lib/json.btrc;
-import ../../../src/lib/paths.btrc;
-import ../../../src/model.btrc;
-import ../../../src/renderer/renderer_scanline_pitch.btrc;
-#include <math.h>
+import BtrEmu.lib.compat;
+import BtrEmuContracts.support;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmuRenderer.ScanlinePitch;
 
-class CrtRuleSpec {
-	class string defaultScreen(Fixture fixture, string systemId) {  // the default variant's screen asset, or "" without one
+public class CrtRuleSpec {
+	public static string defaultScreen(Fixture fixture, string systemId) {  // the default variant's screen asset, or "" without one
 		JSONValue shaders = fixture.systemOf(systemId).shaders;
 		string chosen = BtrEmuJson.textAt(shaders, "default_variant");
 		JSONValue variants = shaders.get("variants");
-		for (int index = 0; variants != null && variants.isArray() && index < variants.length; index++) {
+		for (i64 index = 0; variants.isArray() && index < variants.length; index += 1) {
 			if (BtrEmuJson.textAt(variants.at(index), "id") == chosen) { return BtrEmuJson.textAt(variants.at(index), "screen"); }
 		}
 		return "";
 	}
 
-	class bool liquidCrystal(JSONValue recipe) {  // a wrapper of a handheld/ preset, or a pipeline with a handheld/ pass
-		if (recipe == null) { return false; }
+	public static bool liquidCrystal(JSONValue recipe) {  // a wrapper of a handheld/ preset, or a pipeline with a handheld/ pass
+		if (recipe.isNull()) { return false; }
 		if (BtrEmuJson.textAt(recipe, "reference.path").startsWith("handheld/")) { return true; }
 		JSONValue passes = recipe.get("passes");
-		for (int index = 0; passes != null && passes.isArray() && index < passes.length; index++) {
+		for (i64 index = 0; passes.isArray() && index < passes.length; index += 1) {
 			if (BtrEmuJson.textAt(passes.at(index), "path").startsWith("handheld/")) { return true; }
 		}
 		return false;
 	}
 
-	class void classes(Contract contract, Fixture fixture, JSONValue manifest) {
+	public static void classes(Contract contract, Fixture fixture, JSONValue manifest) {
 		Vector<string> television = ["nes", "snes", "genesis", "n64", "psx", "dreamcast", "ps2", "gc", "wii"];
 		Vector<string> handheld = ["gb", "gbc", "gba", "psp", "nds", "n3ds"];
 		Vector<string> high = ["switch", "wiiu"];
 		Vector<string> declared = fixture.model.systemIds();
-		int classified = 0;
-		for system in declared { if (television.contains(system) || handheld.contains(system) || high.contains(system)) { classified++; } }
+		i32 classified = 0;
+		for system in declared { if (television.contains(system) || handheld.contains(system) || high.contains(system)) { classified += 1; } }
 		contract.expect(classified == declared.length && television.length + handheld.length + high.length == declared.length, f"every system is a TV console, a handheld or an HD console ({classified} of {declared.length} classified)");
 		for system in television {  // the 480-line four included, since the Deck measured them at full speed on it (M16 item 9)
 			string screen = CrtRuleSpec.defaultScreen(fixture, system);
@@ -54,30 +53,30 @@ class CrtRuleSpec {
 		}
 		for system in high {
 			JSONValue shaders = fixture.systemOf(system).shaders;
-			contract.expect(!BtrEmuJson.boolAt(shaders, "enabled", true) && CrtRuleSpec.defaultScreen(fixture, system).isEmpty(), system + " (an HD console) draws no shader");
+			contract.expect(!BtrEmuJson.boolAt(shaders, "enabled", true) && CrtRuleSpec.defaultScreen(fixture, system).isEmpty, system + " (an HD console) draws no shader");
 		}
 	}
 
-	class bool near(float value, float expected) { return fabsf(value - expected) < 0.001f; }
+	public static bool near(f32 value, f32 expected) { return Math.abs(value - expected) < 0.001; }
 
-	class void pitch(Contract contract) {
-		contract.expect(RendererScanlinePitch.divider(480, 480) == 0.0f && RendererScanlinePitch.divider(480, 960) == 0.0f && RendererScanlinePitch.divider(240, 480) == 0.0f, "at a whole step every source line is one scanline (intres 0)");
-		contract.expect(CrtRuleSpec.near(RendererScanlinePitch.divider(480, 800), 1.2f) && RendererScanlinePitch.rows(480, 800) == 2, "a 480-line picture drawn 800 rows tall gets 400 scanlines of 2 rows, never 1.67-row ones");
-		contract.expect(CrtRuleSpec.near(RendererScanlinePitch.divider(448, 800), 1.12f) && CrtRuleSpec.near(RendererScanlinePitch.divider(240, 513), 0.9357f) && RendererScanlinePitch.rows(240, 513) == 2, "any fractional step rounds to the nearest whole number of rows per scanline");
-		contract.expect(CrtRuleSpec.near(RendererScanlinePitch.divider(480, 600), 0.8f) && RendererScanlinePitch.rows(480, 600) == 1 && RendererScanlinePitch.divider(0, 800) == 0.0f, "below 1.5x a scanline is one row, and nothing degenerate divides");
+	public static void pitch(Contract contract) {
+		contract.expect(scanlineDivider(480, 480) == 0.0 && scanlineDivider(480, 960) == 0.0 && scanlineDivider(240, 480) == 0.0, "at a whole step every source line is one scanline (intres 0)");
+		contract.expect(CrtRuleSpec.near(scanlineDivider(480, 800), 1.2) && scanlineRows(480, 800) == 2, "a 480-line picture drawn 800 rows tall gets 400 scanlines of 2 rows, never 1.67-row ones");
+		contract.expect(CrtRuleSpec.near(scanlineDivider(448, 800), 1.12) && CrtRuleSpec.near(scanlineDivider(240, 513), 0.9357) && scanlineRows(240, 513) == 2, "any fractional step rounds to the nearest whole number of rows per scanline");
+		contract.expect(CrtRuleSpec.near(scanlineDivider(480, 600), 0.8) && scanlineRows(480, 600) == 1 && scanlineDivider(0, 800) == 0.0, "below 1.5x a scanline is one row, and nothing degenerate divides");
 	}
 
-	class void wiring(Contract contract, string project) {
-		string compositor = FileSystem.readText(PathTools.join(project, "src/renderer/renderer_compositor.btrc"));
-		string binding = FileSystem.readText(PathTools.join(project, "src/renderer/librashader_gl.btrc"));
-		int created = compositor.indexOf("RendererShaderPasses.setLane(index, chain);");
-		int pitched = compositor.indexOf("\t\t\tRendererShaderPasses.scanlines(chain, lane);");
+	public static void wiring(Contract contract, string project) {
+		string compositor = FileSystem.readText(PathTools.join(project, "src/renderer/native/renderer_compositor.c"));
+		string binding = FileSystem.readText(PathTools.join(project, "src/renderer/native/librashader_gl.c"));
+		i64 created = compositor.indexOf("RendererShaderPasses_setLane(index, chain);");
+		i64 pitched = compositor.indexOf("\t\t\tRendererShaderPasses_scanlines(chain, lane);");
 		contract.expect(created > 0 && pitched > created, "every new shader chain gets its scanline pitch for its lane's size");
-		contract.contains(compositor, "if (chain.setParameter(\"intres\", divider)", "as guest's intres, which presets without it ignore");
-		contract.contains(binding, "libra_gl_filter_chain_set_param(&chain, name, value)", "through librashader's runtime parameters");
+		contract.contains(compositor, "if (btremu_libra_chain_set_parameter(chain, \"intres\", divider)", "as guest's intres, which presets without it ignore");
+		contract.contains(binding, "libra_gl_filter_chain_set_param(&h, name, value)", "through librashader's runtime parameters");
 	}
 
-	class void run(Contract contract, Fixture fixture, JSONValue manifest) {
+	public static void run(Contract contract, Fixture fixture, JSONValue manifest) {
 		CrtRuleSpec.classes(contract, fixture, manifest);
 		CrtRuleSpec.pitch(contract);
 		CrtRuleSpec.wiring(contract, fixture.project);
