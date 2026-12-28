@@ -1,4 +1,4 @@
-# Flake checks: every package evaluates, the contract tests pass, and real RetroArch runs headless.
+# Flake checks: every package evaluates, the contract & UI tests pass, and real RetroArch runs headless.
 { self, forAllSystems, mkPkgs, steamPackage, renderer, retroarch, esde, emulatorFlakes, coreFlakes, ... }:
 
 forAllSystems (system:
@@ -11,18 +11,21 @@ forAllSystems (system:
       name = "btremu-contracts";
       src = lib.fileset.toSource {
         root = repositoryRoot;
-        fileset = lib.fileset.unions [ ../../btrc.toml ../../btrc.lock ../../README.md ../../.github ../../src ../../tests ../../resources ../../nix ];  # the specs read the publishing workflows and README, the ES-DE patch and package, the Deck scripts' plan and display rule, the adaptive .ui.toml manifests, and the integration and visual harnesses' own text
+        fileset = lib.fileset.unions [ ../../btrc.toml ../../README.md ../../.github ../../src ../../tests ../../resources ../../nix ];  # the specs read the publishing workflows and README, the ES-DE patch and package, the Deck scripts' plan and display rule, the adaptive .ui.toml manifests, and the integration and visual harnesses' own text
       };
-      nativeBuildInputs = [ packages.btrcpy packages.btrc-native-plan ];
+      nativeBuildInputs = [ packages.btrc-build ];
       BTREMU_BEZEL_TREE = "${packages.bezel-tree}/share/btremu/bezel/shaders";  # the placement and layer contracts run from pinned inputs
       dontConfigure = true;
       buildPhase = ''
-        export HOME="$TMPDIR"  # btrcpy writes its cache under $HOME
+        export HOME="$TMPDIR"
+        chmod -R u+w .
+        rm -rf build src/build src/renderer/build tests/contracts/build
         mkdir -p build
-        ln -s ${steamPackage} build/steam-cli  # where btrc.toml names the Steam package
-        btrcpy tests/contracts/main.btrc -o contracts.c --strict-imports --no-cache --emit-link-plan contracts.link.json
-        btrc-native-plan --plan contracts.link.json --generated-c contracts.c --output contracts \
-          --cc ${pkgs.stdenv.cc}/bin/cc --optimization 1
+        ln -s ${steamPackage} build/steam-cli
+        btrc-build build tests/contracts --store "$TMPDIR/store" --jobs "''${NIX_BUILD_CORES:-1}"
+        contracts_bin=$(find tests/contracts/build/bin -mindepth 2 -maxdepth 2 -type f -name BtrEmuContracts | head -n 1)
+        test -f "$contracts_bin"
+        cp "$contracts_bin" ./contracts
       '';
       installPhase = ''
         export HOME="$TMPDIR/home"
@@ -31,18 +34,36 @@ forAllSystems (system:
         touch "$out"
       '';
     };
+    uiTests = pkgs.stdenv.mkDerivation {
+      name = "btremu-ui-tests";
+      src = lib.fileset.toSource {
+        root = repositoryRoot;
+        fileset = lib.fileset.unions [ ../../btrc.toml ../../goals.toml ../../src ../../tests/ui ../../tests/fixtures ../../resources ];
+      };
+      nativeBuildInputs = [ packages.btrc-build ];
+      dontConfigure = true;
+      buildPhase = ''
+        export HOME="$TMPDIR"
+        chmod -R u+w .
+        rm -rf build src/build src/ui/build tests/ui/build
+        mkdir -p build
+        ln -s ${steamPackage} build/steam-cli
+        BTREMU_PROJECT="$PWD" btrc-build test tests/ui --store "$TMPDIR/store" --jobs "''${NIX_BUILD_CORES:-1}"
+      '';
+      installPhase = ''
+        touch "$out"
+      '';
+    };
     syntheticCore = pkgs.stdenv.mkDerivation {
       name = "btremu-synthetic-libretro";
       src = lib.fileset.toSource {
         root = repositoryRoot;
-        fileset = ../../tests/integration/synthetic_core.btrc;
+        fileset = ../../tests/integration/synthetic_core.c;
       };
-      nativeBuildInputs = [ packages.btrcpy ];
       dontConfigure = true;
       buildPhase = ''
-        export HOME="$TMPDIR"  # btrcpy writes its cache under $HOME
-        btrcpy tests/integration/synthetic_core.btrc -o core.c --strict-imports --no-cache --no-stdlib --no-dce
-        $CC core.c -std=gnu11 -O2 -shared -fPIC -I${retroarch.sourceTree}/libretro-common/include -o synthetic_libretro.so
+        $CC tests/integration/synthetic_core.c -std=gnu11 -O2 -shared -fPIC \
+          -I${retroarch.sourceTree}/libretro-common/include -o synthetic_libretro.so
       '';
       installPhase = ''
         install -Dm644 synthetic_libretro.so "$out/lib/retroarch/cores/synthetic_libretro.so"
@@ -179,7 +200,7 @@ forAllSystems (system:
       in pkgs.writeText "btremu-platform-matrix.json" (builtins.toJSON (lib.mapAttrs row flakes));
     # The emulators build from the committed C of the loader and the RetroArch bridge, so that a new
     # compiler is no input of theirs. Here the compiler makes both afresh, and they must be the same.
-    takesCompiler = file: (lib.functionArgs (import file)) ? btrcpy;
+    takesCompiler = file: let args = lib.functionArgs (import file); in (args ? btrcpy) || (args ? btrcBuild);
     generatedC = assert lib.assertMsg (!takesCompiler ../../src/renderer/loader.nix && !takesCompiler ../../resources/emulators/retroarch/package.nix && !takesCompiler ../../resources/emulators/retroarch/darwin.nix)
       "the loader and RetroArch must not take the compiler: a new compiler would rebuild every emulator";
       pkgs.runCommand "btremu-generated-c" { } ''
@@ -192,7 +213,7 @@ forAllSystems (system:
       current ${../../src/renderer/retroarch/generated/btremu_retroarch.c} ${renderer.packages.${system}.generated}/btremu_retroarch.c src/renderer/retroarch/generated/btremu_retroarch.c
       touch "$out"
     '';
-  in { inherit contracts; generated-c = generatedC; } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+  in { inherit contracts; ui-tests = uiTests; generated-c = generatedC; } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
     inherit installer;
     platform-matrix = platformMatrix;
     launch-systems = launchSystems;

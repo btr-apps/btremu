@@ -6,11 +6,11 @@
         "nixpkgs-darwin": "nixpkgs-darwin"
       },
       "locked": {
-        "lastModified": 1797349865,
-        "narHash": "sha256-RlqE62A37tqxLyh+ijXKIDXRDQf47mDhYphogSKwNis=",
+        "lastModified": 1798388283,
+        "narHash": "sha256-zavSh7ArGEIT5ltBFbIxeSk80w7D0rBYPbejPLOVi1A=",
         "owner": "btr-apps",
         "repo": "btrc",
-        "rev": "69c3222b4d435fac018a6f2d886ef85053c174b9",
+        "rev": "0abc09669f2844a08da20d1dcaf67362ae400d10",
         "type": "github"
       },
       "original": {
@@ -948,14 +948,19 @@
         ],
         "nixpkgs": [
           "nixpkgs"
+        ],
+        "nixpkgs-darwin": [
+          "steam-cli",
+          "btrc",
+          "nixpkgs-darwin"
         ]
       },
       "locked": {
-        "lastModified": 1797155987,
-        "narHash": "sha256-mNq0y74FwvDAOgzgWrMxbGFwAAQqCQkuYzbuX9mrifg=",
+        "lastModified": 1798388195,
+        "narHash": "sha256-ia+qR8qPMEY7ibKgPIQOsfdiRBVeY1RIwpbPrtOkVXA=",
         "owner": "schiffy-gaming",
         "repo": "steam-cli",
-        "rev": "b3e3d778a316470eddbac67665658a8e75bd36cc",
+        "rev": "fa2ae68004725e260dfe45d7b46f40c8f3368e63",
         "type": "github"
       },
       "original": {

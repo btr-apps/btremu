@@ -9,22 +9,19 @@ forAllSystems (system:
     pkgs = mkPkgs system;
     lib = pkgs.lib;
     repositoryRoot = ../..;
+    btrcBuild = btrc.packages.${system}.btrc-build;
     btrcpy = btrc.packages.${system}.btrcpy;
-    btrcc = btrc.packages.${system}.btrcc;
-    btrcGpu = btrc.packages.${system}.btrc-gpu;
-    nativePlan = btrc.packages.${system}.btrc-native-plan;
-    btrcPkgs = btrc.inputs.nixpkgs.legacyPackages.${system};
-    btremuProgram = pkgs.callPackage ../btremu_program.nix { inherit btrcpy nativePlan steamPackage; };
+    btremuProgram = pkgs.callPackage ../btremu_program.nix { inherit btrcBuild steamPackage; };
     btremuSource = pkgs.callPackage ../btremu_source.nix { };
     btremuCli = pkgs.callPackage ../btremu_cli.nix { inherit btremuProgram btremuSource; };
-    btremuUi = btrcPkgs.callPackage ../btremu_ui.nix { inherit btrcc nativePlan btrcGpu steamPackage btremuSource; };
+    btremuUi = pkgs.callPackage ../btremu_ui.nix { inherit btrcBuild steamPackage btremuSource; };
     bezelTree = pkgs.callPackage ../bezel_tree.nix { inherit repositoryRoot; };
     bezelLayers = pkgs.callPackage ../bezel_layers.nix { inherit repositoryRoot; };
-    btremuCursor = pkgs.callPackage ../btremu_cursor.nix { inherit btrcpy repositoryRoot; };
+    btremuCursor = pkgs.callPackage ../btremu_cursor.nix { inherit btrcBuild repositoryRoot; };
     visualAssets = import ./visual-assets.nix { inherit pkgs lib repositoryRoot; };
     development = {
+      btrc-build = btrcBuild;
       inherit btrcpy;
-      btrc-native-plan = nativePlan;
       btremu-program = btremuProgram;
       btremu-source = btremuSource;
       btremu-cli = btremuCli;

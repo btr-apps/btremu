@@ -1,337 +1,20 @@
-manifest-version = 1
-
 [package]
 name = "btremu"
 
-# Steam's shortcut file is the Steam package of schiffy-gaming/steam-cli. It is not in this repository:
-# `btrc-build task steam-cli` links it at build/steam-cli from the steam-cli flake input, and a Nix build places it there.
-[dependencies]
-Steam = { path = "build/steam-cli" }
-
-[[native.include-directories]]
-path = "src/launch"
-
-[[native.include-directories]]
-path = "src/renderer"
-
-# The kernel input codes are macros, so every module that names one declares
-# the binding here.
-
-[[native.bindings]]
-module = "src.launch.gamepad"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-[[native.bindings]]
-module = "src.launch.input_devices"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-[[native.bindings]]
-module = "src.launch.input_state"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-[[native.bindings]]
-module = "src.launch.supervisor"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-[[native.bindings]]
-module = "src.launch.pad_roster"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-[[native.bindings]]
-module = "tests.contracts.main"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-[[native.bindings]]
-module = "tests.contracts.spec.input_delivery"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-[[native.bindings]]
-module = "tests.contracts.spec.input_devices"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-[[native.bindings]]
-module = "tests.contracts.spec.menu_modal"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-[[native.bindings]]
-module = "tests.contracts.spec.visual_cycle"
-header = "src/input_codes_abi.h"
-language = "c"
-standard = "c11"
-symbols = [
-	"BTN_DPAD_LEFT",
-	"BTN_DPAD_RIGHT",
-	"BTN_NORTH",
-	"BTN_SELECT",
-	"BTN_SOUTH",
-	"BTN_WEST",
-	"KEY_B",
-	"KEY_EQUAL",
-	"KEY_F13",
-	"KEY_F24",
-	"KEY_F9",
-	"KEY_K",
-	"KEY_KPMINUS",
-	"KEY_KPPLUS",
-	"KEY_LEFTCTRL",
-	"KEY_LEFTSHIFT",
-	"KEY_M",
-	"KEY_RIGHT",
-	"KEY_RIGHTCTRL",
-	"KEY_RIGHTSHIFT",
-	"KEY_S"
-]
-
-# -----------------------------------------------------------------------------
-# Declarative Workspace, Build Targets, Quality Gates, and Tasks (`btrc-build`)
-# -----------------------------------------------------------------------------
-
 [workspace]
-members = ["src/renderer", "src/renderer/loader", "src/renderer/retroarch"]
+members = [
+	"src",
+	"src/bin/cli",
+	"src/ui",
+	"src/bin/ui",
+	"src/renderer",
+	"src/renderer/cursor",
+	"src/renderer/probe",
+	"tests/ui",
+	"tests/contracts",
+	"tests/integration/library_qa",
+]
 build_dir = "build"
-
-[defaults]
-strict_imports = true
-module_units = false
-jobs = "auto"
-target = "host"
-
-[bin.btremu]
-entry = "src/btremu.btrc"
-
-[bin.btremu-contracts]
-entry = "tests/contracts/main.btrc"
-
-[bin.btremu-library-qa]
-entry = "tests/integration/library_qa.btrc"
-
-[bin.btremu-ui]
-entry = "src/ui/Main.btrc"
 
 [bundle]
 bin = "btremu-ui"
@@ -435,57 +118,13 @@ resource_files = [
 [bundle.linux]
 categories = ["Game", "Emulator"]
 
-[tests.ui]
-glob = "tests/ui/Test*.btrc"
-timeout_seconds = 120
-
-[tests.ui-audit]
-run = "btremu-ui"
-args = ["--audit"]
-timeout_seconds = 60
-
-[checks]
-format = true
-pure_btrc = true
-max_class_loc = 2000
-warn_class_loc = 500
-pure_roots = ["src", "tests"]
-# Legacy C-ABI `--no-stdlib` renderer, OS supervisor bindings, and
-# C-struct contract/visual test suites are explicitly scoped here so `src/ui/`, `tests/ui/`,
-# `src/cache/`, `src/cli.btrc`, `src/model.btrc`, `src/resolve.btrc`, `src/check*.btrc`,
-# and all pure emitter/mods/steam modules stay strictly pure BTRC.
-pure_allow_paths = [
-	"src/renderer/",
-	"src/launch/",
-	"src/bezel/editor.btrc",
-	"src/emit/composed_scale.btrc",
-	"src/emit/render_choices.btrc",
-	"src/emit/render_variants.btrc",
-	"src/emit/rendering.btrc",
-	"src/emit/settings_ui.btrc",
-	"src/lib/paths.btrc",
-	"src/mods/migrate.btrc",
-	"src/steam/shortcuts.btrc",
-	"tests/contracts/",
-	"tests/integration/",
-	"tests/visual/",
-]
-
 [task.ui-audit]
-description = "Audit src/ui/btremu.ui.toml and src/ui/library.ui.toml across all 7 canonical screen profiles and modals"
-cmd = ["/bin/sh", "-c", "btrc-ui-preview src/ui/btremu.ui.toml --audit && btrc-ui-preview src/ui/library.ui.toml --audit"]
+description = "Audit BTREmu adaptive UI views across all 7 canonical screen profiles, Steam Deck, and modals"
+cmd = ["/bin/sh", "-c", "btrc-build build src/bin/ui && BTREMU_PROJECT=\"$PWD\" src/bin/ui/build/bin/*/BtrEmuUiApp --audit"]
 
-[task.goals-run]
-description = "Run BTREmu 5-check GoalRunner suite in GoalSandbox and emit build/goals/btremu.json receipts"
-cmd = ["/bin/sh", "-c", "btrc-build test ui --filter TestBtrEmuGoalsSuite"]
-
-[task.goals-play]
-description = "Play a BTREmu Goal, Journey, or Action inside an isolated GoalSandbox via btremu-ui"
-cmd = ["build/bin/btremu-ui"]
-
-[task.goals-check]
-description = "Validate goals.toml, 100% Core.Commands coverage, and strict 5-check receipts"
-cmd = ["/bin/sh", "-c", "btrc-build task goals-run && btrc-build goals check --strict --manifest goals.toml --commands build/goals/commands.json"]
+[task.ui-tests]
+description = "Run BTREmu UI, goal, MCP, and project unit tests"
+cmd = ["/bin/sh", "-c", "BTREMU_PROJECT=\"$PWD\" btrc-build test tests/ui"]
 
 [task.repo-check]
 description = "Verify repository content policy (no unreviewed media, keys, or generated payloads)"
@@ -501,15 +140,15 @@ cmd = ["nix", "build", "--no-warn-dirty", "--out-link", "build/bezel-tree", ".#b
 
 [task.contracts]
 description = "Run the contract tests against the real resources tree (needs task bezel-tree)"
-cmd = ["/bin/sh", "-c", "BTREMU_PROJECT=\"$PWD\" BTREMU_BEZEL_TREE=\"$PWD/build/bezel-tree/share/btremu/bezel/shaders\" build/bin/btremu-contracts"]
+cmd = ["/bin/sh", "-c", "btrc-build build tests/contracts && BTREMU_PROJECT=\"$PWD\" BTREMU_BEZEL_TREE=\"$PWD/build/bezel-tree/share/btremu/bezel/shaders\" tests/contracts/build/bin/*/BtrEmuContracts"]
 
 [task.configs]
 description = "Emit ES-DE documents and emulator profiles for linux-desktop into build/targets"
-cmd = ["/bin/sh", "-c", "build/bin/btremu build configs --target \"${TARGET:-linux-desktop}\" --project \"$PWD\" --asset-root \"$PWD/build/nix/result\" --output \"$PWD/build/targets/${TARGET:-linux-desktop}\""]
+cmd = ["/bin/sh", "-c", "btrc-build build src/bin/cli && src/bin/cli/build/bin/*/BtrEmuCli build configs --target \"${TARGET:-linux-desktop}\" --project \"$PWD\" --asset-root \"$PWD/build/nix/result\" --output \"$PWD/build/targets/${TARGET:-linux-desktop}\""]
 
 [task.doctor]
 description = "Show resolved paths and what is missing for TARGET (default linux-desktop)"
-cmd = ["/bin/sh", "-c", "build/bin/btremu doctor --target \"${TARGET:-linux-desktop}\" --project \"$PWD\" --asset-root \"$PWD/build/nix/result\""]
+cmd = ["/bin/sh", "-c", "btrc-build build src/bin/cli && src/bin/cli/build/bin/*/BtrEmuCli doctor --target \"${TARGET:-linux-desktop}\" --project \"$PWD\" --asset-root \"$PWD/build/nix/result\""]
 
 [task.bundle]
 description = "Build the composed bundle (CLI, ES-DE, emulators) at build/nix/result"
@@ -533,11 +172,11 @@ cmd = ["src/tools/publish-cache.sh", "--all"]
 
 [task.cache-serve]
 description = "Serve ~/.cache/nix-cache over HTTP on port 8080 for the other machines"
-cmd = ["/bin/sh", "-c", "build/bin/btremu cache serve --port \"${PORT:-8080}\" --dir \"${CACHE_DIR:-$HOME/.cache/nix-cache}\""]
+cmd = ["/bin/sh", "-c", "btrc-build build src/bin/cli && src/bin/cli/build/bin/*/BtrEmuCli cache serve --port \"${PORT:-8080}\" --dir \"${CACHE_DIR:-$HOME/.cache/nix-cache}\""]
 
 [task.nix-build]
-description = "Build btremu-renderer and btremu-cli Nix packages"
-cmd = ["nix", "build", "--no-warn-dirty", "--no-link", ".#btremu-renderer", ".#btremu-cli"]
+description = "Build btremu-renderer, btremu-cli, and btremu-ui Nix packages"
+cmd = ["nix", "build", "--no-warn-dirty", "--no-link", ".#btremu-renderer", ".#btremu-cli", ".#btremu-ui"]
 
 [task.nix-check]
 description = "Run every Nix flake check for the host system"
@@ -545,4 +184,4 @@ cmd = ["nix", "flake", "check", "--no-warn-dirty"]
 
 [task.render-host]
 description = "Build the real renderer offscreen for macOS (build/render-host), used by the bezel editor and tests/visual/render.sh"
-cmd = ["/bin/sh", "-c", "set -e; mkdir -p build; btrc_gpu=\"$(nix build --no-warn-dirty --no-link --print-out-paths \"path:$PWD/src/renderer#btrcGpu\")\"; librashader=\"$(nix build --no-warn-dirty --no-link --print-out-paths \"path:$PWD/src/renderer#librashader\")\"; CPATH=\"$btrc_gpu/include:$librashader/include\" btrcpy --strict-imports --no-cache --no-dce --emit-link-plan \"$PWD/build/render-host.link.json\" \"$PWD/tests/visual/render_host.btrc\" -o \"$PWD/build/render-host.c\"; btrc-native-plan --plan \"$PWD/build/render-host.link.json\" --generated-c \"$PWD/build/render-host.c\" --output \"$PWD/build/render-host\" --optimization 2 --compile-flag=-DGL_SILENCE_DEPRECATION --compile-flag=-Wno-unused-function --compile-flag=-DLIBRA_RUNTIME_OPENGL=1 --compile-flag=-I\"$PWD/src/renderer\" --compile-flag=-I\"$btrc_gpu/include\" --compile-flag=-I\"$librashader/include\" --link-flag=-L\"$librashader/lib\" --link-flag=-Wl,-rpath,\"$librashader/lib\" --link-flag=-lrashader --link-flag=-framework --link-flag=OpenGL"]
+cmd = ["/bin/sh", "-c", "set -e; mkdir -p build; librashader=\"$(nix build --no-warn-dirty --no-link --print-out-paths \"path:$PWD/src/renderer#librashader\")\"; btrc-build build src/renderer --as static; libdir=$(find src/renderer/build/lib -mindepth 1 -maxdepth 1 -type d | head -n 1); cc -std=c11 -O2 -DGL_SILENCE_DEPRECATION -Wno-unused-function -DLIBRA_RUNTIME_OPENGL=1 -DBTREMU_USE_BTRC_MATH=1 -I\"$PWD/src/renderer\" -I\"$PWD/src/renderer/native\" -I\"$libdir\" -I\"$librashader/include\" \"$PWD/tests/visual/render_host.c\" \"$PWD/src/renderer/native/librashader_gl.c\" \"$PWD/src/renderer/native/renderer_image.c\" \"$libdir/libBtrEmuRenderer.a\" -L\"$librashader/lib\" -Wl,-rpath,\"$librashader/lib\" -lrashader -lpng -framework OpenGL -lpthread -lm -o \"$PWD/build/render-host\""]
