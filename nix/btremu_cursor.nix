@@ -1,17 +1,20 @@
-# BTREmu Xcursor theme: the exact 15x15 crosshair from src/renderer/renderer_cursor.btrc at whole
+# BTREmu Xcursor theme: the exact 15x15 crosshair from src/renderer/CursorShape.btrc at whole
 # scales 1 to 8 (15 to 120 px, hotspot 7*scale + scale/2), installed under share/icons/btremu and
 # inherited by share/icons/default so X11/Xwayland emulators (Switch, Wii U, standalone melonDS)
 # display BTREmu's crosshair instead of the system arrow while keeping blank/hidden cursors blank.
-{ lib, stdenv, btrcpy, repositoryRoot }:
+{ lib, stdenv, btrcBuild, repositoryRoot }:
 
 let
   rendererRoot = repositoryRoot + "/src/renderer";
   cursorSource = lib.fileset.toSource {
     root = rendererRoot;
     fileset = lib.fileset.unions [
-      (rendererRoot + "/cursor_theme.btrc")
-      (rendererRoot + "/renderer_cursor.btrc")
-      (rendererRoot + "/renderer_abi.btrc")
+      (rendererRoot + "/btrc.toml")
+      (rendererRoot + "/CursorShape.btrc")
+      (rendererRoot + "/ScanlinePitch.btrc")
+      (rendererRoot + "/RenderScaleMath.btrc")
+      (rendererRoot + "/cursor/btrc.toml")
+      (rendererRoot + "/cursor/Main.btrc")
     ];
   };
   cursorAliases = [
@@ -38,13 +41,16 @@ stdenv.mkDerivation {
   version = "1";
   src = cursorSource;
   dontConfigure = true;
-  allowSubstitutes = false;  # compiled from renderer_cursor.btrc
-  nativeBuildInputs = [ btrcpy ];
+  allowSubstitutes = false;  # compiled from CursorShape.btrc
+  nativeBuildInputs = [ btrcBuild ];
 
   buildPhase = ''
     export HOME="$TMPDIR"
-    btrcpy cursor_theme.btrc -o cursor_theme.c --strict-imports --no-cache --no-stdlib --no-dce
-    $CC -std=c11 -O2 -Wall -Wno-unused-function cursor_theme.c -o cursor_theme
+    chmod -R u+w .
+    rm -rf build cursor/build
+    btrc-build build cursor --store "$TMPDIR/store" --jobs "''${NIX_BUILD_CORES:-1}" --profile release
+    cursor_bin=$(find cursor/build/bin -mindepth 2 -maxdepth 2 -type f -name BtrEmuCursor | head -n 1)
+    cp "$cursor_bin" ./cursor_theme
   '';
 
   installPhase = ''
@@ -64,5 +70,5 @@ Inherits=btremu
 THEME
   '';
 
-  meta.description = "BTREmu Xcursor crosshair theme generated from renderer_cursor.btrc";
+  meta.description = "BTREmu Xcursor crosshair theme generated from CursorShape.btrc";
 }

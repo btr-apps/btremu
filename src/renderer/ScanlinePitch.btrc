@@ -1,0 +1,26 @@
+//! Scanline pitch math for CRT shaders (`crt-guest-advanced` `intres` parameter).
+
+/// Returns the `intres` divider (`round(scale) / scale`, or `0.0` when already within 0.5% of integer).
+@exported("btremu_scanline_divider")
+public @noThrow f32 scanlineDivider(i32 nativeHeight, i32 outputHeight) {
+	if (nativeHeight < 1 || outputHeight < 1) {
+		return f32(0.0);
+	}
+	f64 scale = f64(outputHeight) / f64(nativeHeight);
+	f64 rows = Math.round(scale);
+	if (rows < 1.0) {
+		rows = 1.0;
+	}
+	f64 divider = rows / scale;
+	return Math.abs(divider - 1.0) < 0.005 ? f32(0.0) : f32(divider);
+}
+
+/// Returns the whole output row count covered by one CRT scanline.
+@exported("btremu_scanline_rows")
+public @noThrow i32 scanlineRows(i32 nativeHeight, i32 outputHeight) {
+	if (nativeHeight < 1 || outputHeight < 1) {
+		return 0;
+	}
+	f64 rows = Math.round(f64(outputHeight) / f64(nativeHeight));
+	return rows < 1.0 ? 1 : i32(rows);
+}

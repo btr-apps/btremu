@@ -1,0 +1,73 @@
+//! Generates an Xcursor v1.0 file holding BTREmu's crosshair at whole scales 1..8.
+
+import BtrEmuRenderer.CursorShape;
+import Library.Core.Bytes.ByteWriter;
+import Library.System.File;
+
+u32 cellArgb(i32 code) {
+	if (code == 2) {
+		return 0xFFFFFFFF;
+	}
+	if (code == 1) {
+		return 0xFF000000;
+	}
+	return 0x00000000;
+}
+
+MemoryRange<u8> buildCursorTheme() {
+	i32 scales = 8;
+	u32 headerSize = 16;
+	u32 tocSize = u32(scales) * 12;
+	u32 imageType = 0xFFFD0002;
+	ByteWriter out = ByteWriter();
+	out.writeU32LE(0x72756358);
+	out.writeU32LE(headerSize);
+	out.writeU32LE(0x00010000);
+	out.writeU32LE(u32(scales));
+	u32 offset = headerSize + tocSize;
+	for (i32 scale = 1; scale <= scales; scale += 1) {
+		u32 side = u32(CURSOR_SIZE * scale);
+		out.writeU32LE(imageType);
+		out.writeU32LE(side);
+		out.writeU32LE(offset);
+		offset = offset + 36 + side * side * 4;
+	}
+	for (i32 scale = 1; scale <= scales; scale += 1) {
+		u32 side = u32(CURSOR_SIZE * scale);
+		u32 hot = u32(CursorShape.hotspot(scale));
+		out.writeU32LE(36);
+		out.writeU32LE(imageType);
+		out.writeU32LE(side);
+		out.writeU32LE(1);
+		out.writeU32LE(side);
+		out.writeU32LE(side);
+		out.writeU32LE(hot);
+		out.writeU32LE(hot);
+		out.writeU32LE(0);
+		for (i32 row = 0; row < CURSOR_SIZE; row += 1) {
+			for (i32 repeatY = 0; repeatY < scale; repeatY += 1) {
+				for (i32 column = 0; column < CURSOR_SIZE; column += 1) {
+					u32 pixel = cellArgb(CursorShape.cellCode(row, column));
+					for (i32 repeatX = 0; repeatX < scale; repeatX += 1) {
+						out.writeU32LE(pixel);
+					}
+				}
+			}
+		}
+	}
+	return out.take();
+}
+
+i32 main(Vector<string> args) {
+	if (args.length != 2) {
+		Console.printError("usage: cursor_theme OUTPUT_PATH");
+		return 2;
+	}
+	try {
+		File.writeBytes(args[1], buildCursorTheme());
+	} catch (IError error) {
+		Console.printError(f"cursor_theme: failed to write {args[1]}: {error.message()}");
+		return 1;
+	}
+	return 0;
+}

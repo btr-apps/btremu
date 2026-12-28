@@ -1,0 +1,40 @@
+//! Render scale arithmetic shared by `libbtremurenderer` and contract checks.
+
+/// Clamps an internal render scale to `1..8`.
+@exported("btremu_render_scale_clamped")
+public @noThrow i32 renderScaleClamped(i32 value) {
+	if (value < 1) {
+		return 1;
+	}
+	return value > 8 ? 8 : value;
+}
+
+/// Converts a scaled dimension back to native pixels, rounded to the nearest integer (minimum `1`).
+@exported("btremu_render_scale_divided")
+public @noThrow i32 renderScaleDivided(i32 size, i32 scale) {
+	i32 divisor = scale < 1 ? 1 : scale;
+	i32 native = (size + divisor / 2) / divisor;
+	return native < 1 ? 1 : native;
+}
+
+/// Effective kept render factor bounded by both the source picture and the requested scale.
+@exported("btremu_render_scale_factor")
+public @noThrow f32 renderScaleFactor(i32 sourceWidth, i32 sourceHeight, i32 nativeWidth, i32 nativeHeight, i32 scale) {
+	if (scale < 2 || nativeWidth < 1 || nativeHeight < 1) {
+		return f32(1.0);
+	}
+	f32 across = f32(sourceWidth) / f32(nativeWidth);
+	f32 down = f32(sourceHeight) / f32(nativeHeight);
+	f32 carried = across < down ? across : down;
+	f32 requested = f32(scale);
+	f32 kept = carried < requested ? carried : requested;
+	return kept > f32(1.0) ? kept : f32(1.0);
+}
+
+/// Mip level dimension `max(1, size >> level)`.
+@exported("btremu_render_scale_level_size")
+public @noThrow i32 renderScaleLevelSize(i32 size, i32 level) {
+	i32 shift = level < 0 ? 0 : (level > 30 ? 30 : level);
+	i32 result = size >> shift;
+	return result < 1 ? 1 : result;
+}

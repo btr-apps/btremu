@@ -1,0 +1,103 @@
+//! Crosshair cursor geometry shared by `libbtremurenderer` and the Xcursor theme generator.
+
+/// Crosshair width and height in base cells.
+public const i32 CURSOR_SIZE = 15;
+
+/// Center cell index where the pointer hotspot sits inside the clear gap.
+public const i32 CURSOR_HOTSPOT = 7;
+
+/// Pure-BTRC crosshair glyph and scaling rules.
+public class CursorShape {
+	/// Returns one row of the 15x15 crosshair (`B` outline, `W` arm, space clear).
+	public static string row(i32 index) {
+		if (index == 0 || index == 14) {
+			return "      BBB      ";
+		}
+		if (index == 5 || index == 9) {
+			return "      BBB      ";
+		}
+		if (index == 6 || index == 8) {
+			return "BBBBBB   BBBBBB";
+		}
+		if (index == 7) {
+			return "BWWWWB   BWWWWB";
+		}
+		return "      BWB      ";
+	}
+
+	/// Returns the cell code at `(row, column)`: `0` clear, `1` black outline, `2` white arm.
+	public static i32 cellCode(i32 row, i32 column) {
+		if (row < 0 || row >= CURSOR_SIZE || column < 0 || column >= CURSOR_SIZE) {
+			return 0;
+		}
+		string line = CursorShape.row(row);
+		u8 glyph = line.byteAt(i64(column));
+		if (glyph == 87) {
+			return 2;
+		}
+		if (glyph == 66) {
+			return 1;
+		}
+		return 0;
+	}
+
+	/// Whole-pixel scale step for a framebuffer height (one step per 400 rows, clamped to `1..8`).
+	public static i32 scale(i32 framebufferHeight) {
+		i32 steps = framebufferHeight / 400;
+		if (steps < 1) {
+			return 1;
+		}
+		return steps > 8 ? 8 : steps;
+	}
+
+	/// Hotspot pixel coordinate at `scale`.
+	public static i32 hotspot(i32 scale) {
+		return CURSOR_HOTSPOT * scale + scale / 2;
+	}
+}
+
+/// C-ABI export returning the crosshair cell code (`0` clear, `1` outline, `2` white).
+@exported("btremu_cursor_cell")
+public @noThrow i32 cursorCell(i32 row, i32 column) {
+	if (row < 0 || row >= CURSOR_SIZE || column < 0 || column >= CURSOR_SIZE) {
+		return 0;
+	}
+	if (row == 0 || row == 14 || row == 5 || row == 9) {
+		return (column >= 6 && column <= 8) ? 1 : 0;
+	}
+	if (row == 6 || row == 8) {
+		return (column <= 5 || column >= 9) ? 1 : 0;
+	}
+	if (row == 7) {
+		if (column == 0 || column == 5 || column == 9 || column == 14) {
+			return 1;
+		}
+		if ((column >= 1 && column <= 4) || (column >= 10 && column <= 13)) {
+			return 2;
+		}
+		return 0;
+	}
+	if (column == 6 || column == 8) {
+		return 1;
+	}
+	if (column == 7) {
+		return 2;
+	}
+	return 0;
+}
+
+/// C-ABI export returning the crosshair scale step (`1..8`).
+@exported("btremu_cursor_scale")
+public @noThrow i32 cursorScale(i32 framebufferHeight) {
+	i32 steps = framebufferHeight / 400;
+	if (steps < 1) {
+		return 1;
+	}
+	return steps > 8 ? 8 : steps;
+}
+
+/// C-ABI export returning the crosshair hotspot pixel offset at `scale`.
+@exported("btremu_cursor_hotspot")
+public @noThrow i32 cursorHotspot(i32 scale) {
+	return CURSOR_HOTSPOT * scale + scale / 2;
+}

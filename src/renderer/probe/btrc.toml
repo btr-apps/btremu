@@ -1,0 +1,13 @@
+[package]
+name = "BtrEmuLoaderProbe"
+stdlib = ["Library.Core"]
+
+[[native.bindings]]
+module = "BtrEmuLoaderProbe.LoaderNative"
+conventions = "c"
+header = ["probe.h"]
+symbols = ["btremu_loader_probe_null_game"]
+
+[[native.libraries]]
+modules = ["BtrEmuLoaderProbe.LoaderNative"]
+sources = ["probe.c", "btremu_renderer_loader.c"]

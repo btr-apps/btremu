@@ -2,8 +2,8 @@
   description = "libbtremurenderer and libbtremupreload: the one shader and bezel renderer every BTREmu emulator draws through";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/e554fab72f81915600f3f449b786fd9af40439a5";
-    btrc.url = "github:btr-apps/btrc";  # keeps its own nixpkgs for Darwin-cached python314
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    btrc.url = "github:btr-apps/btrc";
   };
 
   outputs = { self, nixpkgs, btrc }:
@@ -21,12 +21,12 @@
           # A filter chain built on a worker's shared context, then drawn on the emulator's: the two calls
           # that hand its unshared objects (framebuffers, vertex array) from one context to the other.
           librashader = pkgs.librashader.overrideAttrs (old: { patches = (old.patches or [ ]) ++ [ ./librashader-gl-context-handoff.patch ]; });
-          btrcGpu = btrc.packages.${system}.btrc-gpu;
+          btrcBuild = btrc.packages.${system}.btrc-build;
         in {
-          inherit librashader btrcGpu;
-          default = pkgs.callPackage ./package.nix { btrcpy = btrc.packages.${system}.btrcpy; nativePlan = btrc.packages.${system}.btrc-native-plan; rendererRoot = ./.; inherit librashader btrcGpu; };
+          inherit librashader;
+          default = pkgs.callPackage ./package.nix { inherit btrcBuild librashader; rendererRoot = ./.; };
           loader = pkgs.callPackage ./loader.nix { rendererRoot = ./.; };  # what emulators link
-          generated = pkgs.callPackage ./generated.nix { btrcpy = btrc.packages.${system}.btrcpy; rendererRoot = ./.; };  # what the committed C must equal
+          generated = pkgs.callPackage ./generated.nix { rendererRoot = ./.; };  # verifies committed C matches source
         });
     };
 }

@@ -1,0 +1,6 @@
+[package]
+name = "BtrEmuCursor"
+stdlib = ["Library.Core", "Library.System"]
+
+[dependencies]
+BtrEmuRenderer = { path = ".." }

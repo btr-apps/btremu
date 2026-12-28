@@ -1,0 +1,7 @@
+//! Prints what the renderer loader returns for a null frame: `-1` when the renderer loaded, `0` on pass-through.
+
+import BtrEmuLoaderProbe.LoaderNative;
+
+void main() {
+	Console.print(f"{btremu_loader_probe_null_game()}");
+}
