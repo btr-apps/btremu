@@ -3,15 +3,16 @@
 // folder level (the deepest level is linked, one link per entry), what an entry must hold and the cheap checks
 // its files must pass. Only reads: nothing here writes, and nothing here names an emulator.
 
-import Library.System.FileSystem;
 
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
 
-class BtrEmuModLevel {  // the names one folder level accepts, and how its link is spelled
-	public int length;  // 0: any length
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+
+public class BtrEmuModLevel {  // the names one folder level accepts, and how its link is spelled
+	public i32 length;  // 0: any length
 	public string characters;  // "": any character
 	public string linkCase;  // upper, lower, or "" to keep the name
 	public Vector<string> files;  // plain files linked one by one at this level, e.g. a container mod
@@ -23,35 +24,35 @@ class BtrEmuModLevel {  // the names one folder level accepts, and how its link 
 		self.files = BtrEmuJson.strings(BtrEmuJson.get(definition, "files"));
 	}
 
-	class bool reserved(string name) {  // hidden names, BTREmu's scratch names, and names the manifest cannot hold
-		if (name.isEmpty() || name.startsWith(".") || name.contains("/") || name.contains("\t") || name.contains("\n")) { return true; }
+	public static bool reserved(string name) {  // hidden names, BTREmu's scratch names, and names the manifest cannot hold
+		if (name.isEmpty || name.startsWith(".") || name.contains("/") || name.contains("\t") || name.contains("\n")) { return true; }
 		return name.endsWith(".btremu-link") || name.endsWith(".btremu-partial") || name.endsWith(".btremu-tmp");
 	}
 
 	public bool matches(string name) {
 		if (BtrEmuModLevel.reserved(name) || (self.length > 0 && name.length != self.length)) { return false; }
-		for (int position = 0; position < name.length && !self.characters.isEmpty(); position++) {
-			if (!self.characters.contains(name.substring(position, 1))) { return false; }
+		for (i32 position = 0; position < name.length && !self.characters.isEmpty; position += 1) {
+			if (!self.characters.contains(Strings.sub(name, position, 1))) { return false; }
 		}
 		return true;
 	}
 
 	public string rule() {  // e.g. "16 characters of 0123456789ABCDEFabcdef"
-		string size = self.length > 0 ? f"{self.length} characters" : (self.characters.isEmpty() ? "a plain name" : "a name");
-		return self.characters.isEmpty() ? size : size + " of " + self.characters;
+		string size = self.length > 0 ? f"{self.length} characters" : (self.characters.isEmpty ? "a plain name" : "a name");
+		return self.characters.isEmpty ? size : size + " of " + self.characters;
 	}
 
 	public string linkName(string name) {
-		if (self.linkCase == "upper") { return name.toUpper(); }
-		if (self.linkCase == "lower") { return name.toLower(); }
+		if (self.linkCase == "upper") { return name.toUpperASCII(); }
+		if (self.linkCase == "lower") { return name.toLowerASCII(); }
 		return name;
 	}
 }
 
-class BtrEmuModCheck {  // one named file in an entry: its first bytes, its exact size, or a BPS header the emulator accepts
+public class BtrEmuModCheck {  // one named file in an entry: its first bytes, its exact size, or a BPS header the emulator accepts
 	public string file;
 	public string startsWith;
-	public int size;  // -1: no size rule
+	public i32 size;  // -1: no size rule
 	public string format;  // bps: magic BPS1 and no metadata
 
 	public BtrEmuModCheck(JSONValue definition) {
@@ -61,18 +62,18 @@ class BtrEmuModCheck {  // one named file in an entry: its first bytes, its exac
 		self.format = BtrEmuJson.textAt(definition, "format");
 	}
 
-	class long bpsMetadata(Bytes header) {  // the third beat number after BPS1 (source, target, metadata sizes); -1 when cut short
-		int position = 4;
-		long value = 0;
-		for (int field = 0; field < 3; field++) {
+	public static i64 bpsMetadata(const MemoryRange<u8> header) {  // the third beat number after BPS1 (source, target, metadata sizes); -1 when cut short
+		i64 position = 4;
+		i64 value = 0;
+		for (i32 field = 0; field < 3; field += 1) {
 			value = 0;
-			long shift = 1;
+			i64 shift = 1;
 			bool ended = false;
 			while (!ended) {
 				if (position >= header.length || shift > 562949953421312) { return -1; }
-				int octet = header.get(position);
-				position++;
-				value += (long)(octet & 127) * shift;
+				i32 octet = i32(header[position]);
+				position += 1;
+				value += i64(octet & 127) * shift;
 				if ((octet & 128) != 0) {
 					ended = true;
 				} else {
@@ -87,24 +88,24 @@ class BtrEmuModCheck {  // one named file in an entry: its first bytes, its exac
 	public string problem(string entryPath) {  // "" when the file is absent or passes
 		string path = PathTools.join(entryPath, self.file);
 		if (!FileSystem.isFile(path)) { return ""; }
-		if (!self.startsWith.isEmpty() && BtrEmuPaths.readPrefix(path, self.startsWith.length) != Bytes.fromString(self.startsWith)) {
+		if (!self.startsWith.isEmpty && !BtrEmuPaths.bytesEqual(BtrEmuPaths.readPrefix(path, self.startsWith.length), self.startsWith.toBytes())) {
 			return f"{self.file} does not start with {self.startsWith}";
 		}
 		if (self.size >= 0) {
-			int found = BtrEmuPaths.readPrefix(path, self.size + 1).length;
-			if (found > self.size) { return f"{self.file} is over {self.size} bytes"; }
-			if (found < self.size) { return f"{self.file} is {found} bytes, not {self.size}"; }
+			i64 found = BtrEmuPaths.readPrefix(path, i64(self.size + 1)).length;
+			if (found > i64(self.size)) { return f"{self.file} is over {self.size} bytes"; }
+			if (found < i64(self.size)) { return f"{self.file} is {found} bytes, not {self.size}"; }
 		}
 		if (self.format == "bps") {
-			Bytes header = BtrEmuPaths.readPrefix(path, 64);
-			if (header.slice(0, 4) != Bytes.fromString("BPS1")) { return f"{self.file} does not start with BPS1"; }
+			MemoryRange<u8> header = BtrEmuPaths.readPrefix(path, 64);
+			if (header.length < 4 || !BtrEmuPaths.bytesEqual(header.subrange(0, 4), "BPS1".toBytes())) { return f"{self.file} does not start with BPS1"; }
 			if (BtrEmuModCheck.bpsMetadata(header) != 0) { return f"{self.file} carries metadata or a cut header, which the emulator refuses"; }
 		}
 		return "";
 	}
 }
 
-class BtrEmuModKind {
+public class BtrEmuModKind {
 	public string emulator;
 	public string id;
 	public string library;  // the folder under <mods>/<emulator>/
@@ -121,67 +122,71 @@ class BtrEmuModKind {
 	public JSONValue definition;
 
 	public BtrEmuModKind(string emulatorId, JSONValue definition, BtrEmuTokens tokens) {
+		Vector<BtrEmuModLevel> levelsVec = [];
+		JSONValue levels = BtrEmuJson.get(definition, "levels");
+		for (i64 index = 0; levels.isArray() && index < levels.length; index += 1) { levelsVec.push(BtrEmuModLevel(levels.at(index))); }
+		Vector<BtrEmuModCheck> checksVec = [];
+		JSONValue checks = BtrEmuJson.get(definition, "checks");
+		for (i64 index = 0; checks.isArray() && index < checks.length; index += 1) { checksVec.push(BtrEmuModCheck(checks.at(index))); }
+		Vector<string> titleLinesVec = [];
+		JSONValue lines = BtrEmuJson.get(definition, "title_settings.lines");
+		for (i64 index = 0; lines.isArray() && index < lines.length; index += 1) { titleLinesVec.push(BtrEmuJson.text(lines.at(index))); }
+		Vector<string> migrateVec = [];
+		for place in BtrEmuJson.strings(BtrEmuJson.get(definition, "migrate_from")) { migrateVec.push(tokens.resolve(place)); }
 		self.emulator = emulatorId;
 		self.definition = definition;
 		self.id = BtrEmuJson.textAt(definition, "id");
 		self.library = BtrEmuJson.textAt(definition, "library");
 		self.target = tokens.resolve(BtrEmuJson.textAt(definition, "target"));
-		self.levels = [];
-		JSONValue levels = BtrEmuJson.get(definition, "levels");
-		for (int index = 0; levels.isArray() && index < levels.length; index++) { self.levels.push(BtrEmuModLevel(levels.at(index))); }
+		self.levels = levelsVec;
 		self.reads = BtrEmuJson.strings(BtrEmuJson.get(definition, "reads"));
-		self.checks = [];
-		JSONValue checks = BtrEmuJson.get(definition, "checks");
-		for (int index = 0; checks.isArray() && index < checks.length; index++) { self.checks.push(BtrEmuModCheck(checks.at(index))); }
+		self.checks = checksVec;
 		self.setting = BtrEmuJson.textAt(definition, "setting");
 		self.titlePath = BtrEmuJson.textAt(definition, "title_settings.path");
-		self.titleLines = [];
-		JSONValue lines = BtrEmuJson.get(definition, "title_settings.lines");
-		for (int index = 0; lines.isArray() && index < lines.length; index++) { self.titleLines.push(BtrEmuJson.text(lines.at(index))); }
+		self.titleLines = titleLinesVec;
 		self.entryFormat = BtrEmuJson.textAt(definition, "entry_lines.format");
 		self.entryEscape = BtrEmuJson.textAt(definition, "entry_lines.escape");
-		self.migrateFrom = [];
-		for place in BtrEmuJson.strings(BtrEmuJson.get(definition, "migrate_from")) { self.migrateFrom.push(tokens.resolve(place)); }
+		self.migrateFrom = migrateVec;
 	}
 
-	class JSONValue declaration(BtrEmuPlan plan, BtrEmuEmulator emulator) { return BtrEmuJson.get(emulator.platform(plan.platform), "state.mods"); }
+	public static JSONValue declaration(BtrEmuPlan plan, BtrEmuEmulator emulator) { return BtrEmuJson.get(emulator.platform(plan.platform), "state.mods"); }
 
-	class Vector<BtrEmuModKind> declared(BtrEmuPlan plan, BtrEmuEmulator emulator) {  // the caller has bound state_root to this emulator
+	public static Vector<BtrEmuModKind> declared(BtrEmuPlan plan, BtrEmuEmulator emulator) {  // the caller has bound state_root to this emulator
 		Vector<BtrEmuModKind> result = [];
 		JSONValue kinds = BtrEmuJson.get(BtrEmuModKind.declaration(plan, emulator), "kinds");
-		for (int index = 0; kinds.isArray() && index < kinds.length; index++) {
+		for (i32 index = 0; kinds.isArray() && index < kinds.length; index += 1) {
 			if (kinds.at(index).isObject()) { result.push(BtrEmuModKind(emulator.id, kinds.at(index), plan.tokens)); }
 		}
 		return result;
 	}
 
-	class Vector<string> settingGroups(BtrEmuPlan plan, BtrEmuEmulator emulator) {
+	public static Vector<string> settingGroups(BtrEmuPlan plan, BtrEmuEmulator emulator) {
 		JSONValue settings = BtrEmuJson.get(BtrEmuModKind.declaration(plan, emulator), "settings");
 		Vector<string> result = [];
-		if (settings.isObject()) { result = settings.keys().sorted(); }
+		if (settings.isObject()) { result = Strings.sorted(settings.keys()); }
 		return result;
 	}
 
-	class string settingValue(BtrEmuPlan plan, BtrEmuEmulator emulator, string group) {  // on while any kind of the group is installed
+	public static string settingValue(BtrEmuPlan plan, BtrEmuEmulator emulator, string group) {  // on while any kind of the group is installed
 		bool active = false;
 		for kind in BtrEmuModKind.declared(plan, emulator) { if (kind.setting == group && kind.active()) { active = true; } }
 		return BtrEmuJson.textAt(BtrEmuModKind.declaration(plan, emulator), "settings." + group + (active ? ".on" : ".off"));
 	}
 
-	public int deepest() { return self.levels.length - 1; }
+	public i32 deepest() { return i32(self.levels.length) - 1; }
 
 	public string libraryPath(BtrEmuPlan plan) {  // "" when mods are off
 		string root = plan.path("mods");
-		return root.isEmpty() ? "" : PathTools.join(PathTools.join(root, self.emulator), self.library);
+		return root.isEmpty ? "" : PathTools.join(PathTools.join(root, self.emulator), self.library);
 	}
 
 	public bool readsName(string name, bool directory) {  // "*" anything, "/" any folder, "x/" that folder, ".ext" a file suffix, else that file
 		for wanted in self.reads {
 			if (wanted == "*" || (directory && wanted == "/")) { return true; }
 			if (wanted.endsWith("/") && wanted != "/") {
-				if (directory && name == wanted.substring(0, wanted.length - 1)) { return true; }
+				if (directory && name == Strings.sub(wanted, 0, wanted.length - 1)) { return true; }
 			} else if (wanted.startsWith(".")) {
-				if (!directory && name.toLower().endsWith(wanted)) { return true; }
+				if (!directory && name.toLowerASCII().endsWith(wanted)) { return true; }
 			} else if (!directory && name == wanted) {
 				return true;
 			}
@@ -190,73 +195,70 @@ class BtrEmuModKind {
 	}
 
 	public string problem(string entryPath) {  // "" for an entry worth linking: holds something the emulator reads and passes every check
-		DirectoryStream stream = DirectoryStream(entryPath);
 		bool anything = false;
 		bool readable = false;
-		while (!readable && stream.next()) {
-			string name = stream.name();
+		for name in FileSystem.listDir(entryPath) {
 			if (name.startsWith(".")) { continue; }
 			anything = true;
-			readable = self.readsName(name, FileSystem.isDir(PathTools.join(entryPath, name)));
+			if (self.readsName(name, FileSystem.isDir(PathTools.join(entryPath, name)))) {
+				readable = true;
+				break;
+			}
 		}
-		stream.close();
 		if (!anything) { return "empty"; }
-		if (!readable) { return "holds none of: " + self.reads.join(", "); }
+		if (!readable) { return "holds none of: " + string.join(self.reads, ", "); }
 		for check in self.checks {
 			string failure = check.problem(entryPath);
-			if (!failure.isEmpty()) { return failure; }
+			if (!failure.isEmpty) { return failure; }
 		}
 		return "";
 	}
 
-	class bool holdsAnything(string directory) {
-		DirectoryStream stream = DirectoryStream(directory);
-		bool found = false;
-		while (!found && stream.next()) { found = !stream.name().startsWith("."); }
-		stream.close();
-		return found;
+	public static bool holdsAnything(string directory) {
+		for name in FileSystem.listDir(directory) {
+			if (!name.startsWith(".")) { return true; }
+		}
+		return false;
 	}
 
-	public bool populated(string directory, int level) {  // an entry at the linked depth (followed through its link) holds something
-		DirectoryStream stream = DirectoryStream(directory);
-		bool found = false;
-		while (!found && stream.next()) {
-			string name = stream.name();
+	public bool populated(string directory, i32 level) {  // an entry at the linked depth (followed through its link) holds something
+		for name in FileSystem.listDir(directory) {
 			string path = PathTools.join(directory, name);
 			if (BtrEmuModLevel.reserved(name)) { continue; }
+			bool found = false;
 			if (!FileSystem.isDir(path)) {
-				found = self.levels.get(level).files.contains(name) && FileSystem.isFile(path);  // a dangling container link does not count
+				found = self.levels[i64(level)].files.contains(name) && FileSystem.isFile(path);  // a dangling container link does not count
 			} else if (level >= self.deepest()) {
 				found = BtrEmuModKind.holdsAnything(path);
 			} else {
 				found = self.populated(path, level + 1);
 			}
+			if (found) { return true; }
 		}
-		stream.close();
-		return found;
+		return false;
 	}
 
-	public bool active() { return !self.levels.isEmpty() && FileSystem.isDir(self.target) && self.populated(self.target, 0); }  // what the emulator will see; an empty folder it made does not count
+	public bool active() { return !self.levels.isEmpty && FileSystem.isDir(self.target) && self.populated(self.target, 0); }  // what the emulator will see; an empty folder it made does not count
 
-	public void collect(string directory, int level, string relative, Vector<string> result) {  // folders at the linked depth that hold what the emulator reads
+	public void collect(string directory, i32 level, string relative, Vector<string> result) {  // folders at the linked depth that hold what the emulator reads
 		Vector<string> names = FileSystem.listDir(directory);
 		names.sort();
 		for name in names {
 			string path = PathTools.join(directory, name);
 			if (BtrEmuModLevel.reserved(name) || !FileSystem.isDir(path)) { continue; }
-			string entry = relative.isEmpty() ? name : relative + "/" + name;
+			string entry = relative.isEmpty ? name : relative + "/" + name;
 			if (level < self.deepest()) { self.collect(path, level + 1, entry, result); }
-			else if (self.problem(path).isEmpty()) { result.push(entry); }
+			else if (self.problem(path).isEmpty) { result.push(entry); }
 		}
 	}
 
 	public Vector<string> installed() {  // target-relative names the emulator will load, sorted: read from the target, like active()
 		Vector<string> result = [];
-		if (!self.levels.isEmpty() && FileSystem.isDir(self.target)) { self.collect(self.target, 0, "", result); }
+		if (!self.levels.isEmpty && FileSystem.isDir(self.target)) { self.collect(self.target, 0, "", result); }
 		return result;
 	}
 
-	class string xml(string text) { return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;"); }
+	public static string xml(string text) { return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;"); }
 
 	public string entryLines() {  // the @lines:mods.<id> group: one line per installed entry, for an emulator that lists what it loads
 		Vector<string> lines = [];
@@ -265,6 +267,6 @@ class BtrEmuModKind {
 			bool xml = self.entryEscape == "xml";
 			lines.push(self.entryFormat.replace("${target}", xml ? BtrEmuModKind.xml(self.target) : self.target).replace("${entry}", xml ? BtrEmuModKind.xml(entry) : entry));
 		}
-		return lines.join("\n");
+		return string.join(lines, "\n");
 	}
 }

@@ -4,14 +4,16 @@
 // gamelist is read, so a large gamelist on a slow card costs one short read. A game's own <altemulator>
 // can still override both; that is counted, not resolved.
 
-import Library.System.FileSystem;
 
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ./esde.btrc;
 
-class BtrEmuEsDeChoice {
+import BtrEmu.emit.esde;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import Library.Core.Text.UTF8;
+
+public class BtrEmuEsDeChoice {
 	public string emulator;  // "" when the system has no command on this platform
 	public string label;
 	public bool pinned;  // the gamelist names it, rather than BTREmu's first command
@@ -22,29 +24,29 @@ class BtrEmuEsDeChoice {
 		self.pinned = pinned;
 	}
 
-	class string gamelist(BtrEmuPlan plan, BtrEmuSystem system) { return PathTools.join(plan.path("gamelists"), system.id + "/gamelist.xml"); }
+	public static string gamelist(BtrEmuPlan plan, BtrEmuSystem system) { return PathTools.join(plan.path("gamelists"), system.id + "/gamelist.xml"); }
 
-	class string between(string text, string open, string close) {  // the text inside the first OPEN ... CLOSE, "" when absent
-		int start = text.indexOf(open);
+	public static string between(string text, string open, string close) {  // the text inside the first OPEN ... CLOSE, "" when absent
+		i64 start = text.indexOf(open);
 		if (start < 0) { return ""; }
-		string rest = text.substring(start + open.length, text.length - start - open.length);
-		int end = rest.indexOf(close);
-		return end < 0 ? "" : rest.substring(0, end);
+		string rest = Strings.sub(text, start + open.length, text.length - start - open.length);
+		i64 end = rest.indexOf(close);
+		return end < 0 ? "" : Strings.sub(rest, 0, end);
 	}
 
-	class string unescape(string text) { return text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"); }
+	public static string unescape(string text) { return text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"); }
 
-	class string pinnedLabel(string head) { return BtrEmuEsDeChoice.unescape(BtrEmuEsDeChoice.between(BtrEmuEsDeChoice.between(head, "<alternativeEmulator>", "</alternativeEmulator>"), "<label>", "</label>").trim()); }
+	public static string pinnedLabel(string head) { return BtrEmuEsDeChoice.unescape(BtrEmuEsDeChoice.between(BtrEmuEsDeChoice.between(head, "<alternativeEmulator>", "</alternativeEmulator>"), "<label>", "</label>").trim()); }
 
-	class BtrEmuEsDeChoice of(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system) {
+	public static BtrEmuEsDeChoice of(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system) {
 		Vector<BtrEmuSystemBinding> bindings = system.bindingsFor(plan.platform);
-		if (bindings.isEmpty()) { return BtrEmuEsDeChoice("", "", false); }
-		string label = BtrEmuEsDeChoice.pinnedLabel(BtrEmuPaths.readPrefix(BtrEmuEsDeChoice.gamelist(plan, system), 4096).toString());
+		if (bindings.isEmpty) { return BtrEmuEsDeChoice("", "", false); }
+		string label = BtrEmuEsDeChoice.pinnedLabel(UTF8.decodeLossy(BtrEmuPaths.readPrefix(BtrEmuEsDeChoice.gamelist(plan, system), 4096)));
 		for binding in bindings {
-			if (label.isEmpty()) { break; }
+			if (label.isEmpty) { break; }
 			if (BtrEmuEsDeDocuments.label(model, binding) == label || binding.labelAliases.contains(label)) { return BtrEmuEsDeChoice(binding.emulator, label, true); }
 		}
-		BtrEmuSystemBinding first = bindings.get(0);
+		BtrEmuSystemBinding first = bindings[0];
 		return BtrEmuEsDeChoice(first.emulator, BtrEmuEsDeDocuments.label(model, first), false);  // an unknown pinned label falls back to the first command, as ES-DE does
 	}
 }

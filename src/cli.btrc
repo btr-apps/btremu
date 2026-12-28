@@ -1,40 +1,40 @@
-import Library.System.CLI;
-import Library.System.Terminal.Console;
-import Library.System.FileSystem;
-import Library.System.Platform;
 
-import ./lib/json.btrc;
-import ./lib/paths.btrc;
-import ./lib/project.btrc;
-import ./lib/settings.btrc;
-import ./model.btrc;
-import ./resolve.btrc;
-import ./check.btrc;
-import ./check_stamp.btrc;
-import ./emit/esde.btrc;
-import ./emit/profiles.btrc;
-import ./emit/settings_ui.btrc;
-import ./launch/plan.btrc;
-import ./launch/plan_cache.btrc;
-import ./launch/player_set.btrc;
-import ./emit/rendering.btrc;
-import ./emit/render_variants.btrc;
-import ./launch/process.btrc;
-import ./launch/supervisor.btrc;
-import ./steam/shortcuts.btrc;
-import ./steam/input_template.btrc;
-import ./bezel/editor.btrc;
-import ./mods/layout.btrc;
-import ./mods/install.btrc;
-import ./mods/report.btrc;
-import ./mods/listing.btrc;
-import ./mods/migrate.btrc;
-import ./migrate.btrc;
-import ./cache/serve.btrc;
-import ./library/index.btrc;
-import ./library/watcher.btrc;
 
-class BtrEmuCli {
+import BtrEmu.bezel.editor;
+import BtrEmu.bezel.package;
+import BtrEmu.bezel.preset;
+import BtrEmu.cache.serve;
+import BtrEmu.check;
+import BtrEmu.check_stamp;
+import BtrEmu.emit.esde;
+import BtrEmu.emit.profiles;
+import BtrEmu.emit.render_variants;
+import BtrEmu.emit.rendering;
+import BtrEmu.emit.settings_ui;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.plan_cache;
+import BtrEmu.launch.player_set;
+import BtrEmu.launch.process;
+import BtrEmu.launch.supervisor;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.lib.project;
+import BtrEmu.lib.settings;
+import BtrEmu.library.index;
+import BtrEmu.library.watcher;
+import BtrEmu.migrate;
+import BtrEmu.model;
+import BtrEmu.mods.install;
+import BtrEmu.mods.layout;
+import BtrEmu.mods.listing;
+import BtrEmu.mods.migrate;
+import BtrEmu.mods.report;
+import BtrEmu.resolve;
+import BtrEmu.steam.input_template;
+import BtrEmu.steam.shortcuts;
+
+public class BtrEmuCli {
 	public CLIArgs args;
 	public CLICommandLine line;
 	private string _configRoot = "";
@@ -44,9 +44,9 @@ class BtrEmuCli {
 		self.line = CLICommandLine.parse(args);
 	}
 
-	class string version() { return "0.2.0"; }
+	public static string version() { return "0.2.0"; }
 
-	public int usage(int code) {
+	public i32 usage(i32 code) {
 		var help = CLIHelp();
 		help.line("Usage: btremu <command> [options]");
 		help.section("Commands");
@@ -73,14 +73,14 @@ class BtrEmuCli {
 		help.item("--asset-root DIR", "Bundle root with bin/ and lib/ (default: $BTREMU_ASSET_ROOT).");
 		help.item("--btremu-home DIR", "User settings home (default: $BTREMU_HOME or <root>/settings/<target>).");
 		help.item("--settings-json JSON", "Highest-precedence settings overlay.");
-		help.print();
+		help.show();
 		return code;
 	}
 
 	public string option(string name, string fallback) { return self.line.option("--" + name, fallback); }
 
 	public string configRoot() {
-		if (self._configRoot.isEmpty()) { self._configRoot = BtrEmuProject(self.option("project", ""), self.args.program).configRoot; }
+		if (self._configRoot.isEmpty) { self._configRoot = BtrEmuProject(self.option("project", ""), self.args.program).configRoot; }
 		return self._configRoot;
 	}
 
@@ -90,12 +90,12 @@ class BtrEmuCli {
 
 	public BtrEmuPlan? resolve(BtrEmuModel model, BtrEmuDiagnostics diagnostics) { return BtrEmuResolver.plan(model, self.targetId(), self.option("btremu-home", ""), self.option("asset-root", ""), self.option("settings-json", ""), diagnostics); }
 
-	public int fail(BtrEmuDiagnostics diagnostics) {
-		Console.error(diagnostics.render());
+	public i32 fail(BtrEmuDiagnostics diagnostics) {
+		Console.printError(diagnostics.render());
 		return 1;
 	}
 
-	public int buildConfigs() {
+	public i32 buildConfigs() {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
 		BtrEmuPlan? plan = self.resolve(model, diagnostics);
@@ -103,12 +103,10 @@ class BtrEmuCli {
 		if (!BtrEmuChecker.check(model, plan, diagnostics)) { return self.fail(diagnostics); }
 		string output = FileSystem.absolutePath(self.option("output", PathTools.join(PathTools.dirname(model.configRoot), "build/targets/" + plan.target.id)));
 		if (!BtrEmuEsDeDocuments.emit(model, plan, output, diagnostics) || !BtrEmuProfiles.emit(model, plan, output, diagnostics)) { return self.fail(diagnostics); }
-		Console.log(f"wrote {output}");
+		Console.print(f"wrote {output}");
 		return 0;
 	}
-
-	@blocking(io)
-	public int prepare() {
+	public i32 prepare() {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
 		BtrEmuPlan? plan = self.resolve(model, diagnostics);
@@ -122,46 +120,47 @@ class BtrEmuCli {
 		BtrEmuPaths.prepareDirectory(plan.stateRoot());
 		BtrEmuLibraryReport library = BtrEmuLibraryIndex.refresh(model, plan);  // one stat per ROM folder when nothing changed
 		BtrEmuEsDeDocuments.gamelistsOnly(esDeHome, library.complete);
-		if (Environment.has("BTREMU_LIBRARY_DEBUG")) { Console.error("btremu: " + library.line()); }
-		Console.log(f"prepared {esDeHome}");
+		if (Environment.has("BTREMU_LIBRARY_DEBUG")) { Console.printError("btremu: " + library.line()); }
+		Console.print(f"prepared {esDeHome}");
 		return 0;
 	}
-
-	@blocking(io)
-	public int library() {  // the index prepare keeps, refreshed now; --list reads every row back from the mapped file; --watch reconciles live additions
+	public i32 library() {  // the index prepare keeps, refreshed now; --list reads every row back from the mapped file; --watch reconciles live additions
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
 		BtrEmuPlan? plan = self.resolve(model, diagnostics);
 		if (plan == null) { return self.fail(diagnostics); }
 		BtrEmuLibraryReport report = BtrEmuLibraryIndex.refresh(model, plan);
-		Console.log(report.line() + (report.complete ? "; gamelists complete" : "; gamelists incomplete"));
+		Console.print(report.line() + (report.complete ? "; gamelists complete" : "; gamelists incomplete"));
 		if (self.line.has("--list")) {
 			BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile.open(BtrEmuLibraryIndexFile.path(plan));
-			for (int row = 0; row < index.games; row++) { Console.log(index.systemId(index.system(row)) + "\t" + index.title(row) + "\t" + index.gamePath(row) + "\t" + index.art(row)); }
-			index.close();
+			try {
+				for (i32 row = 0; row < index.games; row += 1) { Console.print(index.systemId(index.system(row)) + "\t" + index.title(row) + "\t" + index.gamePath(row) + "\t" + index.art(row)); }
+			} finally {
+				index.close();
+			}
 		}
 		if (!self.line.has("--watch")) { return 0; }
 		BtrEmuLibraryWatcher watcher = BtrEmuLibraryWatcher.open(plan, 50);
 		if (!watcher.isWatching()) {
-			Console.error("btremu: live library watch is unavailable on this platform or library root");
+			Console.printError("btremu: live library watch is unavailable on this platform or library root");
 			return 1;
 		}
-		int pollMs = Strings.toInt(self.option("interval-ms", "250"));
+		i32 pollMs = Strings.toInt(self.option("interval-ms", "250"));
 		if (pollMs < 10) { pollMs = 10; }
-		int maxCycles = Strings.toInt(self.option("watch-cycles", "0"));
-		int cycles = 0;
+		i32 maxCycles = Strings.toInt(self.option("watch-cycles", "0"));
+		i32 cycles = 0;
 		while (maxCycles <= 0 || cycles < maxCycles) {
 			BtrEmuLibraryReport? updated = watcher.reconcile(model, plan, pollMs);
 			if (updated != null) {
-				Console.log(updated.line() + (updated.complete ? "; gamelists complete" : "; gamelists incomplete"));
+				Console.print(updated.line() + (updated.complete ? "; gamelists complete" : "; gamelists incomplete"));
 			}
-			cycles++;
+			cycles += 1;
 		}
 		watcher.close();
 		return 0;
 	}
 
-	public int renderEnv() {  // tooling hook: the compiled bezel package and shader selection without launching anything
+	public i32 renderEnv() {  // tooling hook: the compiled bezel package and shader selection without launching anything
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
 		BtrEmuPlan? plan = self.resolve(model, diagnostics);
@@ -169,7 +168,7 @@ class BtrEmuCli {
 		if (!BtrEmuChecker.check(model, plan, diagnostics)) { return self.fail(diagnostics); }
 		BtrEmuSystem? system = model.system(self.option("system", ""));
 		if (system == null) {
-			Console.error("btremu: unknown system " + self.option("system", ""));
+			Console.printError("btremu: unknown system " + self.option("system", ""));
 			return 1;
 		}
 		string emulatorId = self.option("emulator", "retroarch");
@@ -177,41 +176,39 @@ class BtrEmuCli {
 		plan.tokens.put("emulator", emulatorId);  // the render scale is the emulator's and its core's
 		plan.tokens.put("core", bound == null ? self.option("core", "") : bound.core);
 		string variants = self.option("variants-file", "");  // DIR: also every combination, DIR standing in as the state dir
-		if (!self.option("rom", "").isEmpty()) { plan.tokens.put("rom", self.option("rom", "")); }  // a game's own choices, e.g. its Wii output
-		string stateRoot = variants.isEmpty() ? PathTools.join(plan.stateRoot(), emulatorId) : FileSystem.absolutePath(variants);
-		for entry in BtrEmuRenderEnvironment.compile(plan, system, emulatorId, stateRoot, diagnostics) { Console.log(entry); }
-		if (plan.input != null) {
-			BtrEmuInput input = plan.input;  // the field's non-null fact does not survive the calls below
+		if (!self.option("rom", "").isEmpty) { plan.tokens.put("rom", self.option("rom", "")); }  // a game's own choices, e.g. its Wii output
+		string stateRoot = variants.isEmpty ? PathTools.join(plan.stateRoot(), emulatorId) : FileSystem.absolutePath(variants);
+		for entry in BtrEmuRenderEnvironment.compile(plan, system, emulatorId, stateRoot, diagnostics) { Console.print(entry); }
+		BtrEmuInput? planInput = plan.input;
+		if (planInput != null) {
 			BtrEmuEmulator? playing = model.emulator(self.option("emulator", ""));
 			for binding in system.bindingsFor(plan.platform) { if (playing == null) { playing = model.emulator(binding.emulator); } }  // else the system's first emulator
 			plan.tokens.put("system", system.id);
 			BtrEmuPlayerSet players = BtrEmuPlayerSets.from(plan, system, playing);
 			Vector<string> shown = BtrEmuRenderVariants.choose(plan, system).shown();
 			players.show(shown);
-			for entry in input.menuEnvironment(shown) { Console.log(entry); }  // the menu's rows and the toasts, as the launch gives them
-			for entry in players.environment() { Console.log(entry); }
+			for entry in planInput.menuEnvironment(shown) { Console.print(entry); }  // the menu's rows and the toasts, as the launch gives them
+			for entry in players.environment() { Console.print(entry); }
 		}
-		if (!variants.isEmpty()) {
+		if (!variants.isEmpty) {
 			BtrEmuRenderVariantSet set = BtrEmuRenderVariants.write(plan, system, emulatorId, stateRoot);
 			if (!set.written) {
-				Console.error("btremu: could not write " + BtrEmuRenderVariants.path(stateRoot));
+				Console.printError("btremu: could not write " + BtrEmuRenderVariants.path(stateRoot));
 				return 1;
 			}
-			for entry in BtrEmuRenderVariants.environment(set) { Console.log(entry); }
+			for entry in BtrEmuRenderVariants.environment(set) { Console.print(entry); }
 		}
 		return diagnostics.ok() ? 0 : self.fail(diagnostics);
 	}
-
-	@blocking(io)
-	public int launch() {
+	public i32 launch() {
 		string emulator = self.line.operand(1, "");
 		string system = self.option("system", "");
 		string core = self.option("core", "");
 		string rom = self.option("rom", "");
 		string game = self.option("library-game", "");
-		if (game.isEmpty() && emulator.isEmpty()) { return self.usage(64); }
-		if (!game.isEmpty() && !rom.isEmpty()) { return self.usage(64); }
-		long long started = BtrEmuClock.microseconds();
+		if (game.isEmpty && emulator.isEmpty) { return self.usage(64); }
+		if (!game.isEmpty && !rom.isEmpty) { return self.usage(64); }
+		i64 started = BtrEmuClock.microseconds();
 		string inputs = self.checkInputs();
 		BtrEmuLaunchCacheContext cacheCtx = BtrEmuLaunchCacheContext.resolve(self.configRoot(), self.targetId(), self.option("btremu-home", ""), self.option("asset-root", ""), self.option("settings-json", ""), inputs, emulator, system, core, rom, game);
 		BtrEmuLaunchPlan? cached = BtrEmuLaunchPlanCache.tryLoad(cacheCtx);
@@ -222,26 +219,26 @@ class BtrEmuCli {
 			core = launch.core;
 			rom = launch.rom;
 			if (Environment.has("BTREMU_LAUNCH_TIMING")) {
-				long long planned = BtrEmuClock.microseconds();
-				Console.error(f"btremu: launch planned in {planned - started} us: cache hit (skipped load/resolve/check/plan)");
+				i64 planned = BtrEmuClock.microseconds();
+				Console.printError(f"btremu: launch planned in {planned - started} us: cache hit (skipped load/resolve/check/plan)");
 			}
 		} else {
 			BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 			BtrEmuModel model = BtrEmuModel.loadWith(self.configRoot(), emulator, diagnostics);
-			long long loaded = BtrEmuClock.microseconds();
+			i64 loaded = BtrEmuClock.microseconds();
 			BtrEmuPlan? plan = self.resolve(model, diagnostics);
 			if (plan == null) { return self.fail(diagnostics); }
-			if (!game.isEmpty()) {
+			if (!game.isEmpty) {
 				BtrEmuLibraryLaunch? selection = BtrEmuLibraryLaunch.resolve(model, plan, system, game, emulator, core);
 				if (selection == null) {
-					Console.error(f"btremu: no compatible game at {game} for {system} on {plan.target.id}");
+					Console.printError(f"btremu: no compatible game at {game} for {system} on {plan.target.id}");
 					return 1;
 				}
 				emulator = selection.emulator;
 				core = selection.core;
 				rom = selection.rom;
 			}
-			long long resolved = BtrEmuClock.microseconds();
+			i64 resolved = BtrEmuClock.microseconds();
 			string digest = BtrEmuCheckStamp.digest(plan, inputs);
 			bool checkedBefore = BtrEmuCheckStamp.matches(plan, digest);
 			if (!checkedBefore) {  // a config the checker has not passed: the whole model, checked, then remembered
@@ -250,79 +247,75 @@ class BtrEmuCli {
 				if (wholePlan == null || !BtrEmuChecker.check(whole, wholePlan, diagnostics)) { return self.fail(diagnostics); }
 				BtrEmuCheckStamp.record(wholePlan, digest);
 			}
-			long long checked = BtrEmuClock.microseconds();
+			i64 checked = BtrEmuClock.microseconds();
 			launch = BtrEmuLauncher.plan(model, plan, emulator, system, core, rom, diagnostics);
 			if (launch.ok()) { BtrEmuLaunchPlanCache.store(cacheCtx, plan, digest, launch); }
 			if (Environment.has("BTREMU_LAUNCH_TIMING")) {
-				long long planned = BtrEmuClock.microseconds();
-				Console.error(f"btremu: launch planned in {planned - started} us: load {loaded - started}, resolve {resolved - loaded}, check {checked - resolved} ({(checkedBefore ? "stamp matched" : "checked")}), plan {planned - checked}");
+				i64 planned = BtrEmuClock.microseconds();
+				Console.printError(f"btremu: launch planned in {planned - started} us: load {loaded - started}, resolve {resolved - loaded}, check {checked - resolved} ({(checkedBefore ? "stamp matched" : "checked")}), plan {planned - checked}");
 			}
 		}
 		if (self.line.has("--print-plan")) {
-			Console.log(launch.json());
+			Console.print(launch.json());
 			return launch.ok() ? 0 : 1;
 		}
 		if (!launch.ok()) {
-			Console.error("btremu: " + launch.error);
+			Console.printError("btremu: " + launch.error);
 			return 1;
 		}
-		if (!launch.notice.isEmpty()) { Console.error("btremu: " + launch.notice); }  // the game still starts
-		int status = self.play(launch);
-		for (int restarts = 0; status >= 0 && BtrEmuSupervisor.relaunching() && restarts < 8; restarts++) {  // a choice the emulator reads at boot: the same game again, planned anew from btremu.json; ES-DE keeps waiting on this process
+		if (!launch.notice.isEmpty) { Console.printError("btremu: " + launch.notice); }  // the game still starts
+		i32 status = self.play(launch);
+		for (i32 restarts = 0; status >= 0 && BtrEmuSupervisor.relaunching(launch) && restarts < 8; restarts += 1) {  // a choice the emulator reads at boot: the same game again, planned anew from btremu.json; ES-DE keeps waiting on this process
 			BtrEmuDiagnostics again = BtrEmuDiagnostics();
 			BtrEmuModel fresh = BtrEmuModel.loadWith(self.configRoot(), emulator, again);
 			BtrEmuPlan? replanned = self.resolve(fresh, again);
 			if (replanned == null) { return self.fail(again); }
 			launch = BtrEmuLauncher.plan(fresh, replanned, emulator, system, core, rom, again);
 			if (!launch.ok()) {
-				Console.error("btremu: could not restart the game: " + launch.error);
+				Console.printError("btremu: could not restart the game: " + launch.error);
 				return 1;
 			}
-			Console.error("btremu: restarting " + launch.rom);
+			Console.printError("btremu: restarting " + launch.rom);
 			status = self.play(launch);
 		}
 		return status < 0 ? 1 : status;
 	}
 
-	public int play(BtrEmuLaunchPlan launch) {  // start the emulator and supervise it to its end; -1 when it could not start
-		int child = BtrEmuProcessGroup.start(launch.argv, launch.environment);
+	public i32 play(BtrEmuLaunchPlan launch) {  // start the emulator and supervise it to its end; -1 when it could not start
+		i32 child = BtrEmuProcessGroup.start(launch.argv, launch.environment);
 		if (child < 0) {
-			Console.error("btremu: could not start " + launch.argv.get(0));
+			Console.printError("btremu: could not start " + launch.argv.get(0));
 			return -1;
 		}
 		return BtrEmuSupervisor.run(child, launch);
 	}
 
-	public int path() {  // print one resolved path token, for shell wrappers
+	public i32 path() {  // print one resolved path token, for shell wrappers
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
 		BtrEmuPlan? plan = self.resolve(model, diagnostics);
 		if (plan == null) { return self.fail(diagnostics); }
 		string value = plan.path(self.line.operand(1, ""));
-		if (value.isEmpty()) {
-			Console.error("btremu: unknown path " + self.line.operand(1, ""));
+		if (value.isEmpty) {
+			Console.printError("btremu: unknown path " + self.line.operand(1, ""));
 			return 1;
 		}
-		Console.log(value);
+		Console.print(value);
 		return 0;
 	}
-
-	@blocking(io)
-	public int settingsReset(BtrEmuPlan plan) {  // drop the user file; defaults and target settings remain
+	public i32 settingsReset(BtrEmuPlan plan) {  // drop the user file; defaults and target settings remain
 		string file = PathTools.join(plan.btremuHome, "btremu.json");
 		BtrEmuSettingsChange change = BtrEmuSettingsChange(plan.btremuHome, plan.stateRoot(), plan.target.id);
 		if (FileSystem.isSymlink(file) || !BtrEmuPaths.removeFile(file)) {
-			Console.error("btremu: could not remove " + file);
+			Console.printError("btremu: could not remove " + file);
 			return 1;
 		}
 		BtrEmuLaunchPlanCache.invalidate(plan.stateRoot());
-		if (!change.remember()) { Console.error("btremu: reset completed, but undo is unavailable"); }
-		Console.log("Settings reset to defaults");
+		if (!change.remember()) { Console.printError("btremu: reset completed, but undo is unavailable"); }
+		Console.print("Settings reset to defaults");
 		return 0;
 	}
-
-	@blocking(io)
-	public int settings() {  // settings get PATH | put PATH JSON [--apply] | ui | reset
+	public i32 settings() {  // settings get PATH | put PATH JSON [--apply] | ui | reset
 		string action = self.line.operand(1, "");
 		string path = self.line.operand(2, "");
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
@@ -330,46 +323,46 @@ class BtrEmuCli {
 		BtrEmuPlan? plan = self.resolve(model, diagnostics);
 		if (plan == null) { return self.fail(diagnostics); }
 		if (action == "ui") {
-			Console.log(BtrEmuSettingsUi.document(model, plan).stringify());
+			Console.print(BtrEmuSettingsUi.document(model, plan).stringify());
 			return 0;
 		}
 		if (action == "reset") { return self.settingsReset(plan); }
 		if (action == "undo") {
 			BtrEmuSettingsChange change = BtrEmuSettingsChange(plan.btremuHome, plan.stateRoot(), plan.target.id);
 			if (!change.undo()) {
-				Console.error("btremu: no matching settings change to undo");
+				Console.printError("btremu: no matching settings change to undo");
 				return 1;
 			}
-			Console.log("Previous settings restored");
+			Console.print("Previous settings restored");
 			BtrEmuLaunchPlanCache.invalidate(plan.stateRoot());
 			return self.line.has("--apply") ? self.prepare() : 0;
 		}
-		if (path.isEmpty()) { return self.usage(64); }
+		if (path.isEmpty) { return self.usage(64); }
 		if (action == "get") {
 			JSONValue value = BtrEmuJson.get(plan.settings, path);
-			Console.log(value == null || value.isNull() ? "null" : value.stringify());
+			Console.print(value.isNull() ? "null" : value.stringify());
 			return 0;
 		}
 		if (action != "put") { return self.usage(64); }
 		string raw = self.line.operand(3, "");
 		JSONValue value = JSONValue.parse(raw);
-		if (raw.isEmpty() || value == null || value.isError()) { value = JSONValue.makeString(raw); }  // bare words are strings
+		if (raw.isEmpty || value.isError()) { value = JSONValue.makeString(raw); }  // bare words are strings
 		if (!BtrEmuSettingsStore.readable(plan.btremuHome)) {  // never replace the user's file with {}
-			Console.error("btremu: " + PathTools.join(plan.btremuHome, "btremu.json") + " is not a JSON object; fix it or run 'btremu settings reset'");
+			Console.printError("btremu: " + PathTools.join(plan.btremuHome, "btremu.json") + " is not a JSON object; fix it or run 'btremu settings reset'");
 			return 1;
 		}
 		BtrEmuSettingsChange change = BtrEmuSettingsChange(plan.btremuHome, plan.stateRoot(), plan.target.id);
 		if (!BtrEmuSettingsStore.put(plan.btremuHome, path, value)) {
-			Console.error("btremu: could not write " + PathTools.join(plan.btremuHome, "btremu.json"));
+			Console.printError("btremu: could not write " + PathTools.join(plan.btremuHome, "btremu.json"));
 			return 1;
 		}
-		if (!change.remember()) { Console.error("btremu: saved settings, but undo is unavailable"); }
+		if (!change.remember()) { Console.printError("btremu: saved settings, but undo is unavailable"); }
 		BtrEmuLaunchPlanCache.invalidate(plan.stateRoot());
-		Console.log(f"{path} = {value.stringify()}");
+		Console.print(f"{path} = {value.stringify()}");
 		return self.line.has("--apply") ? self.prepare() : 0;  // --apply refreshes the ES-DE documents
 	}
 
-	public int steam() {
+	public i32 steam() {
 		string action = self.line.operand(1, "");
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
@@ -379,44 +372,44 @@ class BtrEmuCli {
 		if (action == "shortcuts") { return BtrEmuShortcut.install(plan, root, self.line.has("--force")); }
 		if (action == "status") { return BtrEmuShortcut.status(plan, root); }
 		if (action == "input") {
-			string steamRoot = root.isEmpty() ? PathTools.join(BtrEmuPaths.home(), ".local/share/Steam") : BtrEmuPaths.expandHome(root);
-			return SteamInputTemplates.install(plan, steamRoot, !root.isEmpty());  // every destination derives from this one root
+			string steamRoot = root.isEmpty ? PathTools.join(BtrEmuPaths.home(), ".local/share/Steam") : BtrEmuPaths.expandHome(root);
+			return SteamInputTemplates.install(plan, steamRoot, !root.isEmpty);  // every destination derives from this one root
 		}
 		return self.usage(64);
 	}
 
-	public int bezel() {  // bezel resolve | emit [--packages a,b] | edit [--port 8765]
+	public i32 bezel() {  // bezel resolve | emit [--packages a,b] | edit [--port 8765]
 		string action = self.line.operand(1, "");
 		string configRoot = self.configRoot();
 		BezelRepository repository = BezelRepository(configRoot);
 		MegaBezelTree tree = MegaBezelTree(configRoot, MegaBezelTree.locate(configRoot, self.option("asset-root", Environment.get("BTREMU_ASSET_ROOT", ""))));
-		if (!tree.ready) { Console.error("bezel: " + tree.failure); return 1; }
-		Vector<string> wanted = self.option("packages", "").isEmpty() ? repository.upstreamIds() : Strings.split(self.option("packages", ""), ",");
+		if (!tree.ready) { Console.printError("bezel: " + tree.failure); return 1; }
+		Vector<string> wanted = self.option("packages", "").isEmpty ? repository.upstreamIds() : Strings.split(self.option("packages", ""), ",");
 		if (action == "edit") { return BezelEditor(repository, tree, self.option("asset-root", Environment.get("BTREMU_ASSET_ROOT", ""))).serve(Strings.toInt(self.option("port", "8765"))); }
 		if (action == "resolve") {
 			for packageId in wanted {
 				JSONValue? package = repository.package(packageId);
-				if (package == null) { Console.error(f"{packageId}: no such package"); continue; }
+				if (package == null) { Console.printError(f"{packageId}: no such package"); continue; }
 				MegaBezelPreset preset = MegaBezelPreset(tree.packagePreset(package));
-				Console.log(f"{packageId}: {preset.chain.length} files, {preset.values.length} values, {preset.textures.length} textures" + (preset.missing.length > 0 ? ", MISSING " + Strings.join(preset.missing, ", ") : ""));
+				Console.print(f"{packageId}: {preset.chain.length} files, {preset.values.length} values, {preset.textures.length} textures" + (preset.missing.length > 0 ? ", MISSING " + Strings.join(preset.missing, ", ") : ""));
 				for name in ["HSM_NON_INTEGER_SCALE", "HSM_ASPECT_RATIO_MODE", "HSM_SCREEN_POSITION_X", "HSM_SCREEN_POSITION_Y", "HSM_DUALSCREEN_MODE", "HSM_FLIP_VIEWPORT_VERTICAL", "HSM_BZL_WIDTH", "HSM_BZL_HEIGHT", "HSM_TUBE_BLACK_EDGE_THICKNESS", "HSM_DEVICE_SCALE", "HSM_DEVICE_POS_Y"] {
-					if (preset.has(name)) { Console.log(f"    {name} = {preset.value(name)}"); }
+					if (preset.has(name)) { Console.print(f"    {name} = {preset.value(name)}"); }
 				}
-				for texture in preset.textures.keys().sorted() { Console.log(f"    {texture}: {tree.reference(preset.texture(texture))}"); }
+				for texture in Strings.sorted(preset.textures.keys()) { Console.print(f"    {texture}: {tree.reference(preset.texture(texture))}"); }
 			}
 			return 0;
 		}
 		if (action == "emit") {
 			BezelPackageWriter writer = BezelPackageWriter(repository, tree);
 			writer.emitAll(wanted);
-			for line in writer.written { Console.log(line); }
-			for line in writer.failed { Console.error(line); }
-			return writer.failed.isEmpty() ? 0 : 1;
+			for line in writer.written { Console.print(line); }
+			for line in writer.failed { Console.printError(line); }
+			return writer.failed.isEmpty ? 0 : 1;
 		}
 		return self.usage(64);
 	}
 
-	public int mods() {  // mods list [--json] [--roms] | layout | init | migrate [--dry-run] [--allow-copy] [--detach] [--reverse]
+	public i32 mods() {  // mods list [--json] [--roms] | layout | init | migrate [--dry-run] [--allow-copy] [--detach] [--reverse]
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
 		BtrEmuPlan? plan = self.resolve(model, diagnostics);
@@ -425,87 +418,85 @@ class BtrEmuCli {
 		if (self.line.operand(1, "") == "migrate") { return BtrEmuModMigration.command(model, plan, self.line.has("--dry-run"), self.line.has("--allow-copy"), self.line.has("--detach"), self.line.has("--reverse")); }
 		if (self.line.operand(1, "") == "repair") {
 			string root = plan.stateRoot();
-			int status = 0;
+			i32 status = 0;
 			for emulatorId in plan.emulators {
 				BtrEmuEmulator? emulator = model.emulator(emulatorId);
 				if (emulator == null) { continue; }
 				plan.tokens.put("state_root", PathTools.join(root, emulatorId));
 				BtrEmuModInstallReport report = BtrEmuModInstaller.repair(plan, emulator);
-				for message in report.lines { Console.log(message); }
-				if (!report.notice.isEmpty()) { status = 1; }
+				for message in report.lines { Console.print(message); }
+				if (!report.notice.isEmpty) { status = 1; }
 			}
 			return status;
 		}
-		int code = BtrEmuModCommand.run(model, plan, self.line.operand(1, ""), self.line.has("--json"), self.line.has("--roms"));
+		i32 code = BtrEmuModCommand.run(model, plan, self.line.operand(1, ""), self.line.has("--json"), self.line.has("--roms"));
 		return code == 64 ? self.usage(64) : code;
 	}
 
-	public int migrate() {  // migrate [--root DIR] [--state DIR] [--dry-run]: the library to the single-root layout
+	public i32 migrate() {  // migrate [--root DIR] [--state DIR] [--dry-run]: the library to the single-root layout
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
 		string root = self.option("root", "");
-		if (root.isEmpty()) {
+		if (root.isEmpty) {
 			BtrEmuPlan? plan = self.resolve(model, diagnostics);
 			if (plan == null) { return self.fail(diagnostics); }
 			root = plan.path("root");
 		}
 		string state = self.option("state", "");
-		return BtrEmuLayoutMigration.command(model.configRoot, FileSystem.absolutePath(BtrEmuPaths.expandHome(root)), state.isEmpty() ? "" : FileSystem.absolutePath(BtrEmuPaths.expandHome(state)), self.line.has("--dry-run"));
+		return BtrEmuLayoutMigration.command(model.configRoot, FileSystem.absolutePath(BtrEmuPaths.expandHome(root)), state.isEmpty ? "" : FileSystem.absolutePath(BtrEmuPaths.expandHome(state)), self.line.has("--dry-run"));
 	}
 
-	public int cache() {  // cache serve [--port P] [--dir D] [--loopback]
+	public i32 cache() {  // cache serve [--port P] [--dir D] [--loopback]
 		if (self.line.operand(1, "") != "serve") { return self.usage(64); }
-		int port = Strings.toInt(self.option("port", "8080"));
+		i32 port = Strings.toInt(self.option("port", "8080"));
 		string directory = self.option("dir", PathTools.join(BtrEmuPaths.home(), ".cache/nix-cache"));
 		BtrEmuCacheServer server = BtrEmuCacheServer(BtrEmuPaths.expandHome(directory), port);
 		if (self.line.has("--loopback")) { server.bindAny = false; }
 		return server.serve();
 	}
 
-	public int doctor() {
+	public i32 doctor() {
 		BtrEmuDiagnostics diagnostics = BtrEmuDiagnostics();
 		BtrEmuModel model = BtrEmuModel.load(self.configRoot(), diagnostics);
 		BtrEmuPlan? plan = self.resolve(model, diagnostics);
 		if (plan == null) { return self.fail(diagnostics); }
 		BtrEmuChecker.check(model, plan, diagnostics);
-		Console.log(f"target: {plan.target.id} ({plan.platform})");
-		Console.log(f"config: {model.configRoot}");
-		Console.log(f"asset root: {plan.assetRoot}");
-		Console.log(f"btremu home: {plan.btremuHome}");
-		for name in plan.tokens.values.keys().sorted() {
+		Console.print(f"target: {plan.target.id} ({plan.platform})");
+		Console.print(f"config: {model.configRoot}");
+		Console.print(f"asset root: {plan.assetRoot}");
+		Console.print(f"btremu home: {plan.btremuHome}");
+		for name in Strings.sorted(plan.tokens.values.keys()) {
 			if (!name.startsWith("paths.")) { continue; }
 			string value = plan.tokens.get(name);
 			string state = FileSystem.isDir(value) ? "ok" : "missing";
-			Console.log(f"  {name.substring(6, name.length - 6)}: {value} [{state}]");
+			Console.print(f"  {Strings.sub(name, 6, name.length - 6)}: {value} [{state}]");
 		}
-		Console.log(f"systems: {plan.systems.join(" ")}");
-		Console.log(f"emulators: {plan.emulators.join(" ")}");
+		Console.print(f"systems: {string.join(plan.systems, " ")}");
+		Console.print(f"emulators: {string.join(plan.emulators, " ")}");
 		JSONValue mods = BtrEmuModListing.report(model, plan, false);
 		for emulatorId in plan.emulators {
 			BtrEmuEmulator? emulator = model.emulator(emulatorId);
 			string executable = emulator == null ? "" : plan.tokens.resolve(BtrEmuJson.textAt(emulator.platform(plan.platform), "executable"));
 			string state = FileSystem.isFile(executable) ? "ok" : "missing";
-			Console.log(f"  {emulatorId}: {executable} [{state}]");
-			for line in BtrEmuModListing.doctorLines(mods, emulatorId) { Console.log(line); }
+			Console.print(f"  {emulatorId}: {executable} [{state}]");
+			for line in BtrEmuModListing.doctorLines(mods, emulatorId) { Console.print(line); }
 		}
-		if (!diagnostics.ok()) { Console.log("problems:\n" + diagnostics.render()); }
+		if (!diagnostics.ok()) { Console.print("problems:\n" + diagnostics.render()); }
 		return diagnostics.ok() ? 0 : 1;
 	}
 
 	public bool helpRequested() {  // --help is an option; -h and help arrive as operands
 		if (self.line.has("--help")) { return true; }
-		for (int index = 0; index < self.line.operandCount(); index++) {
+		for (i32 index = 0; index < self.line.operandCount(); index += 1) {
 			string operand = self.line.operand(index, "");
 			if (operand == "-h" || (index == 0 && operand == "help")) { return true; }
 		}
 		return false;
 	}
-
-	@blocking(io)
-	public int run() {
+	public i32 run() {
 		if (self.helpRequested()) { return self.usage(0); }  // help on any command changes nothing, even beside a malformed option
 		if (!self.line.ok()) {
-			Console.error(self.line.errors.join("\n"));
+			Console.printError(string.join(self.line.errors, "\n"));
 			return self.usage(64);
 		}
 		string command = self.line.operand(0, "");
@@ -523,9 +514,9 @@ class BtrEmuCli {
 		if (command == "mods") { return self.mods(); }
 		if (command == "migrate") { return self.migrate(); }
 		if (command == "version") {
-			Console.log(BtrEmuCli.version());
+			Console.print(BtrEmuCli.version());
 			return 0;
 		}
-		return self.usage(command.isEmpty() || command == "help" ? 0 : 64);
+		return self.usage(command.isEmpty || command == "help" ? 0 : 64);
 	}
 }

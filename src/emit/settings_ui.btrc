@@ -1,38 +1,30 @@
-import Library.System.FileSystem;
 
-#include <unistd.h>
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ./rendering.btrc;
-import ./fit_states.btrc;
-import ./render_scale.btrc;
 
-class BtrEmuSettingsUi {  // the btremu-settings-v2 document ES-DE renders as BTREMU SETTINGS
-	class string protocol() { return "btremu-settings-v2"; }
+import BtrEmu.emit.fit_states;
+import BtrEmu.emit.render_scale;
+import BtrEmu.emit.rendering;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
 
-	class string title() { return "BTREMU SETTINGS"; }
+public class BtrEmuSettingsUi {  // the btremu-settings-v2 document ES-DE renders as BTREMU SETTINGS
+	public static string protocol() { return "btremu-settings-v2"; }
 
-	class string upper(string value) {
-		char* buffer = (char*)malloc(value.length + 1);
-		for (int index = 0; index < value.length; index++) {
-			char character = value.charAt(index);
-			buffer[index] = character >= 'a' && character <= 'z' ? character - 32 : character;
-		}
-		buffer[value.length] = 0;
-		string tracked = Strings.copy(buffer);  // btrc no longer adopts a C allocation
-		free(buffer);
-		return tracked;
+	public static string title() { return "BTREMU SETTINGS"; }
+
+	public static string upper(string value) {
+		return value.toUpperASCII();
 	}
 
-	class JSONValue strings(Vector<string> values) {
+	public static JSONValue strings(Vector<string> values) {
 		JSONValue result = JSONValue.makeArray();
 		for value in values { result.push(JSONValue.makeString(value)); }
 		return result;
 	}
 
-	class JSONValue field(string key, string label, string type, JSONValue value) {
+	public static JSONValue field(string key, string label, string type, JSONValue value) {
 		JSONValue result = JSONValue.makeObject();
 		result.set("key", JSONValue.makeString(key));
 		result.set("label", JSONValue.makeString(label));
@@ -41,19 +33,19 @@ class BtrEmuSettingsUi {  // the btremu-settings-v2 document ES-DE renders as BT
 		return result;
 	}
 
-	class JSONValue boolean(JSONValue settings, string key, string label, bool fallback) { return BtrEmuSettingsUi.field(key, label, "boolean", JSONValue.makeBool(BtrEmuJson.boolAt(settings, key, fallback))); }
+	public static JSONValue boolean(JSONValue settings, string key, string label, bool fallback) { return BtrEmuSettingsUi.field(key, label, "boolean", JSONValue.makeBool(BtrEmuJson.boolAt(settings, key, fallback))); }
 
-	class JSONValue integer(JSONValue settings, string key, string label, int fallback) { return BtrEmuSettingsUi.field(key, label, "integer", JSONValue.makeInt(BtrEmuJson.intAt(settings, key, fallback))); }
+	public static JSONValue integer(JSONValue settings, string key, string label, i32 fallback) { return BtrEmuSettingsUi.field(key, label, "integer", JSONValue.makeInt(BtrEmuJson.intAt(settings, key, fallback))); }
 
-	class JSONValue choice(JSONValue settings, string key, string label, Vector<string> choices, string fallback) {
+	public static JSONValue choice(JSONValue settings, string key, string label, Vector<string> choices, string fallback) {
 		string current = BtrEmuJson.textAt(settings, key);
-		if (current.isEmpty() || !choices.contains(current)) { current = choices.contains(fallback) ? fallback : choices.get(0); }
+		if (current.isEmpty || !choices.contains(current)) { current = choices.contains(fallback) ? fallback : choices.get(0); }
 		JSONValue result = BtrEmuSettingsUi.field(key, label, "choice", JSONValue.makeString(current));
 		result.set("choices", BtrEmuSettingsUi.strings(choices));
 		return result;
 	}
 
-	class JSONValue page(string identifier, string label, JSONValue fields) {
+	public static JSONValue page(string identifier, string label, JSONValue fields) {
 		JSONValue result = JSONValue.makeObject();
 		result.set("kind", JSONValue.makeString("page"));
 		result.set("id", JSONValue.makeString(identifier));
@@ -62,7 +54,7 @@ class BtrEmuSettingsUi {  // the btremu-settings-v2 document ES-DE renders as BT
 		return result;
 	}
 
-	class JSONValue command(string identifier, string label, Vector<string> argv) {
+	public static JSONValue command(string identifier, string label, Vector<string> argv) {
 		JSONValue result = JSONValue.makeObject();
 		result.set("id", JSONValue.makeString(identifier));
 		result.set("label", JSONValue.makeString(label));
@@ -70,33 +62,33 @@ class BtrEmuSettingsUi {  // the btremu-settings-v2 document ES-DE renders as BT
 		return result;
 	}
 
-	class Vector<string> variantIds(JSONValue manifest) {
+	public static Vector<string> variantIds(JSONValue manifest) {
 		Vector<string> result = [];
-		JSONValue? variants = manifest == null ? null : manifest.get("variants");
-		if (variants == null || !variants.isArray()) { return result; }
-		for (int index = 0; index < variants.length; index++) {
+		JSONValue variants = manifest.get("variants");
+		if (!variants.isArray()) { return result; }
+		for (i32 index = 0; index < variants.length; index += 1) {
 			string identifier = BtrEmuJson.textAt(variants.at(index), "id");
-			if (!identifier.isEmpty() && !result.contains(identifier)) { result.push(identifier); }
+			if (!identifier.isEmpty && !result.contains(identifier)) { result.push(identifier); }
 		}
 		return result;
 	}
 
-	class Vector<string> renderScales(BtrEmuSystem system) {  // the system's declared render scales as the settings save them: 1x, 2x
+	public static Vector<string> renderScales(BtrEmuSystem system) {  // the system's declared render scales as the settings save them: 1x, 2x
 		Vector<string> result = [];
 		JSONValue declared = BtrEmuJson.get(system.definition, "display.render_scale.choices");
-		for (int index = 0; declared.isArray() && index < declared.length; index++) {
+		for (i32 index = 0; declared.isArray() && index < declared.length; index += 1) {
 			JSONValue entry = declared.at(index);
 			if (entry.isInt() && entry.asInt() >= 1) { result.push(BtrEmuRenderScale.id(entry.asInt())); }
 		}
 		return result;
 	}
 
-	class JSONValue? systemPage(JSONValue settings, BtrEmuSystem system) {  // null when the system has nothing to choose
+	public static JSONValue? systemPage(JSONValue settings, BtrEmuSystem system) {  // null when the system has nothing to choose
 		Vector<string> shaders = BtrEmuSettingsUi.variantIds(system.shaders);
 		Vector<string> bezels = BtrEmuSettingsUi.variantIds(system.bezels);
-		if (shaders.isEmpty() && bezels.isEmpty()) { return null; }
-		if (!shaders.isEmpty()) { shaders.push("none"); }  // every system can turn its own look off
-		if (!bezels.isEmpty()) { bezels.push("none"); }
+		if (shaders.isEmpty && bezels.isEmpty) { return null; }
+		if (!shaders.isEmpty) { shaders.push("none"); }  // every system can turn its own look off
+		if (!bezels.isEmpty) { bezels.push("none"); }
 		JSONValue fields = JSONValue.makeArray();
 		if (bezels.length >= 2) {
 			fields.push(BtrEmuSettingsUi.choice(settings, "visual.systems." + system.id + ".bezel_variant", "BEZEL", bezels, BtrEmuRenderEnvironment.chosenId(settings, system, system.bezels, "bezel", "visual.bezels")));  // unset: what the launch draws, the global switch deciding
@@ -112,25 +104,25 @@ class BtrEmuSettingsUi {  // the btremu-settings-v2 document ES-DE renders as BT
 		return BtrEmuSettingsUi.page(system.id.replace("_", "-"), BtrEmuSettingsUi.upper(system.name), fields);
 	}
 
-	class Vector<string> themes(BtrEmuPlan plan) {
+	public static Vector<string> themes(BtrEmuPlan plan) {
 		Vector<string> result = [];
 		for root in [PathTools.join(plan.assetRoot, "share/es-de/themes"), plan.path("themes")] {
 			for name in BtrEmuModel.sortedEntries(root) {
 				if (FileSystem.isFile(PathTools.join(PathTools.join(root, name), "theme.xml")) && !result.contains(name)) { result.push(name); }
 			}
 		}
-		if (result.isEmpty()) { result = ["horizon-es-de", "slate-es-de", "linear-es-de", "modern-es-de"]; }
+		if (result.isEmpty) { result = ["horizon-es-de", "slate-es-de", "linear-es-de", "modern-es-de"]; }
 		return result;
 	}
 
-	class JSONValue controllerFields(BtrEmuModel model, BtrEmuPlan plan) {  // one choice per system declaring controller layouts: player 1's, as the radial and the menu save it
+	public static JSONValue controllerFields(BtrEmuModel model, BtrEmuPlan plan) {  // one choice per system declaring controller layouts: player 1's, as the radial and the menu save it
 		JSONValue fields = JSONValue.makeArray();
 		for systemId in plan.systems {
 			BtrEmuSystem? system = model.system(systemId);
 			if (system == null) { continue; }  // plan.systems came from the model
 			JSONValue layouts = BtrEmuJson.get(system.definition, "controllers.layouts");
 			Vector<string> ids = [];
-			for (int index = 0; layouts != null && layouts.isArray() && index < layouts.length; index++) { ids.push(BtrEmuJson.textAt(layouts.at(index), "id")); }
+			for (i32 index = 0; layouts.isArray() && index < layouts.length; index += 1) { ids.push(BtrEmuJson.textAt(layouts.at(index), "id")); }
 			if (ids.length < 2) { continue; }
 			string setting = "input.systems." + systemId + ".players.1.layout";
 			fields.push(BtrEmuSettingsUi.choice(plan.settings, setting, BtrEmuSettingsUi.upper(system.name) + " P1 CONTROLLER", ids, BtrEmuJson.textAt(system.definition, "controllers.default")));
@@ -138,7 +130,7 @@ class BtrEmuSettingsUi {  // the btremu-settings-v2 document ES-DE renders as BT
 		return fields;
 	}
 
-	class JSONValue document(BtrEmuModel model, BtrEmuPlan plan) {
+	public static JSONValue document(BtrEmuModel model, BtrEmuPlan plan) {
 		JSONValue settings = plan.settings;
 		JSONValue visuals = JSONValue.makeArray();
 		visuals.push(BtrEmuSettingsUi.boolean(settings, "visual.crt_shaders", "CRT SHADERS (UNLESS A SYSTEM CHOOSES)", true));  // only the default: a system's own SHADER wins
@@ -192,16 +184,13 @@ class BtrEmuSettingsUi {  // the btremu-settings-v2 document ES-DE renders as BT
 		return result;
 	}
 
-	class string launcher(BtrEmuPlan plan) {  // ES-DE only trusts a regular executable file ending in /bin/btremu
+	public static string launcher(BtrEmuPlan plan) {  // ES-DE only trusts a regular executable file ending in /bin/btremu
 		string path = PathTools.join(plan.assetRoot, "bin/btremu");
-		string real = plan.assetRoot.isEmpty() ? "" : FileSystem.realPath(path);
-		int mode = X_OK;
-		int permitted = real.isEmpty() ? -1 : access(real, mode);
-		bool executable = permitted == 0;
-		return real.endsWith("/bin/btremu") && FileSystem.isFile(real) && executable ? real : "";
+		string real = plan.assetRoot.isEmpty ? "" : FileSystem.realPath(path);
+		return real.endsWith("/bin/btremu") && FileSystem.isExecutable(real) ? real : "";
 	}
 
-	class JSONValue manifest(string launcher) {
+	public static JSONValue manifest(string launcher) {
 		JSONValue actions = JSONValue.makeObject();
 		actions.set("read", BtrEmuSettingsUi.strings(["settings", "ui"]));
 		actions.set("write", BtrEmuSettingsUi.strings(["settings", "put"]));

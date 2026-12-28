@@ -1,32 +1,20 @@
 // `btremu mods migrate`: moves the owner's mods out of the old per-emulator trees each kind declares in
 // migrate_from into the library, at the kind's own levels, so <old tree>/<entry> becomes
-// <mods>/<emulator>/<library>/<entry>. On one filesystem it is a rename the kernel refuses over an existing
-// destination; across filesystems it is refused unless the owner allows a copy, which keeps the source. A
-// symlinked root or entry is reported and never followed (only the last component is checked, so a library
-// reached through a linked folder works), an empty folder, a folder that is not a mod and an entry already in
-// the library stay where they are. One run at a time (a lock in the global state root); every move is recorded
-// in a TSV there so --reverse can rename it back; a second run moves nothing. Nothing is ever deleted.
+// <mods>/<emulator>/<library>/<entry>.
 
-import Library.System.Terminal.Console;
-import Library.System.FileSystem;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.migration_files;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.mods.kind;
+import BtrEmu.mods.layout;
+import BtrEmu.native.OSNative;
+import BtrEmu.resolve;
 
-import ../lib/migration_files.btrc;
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ./kind.btrc;
-import ./layout.btrc;
-#include <errno.h>
-#include <fcntl.h>
-#include <signal.h>
-#include <stdio.h>
-#include <time.h>
-#include <unistd.h>
-
-class BtrEmuModMove {
+public class BtrEmuModMove {
 	public string source;
-	public string destination;  // "" when the entry stays and has no place in the library
-	public string outcome;  // move, copy, moved, copied, restored, duplicate:, empty:, not a mod:, symlink:, refused:, failed:, left:
+	public string destination;
+	public string outcome;
 
 	public BtrEmuModMove(string source, string destination, string outcome) {
 		self.source = source;
@@ -38,15 +26,15 @@ class BtrEmuModMove {
 
 	public bool failed() { return self.outcome.startsWith("failed") || self.outcome.startsWith("refused"); }
 
-	public string word() {  // the outcome up to its colon, for the summary
-		int colon = self.outcome.indexOf(":");
-		return colon < 0 ? self.outcome : self.outcome.substring(0, colon);
+	public string word() {
+		i64 colon = self.outcome.indexOf(":");
+		return colon < 0 ? self.outcome : self.outcome.slice(0, colon);
 	}
 
-	public string line() { return self.outcome + "  " + self.source + (self.destination.isEmpty() ? "" : "  ->  " + self.destination); }
+	public string line() { return self.outcome + "  " + self.source + (self.destination.isEmpty ? "" : "  ->  " + self.destination); }
 }
 
-class BtrEmuModMigration {
+public class BtrEmuModMigration {
 	public BtrEmuModel model;
 	public BtrEmuPlan plan;
 	public bool allowCopy;
@@ -57,16 +45,16 @@ class BtrEmuModMigration {
 		self.allowCopy = allowCopy;
 	}
 
-	class string decide(bool sameDevice, bool allowCopy) {
+	public static string decide(bool sameDevice, bool allowCopy) {
 		if (sameDevice) { return "move"; }
 		return allowCopy ? "copy" : "refused: other filesystem (--allow-copy copies and keeps the source)";
 	}
 
-	public string place(string name) { return PathTools.join(self.plan.stateRoot(), "btremu-mods-migrate." + name); }  // tsv, lock, log
+	public string place(string name) { return PathTools.join(self.plan.stateRoot(), "btremu-mods-migrate." + name); }
 
-	public string refusal() {  // "" when there is a mounted library to move into
+	public string refusal() {
 		string root = self.plan.path("mods");
-		if (root.isEmpty()) { return "paths.mods is empty, so mods are off; nothing to migrate"; }
+		if (root.isEmpty) { return "paths.mods is empty, so mods are off; nothing to migrate"; }
 		if (!FileSystem.isDir(PathTools.dirname(root))) { return PathTools.dirname(root) + " is not there (is the card or drive mounted?); nothing moved"; }
 		if (FileSystem.isSymlink(root)) { return root + " is a link; BTREmu never moves mods through it"; }
 		return "";
@@ -74,43 +62,43 @@ class BtrEmuModMigration {
 
 	public BtrEmuModMove judge(string source, string destination, string problem, Vector<string> taken) {
 		if (problem == "empty") { return BtrEmuModMove(source, "", "empty: left in place"); }
-		if (!problem.isEmpty()) { return BtrEmuModMove(source, "", "not a mod: " + problem); }
+		if (!problem.isEmpty) { return BtrEmuModMove(source, "", "not a mod: " + problem); }
 		if (taken.contains(destination) || BtrEmuMigrationFiles.present(destination)) { return BtrEmuModMove(source, destination, "duplicate: already in the library"); }
 		taken.push(destination);
 		return BtrEmuModMove(source, destination, BtrEmuModMigration.decide(BtrEmuMigrationFiles.sameDevice(source, destination), self.allowCopy));
 	}
 
-	public void walk(BtrEmuModKind kind, string directory, int level, string relative, string library, Vector<string> taken, Vector<BtrEmuModMove> result) {
-		BtrEmuModLevel rule = kind.levels.get(level);
+	public void walk(BtrEmuModKind kind, string directory, i32 level, string relative, string library, Vector<string> taken, Vector<BtrEmuModMove> result) {
+		BtrEmuModLevel rule = kind.levels[i64(level)];
 		Vector<string> names = FileSystem.listDir(directory);
 		names.sort();
 		for name in names {
 			if (name.startsWith(".")) { continue; }
 			string path = PathTools.join(directory, name);
-			string entry = relative.isEmpty() ? name : relative + "/" + name;
+			string entry = relative.isEmpty ? name : relative + "/" + name;
 			if (FileSystem.isSymlink(path)) {
 				result.push(BtrEmuModMove(path, "", "symlink: never followed"));
 				continue;
 			}
 			bool folder = FileSystem.isDir(path);
-			if (!folder && !(rule.files.contains(name) && FileSystem.isFile(path))) { continue; }  // a README beside the entries stays
+			if (!folder && !(rule.files.contains(name) && FileSystem.isFile(path))) { continue; }
 			string problem = folder && !rule.matches(name) ? "name is not " + rule.rule() : "";
-			if (problem.isEmpty() && folder && level < kind.deepest()) {
+			if (problem.isEmpty && folder && level < kind.deepest()) {
 				self.walk(kind, path, level + 1, entry, library, taken, result);
 				continue;
 			}
-			if (problem.isEmpty() && folder) { problem = kind.problem(path); }
+			if (problem.isEmpty && folder) { problem = kind.problem(path); }
 			result.push(self.judge(path, PathTools.join(library, entry), problem, taken));
 		}
 	}
 
-	public Vector<BtrEmuModMove> planned() {  // pure: what a run would do, in declaration order, the first source of a duplicate winning
+	public Vector<BtrEmuModMove> planned() {
 		Vector<BtrEmuModMove> result = [];
 		Vector<string> taken = [];
 		for kind in BtrEmuModLayout.kinds(self.model, self.plan) {
 			string library = kind.libraryPath(self.plan);
 			for root in kind.migrateFrom {
-				if (library.isEmpty() || kind.levels.isEmpty()) { continue; }
+				if (library.isEmpty || kind.levels.isEmpty) { continue; }
 				if (FileSystem.isSymlink(root)) { result.push(BtrEmuModMove(root, "", "symlink: never followed")); }
 				else if (FileSystem.isDir(root)) { self.walk(kind, root, 0, "", library, taken, result); }
 			}
@@ -118,31 +106,31 @@ class BtrEmuModMigration {
 		return result;
 	}
 
-	class string summary(string heading, Vector<BtrEmuModMove> moves) {  // e.g. "done: 6 moved, 2 duplicate, 1 empty"
+	public static string summary(string heading, Vector<BtrEmuModMove> moves) {
 		Vector<string> words = [];
-		Vector<int> counts = [];
+		Vector<i32> counts = [];
 		for move in moves {
-			int found = words.indexOf(move.word());
+			i64 found = words.indexOf(move.word());
 			if (found < 0) {
 				words.push(move.word());
 				counts.push(1);
 			} else {
-				counts.set(found, counts.get(found) + 1);
+				counts[found] = counts[found] + 1;
 			}
 		}
 		Vector<string> parts = [];
-		for (int index = 0; index < words.length; index++) { parts.push(f"{counts.get(index)} {words.get(index)}"); }
-		return heading + ": " + (parts.isEmpty() ? "nothing to move" : parts.join(", "));
+		for (i64 index = 0; index < words.length; index += 1) { parts.push(f"{counts[index]} {words[index]}"); }
+		return heading + ": " + (parts.isEmpty ? "nothing to move" : string.join(parts, ", "));
 	}
 
 	public void record(string outcome, string source, string destination) {
 		string path = self.place("tsv");
 		string existing = FileSystem.isFile(path) ? FileSystem.readText(path) : "";
-		string line = f"{(long)time(null)}\t{outcome}\t{source}\t{destination}\n";
-		if (!BtrEmuPaths.writeOwned(self.plan.stateRoot(), path, existing + line)) { Console.error("btremu: could not record in " + path + ": " + line.trim()); }
+		string line = f"{Platform.unixSeconds()}\t{outcome}\t{source}\t{destination}\n";
+		if (!BtrEmuPaths.writeOwned(self.plan.stateRoot(), path, existing + line)) { Console.printError("btremu: could not record in " + path + ": " + line.trim()); }
 	}
 
-	public void carry(BtrEmuModMove move) {  // the planned move, checked again at the moment it happens
+	public void carry(BtrEmuModMove move) {
 		bool copying = move.outcome == "copy";
 		if (BtrEmuMigrationFiles.present(move.destination)) {
 			move.outcome = "duplicate: already in the library";
@@ -157,7 +145,7 @@ class BtrEmuModMigration {
 			failure = BtrEmuMigrationFiles.copyEntry(move.source, move.destination);
 		} else {
 			try {
-				var result = FileSystem.renameNoReplace(move.source, move.destination);
+				i32 result = FileSystem.renameNoReplace(move.source, move.destination);
 				if (result == RENAME_NO_REPLACE_DESTINATION_EXISTS) {
 					move.outcome = "duplicate: already in the library";
 					return;
@@ -166,81 +154,78 @@ class BtrEmuModMigration {
 					move.outcome = BtrEmuModMigration.decide(false, false);
 					return;
 				}
-			} catch (string problem) {
-				failure = problem;
+			} catch (IError problem) {
+				failure = problem.message();
 			}
 		}
-		move.outcome = failure.isEmpty() ? (copying ? "copied" : "moved") : "failed: " + failure;
-		if (failure.isEmpty()) { self.record(move.outcome, move.source, move.destination); }
+		move.outcome = failure.isEmpty ? (copying ? "copied" : "moved") : "failed: " + failure;
+		if (failure.isEmpty) { self.record(move.outcome, move.source, move.destination); }
 	}
 
-	public bool lock() {  // one run at a time; a lock whose process is gone is taken over
+	public bool lock() {
 		string path = self.place("lock");
 		if (!BtrEmuPaths.prepareDirectory(self.plan.stateRoot())) { return false; }
-		for (int attempt = 0; attempt < 2; attempt++) {
-			int flags = (int)O_WRONLY | (int)O_CREAT | (int)O_EXCL;
-			int descriptor = open(path, flags, 0o600);
-			if (descriptor >= 0) {
-				close(descriptor);
-				return FileSystem.writeText(path, Strings.fromInt((int)getpid()) + "\n");
+		for (i32 attempt = 0; attempt < 2; attempt += 1) {
+			string content = f"{btremu_os_pid()}\n";
+			if (btremu_os_lock_create_excl(path, content) != 0) {
+				return true;
 			}
-			int holder = Strings.toInt(FileSystem.readText(path).trim());
-			errno = 0;
-			if (holder > 1 && (kill((pid_t)holder, 0) == 0 || errno == EPERM)) {
-				Console.error(f"btremu: another migration is running (pid {holder}, lock {path})");
+			i32 holder = Strings.toInt(FileSystem.readText(path).trim());
+			if (holder > 1 && btremu_os_process_alive(holder) != 0) {
+				Console.printError(f"btremu: another migration is running (pid {holder}, lock {path})");
 				return false;
 			}
 			BtrEmuPaths.removeOwnedFile(self.plan.stateRoot(), path);
 		}
-		Console.error("btremu: could not take " + path);
+		Console.printError("btremu: could not take " + path);
 		return false;
 	}
 
 	public void unlock() {
 		string path = self.place("lock");
-		if (FileSystem.isFile(path) && Strings.toInt(FileSystem.readText(path).trim()) == (int)getpid()) { BtrEmuPaths.removeOwnedFile(self.plan.stateRoot(), path); }
+		if (FileSystem.isFile(path) && Strings.toInt(FileSystem.readText(path).trim()) == btremu_os_pid()) { BtrEmuPaths.removeOwnedFile(self.plan.stateRoot(), path); }
 	}
 
-	public int run() {
+	public i32 run() {
 		string refusal = self.refusal();
-		if (!refusal.isEmpty()) {
-			Console.error("btremu: " + refusal);
+		if (!refusal.isEmpty) {
+			Console.printError("btremu: " + refusal);
 			return 1;
 		}
 		if (!self.lock()) { return 1; }
 		string library = self.plan.path("mods");
-		Console.log(f"migrating mods into {library} (pid {(int)getpid()}, started {(long)time(null)})");
+		Console.print(f"migrating mods into {library} (pid {btremu_os_pid()}, started {Platform.unixSeconds()})");
 		Vector<BtrEmuModMove> moves = self.planned();
 		bool failed = false;
 		for move in moves {
 			if (move.pending()) { self.carry(move); }
 			failed = failed || move.failed();
-			Console.log(move.line());
+			Console.print(move.line());
 		}
 		self.unlock();
-		Console.log(BtrEmuModMigration.summary("done", moves));
+		Console.print(BtrEmuModMigration.summary("done", moves));
 		return failed ? 1 : 0;
 	}
 
-	public BtrEmuModMove restore(string line) {  // one TSV record renamed back, when its entry is still in the library and its old place is free
+	public BtrEmuModMove restore(string line) {
 		Vector<string> fields = Strings.split(line, "\t");
 		if (fields.length != 4) { return BtrEmuModMove(line, "", "left: not a record"); }
-		string source = fields.get(2);
-		string destination = fields.get(3);
+		string source = fields[2];
+		string destination = fields[3];
 		BtrEmuModMove move = BtrEmuModMove(destination, source, "restored");
-		if (fields.get(1) != "moved") { move.outcome = "left: " + fields.get(1) + ", the old place keeps its own"; }
+		if (fields[1] != "moved") { move.outcome = "left: " + fields[1] + ", the old place keeps its own"; }
 		else if (FileSystem.isSymlink(destination) || !BtrEmuMigrationFiles.present(destination)) { move.outcome = "left: no longer in the library"; }
 		else if (BtrEmuMigrationFiles.present(source)) { move.outcome = "left: something is back at the old place"; }
 		else if (!BtrEmuPaths.prepareDirectory(PathTools.dirname(source))) { move.outcome = "failed: could not create " + PathTools.dirname(source); }
 		else {
 			string refused = BtrEmuMigrationFiles.renameExclusive(destination, source);
-			if (!refused.isEmpty()) { move.outcome = "failed: " + refused; }
+			if (!refused.isEmpty) { move.outcome = "failed: " + refused; }
 			else { self.record("restored", destination, source); }
 		}
 		return move;
 	}
 
-	public int reverse() {
+	public i32 reverse() {
 		string path = self.place("tsv");
 		if (!self.lock()) { return 1; }
 		Vector<string> lines = [];
@@ -248,62 +233,45 @@ class BtrEmuModMigration {
 		Vector<BtrEmuModMove> moves = [];
 		bool failed = false;
 		for line in lines {
-			if (line.trim().isEmpty() || line.contains("\trestored\t")) { continue; }
+			if (line.trim().isEmpty || line.contains("\trestored\t")) { continue; }
 			BtrEmuModMove move = self.restore(line);
 			failed = failed || move.failed();
-			Console.log(move.line());
+			Console.print(move.line());
 			moves.push(move);
 		}
 		self.unlock();
-		Console.log(BtrEmuModMigration.summary("reversed", moves));
+		Console.print(BtrEmuModMigration.summary("reversed", moves));
 		return failed ? 1 : 0;
 	}
 
-	public int detach() {  // the child's pid, or -1: the run goes on in its own session, its output appended to the log
+	public i32 detach() {
 		if (!BtrEmuPaths.prepareDirectory(self.plan.stateRoot())) { return -1; }
-		fflush(stdout);
-		fflush(stderr);
-		int child = (int)fork();
+		i32 child = btremu_os_fork_detach(self.place("log"));
 		if (child != 0) { return child; }
-		setsid();
-		int quiet = open("/dev/null", (int)O_RDONLY);
-		if (quiet >= 0) {
-			dup2(quiet, 0);
-			close(quiet);
-		}
-		int flags = (int)O_WRONLY | (int)O_CREAT | (int)O_APPEND;
-		int output = open(self.place("log"), flags, 0o600);
-		if (output >= 0) {
-			dup2(output, 1);
-			dup2(output, 2);
-			close(output);
-		}
-		int code = self.run();
-		fflush(stdout);
-		fflush(stderr);
-		_exit(code);
+		i32 code = self.run();
+		btremu_os_exit_immediate(code);
 		return 0;
 	}
 
-	class int command(BtrEmuModel model, BtrEmuPlan plan, bool dryRun, bool allowCopy, bool detached, bool reverse) {  // mods migrate [--dry-run] [--allow-copy] [--detach] [--reverse]
+	public static i32 command(BtrEmuModel model, BtrEmuPlan plan, bool dryRun, bool allowCopy, bool detached, bool reverse) {
 		BtrEmuModMigration migration = BtrEmuModMigration(model, plan, allowCopy);
 		if (reverse) { return migration.reverse(); }
 		if (!dryRun && detached) {
-			int child = migration.detach();
+			i32 child = migration.detach();
 			if (child < 0) {
-				Console.error("btremu: could not start the migration in the background");
+				Console.printError("btremu: could not start the migration in the background");
 				return 1;
 			}
 			string log = migration.place("log");
-			Console.log(f"migrating in the background (pid {child}, log {log})");
+			Console.print(f"migrating in the background (pid {child}, log {log})");
 			return 0;
 		}
 		if (!dryRun) { return migration.run(); }
 		string refusal = migration.refusal();
-		if (!refusal.isEmpty()) { Console.error("btremu: " + refusal); }
+		if (!refusal.isEmpty) { Console.printError("btremu: " + refusal); }
 		Vector<BtrEmuModMove> moves = migration.planned();
-		for move in moves { Console.log(move.line()); }
-		Console.log(BtrEmuModMigration.summary("plan", moves));
-		return refusal.isEmpty() ? 0 : 1;
+		for move in moves { Console.print(move.line()); }
+		Console.print(BtrEmuModMigration.summary("plan", moves));
+		return refusal.isEmpty ? 0 : 1;
 	}
 }

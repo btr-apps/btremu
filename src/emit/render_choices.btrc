@@ -4,23 +4,23 @@
 // 2x, 3x). Each is an ordered list of ids with toast-safe labels, the index the launch starts on and
 // the one Reset to Default selects; the variants file carries them.
 
-import ../lib/json.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ./rendering.btrc;
-import ./render_scale.btrc;
-import ./fit_states.btrc;
-#include <stdlib.h>
 
-class BtrEmuVariantChoice {  // one kind's ordered ids, their labels and the live index
+import BtrEmu.emit.fit_states;
+import BtrEmu.emit.render_scale;
+import BtrEmu.emit.rendering;
+import BtrEmu.lib.json;
+import BtrEmu.model;
+import BtrEmu.resolve;
+
+public class BtrEmuVariantChoice {  // one kind's ordered ids, their labels and the live index
 	public string kind;  // "bezel", "shader", "placement", "output" or "scale", as in visual.systems.<id>.<kind>_variant
 	public Vector<string> ids;
 	public Vector<string> labels;
-	public int index;
-	public int lastReal;  // the last choice that was not none, for the On/Off switches
-	public int cycled;  // how many leading ids the toggle steps through
-	public int defaultIndex;  // what Reset to Default selects, -1 with nothing to choose
-	public int launched;  // the index the game booted on: an output it draws from boot changes only at Restart Game
+	public i32 index;
+	public i32 lastReal;  // the last choice that was not none, for the On/Off switches
+	public i32 cycled;  // how many leading ids the toggle steps through
+	public i32 defaultIndex;  // what Reset to Default selects, -1 with nothing to choose
+	public i32 launched;  // the index the game booted on: an output it draws from boot changes only at Restart Game
 
 	public BtrEmuVariantChoice(string kind) {
 		self.kind = kind;
@@ -39,99 +39,98 @@ class BtrEmuVariantChoice {  // one kind's ordered ids, their labels and the liv
 
 	public bool off() { return self.current() == "none"; }
 
-	public int next(int delta) {  // the index DELTA steps on, wrapping inside the toggle; from outside it (the default fit) the first
+	public i32 next(i32 delta) {  // the index DELTA steps on, wrapping inside the toggle; from outside it (the default fit) the first
 		if (self.cycled < 1) { return -1; }
 		if (self.index < 0 || self.index >= self.cycled) { return delta >= 0 ? 0 : self.cycled - 1; }
 		return ((self.index + delta) % self.cycled + self.cycled) % self.cycled;
 	}
 }
 
-class BtrEmuRenderLabels {
-	class bool drawable(char character) {  // the renderer's 5x7 font: A-Z, 0-9, space and : / + - , . ( )
-		if ((character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9')) { return true; }
-		return character == ' ' || character == ':' || character == '/' || character == '+' || character == '-' || character == ',' || character == '.' || character == '(' || character == ')';
+public class BtrEmuRenderLabels {
+	public static bool drawable(u8 character) {  // the renderer's 5x7 font: A-Z, 0-9, space and : / + - , . ( )
+		if ((character >= 65 && character <= 90) || (character >= 48 && character <= 57)) { return true; }
+		return character == 32 || character == 58 || character == 47 || character == 43 || character == 45 || character == 44 || character == 46 || character == 40 || character == 41;
 	}
 
-	class string toastSafe(string source, int capacity) {  // upper-cased, filtered to the font, single spaces, at most CAPACITY
-		char* buffer = (char*)malloc((size_t)(capacity + 1));
-		int written = 0;
-		for (int index = 0; index < source.length && written < capacity; index++) {
-			char character = source.charAt(index);
-			if (character >= 'a' && character <= 'z') { character = character - 32; }
-			if (!BtrEmuRenderLabels.drawable(character)) { character = ' '; }
-			if (character == ' ' && (written == 0 || buffer[written - 1] == ' ')) { continue; }  // no leading or doubled spaces
-			buffer[written] = character;
-			written++;
+	public static string toastSafe(string source, i32 capacity) {  // upper-cased, filtered to the font, single spaces, at most CAPACITY
+		StringBuilder builder = StringBuilder();
+		u8 last = 0;
+		for (i64 index = 0; index < source.length && builder.length < i64(capacity); index += 1) {
+			u8 character = source.byteAt(index);
+			if (character >= 97 && character <= 122) { character = character - 32; }
+			if (!BtrEmuRenderLabels.drawable(character)) { character = 32; }
+			if (character == 32 && (builder.length == 0 || last == 32)) { continue; }
+			builder.appendByte(character);
+			last = character;
 		}
-		while (written > 0 && buffer[written - 1] == ' ') { written--; }
-		buffer[written] = 0;
-		string tracked = Strings.copy(buffer);  // btrc no longer adopts a C allocation
-		free(buffer);
-		return tracked;
+		string out = builder.toString();
+		while (out.endsWith(" ")) { out = out.slice(0, out.length - 1); }
+		return out;
 	}
 }
 
-class BtrEmuRenderChoices {
-	class string placementLabel(BtrEmuPlan plan, string placement) {  // input.json's visual.placement.next choices: INTEGER GAME for game
-		JSONValue? actions = plan.input == null ? null : plan.input.definition.get("actions");
+public class BtrEmuRenderChoices {
+	public static string placementLabel(BtrEmuPlan plan, string placement) {  // input.json's visual.placement.next choices: INTEGER GAME for game
+		BtrEmuInput? planInput = plan.input;
+		JSONValue? actions = planInput == null ? null : planInput.definition.get("actions");
 		JSONValue? action = actions != null && actions.isObject() && actions.has("visual.placement.next") ? actions.get("visual.placement.next") : null;
 		string label = BtrEmuJson.textAt(action, "choices." + placement);
-		return BtrEmuRenderLabels.toastSafe(label.isEmpty() ? placement : label, 31);
+		return BtrEmuRenderLabels.toastSafe(label.isEmpty ? placement : label, 31);
 	}
 
-	class void pushOnce(BtrEmuVariantChoice choice, BtrEmuPlan plan, string placement) {
+	public static void pushOnce(BtrEmuVariantChoice choice, BtrEmuPlan plan, string placement) {
 		if (choice.ids.contains(placement)) { return; }
 		choice.ids.push(placement);
 		choice.labels.push(BtrEmuRenderChoices.placementLabel(plan, placement));
 	}
 
-	class BtrEmuVariantChoice placement(BtrEmuPlan plan, BtrEmuSystem system, bool bezels) {  // the four Fit states in cycle order; with no bezel to place the two game states, whole steps or not
+	public static BtrEmuVariantChoice placement(BtrEmuPlan plan, BtrEmuSystem system, bool bezels) {  // the four Fit states in cycle order; with no bezel to place the two game states, whole steps or not
 		BtrEmuVariantChoice result = BtrEmuVariantChoice("placement");
 		Vector<string> domain = bezels ? BtrEmuFitStates.all() : BtrEmuFitStates.pictureOnly();
 		for placement in domain { BtrEmuRenderChoices.pushOnce(result, plan, placement); }
-		result.cycled = result.ids.length;
+		result.cycled = i32(result.ids.length);
 		string fallback = BtrEmuFitStates.fallback(plan.settings, system);
 		string current = BtrEmuFitStates.current(plan.settings, system);
 		if (!bezels) {  // the integer states read as integer game, the others as non-integer game
 			fallback = BtrEmuFitStates.whole(fallback) ? "game" : "game_fractional";
 			current = BtrEmuFitStates.whole(current) ? "game" : "game_fractional";
 		}
-		result.index = result.ids.indexOf(current);
-		result.defaultIndex = result.ids.indexOf(fallback);
+		result.index = i32(result.ids.indexOf(current));
+		result.defaultIndex = i32(result.ids.indexOf(fallback));
 		result.lastReal = result.index;
 		return result;
 	}
 
-	class BtrEmuVariantChoice output(BtrEmuPlan plan, BtrEmuSystem system) {  // the system's outputs, on the game's own choice; none with one output
+	public static BtrEmuVariantChoice output(BtrEmuPlan plan, BtrEmuSystem system) {  // the system's outputs, on the game's own choice; none with one output
 		BtrEmuVariantChoice result = BtrEmuVariantChoice("output");
 		JSONValue outputs = BtrEmuJson.get(system.definition, "display.outputs");
 		if (!outputs.isArray() || outputs.length < 2) { return result; }
-		for (int index = 0; index < outputs.length; index++) {
+		for (i32 index = 0; index < outputs.length; index += 1) {
 			string identifier = BtrEmuJson.textAt(outputs.at(index), "id");
 			string label = BtrEmuJson.textAt(outputs.at(index), "label");
 			result.ids.push(identifier);
-			result.labels.push(BtrEmuRenderLabels.toastSafe(label.isEmpty() ? identifier : label, 31));
+			result.labels.push(BtrEmuRenderLabels.toastSafe(label.isEmpty ? identifier : label, 31));
 		}
-		result.cycled = result.ids.length;
-		result.index = result.ids.indexOf(BtrEmuRenderEnvironment.outputId(plan, system));
-		result.defaultIndex = result.ids.indexOf(BtrEmuRenderEnvironment.defaultOutput(system));
+		result.cycled = i32(result.ids.length);
+		result.index = i32(result.ids.indexOf(BtrEmuRenderEnvironment.outputId(plan, system)));
+		result.defaultIndex = i32(result.ids.indexOf(BtrEmuRenderEnvironment.defaultOutput(system)));
 		if (result.index < 0) { result.index = result.defaultIndex >= 0 ? result.defaultIndex : 0; }
 		result.launched = result.index;
 		result.lastReal = result.index;
 		return result;
 	}
 
-	class BtrEmuVariantChoice scale(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {  // the render scales EMULATOR takes for this system, on its own choice; none with one
+	public static BtrEmuVariantChoice scale(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {  // the render scales EMULATOR takes for this system, on its own choice; none with one
 		BtrEmuVariantChoice result = BtrEmuVariantChoice("scale");
-		Vector<int> offered = BtrEmuRenderScale.choices(plan, system, BtrEmuRenderScale.specFor(plan, system, emulatorId));
+		Vector<i32> offered = BtrEmuRenderScale.choices(plan, system, BtrEmuRenderScale.specFor(plan, system, emulatorId));
 		if (offered.length < 2) { return result; }
 		for scale in offered {
 			result.ids.push(BtrEmuRenderScale.id(scale));
 			result.labels.push(BtrEmuRenderScale.label(scale));
 		}
-		result.cycled = result.ids.length;
-		result.index = result.ids.indexOf(BtrEmuRenderScale.id(BtrEmuRenderScale.current(plan, system, offered)));
-		result.defaultIndex = result.ids.indexOf(BtrEmuRenderScale.id(BtrEmuRenderScale.defaultScale(system)));
+		result.cycled = i32(result.ids.length);
+		result.index = i32(result.ids.indexOf(BtrEmuRenderScale.id(BtrEmuRenderScale.current(plan, system, offered))));
+		result.defaultIndex = i32(result.ids.indexOf(BtrEmuRenderScale.id(BtrEmuRenderScale.defaultScale(system))));
 		if (result.defaultIndex < 0) { result.defaultIndex = 0; }  // a default the emulator cannot take here: native
 		result.launched = result.index;
 		result.lastReal = result.index;

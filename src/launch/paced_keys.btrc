@@ -1,271 +1,185 @@
-// Typing an emulator's own hotkey several times so the emulator sees every press. Dolphin polls its
-// hotkeys every 5 ms and counts a press only after it saw the release (HotkeyScheduler.cpp:149-156),
-// so each press is held and followed by a gap, both at least 30 ms (the emulator's press_ms and
-// gap_ms). The keys reach the game's X display through XTest (libxcb-xtest's xcb_test_fake_input,
-// an X keycode being the evdev code plus eight) while the supervisor reads keys there, as in Game
-// Mode's Xwayland, and BTREmu's uinput keyboard otherwise. steps() is the timeline the contracts
-// check with a fake clock; play() schedules non-blocking key edges dispatched in the supervisor loop.
+// Typing an emulator's own hotkey several times (XTest on Xwayland or uinput virtual keyboard).
 
-import Library.System.Terminal.Console;
-import Library.System.Platform;
+import BtrEmu.launch.input_filters;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.process;
+import BtrEmu.launch.x11_keys;
+import BtrEmu.lib.compat;
+import BtrEmu.native.OSNative;
 
-#include <dlfcn.h>
-#include <fcntl.h>
-#include <stdio.h>
-#include <string.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
-#include "btremu_evdev.h"
-#include "btremu_x11.h"
-import ./input_state.btrc;
-import ./input_filters.btrc;
-import ./process.btrc;
-import ./x11_keys.btrc;
+public const i32 BTREMU_TYPED_STEPS = 256;
 
-void* BtrEmuXTestFakeInput = null;  // xcb_test_fake_input, resolved once
-int BtrEmuXTestAttempted = 0;
-
-#define BTREMU_TYPED_STEPS 256
-
-struct BtrEmuTypedLog {  // the contracts' seam: while recording, play() keeps its steps instead of typing them
-	int recording;
-	int count;
-	int offset_ms[BTREMU_TYPED_STEPS];
-	int code[BTREMU_TYPED_STEPS];
-	int down[BTREMU_TYPED_STEPS];
-};
-
-struct BtrEmuTypedLog BtrEmuTypedSteps;
-
-class BtrEmuKeyStep {  // one key edge offsetMs milliseconds after the typing began
-	public int offsetMs;
-	public int code;
+public class BtrEmuKeyStep {
+	public i32 offsetMs;
+	public i32 code;
 	public bool down;
 
-	public BtrEmuKeyStep(int offsetMs, int code, bool down) {
+	public BtrEmuKeyStep(i32 offsetMs, i32 code, bool down) {
 		self.offsetMs = offsetMs;
 		self.code = code;
 		self.down = down;
 	}
 }
 
-class BtrEmuUinputKeyboard {  // BTREmu's own virtual keyboard: created once, written per key edge
-	class bool open() {
-		if (BtrEmuSupervisorRuntime.uinput_descriptor > 0) { return true; }
-		int flags = (int)O_WRONLY | (int)O_NONBLOCK;
-		int handle = open("/dev/uinput", flags);
+public class BtrEmuUinputKeyboard {
+	public static bool open(BtrEmuSupervisorState runtime) {
+		if (runtime.uinputDescriptor > 0) { return true; }
+		i32 handle = btremu_os_uinput_open_keyboard("BTREmu Virtual Keyboard");
 		if (handle < 0) { return false; }
-		unsigned long setEvent = (unsigned long)UI_SET_EVBIT;
-		unsigned long setKey = (unsigned long)UI_SET_KEYBIT;
-		int keyType = EV_KEY;
-		int synType = EV_SYN;
-		ioctl(handle, setEvent, keyType);
-		ioctl(handle, setEvent, synType);
-		for (int code = 1; code < 256; code++) { ioctl(handle, setKey, code); }
-		struct uinput_setup setup;
-		memset(&setup, 0, sizeof(setup));
-		setup.id.bustype = BUS_VIRTUAL;
-		setup.id.vendor = 0x5345;
-		setup.id.product = 0x4d55;
-		int nameCapacity = UINPUT_MAX_NAME_SIZE;
-		snprintf(setup.name, (size_t)nameCapacity, "%s", "BTREmu Virtual Keyboard");
-		unsigned long deviceSetup = (unsigned long)UI_DEV_SETUP;
-		unsigned long deviceCreate = (unsigned long)UI_DEV_CREATE;
-		if (ioctl(handle, deviceSetup, &setup) < 0 || ioctl(handle, deviceCreate) < 0) {
-			close(handle);
-			return false;
-		}
-		BtrEmuSupervisorRuntime.uinput_descriptor = handle;
-		BtrEmuSupervisorRuntime.uinput_ready_ms = BtrEmuClock.milliseconds() + 200LL;  // non-blocking settle window for emulator input discovery
+		runtime.uinputDescriptor = handle;
+		runtime.uinputReadyMs = BtrEmuClock.milliseconds() + 200;
 		return true;
 	}
 
-	class void emit(int type, int code, int value) {
-		struct input_event event;
-		memset(&event, 0, sizeof(event));
-		event.type = (unsigned short)type;
-		event.code = (unsigned short)code;
-		event.value = value;
-		int handle = BtrEmuSupervisorRuntime.uinput_descriptor;
-		ssize_t wrote = write(handle, &event, sizeof(event));
-		(void)wrote;
-	}
-
-	class void key(int code, bool down) {  // one edge and its report
-		int keyType = EV_KEY;
-		int synType = EV_SYN;
-		int synReport = SYN_REPORT;
-		BtrEmuUinputKeyboard.emit(keyType, code, down ? 1 : 0);
-		BtrEmuUinputKeyboard.emit(synType, synReport, 0);
-	}
-}
-
-class BtrEmuXTest {  // fake key events on the X display the supervisor already reads
-	class int keycode(int code) { return code + (int)BTREMU_X11_KEYCODE_OFFSET; }
-
-	class bool ready() {  // the key source is a live libxcb connection and libxcb-xtest loaded
-		struct BtrEmuKeySource* source = &BtrEmuSupervisorRuntime.key_source;
-		if (source->kind != BTREMU_KEY_SOURCE_XCB || source->connection == null) { return false; }
-		if (BtrEmuXTestAttempted == 0) {
-			BtrEmuXTestAttempted = 1;
-			int flags = (int)RTLD_NOW | (int)RTLD_LOCAL;
-			void* library = dlopen((char*)BTREMU_XCB_TEST_LIBRARY, flags);
-			BtrEmuXTestFakeInput = library == null ? null : dlsym(library, "xcb_test_fake_input");
-			if (BtrEmuXTestFakeInput == null && Environment.get("BTREMU_RENDER_DEBUG", "").length > 0) { Console.error("btremu: libxcb-xtest did not load; typing through uinput"); }
+	public static void key(BtrEmuSupervisorState runtime, i32 code, bool down) {
+		if (runtime.uinputDescriptor > 0) {
+			btremu_os_uinput_emit_key(runtime.uinputDescriptor, code, down ? 1 : 0);
 		}
-		return BtrEmuXTestFakeInput != null && BtrEmuX11Loaded.flush != null;
-	}
-
-	class void key(int code, bool down) {  // xcb_test_fake_input(connection, type, detail, time, root, x, y, device), then flush
-		void* connection = BtrEmuSupervisorRuntime.key_source.connection;
-		__fn_ptr<unsigned int, void*, unsigned char, unsigned char, unsigned int, unsigned int, short, short, unsigned char> fake;
-		memcpy(&fake, &BtrEmuXTestFakeInput, sizeof(fake));
-		int type = down ? (int)BTREMU_X11_KEY_PRESS : (int)BTREMU_X11_KEY_RELEASE;
-		fake(connection, (unsigned char)type, (unsigned char)BtrEmuXTest.keycode(code), 0u, 0u, (short)0, (short)0, (unsigned char)0);
-		__fn_ptr<int, void*> flusher;
-		memcpy(&flusher, &BtrEmuX11Loaded.flush, sizeof(flusher));
-		flusher(connection);
 	}
 }
 
-class BtrEmuKeyScheduler {  // non-blocking scheduled key edges dispatched inside the supervisor poll loop
-	class void clear() { BtrEmuSupervisorRuntime.scheduled_count = 0; }
+public class BtrEmuXTest {
+	public static i32 keycode(i32 code) { return code + BTREMU_X11_KEYCODE_OFFSET; }
 
-	class int pending() { return BtrEmuSupervisorRuntime.scheduled_count; }
+	public static bool ready(BtrEmuSupervisorState runtime) {
+		if (runtime.keySource.kind != BTREMU_KEY_SOURCE_XCB) { return false; }
+		return btremu_os_x11_xtest_ready() != 0;
+	}
 
-	class long long nextDueMs() {
-		if (BtrEmuSupervisorRuntime.scheduled_count <= 0) { return -1LL; }
-		long long earliest = BtrEmuSupervisorRuntime.scheduled_keys[0].due_ms;
-		for (int slot = 1; slot < BtrEmuSupervisorRuntime.scheduled_count; slot++) {
-			long long candidate = BtrEmuSupervisorRuntime.scheduled_keys[slot].due_ms;
-			if (candidate < earliest) { earliest = candidate; }
+	public static void key(i32 code, bool down) {
+		btremu_os_x11_fake_key(Environment.get("DISPLAY", ""), code, down ? 1 : 0);
+	}
+}
+
+public class BtrEmuKeyScheduler {
+	public static void clear(BtrEmuSupervisorState runtime) { runtime.scheduledKeys = []; }
+	public static i32 pending(BtrEmuSupervisorState runtime) { return i32(runtime.scheduledKeys.length); }
+
+	public static i64 nextDueMs(BtrEmuSupervisorState runtime) {
+		if (runtime.scheduledKeys.isEmpty) { return -1; }
+		i64 earliest = runtime.scheduledKeys[0].dueMs;
+		for (i64 slot = 1; slot < runtime.scheduledKeys.length; slot += 1) {
+			if (runtime.scheduledKeys[slot].dueMs < earliest) { earliest = runtime.scheduledKeys[slot].dueMs; }
 		}
 		return earliest;
 	}
 
-	class int pollTimeoutMs(long long now, int defaultTimeoutMs) {
-		long long nextDue = BtrEmuKeyScheduler.nextDueMs();
-		if (nextDue < 0LL) { return defaultTimeoutMs; }
-		long long remaining = nextDue - now;
-		if (remaining <= 0LL) { return 0; }
-		return remaining < (long long)defaultTimeoutMs ? (int)remaining : defaultTimeoutMs;
+	public static i32 pollTimeoutMs(BtrEmuSupervisorState runtime, i64 now, i32 defaultTimeoutMs) {
+		i64 nextDue = BtrEmuKeyScheduler.nextDueMs(runtime);
+		if (nextDue < 0) { return defaultTimeoutMs; }
+		i64 remaining = nextDue - now;
+		if (remaining <= 0) { return 0; }
+		return remaining < i64(defaultTimeoutMs) ? i32(remaining) : defaultTimeoutMs;
 	}
 
-	class void emitEdge(int code, bool down, bool useXTest) {
-		if (BtrEmuTypedSteps.recording != 0) {
-			if (BtrEmuTypedSteps.count < BTREMU_TYPED_STEPS) {
-				BtrEmuTypedSteps.code[BtrEmuTypedSteps.count] = code;
-				BtrEmuTypedSteps.down[BtrEmuTypedSteps.count] = down ? 1 : 0;
-				BtrEmuTypedSteps.count++;
+	public static void emitEdge(BtrEmuSupervisorState runtime, i32 code, bool down, bool useXTest) {
+		BtrEmuTypedLog log = runtime.typedSteps;
+		if (log.recording) {
+			if (log.code.length < i64(BTREMU_TYPED_STEPS)) {
+				log.offsetMs.push(0);
+				log.code.push(code);
+				log.down.push(down ? 1 : 0);
 			}
 			return;
 		}
 		if (useXTest) {
 			BtrEmuXTest.key(code, down);
-		} else if (BtrEmuSupervisorRuntime.uinput_descriptor > 0) {
-			BtrEmuUinputKeyboard.key(code, down);
+		} else if (runtime.uinputDescriptor > 0) {
+			BtrEmuUinputKeyboard.key(runtime, code, down);
 		}
 	}
 
-	class int tick(long long now) {
-		int dispatched = 0;
-		int retained = 0;
-		int total = BtrEmuSupervisorRuntime.scheduled_count;
-		for (int slot = 0; slot < total; slot++) {
-			struct BtrEmuScheduledKey item = BtrEmuSupervisorRuntime.scheduled_keys[slot];
-			if (item.due_ms <= now) {
-				BtrEmuKeyScheduler.emitEdge(item.code, item.down != 0, item.use_xtest != 0);
-				dispatched++;
+	public static i32 tick(BtrEmuSupervisorState runtime, i64 now) {
+		i32 dispatched = 0;
+		Vector<BtrEmuScheduledKey> retained = [];
+		for item in runtime.scheduledKeys {
+			if (item.dueMs <= now) {
+				BtrEmuKeyScheduler.emitEdge(runtime, item.code, item.down, item.useXTest);
+				dispatched += 1;
 			} else {
-				BtrEmuSupervisorRuntime.scheduled_keys[retained] = item;
-				retained++;
+				retained.push(item);
 			}
 		}
-		BtrEmuSupervisorRuntime.scheduled_count = retained;
+		runtime.scheduledKeys = retained;
 		return dispatched;
 	}
 
-	class bool enqueue(Vector<BtrEmuKeyStep> steps, bool useXTest, long long now) {
-		if (steps.isEmpty()) { return false; }
-		long long startMs = now;
-		if (!useXTest && BtrEmuSupervisorRuntime.uinput_ready_ms > startMs) { startMs = BtrEmuSupervisorRuntime.uinput_ready_ms; }
-		if (BtrEmuSupervisorRuntime.scheduled_count > 0) {
-			long long latest = BtrEmuSupervisorRuntime.scheduled_keys[0].due_ms;
-			for (int slot = 1; slot < BtrEmuSupervisorRuntime.scheduled_count; slot++) {
-				if (BtrEmuSupervisorRuntime.scheduled_keys[slot].due_ms > latest) { latest = BtrEmuSupervisorRuntime.scheduled_keys[slot].due_ms; }
+	public static bool enqueue(BtrEmuSupervisorState runtime, Vector<BtrEmuKeyStep> steps, bool useXTest, i64 now) {
+		if (steps.isEmpty) { return false; }
+		i64 startMs = now;
+		if (!useXTest && runtime.uinputReadyMs > startMs) { startMs = runtime.uinputReadyMs; }
+		if (!runtime.scheduledKeys.isEmpty) {
+			i64 latest = runtime.scheduledKeys[0].dueMs;
+			for (i64 slot = 1; slot < runtime.scheduledKeys.length; slot += 1) {
+				if (runtime.scheduledKeys[slot].dueMs > latest) { latest = runtime.scheduledKeys[slot].dueMs; }
 			}
-			if (latest + 15LL > startMs) { startMs = latest + 15LL; }
+			if (latest + 15 > startMs) { startMs = latest + 15; }
 		}
-		Vector<int> typed = [];
-		long long lastDue = startMs;
+		Vector<i32> typed = [];
+		i64 lastDue = startMs;
 		for step in steps {
-			if (BtrEmuSupervisorRuntime.scheduled_count >= BTREMU_SCHEDULED_KEYS) { break; }
-			long long due = startMs + (long long)step.offsetMs;
-			int slot = BtrEmuSupervisorRuntime.scheduled_count;
-			BtrEmuSupervisorRuntime.scheduled_keys[slot].due_ms = due;
-			BtrEmuSupervisorRuntime.scheduled_keys[slot].code = step.code;
-			BtrEmuSupervisorRuntime.scheduled_keys[slot].down = step.down ? 1 : 0;
-			BtrEmuSupervisorRuntime.scheduled_keys[slot].use_xtest = useXTest ? 1 : 0;
-			BtrEmuSupervisorRuntime.scheduled_count++;
+			if (runtime.scheduledKeys.length >= i64(BTREMU_SCHEDULED_KEYS)) { break; }
+			i64 due = startMs + i64(step.offsetMs);
+			runtime.scheduledKeys.push(BtrEmuScheduledKey(due, step.code, step.down, useXTest));
 			if (due > lastDue) { lastDue = due; }
 			if (step.down && !typed.contains(step.code)) { typed.push(step.code); }
 		}
-		BtrEmuKeyEcho.expect(typed, lastDue + (long long)BTREMU_ECHO_MS);  // covers the whole non-blocking press/release timeline
-		BtrEmuKeyScheduler.tick(now);
+		BtrEmuKeyEcho.expect(runtime, typed, lastDue + i64(BTREMU_ECHO_MS));
+		BtrEmuKeyScheduler.tick(runtime, now);
 		return true;
 	}
 }
 
-class BtrEmuPacedTyper {
-	class int minimumMs() { return 30; }
+public class BtrEmuPacedTyper {
+	public static i32 minimumMs() { return 30; }
 
-	class Vector<BtrEmuKeyStep> steps(Vector<int> codes, int presses, int pressMs, int gapMs) {  // modifiers first and the key last (BtrEmuKeyNames.chord), each press whole
+	public static Vector<BtrEmuKeyStep> steps(Vector<i32> codes, i32 presses, i32 pressMs, i32 gapMs) {
 		Vector<BtrEmuKeyStep> result = [];
-		int hold = pressMs < BtrEmuPacedTyper.minimumMs() ? BtrEmuPacedTyper.minimumMs() : pressMs;
-		int gap = gapMs < BtrEmuPacedTyper.minimumMs() ? BtrEmuPacedTyper.minimumMs() : gapMs;
-		if (codes.isEmpty()) { return result; }
-		int key = codes.get(codes.length - 1);
-		for (int press = 0; press < presses; press++) {
-			int start = press * (hold + gap);
-			for (int index = 0; index < codes.length - 1; index++) { result.push(BtrEmuKeyStep(start, codes.get(index), true)); }
+		i32 hold = pressMs < BtrEmuPacedTyper.minimumMs() ? BtrEmuPacedTyper.minimumMs() : pressMs;
+		i32 gap = gapMs < BtrEmuPacedTyper.minimumMs() ? BtrEmuPacedTyper.minimumMs() : gapMs;
+		if (codes.isEmpty) { return result; }
+		i32 key = codes[codes.length - 1];
+		for (i32 press = 0; press < presses; press += 1) {
+			i32 start = press * (hold + gap);
+			for (i64 index = 0; index < codes.length - 1; index += 1) { result.push(BtrEmuKeyStep(start, codes[index], true)); }
 			result.push(BtrEmuKeyStep(start, key, true));
 			result.push(BtrEmuKeyStep(start + hold, key, false));
-			for (int index = codes.length - 2; index >= 0; index--) { result.push(BtrEmuKeyStep(start + hold, codes.get(index), false)); }
+			for (i64 index = codes.length - 2; index >= 0; index -= 1) { result.push(BtrEmuKeyStep(start + hold, codes[index], false)); }
 		}
 		return result;
 	}
 
-	class Vector<BtrEmuKeyStep> then(Vector<BtrEmuKeyStep> first, Vector<BtrEmuKeyStep> second, int gapMs) {  // FIRST, then SECOND a gap after FIRST's last edge
-		int gap = gapMs < BtrEmuPacedTyper.minimumMs() ? BtrEmuPacedTyper.minimumMs() : gapMs;
-		int start = first.isEmpty() ? 0 : first.get(first.length - 1).offsetMs + gap;
+	public static Vector<BtrEmuKeyStep> then(Vector<BtrEmuKeyStep> first, Vector<BtrEmuKeyStep> second, i32 gapMs) {
+		i32 gap = gapMs < BtrEmuPacedTyper.minimumMs() ? BtrEmuPacedTyper.minimumMs() : gapMs;
+		i32 start = first.isEmpty ? 0 : first[first.length - 1].offsetMs + gap;
 		Vector<BtrEmuKeyStep> result = [];
 		for step in first { result.push(step); }
 		for step in second { result.push(BtrEmuKeyStep(start + step.offsetMs, step.code, step.down)); }
 		return result;
 	}
 
-	class bool available() {  // some way to type: the recording seam, XTest on the game's display, or BTREmu's uinput keyboard (none on macOS)
-		return BtrEmuTypedSteps.recording != 0 || BtrEmuXTest.ready() || BtrEmuUinputKeyboard.open();
+	public static bool available(BtrEmuSupervisorState runtime) {
+		return runtime.typedSteps.recording || BtrEmuXTest.ready(runtime) || BtrEmuUinputKeyboard.open(runtime);
 	}
 
-	class string route() {  // where play() would type now
-		if (BtrEmuTypedSteps.recording != 0) { return "record"; }
-		return BtrEmuXTest.ready() ? "X" : "uinput";
-	}  // where play() would type now
+	public static string route(BtrEmuSupervisorState runtime) {
+		if (runtime.typedSteps.recording) { return "record"; }
+		return BtrEmuXTest.ready(runtime) ? "X" : "uinput";
+	}
 
-	class bool play(Vector<BtrEmuKeyStep> steps) {  // false when neither XTest nor uinput is available; never blocks with usleep
-		if (BtrEmuTypedSteps.recording != 0) {
+	public static bool play(BtrEmuSupervisorState runtime, Vector<BtrEmuKeyStep> steps) {
+		BtrEmuTypedLog log = runtime.typedSteps;
+		if (log.recording) {
 			for step in steps {
-				if (BtrEmuTypedSteps.count >= BTREMU_TYPED_STEPS) { break; }
-				BtrEmuTypedSteps.offset_ms[BtrEmuTypedSteps.count] = step.offsetMs;
-				BtrEmuTypedSteps.code[BtrEmuTypedSteps.count] = step.code;
-				BtrEmuTypedSteps.down[BtrEmuTypedSteps.count] = step.down ? 1 : 0;
-				BtrEmuTypedSteps.count++;
+				if (log.code.length >= i64(BTREMU_TYPED_STEPS)) { break; }
+				log.offsetMs.push(step.offsetMs);
+				log.code.push(step.code);
+				log.down.push(step.down ? 1 : 0);
 			}
 			return true;
 		}
-		bool xTestReady = BtrEmuXTest.ready();
-		if (!xTestReady && !BtrEmuUinputKeyboard.open()) { return false; }
-		return BtrEmuKeyScheduler.enqueue(steps, xTestReady, BtrEmuClock.milliseconds());
+		bool xTestReady = BtrEmuXTest.ready(runtime);
+		if (!xTestReady && !BtrEmuUinputKeyboard.open(runtime)) { return false; }
+		return BtrEmuKeyScheduler.enqueue(runtime, steps, xTestReady, BtrEmuClock.milliseconds());
 	}
 }

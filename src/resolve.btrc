@@ -1,35 +1,39 @@
-import Library.System.FileSystem;
-import Library.System.Platform;
 
-import ./lib/json.btrc;
-import ./lib/paths.btrc;
-import ./lib/settings.btrc;
-import ./model.btrc;
 
-class BtrEmuTokens {
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.lib.settings;
+import BtrEmu.model;
+
+public class BtrEmuTokens {
 	public Map<string, string> values;
 
-	public BtrEmuTokens() { self.values = {}; }
+	public BtrEmuTokens() { self.values = Map<string, string>(); }
 
-	public void put(string name, string value) { self.values.put(name, value); }
+	public void put(string name, string value) { self.values[name] = value; }
 
 	public void remove(string name) { self.values.remove(name); }  // an unset token stays unresolved in output
 
-	public string get(string name) { return self.values.getOrDefault(name, ""); }
+	public string get(string name) {
+		string? val = self.values[name];
+		return val != null ? val : "";
+	}
 
 	public string resolve(string source) {  // expands ${name} for every known token, then ${home}
-		if (source == null || !source.contains("${")) { return source; }
+		if (!source.contains("${")) { return source; }
 		string result = source;
 		for name in self.values.keys() {
-			result = result.replace("${" + name + "}", self.values.get(name));
+			string? val = self.values[name];
+			if (val != null) { result = result.replace("${" + name + "}", val); }
 		}
 		return BtrEmuPaths.expandHome(result);
 	}
 
-	public bool resolved(string value) { return value != null && !value.contains("${"); }
+	public bool resolved(string value) { return !value.contains("${"); }
 }
 
-class BtrEmuPlan {
+public class BtrEmuPlan {
 	public BtrEmuTarget target;
 	public string platform;
 	public string configRoot;
@@ -65,8 +69,8 @@ class BtrEmuPlan {
 	public string romsRoot() { return self.path("roms"); }
 }
 
-class BtrEmuResolver {
-	class void place(BtrEmuPlan plan, string name, string value) {
+public class BtrEmuResolver {
+	public static void place(BtrEmuPlan plan, string name, string value) {
 		plan.tokens.put(name, value);
 		plan.tokens.put("paths." + name, value);
 	}
@@ -74,9 +78,9 @@ class BtrEmuResolver {
 	// One library root holds every asset: roms, media, gamelists, themes, collections, bios, mods, saves, states and
 	// screenshots are its folders. A path named in settings wins (an empty paths.mods still turns mods off); the
 	// emulators' own state is per machine and disposable, so it and the generated ES-DE home sit under state_root.
-	class void derive(BtrEmuPlan plan, JSONValue paths) {
+	public static void derive(BtrEmuPlan plan, JSONValue paths) {
 		string root = plan.path("root");
-		if (root.isEmpty()) { return; }
+		if (root.isEmpty) { return; }
 		for name in ["content_root", "emulation_root"] { if (!paths.has(name)) { BtrEmuResolver.place(plan, name, root); } }
 		for name in ["roms", "media", "gamelists", "themes", "collections", "bios", "mods"] {
 			if (!paths.has(name)) { BtrEmuResolver.place(plan, name, PathTools.join(root, name)); }
@@ -84,10 +88,10 @@ class BtrEmuResolver {
 		for name in ["saves", "states", "screenshots"] {
 			if (!paths.has(name)) { BtrEmuResolver.place(plan, name, PathTools.join(plan.path("content_root"), name)); }
 		}
-		if (!paths.has("esde_home") && !plan.path("state_root").isEmpty()) { BtrEmuResolver.place(plan, "esde_home", PathTools.join(plan.path("state_root"), "es-de")); }
+		if (!paths.has("esde_home") && !plan.path("state_root").isEmpty) { BtrEmuResolver.place(plan, "esde_home", PathTools.join(plan.path("state_root"), "es-de")); }
 	}
 
-	class JSONValue readOptional(string path, BtrEmuDiagnostics diagnostics) {  // absent is fine; malformed is reported and skipped
+	public static JSONValue readOptional(string path, BtrEmuDiagnostics diagnostics) {  // absent is fine; malformed is reported and skipped
 		if (!FileSystem.isFile(path)) { return JSONValue.makeNull(); }
 		JSONValue value = BtrEmuJson.readFile(path);
 		if (value.isError() || !value.isObject()) {
@@ -97,15 +101,17 @@ class BtrEmuResolver {
 		return value;
 	}
 
-	class JSONValue overrides(string btremuHome, BtrEmuDiagnostics diagnostics) {  // $BTREMU_HOME/overrides/**/*.json in sorted order
+	public static JSONValue overrides(string btremuHome, BtrEmuDiagnostics diagnostics) {  // $BTREMU_HOME/overrides/**/*.json in sorted order
 		JSONValue result = JSONValue.makeObject();
 		string root = PathTools.join(btremuHome, "overrides");
 		if (!FileSystem.isDir(root)) { return result; }
 		Vector<string> pending = [root];
 		Vector<string> files = [];
-		while (!pending.isEmpty()) {
-			string directory = pending.pop();
-			for name in FileSystem.listDir(directory).sorted() {
+		while (!pending.isEmpty) {
+			string? popped = pending.pop();
+			if (popped == null) { break; }
+			string directory = popped;
+			for name in Strings.sorted(FileSystem.listDir(directory)) {
 				string path = PathTools.join(directory, name);
 				if (FileSystem.isDir(path)) { pending.push(path); }
 				else if (name.endsWith(".json")) { files.push(path); }
@@ -116,7 +122,7 @@ class BtrEmuResolver {
 		return result;
 	}
 
-	class JSONValue targetSettings(BtrEmuModel model, BtrEmuTarget target, BtrEmuDiagnostics diagnostics) {
+	public static JSONValue targetSettings(BtrEmuModel model, BtrEmuTarget target, BtrEmuDiagnostics diagnostics) {
 		Vector<string> seen = [];
 		Vector<BtrEmuTarget> chain = [];
 		BtrEmuTarget? current = target;
@@ -127,34 +133,35 @@ class BtrEmuResolver {
 			}
 			seen.push(current.id);
 			chain.push(current);
-			current = current.inherits.isEmpty() ? null : model.target(current.inherits);
-			if (current == null && !chain.last().inherits.isEmpty()) {
-				diagnostics.add(chain.last().id, "inherits", "unknown parent target " + chain.last().inherits);
+			current = current.inherits.isEmpty ? null : model.target(current.inherits);
+			BtrEmuTarget prev = chain[chain.length - 1];
+			if (current == null && !prev.inherits.isEmpty) {
+				diagnostics.add(prev.id, "inherits", "unknown parent target " + prev.inherits);
 			}
 		}
 		JSONValue result = JSONValue.makeObject();
-		for (int index = chain.length - 1; index >= 0; index--) { result = BtrEmuJson.merge(result, chain.get(index).settings); }
+		for (i64 index = chain.length - 1; index >= 0; index -= 1) { result = BtrEmuJson.merge(result, chain[index].settings); }
 		return result;
 	}
 
-	class BtrEmuPlan? resolvePaths(BtrEmuModel model, string targetId, string btremuHome, string assetRoot, string settingsJson, BtrEmuDiagnostics diagnostics) {
+	public static BtrEmuPlan? resolvePaths(BtrEmuModel model, string targetId, string btremuHome, string assetRoot, string settingsJson, BtrEmuDiagnostics diagnostics) {
 		BtrEmuTarget? target = model.target(targetId);
 		if (target == null) {
 			diagnostics.add(model.configRoot, "target", "unknown target " + targetId);
 			return null;
 		}
 		BtrEmuPlan plan = BtrEmuPlan(target, model.configRoot);
-		plan.assetRoot = assetRoot.isEmpty() ? Environment.get("BTREMU_ASSET_ROOT", "") : assetRoot;
+		plan.assetRoot = assetRoot.isEmpty ? Environment.get("BTREMU_ASSET_ROOT", "") : assetRoot;
 		JSONValue settings = BtrEmuJson.merge(model.defaults, BtrEmuResolver.targetSettings(model, target, diagnostics));
 		string rootOverride = Environment.get("BTREMU_ROOT", "");  // the host names the library (a card, a drive); every other path follows it
-		string declaredRoot = BtrEmuPaths.expandHome(rootOverride.isEmpty() ? BtrEmuJson.textAt(settings, "paths.root") : rootOverride);
-		string declaredHome = btremuHome.isEmpty() ? Environment.get("BTREMU_HOME", "") : btremuHome;
-		plan.btremuHome = BtrEmuPaths.expandHome(declaredHome.isEmpty() ? PathTools.join(declaredRoot, "settings/" + target.id) : declaredHome);  // the user's choices live in the library, one folder per target
+		string declaredRoot = BtrEmuPaths.expandHome(rootOverride.isEmpty ? BtrEmuJson.textAt(settings, "paths.root") : rootOverride);
+		string declaredHome = btremuHome.isEmpty ? Environment.get("BTREMU_HOME", "") : btremuHome;
+		plan.btremuHome = BtrEmuPaths.expandHome(declaredHome.isEmpty ? PathTools.join(declaredRoot, "settings/" + target.id) : declaredHome);  // the user's choices live in the library, one folder per target
 		settings = BtrEmuJson.merge(settings, BtrEmuSettingsMigration.fitStates(BtrEmuResolver.readOptional(PathTools.join(plan.btremuHome, "btremu.json"), diagnostics)));  // a file saved before M16 reads its Fit choices as they drew
 		settings = BtrEmuJson.merge(settings, BtrEmuResolver.overrides(plan.btremuHome, diagnostics));
-		if (!settingsJson.isEmpty()) {
+		if (!settingsJson.isEmpty) {
 			JSONValue extra = JSONValue.parse(settingsJson);
-			if (extra == null || extra.isError() || !extra.isObject()) { diagnostics.add("--settings-json", "json", "must be a JSON object"); }
+			if (extra.isError() || !extra.isObject()) { diagnostics.add("--settings-json", "json", "must be a JSON object"); }
 			else { settings = BtrEmuJson.merge(settings, extra); }
 		}
 		plan.settings = settings;
@@ -165,22 +172,22 @@ class BtrEmuResolver {
 		plan.tokens.put("btremu_home", plan.btremuHome);
 		plan.tokens.put("target", target.id);
 		JSONValue paths = settings.get("paths");
-		if (paths == null || !paths.isObject()) { diagnostics.add(model.configRoot, "settings.paths", "missing paths"); }
+		if (!paths.isObject()) { diagnostics.add(model.configRoot, "settings.paths", "missing paths"); }
 		else {
-			for key in paths.keys().sorted() {
+			for key in Strings.sorted(paths.keys()) {
 				BtrEmuResolver.place(plan, key, BtrEmuPaths.expandHome(BtrEmuJson.text(paths.get(key))));
 			}
-			if (!rootOverride.isEmpty()) { BtrEmuResolver.place(plan, "root", BtrEmuPaths.expandHome(rootOverride)); }
+			if (!rootOverride.isEmpty) { BtrEmuResolver.place(plan, "root", BtrEmuPaths.expandHome(rootOverride)); }
 			BtrEmuResolver.derive(plan, paths);
 		}
 		plan.stateRootPath = plan.path("state_root");
 		for name in ["root", "state_root"] {
-			if (plan.path(name).isEmpty()) { diagnostics.add(target.id, "settings.paths." + name, "must be set"); }
+			if (plan.path(name).isEmpty) { diagnostics.add(target.id, "settings.paths." + name, "must be set"); }
 		}
 		return plan;
 	}
 
-	class BtrEmuPlan? plan(BtrEmuModel model, string targetId, string btremuHome, string assetRoot, string settingsJson, BtrEmuDiagnostics diagnostics) {
+	public static BtrEmuPlan? plan(BtrEmuModel model, string targetId, string btremuHome, string assetRoot, string settingsJson, BtrEmuDiagnostics diagnostics) {
 		var plan = BtrEmuResolver.resolvePaths(model, targetId, btremuHome, assetRoot, settingsJson, diagnostics);
 		if (plan == null) { return null; }
 		var target = plan.target;
@@ -190,7 +197,7 @@ class BtrEmuResolver {
 			BtrEmuSystem? system = model.system(systemId);
 			if (system == null) { continue; }
 			Vector<BtrEmuSystemBinding> bindings = system.bindingsFor(plan.platform);
-			if (bindings.isEmpty()) { continue; }
+			if (bindings.isEmpty) { continue; }
 			plan.systems.push(systemId);
 			for binding in bindings {
 				if (!plan.emulators.contains(binding.emulator)) { plan.emulators.push(binding.emulator); }

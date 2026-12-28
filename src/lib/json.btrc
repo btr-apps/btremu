@@ -1,23 +1,322 @@
-import Library.System.FileSystem;
-class BtrEmuJson {
-	class string text(JSONValue? value) {
+//! Mutable JSON wrapper backed by `Library.Core.Data.{JSONNode, JSONTape}` for BTREmu models, settings, and emitters.
+
+import BtrEmu.lib.compat;
+import Library.Core.Bytes.Hex;
+import Library.Core.Data.{JSONNode, JSONTape};
+import Library.Core.Text.UTF8;
+import Library.System.File;
+
+enum JsonKind : u8 {
+	Error = 0,
+	Null = 1,
+	Bool = 2,
+	Int = 3,
+	Number = 4,
+	Text = 5,
+	Array = 6,
+	Object = 7,
+}
+
+/// Mutable JSON tree node parsed via `Library.Core.Data.JSONTape` (RFC 8259).
+public class JSONValue {
+	private JsonKind kind;
+	private bool boolVal = false;
+	private i64 intVal = 0;
+	private f64 numVal = 0.0;
+	private string strVal = "";
+	private Vector<JSONValue> arrVal = [];
+	private Map<string, JSONValue> objVal = Map<string, JSONValue>();
+	private Vector<string> keyOrder = [];
+
+	private JSONValue(JsonKind kind) {
+		self.kind = kind;
+	}
+
+	public static JSONValue makeError() { return JSONValue(JsonKind.Error); }
+	public static JSONValue makeNull() { return JSONValue(JsonKind.Null); }
+
+	public static JSONValue makeBool(bool value) {
+		JSONValue v = JSONValue(JsonKind.Bool);
+		v.boolVal = value;
+		return v;
+	}
+
+	public static JSONValue makeInt(i64 value) {
+		JSONValue v = JSONValue(JsonKind.Int);
+		v.intVal = value;
+		v.numVal = f64(value);
+		return v;
+	}
+
+	public static JSONValue makeNumber(f64 value) {
+		JSONValue v = JSONValue(JsonKind.Number);
+		v.numVal = value;
+		v.intVal = i64(value);
+		return v;
+	}
+
+	public static JSONValue makeFloat(f64 value) {
+		return JSONValue.makeNumber(value);
+	}
+
+	public static JSONValue makeString(string value) {
+		JSONValue v = JSONValue(JsonKind.Text);
+		v.strVal = value;
+		return v;
+	}
+
+	public static JSONValue makeArray() {
+		return JSONValue(JsonKind.Array);
+	}
+
+	public static JSONValue makeObject() {
+		return JSONValue(JsonKind.Object);
+	}
+
+	private static JSONValue fromNode(JSONNode node) {
+		JSONTapeKind? k = node.kind;
+		if (k == null) {
+			return JSONValue.makeNull();
+		}
+		switch (k) {
+			case JSONTapeKind.Null:
+				return JSONValue.makeNull();
+			case JSONTapeKind.Bool:
+				return JSONValue.makeBool(node.boolean);
+			case JSONTapeKind.Int:
+				return JSONValue.makeInt(node.integer);
+			case JSONTapeKind.Number:
+				return JSONValue.makeNumber(node.number);
+			case JSONTapeKind.Text:
+				return JSONValue.makeString(node.text);
+			case JSONTapeKind.Array:
+				JSONValue arr = JSONValue.makeArray();
+				for item in node.items {
+					arr.push(JSONValue.fromNode(item));
+				}
+				return arr;
+			case JSONTapeKind.Object:
+				JSONValue obj = JSONValue.makeObject();
+				for field in node.fields {
+					obj.set(field.key, JSONValue.fromNode(field.value));
+				}
+				return obj;
+		}
+	}
+
+	public static JSONValue parse(string text) {
+		try {
+			JSONTape tape = JSONTape.parse(text, 128);
+			return JSONValue.fromNode(tape.root);
+		} catch (IError ignored) {
+			return JSONValue.makeError();
+		}
+	}
+
+	public bool isError() { return self.kind == JsonKind.Error; }
+	public bool isNull() { return self.kind == JsonKind.Null; }
+	public bool isBool() { return self.kind == JsonKind.Bool; }
+	public bool isInt() { return self.kind == JsonKind.Int; }
+	public bool isFloat() { return self.kind == JsonKind.Number; }
+	public bool isNumber() { return self.kind == JsonKind.Int || self.kind == JsonKind.Number; }
+	public bool isString() { return self.kind == JsonKind.Text; }
+	public bool isArray() { return self.kind == JsonKind.Array; }
+	public bool isObject() { return self.kind == JsonKind.Object; }
+
+	public bool asBool() { return self.boolVal; }
+	public i32 asInt() { return i32(self.intVal); }
+	public i64 asLong() { return self.intVal; }
+	public f64 asFloat() { return self.kind == JsonKind.Int ? f64(self.intVal) : self.numVal; }
+	public f64 asDouble() { return self.kind == JsonKind.Int ? f64(self.intVal) : self.numVal; }
+	public string asString() { return self.strVal; }
+
+	public i64 length {
+		get {
+			if (self.kind == JsonKind.Array) { return self.arrVal.length; }
+			if (self.kind == JsonKind.Object) { return self.keyOrder.length; }
+			return 0;
+		}
+	}
+
+	public bool has(string key) {
+		return self.kind == JsonKind.Object && self.objVal.has(key);
+	}
+
+	public JSONValue get(string key) {
+		if (self.kind != JsonKind.Object) { return JSONValue.makeNull(); }
+		JSONValue? found = self.objVal[key];
+		return found != null ? found : JSONValue.makeNull();
+	}
+
+	public void set(string key, JSONValue? value) {
+		if (self.kind != JsonKind.Object) { return; }
+		if (!self.objVal.has(key)) {
+			self.keyOrder.push(key);
+		}
+		self.objVal[key] = value != null ? value : JSONValue.makeNull();
+	}
+
+	public void remove(string key) {
+		if (self.kind != JsonKind.Object || !self.objVal.has(key)) { return; }
+		self.objVal.remove(key);
+		Vector<string> next = [];
+		for k in self.keyOrder {
+			if (k != key) {
+				next.push(k);
+			}
+		}
+		self.keyOrder = next;
+	}
+
+	public Vector<string> keys() {
+		if (self.kind != JsonKind.Object) { return []; }
+		return self.keyOrder.clone();
+	}
+
+	public JSONValue at(i64 index) {
+		if (self.kind != JsonKind.Array || index < 0 || index >= self.arrVal.length) {
+			return JSONValue.makeNull();
+		}
+		return self.arrVal[index];
+	}
+
+	public void push(JSONValue value) {
+		if (self.kind != JsonKind.Array) { return; }
+		self.arrVal.push(value);
+	}
+
+	private static void writeEscaped(StringBuilder sb, string text) {
+		sb.appendByte('"');
+		for (i64 i = 0; i < text.length; i += 1) {
+			u8 b = text.byteAt(i);
+			if (b == 34) {
+				sb.append("\\\"");
+			} else if (b == 92) {
+				sb.append("\\\\");
+			} else if (b == 8) {
+				sb.append("\\b");
+			} else if (b == 12) {
+				sb.append("\\f");
+			} else if (b == 10) {
+				sb.append("\\n");
+			} else if (b == 13) {
+				sb.append("\\r");
+			} else if (b == 9) {
+				sb.append("\\t");
+			} else if (b < 32) {
+				sb.append("\\u00");
+				sb.appendByte(Hex.encodeNibbleLower(u8((b >> 4) & 15)));
+				sb.appendByte(Hex.encodeNibbleLower(u8(b & 15)));
+			} else {
+				sb.appendByte(b);
+			}
+		}
+		sb.appendByte('"');
+	}
+
+	private static void writeSpaces(StringBuilder sb, i64 count) {
+		for (i64 i = 0; i < count; i += 1) {
+			sb.appendByte(' ');
+		}
+	}
+
+	private void writeInto(StringBuilder sb, i64 indent, i64 depth) {
+		switch (self.kind) {
+			case JsonKind.Error, JsonKind.Null:
+				sb.append("null");
+			case JsonKind.Bool:
+				sb.append(self.boolVal ? "true" : "false");
+			case JsonKind.Int:
+				sb.append(f"{self.intVal}");
+			case JsonKind.Number:
+				if (!Math.isFinite(self.numVal)) {
+					sb.append("null");
+				} else {
+					sb.append(Strings.formatJsonNumber(self.numVal));
+				}
+			case JsonKind.Text:
+				JSONValue.writeEscaped(sb, self.strVal);
+			case JsonKind.Array:
+				if (self.arrVal.isEmpty) {
+					sb.append("[]");
+					return;
+				}
+				sb.appendByte('[');
+				for (i64 i = 0; i < self.arrVal.length; i += 1) {
+					if (i > 0) { sb.appendByte(','); }
+					if (indent >= 0) {
+						sb.appendByte('\n');
+						JSONValue.writeSpaces(sb, indent * (depth + 1));
+					}
+					self.arrVal[i].writeInto(sb, indent, depth + 1);
+				}
+				if (indent >= 0) {
+					sb.appendByte('\n');
+					JSONValue.writeSpaces(sb, indent * depth);
+				}
+				sb.appendByte(']');
+			case JsonKind.Object:
+				if (self.keyOrder.isEmpty) {
+					sb.append("{}");
+					return;
+				}
+				sb.appendByte('{');
+				for (i64 i = 0; i < self.keyOrder.length; i += 1) {
+					string k = self.keyOrder[i];
+					if (i > 0) { sb.appendByte(','); }
+					if (indent >= 0) {
+						sb.appendByte('\n');
+						JSONValue.writeSpaces(sb, indent * (depth + 1));
+					}
+					JSONValue.writeEscaped(sb, k);
+					sb.append(indent >= 0 ? ": " : ":");
+					JSONValue? val = self.objVal[k];
+					if (val != null) {
+						val.writeInto(sb, indent, depth + 1);
+					} else {
+						sb.append("null");
+					}
+				}
+				if (indent >= 0) {
+					sb.appendByte('\n');
+					JSONValue.writeSpaces(sb, indent * depth);
+				}
+				sb.appendByte('}');
+		}
+	}
+
+	public string stringify() {
+		StringBuilder sb = StringBuilder();
+		self.writeInto(sb, -1, 0);
+		return sb.toString();
+	}
+
+	public string stringifyPretty(i64 indent = 2) {
+		StringBuilder sb = StringBuilder();
+		self.writeInto(sb, indent, 0);
+		return sb.toString();
+	}
+}
+
+public class BtrEmuJson {
+	public static string text(JSONValue? value) {
 		if (value == null) { return ""; }
 		if (value.isString()) { return value.asString(); }
 		if (value.isBool()) { return value.asBool() ? "true" : "false"; }
-		if (value.isInt()) { return Strings.fromInt(value.asInt()); }
+		if (value.isInt()) { return Strings.fromInt(value.asLong()); }
 		if (value.isNumber()) { return value.stringify(); }
 		return "";
 	}
 
-	class JSONValue get(JSONValue? root, string path) {  // always a value: a missing branch reads as JSON null
+	public static JSONValue get(JSONValue? root, string path) {
 		JSONValue? current = root;
-		if (path.isEmpty()) { return current == null ? JSONValue.makeNull() : current; }
+		if (path.isEmpty) { return current == null ? JSONValue.makeNull() : current; }
 		for segment in Strings.split(path, ".") {
 			if (current == null) { return JSONValue.makeNull(); }
 			if (current.isObject()) {
 				current = current.get(segment);
-			} else if (current.isArray() && segment.isDigit()) {
-				current = current.at(Strings.toInt(segment));
+			} else if (current.isArray() && Strings.isDigitString(segment)) {
+				current = current.at(Strings.toLong(segment));
 			} else {
 				return JSONValue.makeNull();
 			}
@@ -25,38 +324,47 @@ class BtrEmuJson {
 		return current == null ? JSONValue.makeNull() : current;
 	}
 
-	class string textAt(JSONValue? root, string path) { return BtrEmuJson.text(BtrEmuJson.get(root, path)); }
+	public static string textAt(JSONValue? root, string path) {
+		return BtrEmuJson.text(BtrEmuJson.get(root, path));
+	}
 
-	class bool boolAt(JSONValue? root, string path, bool fallback) {
+	public static bool boolAt(JSONValue? root, string path, bool fallback) {
 		JSONValue value = BtrEmuJson.get(root, path);
 		if (value.isBool()) { return value.asBool(); }
 		return fallback;
 	}
 
-	class int intAt(JSONValue? root, string path, int fallback) {
+	public static i32 intAt(JSONValue? root, string path, i32 fallback) {
 		JSONValue value = BtrEmuJson.get(root, path);
 		return value.isInt() ? value.asInt() : fallback;
 	}
 
-	class Vector<string> strings(JSONValue? value) {
+	public static f64 doubleAt(JSONValue? root, string path, f64 fallback) {
+		JSONValue value = BtrEmuJson.get(root, path);
+		return value.isNumber() ? value.asDouble() : fallback;
+	}
+
+	public static Vector<string> strings(JSONValue? value) {
 		Vector<string> result = [];
 		if (value == null || !value.isArray()) { return result; }
-		for (int index = 0; index < value.length; index++) {
+		for (i64 index = 0; index < value.length; index += 1) {
 			string item = BtrEmuJson.text(value.at(index));
-			if (!item.isEmpty()) { result.push(item); }
+			if (!item.isEmpty) { result.push(item); }
 		}
 		return result;
 	}
 
-	class string csv(JSONValue? value) { return BtrEmuJson.strings(value).join(","); }
+	public static string csv(JSONValue? value) {
+		return string.join(BtrEmuJson.strings(value), ",");
+	}
 
-	class JSONValue array(Vector<string> values) {  // strings as a JSON array, in order
+	public static JSONValue array(Vector<string> values) {
 		JSONValue result = JSONValue.makeArray();
 		for value in values { result.push(JSONValue.makeString(value)); }
 		return result;
 	}
 
-	class JSONValue merge(JSONValue? base, JSONValue? overlay) {  // deep merge, overlay wins
+	public static JSONValue merge(JSONValue? base, JSONValue? overlay) {
 		if (overlay == null || overlay.isNull()) { return base == null ? JSONValue.makeNull() : base; }
 		if (base == null || !base.isObject() || !overlay.isObject()) { return overlay; }
 		JSONValue result = JSONValue.makeObject();
@@ -67,8 +375,13 @@ class BtrEmuJson {
 		return result;
 	}
 
-	class JSONValue readFile(string path) {
-		JSONValue value = Path.readJSON(path);
-		return value == null ? JSONValue.makeError() : value;
+	public static JSONValue readFile(string path) {
+		if (!FileSystem.isFile(path)) { return JSONValue.makeError(); }
+		try {
+			string content = File.readText(path);
+			return JSONValue.parse(content);
+		} catch (IError ignored) {
+			return JSONValue.makeError();
+		}
 	}
 }

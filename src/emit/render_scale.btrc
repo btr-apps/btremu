@@ -6,18 +6,20 @@
 // at it, and the renderer keeps placing by the native size. A frame host that draws whole steps of the
 // frame itself (RetroArch) offers only the scales whose frame fits the target's screen.
 
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
 
-class BtrEmuRenderScaleSpec {  // how one emulator (and RetroArch core) takes a scale; frame empty when it renders native only
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+
+public class BtrEmuRenderScaleSpec {  // how one emulator (and RetroArch core) takes a scale; frame empty when it renders native only
 	public string frame;  // "scaled": its frame is the picture at the scale, reported at that size; "declared": cut at the declared native size
 	public bool fitsDisplay;  // the host draws whole steps of the frame: a frame past the screen is never offered
 	public string increase;  // live: the emulator's own hotkey one step up, as its profile binds it (Dolphin's Increase IR)
 	public string decrease;
-	public int pressMs;  // how long each press is held, and the gap after it, so the emulator counts every one
-	public int gapMs;
+	public i32 pressMs;  // how long each press is held, and the gap after it, so the emulator counts every one
+	public i32 gapMs;
 
 	public BtrEmuRenderScaleSpec(JSONValue platform, string core) {
 		JSONValue hosted = BtrEmuJson.get(platform, "retroarch.render_scale");
@@ -35,63 +37,63 @@ class BtrEmuRenderScaleSpec {  // how one emulator (and RetroArch core) takes a 
 
 	public bool scaledFrames() { return self.frame == "scaled"; }
 
-	public bool live() { return self.supported() && !self.increase.isEmpty() && !self.decrease.isEmpty(); }  // the emulator steps its scale on its own hotkeys while running
+	public bool live() { return self.supported() && !self.increase.isEmpty && !self.decrease.isEmpty; }  // the emulator steps its scale on its own hotkeys while running
 }
 
-class BtrEmuRenderScale {
-	class string settingKey(string systemId) { return "visual.systems." + systemId + ".render_scale"; }
+public class BtrEmuRenderScale {
+	public static string settingKey(string systemId) { return "visual.systems." + systemId + ".render_scale"; }
 
-	class string id(int scale) { return Strings.fromInt(scale) + "x"; }
+	public static string id(i32 scale) { return Strings.fromInt(scale) + "x"; }
 
-	class string label(int scale) { return scale <= 1 ? "NATIVE" : Strings.fromInt(scale) + "X"; }  // the toast font's own letters
+	public static string label(i32 scale) { return scale <= 1 ? "NATIVE" : Strings.fromInt(scale) + "X"; }  // the toast font's own letters
 
-	class int parse(string value) {  // "2x" or "2": 2; 0 for anything else
-		string digits = value.endsWith("x") ? value.substring(0, value.length - 1) : value;
-		if (digits.isEmpty() || digits.length > 2 || !digits.isDigit()) { return 0; }
+	public static i32 parse(string value) {  // "2x" or "2": 2; 0 for anything else
+		string digits = value.endsWith("x") ? Strings.sub(value, 0, value.length - 1) : value;
+		if (digits.isEmpty || digits.length > 2 || !Strings.isDigitString(digits)) { return 0; }
 		return Strings.toInt(digits);
 	}
 
-	class JSONValue platform(BtrEmuPlan plan, string emulatorId) {  // the emulator's slice for this target's platform; null for an unknown one
-		if (emulatorId.isEmpty()) { return JSONValue.makeNull(); }
+	public static JSONValue platform(BtrEmuPlan plan, string emulatorId) {  // the emulator's slice for this target's platform; null for an unknown one
+		if (emulatorId.isEmpty) { return JSONValue.makeNull(); }
 		JSONValue emulator = BtrEmuJson.readFile(PathTools.join(plan.configRoot, "emulators/" + emulatorId + "/emulator.json"));
 		return emulator.isError() ? JSONValue.makeNull() : BtrEmuJson.get(emulator, "platforms." + plan.platform);
 	}
 
-	class int defaultScale(BtrEmuSystem system) {
-		int declared = BtrEmuJson.intAt(system.definition, "display.render_scale.default", 1);
+	public static i32 defaultScale(BtrEmuSystem system) {
+		i32 declared = BtrEmuJson.intAt(system.definition, "display.render_scale.default", 1);
 		return declared < 1 ? 1 : declared;
 	}
 
-	class int frameWidth(BtrEmuSystem system) {  // the stacked screens' frame: the widest screen across
+	public static i32 frameWidth(BtrEmuSystem system) {  // the stacked screens' frame: the widest screen across
 		JSONValue screens = BtrEmuJson.get(system.definition, "display.screens");
-		int width = 0;
-		for (int index = 0; screens.isArray() && index < screens.length; index++) {
-			int screen = BtrEmuJson.intAt(screens.at(index), "native.w", 0);
+		i32 width = 0;
+		for (i32 index = 0; screens.isArray() && index < screens.length; index += 1) {
+			i32 screen = BtrEmuJson.intAt(screens.at(index), "native.w", 0);
 			if (screen > width) { width = screen; }
 		}
 		return width;
 	}
 
-	class int frameHeight(BtrEmuSystem system) {  // and every screen's lines down
+	public static i32 frameHeight(BtrEmuSystem system) {  // and every screen's lines down
 		JSONValue screens = BtrEmuJson.get(system.definition, "display.screens");
-		int height = 0;
-		for (int index = 0; screens.isArray() && index < screens.length; index++) { height += BtrEmuJson.intAt(screens.at(index), "native.h", 0); }
+		i32 height = 0;
+		for (i32 index = 0; screens.isArray() && index < screens.length; index += 1) { height += BtrEmuJson.intAt(screens.at(index), "native.h", 0); }
 		return height;
 	}
 
-	class bool fits(BtrEmuPlan plan, BtrEmuSystem system, int scale) {  // the scaled frame inside the target's screen
-		int width = BtrEmuJson.intAt(plan.settings, "visual.display.width", 1280);
-		int height = BtrEmuJson.intAt(plan.settings, "visual.display.height", 800);
+	public static bool fits(BtrEmuPlan plan, BtrEmuSystem system, i32 scale) {  // the scaled frame inside the target's screen
+		i32 width = BtrEmuJson.intAt(plan.settings, "visual.display.width", 1280);
+		i32 height = BtrEmuJson.intAt(plan.settings, "visual.display.height", 800);
 		return BtrEmuRenderScale.frameWidth(system) * scale <= width && BtrEmuRenderScale.frameHeight(system) * scale <= height;
 	}
 
-	class Vector<int> choices(BtrEmuPlan plan, BtrEmuSystem system, BtrEmuRenderScaleSpec spec) {  // the declared scales this emulator takes here, in order; empty where it renders native only
-		Vector<int> result = [];
+	public static Vector<i32> choices(BtrEmuPlan plan, BtrEmuSystem system, BtrEmuRenderScaleSpec spec) {  // the declared scales this emulator takes here, in order; empty where it renders native only
+		Vector<i32> result = [];
 		JSONValue declared = BtrEmuJson.get(system.definition, "display.render_scale.choices");
 		if (!spec.supported() || !declared.isArray()) { return result; }
-		for (int index = 0; index < declared.length; index++) {
+		for (i32 index = 0; index < declared.length; index += 1) {
 			JSONValue entry = declared.at(index);
-			int scale = entry.isInt() ? entry.asInt() : 0;
+			i32 scale = entry.isInt() ? entry.asInt() : 0;
 			if (scale < 1 || scale > 8 || result.contains(scale)) { continue; }
 			if (scale > 1 && spec.fitsDisplay && !BtrEmuRenderScale.fits(plan, system, scale)) { continue; }
 			result.push(scale);
@@ -99,42 +101,42 @@ class BtrEmuRenderScale {
 		return result;
 	}
 
-	class int current(BtrEmuPlan plan, BtrEmuSystem system, Vector<int> offered) {  // the saved scale when offered, else the system's default when offered, else native
-		int saved = BtrEmuRenderScale.parse(BtrEmuJson.textAt(plan.settings, BtrEmuRenderScale.settingKey(system.id)));
+	public static i32 current(BtrEmuPlan plan, BtrEmuSystem system, Vector<i32> offered) {  // the saved scale when offered, else the system's default when offered, else native
+		i32 saved = BtrEmuRenderScale.parse(BtrEmuJson.textAt(plan.settings, BtrEmuRenderScale.settingKey(system.id)));
 		if (saved > 0 && offered.contains(saved)) { return saved; }
-		int fallback = BtrEmuRenderScale.defaultScale(system);
+		i32 fallback = BtrEmuRenderScale.defaultScale(system);
 		return offered.contains(fallback) ? fallback : 1;
 	}
 
-	class string coreFor(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {  // the launch's core where it is this system's, else the system's first core for EMULATOR
+	public static string coreFor(BtrEmuPlan plan, BtrEmuSystem? system, string emulatorId) {  // the launch's core where it is this system's, else the system's first core for EMULATOR
 		if (system == null) { return ""; }
 		BtrEmuSystemBinding? binding = system.bindingFor(plan.platform, emulatorId, plan.tokens.get("core"));
 		if (binding == null) { binding = system.bindingFor(plan.platform, emulatorId, ""); }
 		return binding == null ? "" : binding.core;
 	}
 
-	class BtrEmuRenderScaleSpec specFor(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) { return BtrEmuRenderScaleSpec(BtrEmuRenderScale.platform(plan, emulatorId), BtrEmuRenderScale.coreFor(plan, system, emulatorId)); }
+	public static BtrEmuRenderScaleSpec specFor(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) { return BtrEmuRenderScaleSpec(BtrEmuRenderScale.platform(plan, emulatorId), BtrEmuRenderScale.coreFor(plan, system, emulatorId)); }
 
-	class int launched(BtrEmuPlan plan, BtrEmuSystem? system, string emulatorId) {  // the scale this launch renders at: 1 wherever the emulator takes none
+	public static i32 launched(BtrEmuPlan plan, BtrEmuSystem? system, string emulatorId) {  // the scale this launch renders at: 1 wherever the emulator takes none
 		if (system == null) { return 1; }
 		return BtrEmuRenderScale.current(plan, system, BtrEmuRenderScale.choices(plan, system, BtrEmuRenderScale.specFor(plan, system, emulatorId)));
 	}
 
-	class string formatted(BtrEmuSystem system, JSONValue source, int scale) {  // a render_scale option's value: native at 1x where the core spells it apart, else the format filled in
+	public static string formatted(BtrEmuSystem system, JSONValue source, i32 scale) {  // a render_scale option's value: native at 1x where the core spells it apart, else the format filled in
 		string native = BtrEmuJson.textAt(source, "native");
-		if (scale <= 1 && !native.isEmpty()) { return native; }
+		if (scale <= 1 && !native.isEmpty) { return native; }
 		JSONValue screen = BtrEmuJson.get(system.definition, "display.screens.0");
 		bool combined = BtrEmuJson.textAt(source, "basis") == "combined";
-		int width = (combined ? BtrEmuRenderScale.frameWidth(system) : BtrEmuJson.intAt(screen, "native.w", 0)) * scale;
-		int height = (combined ? BtrEmuRenderScale.frameHeight(system) : BtrEmuJson.intAt(screen, "native.h", 0)) * scale;
+		i32 width = (combined ? BtrEmuRenderScale.frameWidth(system) : BtrEmuJson.intAt(screen, "native.w", 0)) * scale;
+		i32 height = (combined ? BtrEmuRenderScale.frameHeight(system) : BtrEmuJson.intAt(screen, "native.h", 0)) * scale;
 		return BtrEmuJson.textAt(source, "format").replace("${scale}", Strings.fromInt(scale)).replace("${width}", Strings.fromInt(width)).replace("${height}", Strings.fromInt(height));
 	}
 
-	class Vector<string> environment(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {  // what the renderer reads: the scale above 1x, and whether the frames carry it
+	public static Vector<string> environment(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {  // what the renderer reads: the scale above 1x, and whether the frames carry it
 		Vector<string> result = [];
 		BtrEmuRenderScaleSpec spec = BtrEmuRenderScale.specFor(plan, system, emulatorId);
 		if (!spec.supported()) { return result; }
-		int scale = BtrEmuRenderScale.current(plan, system, BtrEmuRenderScale.choices(plan, system, spec));
+		i32 scale = BtrEmuRenderScale.current(plan, system, BtrEmuRenderScale.choices(plan, system, spec));
 		if (scale > 1) { result.push("BTREMU_RENDER_SCALE=" + Strings.fromInt(scale)); }
 		if (spec.scaledFrames()) { result.push("BTREMU_RENDER_SURFACE_SCALED=1"); }  // the reported size is the scaled picture's: the renderer divides it back to native
 		return result;

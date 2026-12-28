@@ -1,25 +1,23 @@
 // Pure-BTRC static HTTP file server for the local Nix binary cache (`btremu cache serve`).
 // Replaces `python3 -m http.server` with zero external runtime dependencies.
 
-import Library.System.Terminal.Console;
-import Library.System.FileSystem;
-import Library.Net.HTTP;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import Library.Net.{HTTP, HTTPRoutes, HTTPServer, SocketAddr, URL};
 
-import ../lib/paths.btrc;
-
-class BtrEmuCacheServer {
+public class BtrEmuCacheServer {
 	public string rootDir;
-	public int port;
+	public i32 port;
 	public bool bindAny;
 
-	public BtrEmuCacheServer(string rootDir, int port) {
+	public BtrEmuCacheServer(string rootDir, i32 port) {
 		self.rootDir = BtrEmuPaths.normalize(FileSystem.absolutePath(rootDir));
 		self.port = port;
 		self.bindAny = true;
 	}
 
-	class string contentType(string filePath) {
-		string lower = filePath.toLower();
+	@send public static string contentType(string filePath) {
+		string lower = filePath.toLowerASCII();
 		if (lower.endsWith(".narinfo")) { return "text/x-nix-narinfo; charset=utf-8"; }
 		if (PathTools.basename(lower) == "nix-cache-info") { return "text/x-nix-cache-info; charset=utf-8"; }
 		if (lower.endsWith(".nar.xz")) { return "application/x-xz"; }
@@ -35,7 +33,7 @@ class BtrEmuCacheServer {
 		return "application/octet-stream";
 	}
 
-	class bool hasTraversal(string decodedPath) {
+	@send public static bool hasTraversal(string decodedPath) {
 		if (decodedPath.contains("\\")) { return true; }
 		for segment in Strings.split(decodedPath, "/") {
 			if (segment == "..") { return true; }
@@ -43,58 +41,76 @@ class BtrEmuCacheServer {
 		return false;
 	}
 
-	public string resolveFile(string rawPath) {  // empty string when outside rootDir or missing
-		string decoded = HTTPUrl.decode(rawPath);
-		if (decoded.isEmpty() || !decoded.startsWith("/") || BtrEmuCacheServer.hasTraversal(decoded)) { return ""; }
-		string relative = decoded.substring(1, decoded.length - 1);
-		while (relative.startsWith("/")) { relative = relative.substring(1, relative.length - 1); }
-		string candidate = relative.isEmpty() ? self.rootDir : PathTools.join(self.rootDir, relative);
+	@send public static string resolveFileIn(string rootDir, string rawPath) {
+		string decoded = "";
+		try {
+			decoded = URL.percentDecode(rawPath);
+		} catch (IError ignored) {
+			return "";
+		}
+		if (decoded.isEmpty || !decoded.startsWith("/") || BtrEmuCacheServer.hasTraversal(decoded)) { return ""; }
+		string relative = decoded.sliceFrom(1);
+		while (relative.startsWith("/")) { relative = relative.sliceFrom(1); }
+		string candidate = relative.isEmpty ? rootDir : PathTools.join(rootDir, relative);
 		if (FileSystem.isDir(candidate)) { candidate = PathTools.join(candidate, "index.html"); }
-		return BtrEmuPaths.fileInside(self.rootDir, candidate) ? candidate : "";
+		return BtrEmuPaths.fileInside(rootDir, candidate) ? candidate : "";
+	}
+
+	public string resolveFile(string rawPath) {
+		return BtrEmuCacheServer.resolveFileIn(self.rootDir, rawPath);
+	}
+
+	@send public static HTTPResponse routeIn(string rootDir, HTTPRequest request) {
+		if (request.method != HTTPMethod.Get && request.method != HTTPMethod.Head) {
+			return HTTPResponse.withText(405, "Method Not Allowed");
+		}
+		string decoded = "";
+		try {
+			decoded = URL.percentDecode(request.path);
+		} catch (IError ignored) {
+			return HTTPResponse.withText(400, "Bad Request");
+		}
+		if (decoded.isEmpty || !decoded.startsWith("/") || BtrEmuCacheServer.hasTraversal(decoded)) {
+			return HTTPResponse.withText(403, "Forbidden");
+		}
+		string file = BtrEmuCacheServer.resolveFileIn(rootDir, request.path);
+		if (file.isEmpty) { return HTTPResponse.withText(404, "Not Found"); }
+		string mime = BtrEmuCacheServer.contentType(file);
+		HTTPHeaders headers = HTTPHeaders();
+		headers.set("Content-Type", mime);
+		if (request.method == HTTPMethod.Head) {
+			return HTTPResponse(200, "", headers, MemoryRange.allocate<u8>(0));
+		}
+		MemoryRange<u8> data = FileSystem.readBytes(file);
+		return HTTPResponse(200, "", headers, data);
 	}
 
 	public HTTPResponse route(HTTPRequest request) {
-		if (!request.valid) { return HTTPResponse.error(400, request.error); }
-		if (request.method != "GET" && request.method != "HEAD") {
-			return HTTPResponse.error(405, "Method Not Allowed");
-		}
-		string decoded = HTTPUrl.decode(request.path);
-		if (decoded.isEmpty() || !decoded.startsWith("/") || BtrEmuCacheServer.hasTraversal(decoded)) {
-			return HTTPResponse.error(403, "Forbidden");
-		}
-		string file = self.resolveFile(request.path);
-		if (file.isEmpty()) { return HTTPResponse.notFound(); }
-		string mime = BtrEmuCacheServer.contentType(file);
-		if (request.method == "HEAD") { return HTTPResponse(200, mime, ""); }
-		Bytes data = BtrEmuPaths.readBytes(file);
-		return HTTPResponse.bytes(200, mime, data);
+		return BtrEmuCacheServer.routeIn(self.rootDir, request);
 	}
 
-	public int serve() {
+	public i32 serve() {
 		if (self.port <= 0 || self.port > 65535) {
-			Console.error(f"btremu cache serve: invalid port {self.port}");
+			Console.printError(f"btremu cache serve: invalid port {self.port}");
 			return 64;
 		}
 		if (!FileSystem.isDir(self.rootDir)) {
-			Console.error("btremu cache serve: directory does not exist: " + self.rootDir);
+			Console.printError("btremu cache serve: directory does not exist: " + self.rootDir);
 			return 1;
 		}
-		HTTPServer server = HTTPServer(self.port);
-		server.bindAny = self.bindAny;
-		server.timeoutSecs = 30;
-		if (!server.start()) {
-			Console.error(f"btremu cache serve: cannot listen on port {self.port}");
+		string root = self.rootDir;
+		string host = self.bindAny ? "0.0.0.0" : "127.0.0.1";
+		HTTPRoutes routes = HTTPRoutes();
+		routes.get("/", (request) => BtrEmuCacheServer.routeIn(root, request));
+		routes.get("/{rest...}", (request) => BtrEmuCacheServer.routeIn(root, request));
+		try {
+			HTTPServer server = HTTPServer.start(SocketAddr.parse(f"{host}:{self.port}"), routes);
+			Console.print(f"btremu cache serve: listening on port {self.port} for {self.rootDir} (Ctrl-C stops)");
+			server.wait();
+			return 0;
+		} catch (IError err) {
+			Console.printError(f"btremu cache serve: cannot listen on port {self.port}: {err.message()}");
 			return 1;
 		}
-		Console.log(f"btremu cache serve: listening on port {self.port} for {self.rootDir} (Ctrl-C stops)");
-		while (true) {
-			int connection = server.acceptConn();
-			if (connection < 0) { continue; }
-			HTTPRequest request = server.readRequest(connection);
-			HTTPResponse response = self.route(request);
-			server.respond(connection, response);
-			server.closeConn(connection);
-		}
-		return 0;
 	}
 }

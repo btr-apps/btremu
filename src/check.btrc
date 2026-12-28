@@ -1,20 +1,23 @@
-import ./lib/json.btrc;
-import ./model.btrc;
-import ./resolve.btrc;
-import ./mods/declarations.btrc;
-import ./mods/titles.btrc;
-import ./check_outputs.btrc;
-import ./check_players.btrc;
 
 // What one binding opens, from emulator.json "content": a standalone emulator lists its own
 // extensions; a core-loading emulator lists each core's, plus the archives it unpacks for a core
 // that does not block extraction (that core then opens the archive itself, if at all).
-class BtrEmuContent {
-	class JSONValue core(BtrEmuEmulator emulator, string core) { return BtrEmuJson.get(emulator.definition, "content.cores." + core); }
 
-	class Vector<string> opened(BtrEmuEmulator emulator, string core) {
+import BtrEmu.check_outputs;
+import BtrEmu.check_players;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.model;
+import BtrEmu.mods.declarations;
+import BtrEmu.mods.titles;
+import BtrEmu.resolve;
+
+public class BtrEmuContent {
+	public static JSONValue core(BtrEmuEmulator emulator, string core) { return BtrEmuJson.get(emulator.definition, "content.cores." + core); }
+
+	public static Vector<string> opened(BtrEmuEmulator emulator, string core) {
 		Vector<string> result = BtrEmuJson.strings(BtrEmuJson.get(emulator.definition, "content.extensions"));
-		if (core.isEmpty()) { return result; }
+		if (core.isEmpty) { return result; }
 		JSONValue declared = BtrEmuContent.core(emulator, core);
 		for extension in BtrEmuJson.strings(BtrEmuJson.get(declared, "extensions")) { result.push(extension); }
 		if (!BtrEmuJson.boolAt(declared, "block_extract", false)) {
@@ -25,25 +28,25 @@ class BtrEmuContent {
 
 	// Loaders read the last suffix, so a declared .iso also opens a system's .nkit.iso. A
 	// first_entry playlist is opened by BTREmu, which hands the emulator disc 1.
-	class bool opens(BtrEmuEmulator emulator, JSONValue platform, string core, string extension) {
-		string lowered = extension.toLower();
+	public static bool opens(BtrEmuEmulator emulator, JSONValue platform, string core, string extension) {
+		string lowered = extension.toLowerASCII();
 		if (lowered == ".m3u" && BtrEmuJson.textAt(platform, "playlist.open") == "first_entry") { return true; }
 		for declared in BtrEmuContent.opened(emulator, core) { if (lowered.endsWith(declared)) { return true; } }
 		return false;
 	}
 
-	class string label(BtrEmuSystemBinding binding) { return binding.core.isEmpty() ? binding.emulator : binding.emulator + "/" + binding.core; }
+	public static string label(BtrEmuSystemBinding binding) { return binding.core.isEmpty ? binding.emulator : binding.emulator + "/" + binding.core; }
 
-	class void checkList(string file, string field, JSONValue list, BtrEmuDiagnostics diagnostics) {  // lowercase extensions with their dot
-		bool valid = list != null && list.isArray();
-		for (int index = 0; valid && index < list.length; index++) {
+	public static void checkList(string file, string field, JSONValue list, BtrEmuDiagnostics diagnostics) {  // lowercase extensions with their dot
+		bool valid = list.isArray();
+		for (i32 index = 0; valid && index < list.length; index += 1) {
 			JSONValue item = list.at(index);
-			valid = item.isString() && item.asString().startsWith(".") && item.asString() == item.asString().toLower();
+			valid = item.isString() && item.asString().startsWith(".") && item.asString() == item.asString().toLowerASCII();
 		}
 		if (!valid) { diagnostics.add(file, field, "must be an array of lowercase extensions starting with a dot"); }
 	}
 
-	class void check(string file, BtrEmuEmulator emulator, JSONValue platform, BtrEmuDiagnostics diagnostics) {
+	public static void check(string file, BtrEmuEmulator emulator, JSONValue platform, BtrEmuDiagnostics diagnostics) {
 		JSONValue content = BtrEmuJson.get(emulator.definition, "content");
 		if (!content.isObject()) {
 			diagnostics.add(file, "content", "must declare what the emulator opens");
@@ -55,7 +58,7 @@ class BtrEmuContent {
 		if (!loadsCores && !content.has("extensions")) { diagnostics.add(file, "content.extensions", "missing"); }
 		if (!loadsCores) { return; }
 		JSONValue cores = content.get("cores");
-		if (cores == null || !cores.isObject()) {
+		if (!cores.isObject()) {
 			diagnostics.add(file, "content.cores", "a core-loading emulator declares each core's extensions");
 			return;
 		}
@@ -63,11 +66,11 @@ class BtrEmuContent {
 	}
 }
 
-class BtrEmuChecker {
-	class bool validId(string identifier) {
-		if (identifier.isEmpty()) { return false; }
-		for (int index = 0; index < identifier.length; index++) {
-			int value = identifier.charAt(index);
+public class BtrEmuChecker {
+	public static bool validId(string identifier) {
+		if (identifier.isEmpty) { return false; }
+		for (i32 index = 0; index < identifier.length; index += 1) {
+			i32 value = identifier.byteAt(index);
 			bool lower = value >= 97 && value <= 122;
 			bool digit = value >= 48 && value <= 57;
 			if (!lower && !digit && value != 45 && value != 95) { return false; }
@@ -75,13 +78,13 @@ class BtrEmuChecker {
 		return true;
 	}
 
-	class void checkSystem(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system, BtrEmuDiagnostics diagnostics) {
+	public static void checkSystem(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system, BtrEmuDiagnostics diagnostics) {
 		if (!BtrEmuChecker.validId(system.id)) { diagnostics.add(system.file, "id", "system id must be lowercase"); }
-		if (system.name.isEmpty()) { diagnostics.add(system.file, "name", "missing"); }
-		if (system.romDir.isEmpty()) { diagnostics.add(system.file, "rom.dir", "missing"); }
-		if (system.extensions.isEmpty()) { diagnostics.add(system.file, "rom.extensions", "missing"); }
-		if (system.esPlatforms.isEmpty()) { diagnostics.add(system.file, "es_de.platforms", "missing"); }
-		if (system.theme.isEmpty()) { diagnostics.add(system.file, "es_de.theme", "missing"); }
+		if (system.name.isEmpty) { diagnostics.add(system.file, "name", "missing"); }
+		if (system.romDir.isEmpty) { diagnostics.add(system.file, "rom.dir", "missing"); }
+		if (system.extensions.isEmpty) { diagnostics.add(system.file, "rom.extensions", "missing"); }
+		if (system.esPlatforms.isEmpty) { diagnostics.add(system.file, "es_de.platforms", "missing"); }
+		if (system.theme.isEmpty) { diagnostics.add(system.file, "es_de.theme", "missing"); }
 		BtrEmuRomTitles.check(system, diagnostics);  // how a ROM names the title id its mods are filed under
 		for binding in system.bindingsFor(plan.platform) {
 			BtrEmuEmulator? emulator = model.emulator(binding.emulator);
@@ -94,10 +97,10 @@ class BtrEmuChecker {
 			}
 			JSONValue platform = emulator.platform(plan.platform);
 			JSONValue loader = BtrEmuJson.get(platform, "core_loader");
-			if (loader.isObject() && binding.core.isEmpty()) {
+			if (loader.isObject() && binding.core.isEmpty) {
 				diagnostics.add(system.file, "emulators", f"{binding.emulator} binding needs a core");
 			}
-			if (loader.isObject() && !binding.core.isEmpty() && !BtrEmuContent.core(emulator, binding.core).isObject()) {
+			if (loader.isObject() && !binding.core.isEmpty && !BtrEmuContent.core(emulator, binding.core).isObject()) {
 				diagnostics.add(system.file, "emulators", f"{binding.emulator} must declare content.cores.{binding.core}.extensions");
 			}
 			if (!BtrEmuChecker.listsPlaylists(system)) { continue; }  // below, ES-DE will hand it an .m3u
@@ -112,7 +115,7 @@ class BtrEmuChecker {
 		BtrEmuPlayersChecker.check(model, plan, system, diagnostics);
 	}
 
-	class void checkExtensions(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system, BtrEmuDiagnostics diagnostics) {  // ES-DE offers only what a bound emulator opens
+	public static void checkExtensions(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system, BtrEmuDiagnostics diagnostics) {  // ES-DE offers only what a bound emulator opens
 		for extension in system.extensions {
 			bool opened = false;
 			for binding in system.bindingsFor(plan.platform) {
@@ -123,17 +126,17 @@ class BtrEmuChecker {
 		}
 	}
 
-	class bool listsPlaylists(BtrEmuSystem system) {
-		for extension in system.extensions { if (extension.toLower() == ".m3u") { return true; } }
+	public static bool listsPlaylists(BtrEmuSystem system) {
+		for extension in system.extensions { if (extension.toLowerASCII() == ".m3u") { return true; } }
 		return false;
 	}
 
-	class bool playlistDeclared(JSONValue platform) {  // native passes the .m3u on; first_entry opens it
+	public static bool playlistDeclared(JSONValue platform) {  // native passes the .m3u on; first_entry opens it
 		string open = BtrEmuJson.textAt(platform, "playlist.open");
 		return open == "native" || open == "first_entry";
 	}
 
-	class void checkPlaylist(string file, string platformName, JSONValue platform, BtrEmuDiagnostics diagnostics) {
+	public static void checkPlaylist(string file, string platformName, JSONValue platform, BtrEmuDiagnostics diagnostics) {
 		if (!platform.has("playlist")) { return; }
 		string field = f"platforms.{platformName}.playlist";
 		JSONValue playlist = platform.get("playlist");
@@ -146,12 +149,12 @@ class BtrEmuChecker {
 		if (!playlist.has("args")) { return; }
 		JSONValue arguments = playlist.get("args");
 		bool allStrings = arguments.isArray();
-		for (int index = 0; allStrings && index < arguments.length; index++) { allStrings = arguments.at(index).isString(); }
+		for (i32 index = 0; allStrings && index < arguments.length; index += 1) { allStrings = arguments.at(index).isString(); }
 		if (!allStrings) { diagnostics.add(file, field + ".args", "must be an array of strings"); }
 		if (BtrEmuJson.textAt(playlist, "open") != "first_entry") { diagnostics.add(file, field + ".args", "only a first_entry playlist takes arguments"); }
 	}
 
-	class void checkQuote(string file, string field, JSONValue quote, BtrEmuDiagnostics diagnostics) {  // single-character marks and refusals
+	public static void checkQuote(string file, string field, JSONValue quote, BtrEmuDiagnostics diagnostics) {  // single-character marks and refusals
 		bool valid = quote.isObject() && BtrEmuJson.get(quote, "marks").isArray() && BtrEmuJson.strings(quote.get("marks")).length > 0;
 		for name in ["marks", "unquotable"] {
 			for character in BtrEmuJson.strings(BtrEmuJson.get(quote, name)) { if (character.length != 1) { valid = false; } }
@@ -159,30 +162,30 @@ class BtrEmuChecker {
 		if (!valid) { diagnostics.add(file, field, "needs marks (and may name unquotable), each one character"); }
 	}
 
-	class void checkEmulator(BtrEmuModel model, BtrEmuPlan plan, BtrEmuEmulator emulator, BtrEmuDiagnostics diagnostics) {
+	public static void checkEmulator(BtrEmuModel model, BtrEmuPlan plan, BtrEmuEmulator emulator, BtrEmuDiagnostics diagnostics) {
 		string file = PathTools.join(emulator.directory, "emulator.json");
-		if (emulator.name.isEmpty()) { diagnostics.add(file, "name", "missing"); }
+		if (emulator.name.isEmpty) { diagnostics.add(file, "name", "missing"); }
 		JSONValue platform = emulator.platform(plan.platform);
 		if (!platform.isObject()) {
 			diagnostics.add(file, "platforms." + plan.platform, "missing");
 			return;
 		}
 		string executable = BtrEmuJson.textAt(platform, "executable");
-		if (executable.isEmpty()) { diagnostics.add(file, "platforms." + plan.platform + ".executable", "missing"); }
+		if (executable.isEmpty) { diagnostics.add(file, "platforms." + plan.platform + ".executable", "missing"); }
 		BtrEmuChecker.checkPlaylist(file, plan.platform, platform, diagnostics);
 		BtrEmuContent.check(file, emulator, platform, diagnostics);
 		BtrEmuModDeclarations.check(model, plan, emulator, file, diagnostics);  // mod kinds and update choices: vocabulary, one target each, inside state
 		JSONValue files = emulator.profile.get("files");
-		if (files == null || !files.isArray()) { diagnostics.add(emulator.profileFile, "files", "must be an array"); }
+		if (!files.isArray()) { diagnostics.add(emulator.profileFile, "files", "must be an array"); }
 		JSONValue compiler = emulator.profile.get("compiler");
-		if (compiler == null || !compiler.isObject()) { diagnostics.add(emulator.profileFile, "compiler", "must be an object"); }
+		if (!compiler.isObject()) { diagnostics.add(emulator.profileFile, "compiler", "must be an object"); }
 	}
 
-	class bool check(BtrEmuModel model, BtrEmuPlan? plan, BtrEmuDiagnostics diagnostics) {
+	public static bool check(BtrEmuModel model, BtrEmuPlan? plan, BtrEmuDiagnostics diagnostics) {
 		if (plan == null) { return false; }
 		if (plan.platform != "linux" && plan.platform != "macos") { diagnostics.add(plan.target.id, "platform", "only linux and macos targets are supported"); }
-		if (plan.assetRoot.isEmpty()) { diagnostics.add(plan.target.id, "asset_root", f"Missing emulator runtime for {plan.target.id}. Set BTREMU_ASSET_ROOT or --asset-root to the directory containing bin/ and lib/."); }
-		if (plan.systems.isEmpty()) { diagnostics.add(plan.target.id, "systems", "no system serves this platform"); }
+		if (plan.assetRoot.isEmpty) { diagnostics.add(plan.target.id, "asset_root", f"Missing emulator runtime for {plan.target.id}. Set BTREMU_ASSET_ROOT or --asset-root to the directory containing bin/ and lib/."); }
+		if (plan.systems.isEmpty) { diagnostics.add(plan.target.id, "systems", "no system serves this platform"); }
 		for systemId in plan.systems {
 			BtrEmuSystem? system = model.system(systemId);  // plan.systems came from the model
 			if (system != null) { BtrEmuChecker.checkSystem(model, plan, system, diagnostics); }

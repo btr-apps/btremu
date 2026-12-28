@@ -1,6 +1,8 @@
-import ../lib/json.btrc;
 
-class SteamInputDocument {  // the shared Steam Input definition: actions, radials, controllers, layouts
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+
+public class SteamInputDocument {  // the shared Steam Input definition: actions, radials, controllers, layouts
 	public JSONValue root;
 	public string iconColors;
 	public Vector<string> quitButtons;
@@ -9,17 +11,17 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 		self.root = root;
 		self.iconColors = "#232323 #FFFFFF";
 		self.quitButtons = BtrEmuJson.strings(BtrEmuJson.get(root, "quit_chord.buttons"));
-		if (self.quitButtons.isEmpty()) { self.quitButtons = ["start", "select"]; }
+		if (self.quitButtons.isEmpty) { self.quitButtons = ["start", "select"]; }
 	}
 
 	public JSONValue action(string identifier) {
 		JSONValue actions = self.root.get("actions");
-		return actions != null && actions.isObject() && actions.has(identifier) ? actions.get(identifier) : JSONValue.makeObject();
+		return actions.isObject() && actions.has(identifier) ? actions.get(identifier) : JSONValue.makeObject();
 	}
 
 	public JSONValue? page(string identifier) {  // a radial slot that switches Steam's preset instead of typing a chord; null for an action
 		JSONValue pages = BtrEmuJson.get(self.root, "radial.pages");  // ids hold dots, so the last step is a key
-		return pages != null && pages.isObject() && pages.has(identifier) ? pages.get(identifier) : null;
+		return pages.isObject() && pages.has(identifier) ? pages.get(identifier) : null;
 	}
 
 	public JSONValue slotEntry(string identifier) {
@@ -38,14 +40,14 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 	public Vector<string> pageNames() {
 		JSONValue pages = BtrEmuJson.get(self.root, "radial.pages");
 		Vector<string> names = [];
-		if (pages != null && pages.isObject()) { names = pages.keys(); }
+		if (pages.isObject()) { names = pages.keys(); }
 		return names;
 	}
 
 	public string hotkeyAction(string button) {
 		JSONValue bindings = self.root.get("hotkey_bindings");
-		if (bindings == null || !bindings.isArray()) { return ""; }
-		for (int index = 0; index < bindings.length; index++) {
+		if (!bindings.isArray()) { return ""; }
+		for (i32 index = 0; index < bindings.length; index += 1) {
 			if (BtrEmuJson.textAt(bindings.at(index), "button") == button) { return BtrEmuJson.textAt(bindings.at(index), "action"); }
 		}
 		return "";
@@ -59,20 +61,20 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 
 	public bool showLabels() { return BtrEmuJson.boolAt(self.root, "radial.show_labels", false); }
 
-	public int fireType() { return BtrEmuJson.intAt(self.root, "radial.fire_type", 1); }
+	public i32 fireType() { return BtrEmuJson.intAt(self.root, "radial.fire_type", 1); }
 
-	public int haptics() { return BtrEmuJson.intAt(self.root, "radial.haptic_intensity", 2); }
+	public i32 haptics() { return BtrEmuJson.intAt(self.root, "radial.haptic_intensity", 2); }
 
 	public JSONValue templates() { return BtrEmuJson.get(self.root, "templates"); }
 
 	public JSONValue? entry(string table, string identifier) {  // controllers, layouts or vocabularies.<id>; null when undeclared
 		JSONValue entries = self.root.get(table);
-		return entries != null && entries.isObject() && entries.has(identifier) ? entries.get(identifier) : null;
+		return entries.isObject() && entries.has(identifier) ? entries.get(identifier) : null;
 	}
 
 	public JSONValue? defaultTemplate() {  // the one template installed as every user's profile
 		JSONValue templates = self.templates();
-		for (int index = 0; templates.isArray() && index < templates.length; index++) {
+		for (i32 index = 0; templates.isArray() && index < templates.length; index += 1) {
 			if (BtrEmuJson.boolAt(templates.at(index), "default", false)) { return templates.at(index); }
 		}
 		return null;
@@ -83,26 +85,26 @@ class SteamInputDocument {  // the shared Steam Input definition: actions, radia
 	public Vector<string> boundActions() {  // all a binding can send as keys: hotkeys, rings, centres (pages switch presets)
 		Vector<string> actions = [];
 		JSONValue bindings = self.root.get("hotkey_bindings");
-		for (int index = 0; bindings != null && bindings.isArray() && index < bindings.length; index++) { actions.push(BtrEmuJson.textAt(bindings.at(index), "action")); }
+		for (i32 index = 0; bindings.isArray() && index < bindings.length; index += 1) { actions.push(BtrEmuJson.textAt(bindings.at(index), "action")); }
 		for radial in self.radials() {
 			for slot in self.slots(radial + "_slots") { if (self.page(slot) == null) { actions.push(slot); } }
 			string center = self.center(radial + "_center");
-			if (!center.isEmpty() && self.page(center) == null) { actions.push(center); }
+			if (!center.isEmpty && self.page(center) == null) { actions.push(center); }
 		}
 		JSONValue layers = self.layers();
-		for (int index = 0; layers.isArray() && index < layers.length; index++) {
+		for (i32 index = 0; layers.isArray() && index < layers.length; index += 1) {
 			for slot in BtrEmuJson.strings(layers.at(index).get("slots")) { actions.push(slot); }
-			if (!BtrEmuJson.textAt(layers.at(index), "center").isEmpty()) { actions.push(BtrEmuJson.textAt(layers.at(index), "center")); }
+			if (!BtrEmuJson.textAt(layers.at(index), "center").isEmpty) { actions.push(BtrEmuJson.textAt(layers.at(index), "center")); }
 		}
 		return actions;
 	}
 }
 
-class SteamInputChordNames {  // BTREmu chord text -> Steam key_press names
-	class string key(string name) {
-		string lower = name.toLower();
-		if (lower.length == 1 && lower.charAt(0) >= 'a' && lower.charAt(0) <= 'z') { return name.toUpper(); }
-		if (lower.length == 1 && lower.charAt(0) >= '0' && lower.charAt(0) <= '9') { return name; }
+public class SteamInputChordNames {  // BTREmu chord text -> Steam key_press names
+	public static string key(string name) {
+		string lower = name.toLowerASCII();
+		if (lower.length == 1 && lower.byteAt(0) >= 'a' && lower.byteAt(0) <= 'z') { return name.toUpperASCII(); }
+		if (lower.length == 1 && lower.byteAt(0) >= '0' && lower.byteAt(0) <= '9') { return name; }
 		if (lower == "up") { return "UP_ARROW"; }
 		if (lower == "down") { return "DOWN_ARROW"; }
 		if (lower == "left") { return "LEFT_ARROW"; }
@@ -114,11 +116,11 @@ class SteamInputChordNames {  // BTREmu chord text -> Steam key_press names
 		if (lower == "tab") { return "TAB"; }
 		if (lower == "+") { return "KEYPAD_PLUS"; }
 		if (lower == "-") { return "DASH"; }
-		return name.toUpper();  // F-keys and other names: Steam spells them upper-case
+		return name.toUpperASCII();  // F-keys and other names: Steam spells them upper-case
 	}
 
-	class string modifier(string name) {
-		string lower = name.toLower();
+	public static string modifier(string name) {
+		string lower = name.toLowerASCII();
 		if (lower == "ctrl") { return "LEFT_CONTROL"; }
 		if (lower == "shift") { return "LEFT_SHIFT"; }
 		if (lower == "alt") { return "LEFT_ALT"; }
@@ -126,39 +128,40 @@ class SteamInputChordNames {  // BTREmu chord text -> Steam key_press names
 		return "";
 	}
 
-	class Vector<string> keys(string chord) {  // Steam presses every listed key together
+	public static Vector<string> keys(string chord) {  // Steam presses every listed key together
 		Vector<string> parts = Strings.split(chord, "+");
-		if (chord.endsWith("++")) { parts = Strings.split(chord.substring(0, chord.length - 2), "+"); parts.push("+"); }
+		if (chord.endsWith("++")) { parts = Strings.split(Strings.sub(chord, 0, chord.length - 2), "+"); parts.push("+"); }
 		Vector<string> keys = [];
-		for (int index = 0; index < parts.length; index++) {
+		for (i32 index = 0; index < parts.length; index += 1) {
 			string part = parts.get(index).trim();
-			if (part.isEmpty()) { continue; }
+			if (part.isEmpty) { continue; }
 			if (index < parts.length - 1) {
 				string modifier = SteamInputChordNames.modifier(part);
-				if (!modifier.isEmpty()) { keys.push(modifier); continue; }
+				if (!modifier.isEmpty) { keys.push(modifier); continue; }
 			}
 			keys.push(SteamInputChordNames.key(part));
 		}
 		return keys;
 	}
 
-	class bool modified(string chord) {  // a bare key reaches the game too: Esc exits RetroArch
+	public static bool modified(string chord) {  // a bare key reaches the game too: Esc exits RetroArch
 		for key in SteamInputChordNames.keys(chord) { if (key.startsWith("LEFT_") && key != "LEFT_ARROW") { return true; } }
 		return false;
 	}
 }
 
-class SteamInputController {  // one controller_type: its Steam names and BTREmu layout
+public class SteamInputController {  // one controller_type: its Steam names and BTREmu layout
 	public string identifier;
 	public JSONValue? definition;
 	public JSONValue? layout;
 	public JSONValue? vocabulary;
 
 	public SteamInputController(SteamInputDocument document, string identifier) {
+		JSONValue? def = document.entry("controllers", identifier);
 		self.identifier = identifier;
-		self.definition = document.entry("controllers", identifier);
-		self.layout = self.definition == null ? null : document.entry("layouts", BtrEmuJson.textAt(self.definition, "layout"));
-		self.vocabulary = self.definition == null ? null : document.entry("vocabularies", BtrEmuJson.textAt(self.definition, "vocabulary"));
+		self.definition = def;
+		self.layout = def == null ? null : document.entry("layouts", BtrEmuJson.textAt(def, "layout"));
+		self.vocabulary = def == null ? null : document.entry("vocabularies", BtrEmuJson.textAt(def, "vocabulary"));
 	}
 
 	public bool declared() { return self.definition != null && self.layout != null && self.vocabulary != null; }
@@ -173,7 +176,7 @@ class SteamInputController {  // one controller_type: its Steam names and BTREmu
 		if (BtrEmuJson.strings(BtrEmuJson.get(self.vocabulary, kind)).contains(name)) { return true; }
 		string prefix = "touch_menu_button_";
 		if (kind != "inputs" || !name.startsWith(prefix) || name.length == prefix.length) { return false; }
-		string number = name.substring(prefix.length, name.length - prefix.length);
-		return number.isDigit() && Strings.toInt(number) <= BtrEmuJson.intAt(self.vocabulary, "radial_buttons", 0);
+		string number = Strings.sub(name, prefix.length, name.length - prefix.length);
+		return Strings.isDigitString(number) && Strings.toInt(number) <= BtrEmuJson.intAt(self.vocabulary, "radial_buttons", 0);
 	}
 }

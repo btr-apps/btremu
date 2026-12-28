@@ -1,0 +1,228 @@
+//! Pure-BTRC computed dual-screen layout math matching `src/renderer/native/renderer_layout.c`.
+
+public const i32 BTREMU_LAYOUT_FIXED = 0;
+public const i32 BTREMU_LAYOUT_MAIN_RIGHT = 1;
+public const i32 BTREMU_LAYOUT_MAIN_LEFT = 2;
+public const i32 BTREMU_LAYOUT_SIDE_BY_SIDE = 3;
+public const i32 BTREMU_LAYOUT_STACKED = 4;
+
+public class ComputedLane {
+	public i32 nativeWidth = 0;
+	public i32 nativeHeight = 0;
+	public i32 rotation = 0;
+	public i32 outputX = 0;
+	public i32 outputY = 0;
+	public i32 outputWidth = 0;
+	public i32 outputHeight = 0;
+	public i32 tubeX = 0;
+	public i32 tubeY = 0;
+	public i32 tubeWidth = 0;
+	public i32 tubeHeight = 0;
+
+	public ComputedLane(i32 nativeWidth = 0, i32 nativeHeight = 0) {
+		self.nativeWidth = nativeWidth;
+		self.nativeHeight = nativeHeight;
+	}
+
+	public void exact(i32 x, i32 y, i32 width, i32 height) {
+		self.outputX = x;
+		self.outputY = y;
+		self.outputWidth = width;
+		self.outputHeight = height;
+		self.tubeX = x;
+		self.tubeY = y;
+		self.tubeWidth = width;
+		self.tubeHeight = height;
+	}
+
+	public i32 rotatedWidth() {
+		return (self.rotation == 90 || self.rotation == 270) ? self.nativeHeight : self.nativeWidth;
+	}
+
+	public i32 rotatedHeight() {
+		return (self.rotation == 90 || self.rotation == 270) ? self.nativeWidth : self.nativeHeight;
+	}
+}
+
+class BesideArrangement {
+	public bool centered = false;
+	public i32 scale = 0;
+	public i32 side = 0;
+	public i32 secondWidth = 0;
+	public i32 secondHeight = 0;
+	public i32 frame = 0;
+
+	public BesideArrangement() {}
+}
+
+public class BezelLayoutMath {
+	private static i32 fitted(i32 frame, i32 spare, i32 count) {
+		i32 room = count > 0 ? spare / count : frame;
+		i32 width = frame < room ? frame : room;
+		return width > 0 ? width : 0;
+	}
+
+	private static f64 whole(f64 scale) {
+		if (scale >= 1.0) { return f64(i32(scale)); }
+		return scale > 0.0 ? scale : 0.01;
+	}
+
+	private static BesideArrangement arrange(ComputedLane mainLane, ComputedLane secondLane, i32 areaWidth, i32 areaHeight, i32 frame, i32 gap, bool centered) {
+		BesideArrangement arr = BesideArrangement();
+		arr.centered = centered;
+		i32 mainW = mainLane.rotatedWidth();
+		i32 mainH = mainLane.rotatedHeight();
+		i32 secW = secondLane.rotatedWidth();
+		i32 secH = secondLane.rotatedHeight();
+		if (mainW < 1 || mainH < 1 || secW < 1 || secH < 1) { return arr; }
+		i32 scale = areaHeight / mainH;
+		i32 side = 0;
+		while (scale >= 1) {
+			side = centered ? (areaWidth - scale * mainW) / 2 - gap : areaWidth - scale * mainW - gap;
+			if (side >= secW) { break; }
+			scale -= 1;
+		}
+		if (scale < 1) { return arr; }
+		f64 secondScale = f64(side) / f64(secW);
+		f64 tall = f64(scale * mainH) / f64(secH);
+		if (tall < secondScale) { secondScale = tall; }
+		if (secondScale >= 1.0) { secondScale = f64(i32(secondScale)); }
+		arr.scale = scale;
+		arr.side = side;
+		arr.secondWidth = i32(f64(secW) * secondScale + 0.5);
+		arr.secondHeight = i32(f64(secH) * secondScale + 0.5);
+		i32 width = BezelLayoutMath.fitted(frame, areaHeight - scale * mainH, 2);
+		arr.frame = BezelLayoutMath.fitted(width, side - arr.secondWidth, centered ? 3 : 4);
+		return arr;
+	}
+
+	private static bool better(BesideArrangement a, BesideArrangement b) {
+		if (a.scale != b.scale) { return a.scale > b.scale; }
+		if (a.secondWidth != b.secondWidth) { return a.secondWidth > b.secondWidth; }
+		return a.frame > b.frame;
+	}
+
+	private static i32 mainBeside(ComputedLane mainLane, ComputedLane secondLane, i32 areaWidth, i32 areaHeight, i32 frame, i32 gap, bool right) {
+		BesideArrangement centered = BezelLayoutMath.arrange(mainLane, secondLane, areaWidth, areaHeight, frame, gap, true);
+		BesideArrangement pair = BezelLayoutMath.arrange(mainLane, secondLane, areaWidth, areaHeight, frame, gap, false);
+		BesideArrangement chosen = BezelLayoutMath.better(pair, centered) ? pair : centered;
+		if (chosen.scale < 1) { return -1; }
+		i32 mainW = mainLane.rotatedWidth() * chosen.scale;
+		i32 mainH = mainLane.rotatedHeight() * chosen.scale;
+		i32 secondW = chosen.secondWidth;
+		i32 secondH = chosen.secondHeight;
+		i32 mainY = (areaHeight - mainH) / 2;
+		i32 secondY = (areaHeight - secondH) / 2;
+		i32 drawn = chosen.frame;
+		if (chosen.centered) {
+			i32 mainX = (areaWidth - mainW) / 2;
+			i32 secondX = right ? mainX + mainW + gap + drawn * 2 : mainX - gap - drawn * 2 - secondW;
+			mainLane.exact(mainX, mainY, mainW, mainH);
+			secondLane.exact(secondX, secondY, secondW, secondH);
+		} else {
+			i32 totalW = mainW + secondW + gap + drawn * 4;
+			i32 startX = (areaWidth - totalW) / 2 + drawn;
+			i32 mainX = right ? startX : startX + secondW + gap + drawn * 2;
+			i32 secondX = right ? startX + mainW + gap + drawn * 2 : startX;
+			mainLane.exact(mainX, mainY, mainW, mainH);
+			secondLane.exact(secondX, secondY, secondW, secondH);
+		}
+		return drawn;
+	}
+
+	private static i32 sideBySide(ComputedLane first, ComputedLane second, i32 areaWidth, i32 areaHeight, i32 frame, i32 gap) {
+		i32 w0 = first.rotatedWidth();
+		i32 h0 = first.rotatedHeight();
+		i32 w1 = second.rotatedWidth();
+		i32 h1 = second.rotatedHeight();
+		i32 tallest = h0 > h1 ? h0 : h1;
+		f64 sx = f64(areaWidth - gap) / f64(w0 + w1);
+		f64 sy = f64(areaHeight) / f64(tallest);
+		f64 scale = BezelLayoutMath.whole(sx < sy ? sx : sy);
+		i32 outW0 = i32(f64(w0) * scale + 0.5);
+		i32 outH0 = i32(f64(h0) * scale + 0.5);
+		i32 outW1 = i32(f64(w1) * scale + 0.5);
+		i32 outH1 = i32(f64(h1) * scale + 0.5);
+		i32 maxH = outH0 > outH1 ? outH0 : outH1;
+		i32 drawn = BezelLayoutMath.fitted(BezelLayoutMath.fitted(frame, areaHeight - maxH, 2), areaWidth - outW0 - outW1 - gap, 4);
+		i32 total = outW0 + outW1 + gap + drawn * 4;
+		i32 x0 = (areaWidth - total) / 2 + drawn;
+		first.exact(x0, (areaHeight - outH0) / 2, outW0, outH0);
+		second.exact(x0 + outW0 + gap + drawn * 2, (areaHeight - outH1) / 2, outW1, outH1);
+		return drawn;
+	}
+
+	private static i32 stacked(ComputedLane first, ComputedLane second, i32 areaWidth, i32 areaHeight, i32 frame, i32 gap) {
+		i32 w0 = first.rotatedWidth();
+		i32 h0 = first.rotatedHeight();
+		i32 w1 = second.rotatedWidth();
+		i32 h1 = second.rotatedHeight();
+		i32 widest = w0 > w1 ? w0 : w1;
+		f64 sx = f64(areaWidth) / f64(widest);
+		f64 sy = f64(areaHeight - gap) / f64(h0 + h1);
+		f64 scale = BezelLayoutMath.whole(sx < sy ? sx : sy);
+		i32 outW0 = i32(f64(w0) * scale + 0.5);
+		i32 outH0 = i32(f64(h0) * scale + 0.5);
+		i32 outW1 = i32(f64(w1) * scale + 0.5);
+		i32 outH1 = i32(f64(h1) * scale + 0.5);
+		i32 maxW = outW0 > outW1 ? outW0 : outW1;
+		i32 drawn = BezelLayoutMath.fitted(BezelLayoutMath.fitted(frame, areaWidth - maxW, 2), areaHeight - outH0 - outH1 - gap, 4);
+		i32 total = outH0 + outH1 + gap + drawn * 4;
+		i32 bottomY = (areaHeight - total) / 2 + drawn;
+		second.exact((areaWidth - outW1) / 2, bottomY, outW1, outH1);
+		first.exact((areaWidth - outW0) / 2, bottomY + outH1 + gap + drawn * 2, outW0, outH0);
+		return drawn;
+	}
+
+	private static i32 stretch(ComputedLane first, ComputedLane second, i32 areaWidth, i32 areaHeight, i32 frame) {
+		i32 left = first.outputX < second.outputX ? first.outputX : second.outputX;
+		i32 bottom = first.outputY < second.outputY ? first.outputY : second.outputY;
+		i32 r0 = first.outputX + first.outputWidth;
+		i32 r1 = second.outputX + second.outputWidth;
+		i32 right = r0 > r1 ? r0 : r1;
+		i32 t0 = first.outputY + first.outputHeight;
+		i32 t1 = second.outputY + second.outputHeight;
+		i32 top = t0 > t1 ? t0 : t1;
+		i32 spanW = right - left + frame * 2;
+		i32 spanH = top - bottom + frame * 2;
+		if (spanW < 1 || spanH < 1) { return frame; }
+		f64 sx = f64(areaWidth) / f64(spanW);
+		f64 sy = f64(areaHeight) / f64(spanH);
+		f64 factor = sx < sy ? sx : sy;
+		if (factor <= 1.001) { return frame; }
+		f64 boxLeft = f64(left - frame);
+		f64 boxBottom = f64(bottom - frame);
+		f64 newW = f64(spanW) * factor;
+		f64 newH = f64(spanH) * factor;
+		f64 originX = (f64(areaWidth) - newW) * 0.5;
+		f64 originY = (f64(areaHeight) - newH) * 0.5;
+		for lane in [first, second] {
+			i32 nx = i32(originX + (f64(lane.outputX) - boxLeft) * factor + 0.5);
+			i32 ny = i32(originY + (f64(lane.outputY) - boxBottom) * factor + 0.5);
+			i32 nw = i32(f64(lane.outputWidth) * factor + 0.5);
+			i32 nh = i32(f64(lane.outputHeight) * factor + 0.5);
+			lane.exact(nx, ny, nw, nh);
+		}
+		return i32(f64(frame) * factor + 0.5);
+	}
+
+	public static i32 computedAt(ComputedLane first, ComputedLane second, i32 layout, i32 areaWidth, i32 areaHeight, i32 frame, f64 gapFraction, bool fractional) {
+		i32 gap = i32(gapFraction * f64(areaHeight) + 0.5);
+		if (gap < 0) { gap = 0; }
+		i32 drawn = 0;
+		if (layout == BTREMU_LAYOUT_MAIN_RIGHT || layout == BTREMU_LAYOUT_MAIN_LEFT) {
+			drawn = BezelLayoutMath.mainBeside(first, second, areaWidth, areaHeight, frame, gap, layout == BTREMU_LAYOUT_MAIN_RIGHT);
+			if (drawn < 0) {
+				drawn = BezelLayoutMath.sideBySide(first, second, areaWidth, areaHeight, frame, gap);
+			}
+		} else if (layout == BTREMU_LAYOUT_SIDE_BY_SIDE) {
+			drawn = BezelLayoutMath.sideBySide(first, second, areaWidth, areaHeight, frame, gap);
+		} else if (layout == BTREMU_LAYOUT_STACKED) {
+			drawn = BezelLayoutMath.stacked(first, second, areaWidth, areaHeight, frame, gap);
+		}
+		if (fractional) {
+			drawn = BezelLayoutMath.stretch(first, second, areaWidth, areaHeight, drawn);
+		}
+		return drawn;
+	}
+}

@@ -6,20 +6,22 @@
 // and the facts of the emulator's live switch (emulator.json controllers). BtrEmuControllerLayouts and
 // BtrEmuPlayersPage change it; the menu and the renderer show it.
 
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ../emit/players.btrc;
 
-class BtrEmuPlayerSet {
-	public int count;  // players this game takes
-	public int padCount;  // pads in the launch's roster; 0 without one
-	public Vector<int> pads;  // per player: the roster pad, -1 none (player 1: its default pad)
-	public Vector<int> launchPads;
-	public Vector<int> layouts;  // per player: the layout index, -1 for a system without layouts
-	public Vector<int> launchLayouts;
-	public Vector<int> runningLayouts;  // per player: what the emulator runs now, the launch's layout or the last live switch
+import BtrEmu.emit.players;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+
+public class BtrEmuPlayerSet {
+	public i32 count;  // players this game takes
+	public i32 padCount;  // pads in the launch's roster; 0 without one
+	public Vector<i32> pads;  // per player: the roster pad, -1 none (player 1: its default pad)
+	public Vector<i32> launchPads;
+	public Vector<i32> layouts;  // per player: the layout index, -1 for a system without layouts
+	public Vector<i32> launchLayouts;
+	public Vector<i32> runningLayouts;  // per player: what the emulator runs now, the launch's layout or the last live switch
 	public Vector<string> layoutIds;
 	public Vector<string> layoutLabels;
 	public Vector<string> layoutApply;  // per layout: live, relaunch, or "" where this emulator has no row for it
@@ -33,10 +35,10 @@ class BtrEmuPlayerSet {
 	public string store;  // the profiles rendered at launch, one per player and live layout
 	public string retiredDirectory;
 	public Vector<string> retired;
-	public int pressMs;
-	public int gapMs;
-	public int sharedIndex;  // the emulator's one cycle index, 0 at boot
-	public int defaultLayout;  // the system's default layout, what Reset returns every player to
+	public i32 pressMs;
+	public i32 gapMs;
+	public i32 sharedIndex;  // the emulator's one cycle index, 0 at boot
+	public i32 defaultLayout;  // the system's default layout, what Reset returns every player to
 	public bool pageOpen;  // the menu shows the players page
 
 	public BtrEmuPlayerSet() {
@@ -67,54 +69,54 @@ class BtrEmuPlayerSet {
 		self.pageOpen = false;
 	}
 
-	public bool connected(int player0) { return player0 == 0 || (player0 >= 0 && player0 < self.pads.length && self.pads.get(player0) >= 0); }
+	public bool connected(i32 player0) { return player0 == 0 || (player0 >= 0 && player0 < self.pads.length && self.pads.get(player0) >= 0); }
 
 	public bool playersAvailable() { return self.count >= 2; }
 
-	public int choosable() {  // layouts this emulator can apply
-		int result = 0;
-		for apply in self.layoutApply { if (!apply.isEmpty()) { result++; } }
+	public i32 choosable() {  // layouts this emulator can apply
+		i32 result = 0;
+		for apply in self.layoutApply { if (!apply.isEmpty) { result += 1; } }
 		return result;
 	}
 
 	public bool layoutsAvailable() { return self.choosable() >= 2; }
 
-	public bool live(int layout) { return layout >= 0 && layout < self.layoutApply.length && self.layoutApply.get(layout) == "live" && !self.directory.isEmpty(); }
+	public bool live(i32 layout) { return layout >= 0 && layout < self.layoutApply.length && self.layoutApply.get(layout) == "live" && !self.directory.isEmpty; }
 
-	public bool links(int layout) { return layout < 0 || layout >= self.layoutLinks.length || self.layoutLinks.get(layout); }  // the game sees the controller while LAYOUT runs
+	public bool links(i32 layout) { return layout < 0 || layout >= self.layoutLinks.length || self.layoutLinks.get(layout); }  // the game sees the controller while LAYOUT runs
 
-	public bool relinks(int player0, int layout) {  // switching PLAYER0 to LAYOUT changes the link the game sees: one press of its link key
+	public bool relinks(i32 player0, i32 layout) {  // switching PLAYER0 to LAYOUT changes the link the game sees: one press of its link key
 		return player0 >= 0 && player0 < self.linked.length && self.linked.get(player0) != self.links(layout);
 	}
 
-	public bool waiting(int player0) {  // a connected player's chosen layout is not the one its emulator runs: it applies at Restart Game
+	public bool waiting(i32 player0) {  // a connected player's chosen layout is not the one its emulator runs: it applies at Restart Game
 		return self.connected(player0) && player0 < self.layouts.length && player0 < self.runningLayouts.length && self.layouts.get(player0) != self.runningLayouts.get(player0);
 	}
 
 	public bool pending() {  // something only Restart Game applies: a pad dealt anew or a layout read at boot
-		for (int player0 = 0; player0 < self.count; player0++) {
+		for (i32 player0 = 0; player0 < self.count; player0 += 1) {
 			if (self.pads.get(player0) != self.launchPads.get(player0) || self.waiting(player0)) { return true; }
 		}
 		return false;
 	}
 
 	public bool changed() {  // anything differs from the launch, a layout switched live included: Restart Game restarts
-		for (int player0 = 0; player0 < self.count; player0++) {
+		for (i32 player0 = 0; player0 < self.count; player0 += 1) {
 			if (self.pads.get(player0) != self.launchPads.get(player0) || self.layouts.get(player0) != self.launchLayouts.get(player0)) { return true; }
 		}
 		return false;
 	}
 
-	public string storeFile(int player0, int layout) { return PathTools.join(self.store, "P" + Strings.fromInt(player0 + 1) + " " + self.layoutProfiles.get(layout) + ".ini"); }
+	public string storeFile(i32 player0, i32 layout) { return PathTools.join(self.store, "P" + Strings.fromInt(player0 + 1) + " " + self.layoutProfiles.get(layout) + ".ini"); }
 
-	public string padLabel(int player0) {
-		int pad = self.pads.get(player0);
+	public string padLabel(i32 player0) {
+		i32 pad = self.pads.get(player0);
 		if (pad < 0) { return player0 == 0 ? "PAD 1" : "NO PAD"; }
 		return "PAD " + Strings.fromInt(pad + 1);
 	}
 
-	public string layoutLabel(int player0) {
-		int layout = self.layouts.get(player0);
+	public string layoutLabel(i32 player0) {
+		i32 layout = self.layouts.get(player0);
 		return layout >= 0 && layout < self.layoutLabels.length ? self.layoutLabels.get(layout) : "";
 	}
 
@@ -127,27 +129,27 @@ class BtrEmuPlayerSet {
 	public Vector<string> environment() {  // the CONTROLLER row's value and the layout toasts
 		Vector<string> result = [];
 		if (!self.layoutsAvailable()) { return result; }
-		result.push("BTREMU_MENU_LAYOUTS=" + self.layoutLabels.join("|"));
-		result.push("BTREMU_MENU_LAYOUT=" + Strings.fromInt(self.layouts.isEmpty() ? -1 : self.layouts.get(0)));
+		result.push("BTREMU_MENU_LAYOUTS=" + string.join(self.layoutLabels, "|"));
+		result.push("BTREMU_MENU_LAYOUT=" + Strings.fromInt(self.layouts.isEmpty ? -1 : self.layouts.get(0)));
 		return result;
 	}
 
-	public string row(int player0) {  // "P2  PAD 2  CLASSIC", the players page's row
+	public string row(i32 player0) {  // "P2  PAD 2  CLASSIC", the players page's row
 		string text = "P" + Strings.fromInt(player0 + 1) + "  " + self.padLabel(player0);
-		if (self.connected(player0) && !self.layoutLabel(player0).isEmpty()) { text = text + "  " + self.layoutLabel(player0); }
+		if (self.connected(player0) && !self.layoutLabel(player0).isEmpty) { text = text + "  " + self.layoutLabel(player0); }
 		return text;
 	}
 }
 
-class BtrEmuPlayerSets {
-	class Vector<string> nativeChords(BtrEmuEmulator? emulator, string group) {  // per player: the native_chord of each row of profile.json GROUP
+public class BtrEmuPlayerSets {
+	public static Vector<string> nativeChords(BtrEmuEmulator? emulator, string group) {  // per player: the native_chord of each row of profile.json GROUP
 		Vector<string> result = [];
 		JSONValue? rows = emulator == null ? null : BtrEmuJson.get(emulator.profile, group);
-		for (int index = 0; rows != null && rows.isArray() && index < rows.length; index++) { result.push(BtrEmuJson.textAt(rows.at(index), "native_chord")); }
+		for (i32 index = 0; rows != null && rows.isArray() && index < rows.length; index += 1) { result.push(BtrEmuJson.textAt(rows.at(index), "native_chord")); }
 		return result;
 	}
 
-	class BtrEmuPlayerSet from(BtrEmuPlan plan, BtrEmuSystem? system, BtrEmuEmulator? emulator) {  // the launch's players, from the same rows the profiles were rendered from
+	public static BtrEmuPlayerSet from(BtrEmuPlan plan, BtrEmuSystem? system, BtrEmuEmulator? emulator) {  // the launch's players, from the same rows the profiles were rendered from
 		BtrEmuPlayerSet set = BtrEmuPlayerSet();
 		JSONValue rows = BtrEmuPlayers.rows(plan, system, emulator);
 		set.pads = [];
@@ -156,10 +158,10 @@ class BtrEmuPlayerSets {
 		set.launchLayouts = [];
 		set.runningLayouts = [];
 		set.linked = [];
-		set.count = rows.length;
+		set.count = i32(rows.length);
 		JSONValue? roster = plan.pads;
-		set.padCount = roster != null && roster.isArray() ? roster.length : 0;
-		for (int index = 0; index < rows.length; index++) {
+		set.padCount = roster != null && roster.isArray() ? i32(roster.length) : 0;
+		for (i32 index = 0; index < rows.length; index += 1) {
 			JSONValue row = rows.at(index);
 			set.pads.push(Strings.toInt(BtrEmuJson.textAt(row, "pad")));
 			set.layouts.push(Strings.toInt(BtrEmuJson.textAt(row, "layout_index")));
@@ -167,10 +169,10 @@ class BtrEmuPlayerSets {
 		for pad in set.pads { set.launchPads.push(pad); }
 		for layout in set.layouts { set.launchLayouts.push(layout); }
 		for layout in set.layouts { set.runningLayouts.push(layout); }
-		for (int index = 0; index < set.count; index++) { set.linked.push(true); }  // the emulator links every controller at boot, whatever the layout
+		for (i32 index = 0; index < set.count; index += 1) { set.linked.push(true); }  // the emulator links every controller at boot, whatever the layout
 		set.defaultLayout = BtrEmuPlayers.layoutIndex(system, BtrEmuPlayers.defaultLayout(system));
 		JSONValue declared = BtrEmuPlayers.layouts(system);
-		for (int index = 0; index < declared.length; index++) {
+		for (i32 index = 0; index < declared.length; index += 1) {
 			string layout = BtrEmuJson.textAt(declared.at(index), "id");
 			JSONValue? fields = BtrEmuPlayers.layoutRow(emulator, layout);
 			set.layoutIds.push(layout);

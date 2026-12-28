@@ -1,181 +1,161 @@
-// The BTREmu menu is modal for pad input. Once it is open and every pad the supervisor reads is at
-// rest, the supervisor grabs those pads (EVIOCGRAB), so the emulator under the menu sees none of
-// their input; after the menu closes it lets them go once the closing press is released. Waiting
-// at both ends means the emulator never keeps a button it saw go down but never saw come up, and
-// never sees half of a press that was BTREmu's. Closing a pad's descriptor ends its grab too, so a
-// supervisor that exits or dies never leaves a pad held.
+// The BTREmu menu is modal for pad input: grabs open pads once at rest and releases once closing press is up.
 
-import Library.System.Terminal.Console;
+import BtrEmu.launch.input_filters;
+import BtrEmu.launch.input_state;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.input_codes;
+import BtrEmu.native.OSNative;
 
-#include <errno.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/ioctl.h>
-#include "btremu_evdev.h"
-import ./input_state.btrc;
-import ./input_filters.btrc;
+public const i32 BTREMU_MODAL_FREE = 0;
+public const i32 BTREMU_MODAL_ARMING = 1;
+public const i32 BTREMU_MODAL_HELD = 2;
+public const i32 BTREMU_MODAL_RELEASING = 3;
+public const i32 BTREMU_MODAL_RELEASE_MS = 2000;
 
-#define BTREMU_MODAL_FREE 0  // the menu is closed and the pads are the emulator's
-#define BTREMU_MODAL_ARMING 1  // the menu is open; grabbing waits until every pad is at rest
-#define BTREMU_MODAL_HELD 2  // the menu is open and holds the pads: only BTREmu sees them
-#define BTREMU_MODAL_RELEASING 3  // the menu closed; the pads stay held until the closing press is up
-#define BTREMU_MODAL_RELEASE_MS 2000  // a pad that never comes to rest is let go anyway: the game must get it back
+public class BtrEmuMenuModal {
+	public static bool holds(i32 phase) { return phase == BTREMU_MODAL_HELD || phase == BTREMU_MODAL_RELEASING; }
 
-class BtrEmuMenuModal {  // pure: when the open menu takes the pads and when it gives them back
-	class bool holds(int phase) { return phase == BTREMU_MODAL_HELD || phase == BTREMU_MODAL_RELEASING; }
-
-	class int next(int phase, bool menuOpen, bool padsIdle, long long since, long long now) {  // since: when PHASE began
+	public static i32 next(i32 phase, bool menuOpen, bool padsIdle, i64 since, i64 now) {
 		if (menuOpen) {
-			if (BtrEmuMenuModal.holds(phase)) { return BTREMU_MODAL_HELD; }  // a press inside the menu, or a reopen before the release
-			return padsIdle ? BTREMU_MODAL_HELD : BTREMU_MODAL_ARMING;  // grabbing a held button would leave it held in the emulator
+			if (BtrEmuMenuModal.holds(phase)) { return BTREMU_MODAL_HELD; }
+			return padsIdle ? BTREMU_MODAL_HELD : BTREMU_MODAL_ARMING;
 		}
-		if (!BtrEmuMenuModal.holds(phase)) { return BTREMU_MODAL_FREE; }  // closed before the pads came to rest: nothing was grabbed
-		bool late = phase == BTREMU_MODAL_RELEASING && now - since >= (long long)BTREMU_MODAL_RELEASE_MS;
-		return padsIdle || late ? BTREMU_MODAL_FREE : BTREMU_MODAL_RELEASING;  // the closing press stays BTREmu's until it is released
+		if (!BtrEmuMenuModal.holds(phase)) { return BTREMU_MODAL_FREE; }
+		bool late = phase == BTREMU_MODAL_RELEASING && now - since >= i64(BTREMU_MODAL_RELEASE_MS);
+		return padsIdle || late ? BTREMU_MODAL_FREE : BTREMU_MODAL_RELEASING;
 	}
 }
 
-class BtrEmuPadRest {  // pure: a pad is at rest with no button down and every stick, trigger and hat untouched
-	class int rest(int code, int minimum, int maximum, int value) {  // where an untouched axis sits, from its range and its value when opened
-		long long span = (long long)maximum - (long long)minimum;  // wide ranges never overflow
-		int middle = (int)((long long)minimum + span / 2LL);
-		if (minimum < 0) { return middle; }  // signed sticks and d-pad hats centre on zero
-		int stickX = ABS_X;
-		int stickY = ABS_Y;
-		int rightX = ABS_RX;
-		int rightY = ABS_RY;
-		bool stick = code == stickX || code == stickY || code == rightX || code == rightY;
-		long long offset = (long long)value - (long long)middle;
-		if (offset < 0LL) { offset = -offset; }
-		if (stick || offset <= span / 16LL) { return middle; }  // an unsigned stick, or an axis centred when the pad was opened
-		return minimum;  // a trigger
+public class BtrEmuPadRest {
+	public static i32 rest(i32 code, i32 minimum, i32 maximum, i32 value) {
+		i64 span = i64(maximum) - i64(minimum);
+		i32 middle = i32(i64(minimum) + span / 2);
+		if (minimum < 0) { return middle; }
+		bool stick = code == ABS_X || code == ABS_Y || code == ABS_RX || code == ABS_RY;
+		i64 offset = i64(value) - i64(middle);
+		if (offset < 0) { offset = -offset; }
+		if (stick || offset <= span / 16) { return middle; }
+		return minimum;
 	}
 
-	class void calibrate(struct BtrEmuInputDevice* device, int code, int minimum, int maximum, int flat, int value) {  // one axis from EVIOCGABS
+	public static void calibrate(BtrEmuInputDevice device, i32 code, i32 minimum, i32 maximum, i32 flat, i32 value) {
 		if (code < 0 || code >= BTREMU_PAD_AXES || maximum <= minimum) { return; }
-		int rest = BtrEmuPadRest.rest(code, minimum, maximum, value);
-		long long travel = (long long)maximum - (long long)rest;
-		int reach = (int)(travel / 8LL);  // an eighth of the travel, inside any game's dead zone
-		device->axis_known[code] = (unsigned char)1;
-		device->axis_rest[code] = rest;
-		device->axis_reach[code] = flat > reach ? flat : reach;
-		device->axis_value[code] = value;
-		int hatX = ABS_HAT0X;
-		int hatY = ABS_HAT0Y;
-		if (code == hatX) { device->hat_x = value; }
-		if (code == hatY) { device->hat_y = value; }
+		i32 rest = BtrEmuPadRest.rest(code, minimum, maximum, value);
+		i64 travel = i64(maximum) - i64(rest);
+		i32 reach = i32(travel / 8);
+		i64 axisIndex = i64(code);
+		device.axisKnown[axisIndex] = 1;
+		device.axisRest[axisIndex] = rest;
+		device.axisReach[axisIndex] = flat > reach ? flat : reach;
+		device.axisValue[axisIndex] = value;
+		if (code == ABS_HAT0X) { device.hatX = value; }
+		if (code == ABS_HAT0Y) { device.hatY = value; }
 	}
 
-	class void move(struct BtrEmuInputDevice* device, int code, int value) {
-		if (code >= 0 && code < BTREMU_PAD_AXES) { device->axis_value[code] = value; }
+	public static void move(BtrEmuInputDevice device, i32 code, i32 value) {
+		if (code >= 0 && code < BTREMU_PAD_AXES) { device.axisValue[i64(code)] = value; }
 	}
 
-	class bool axisHeld(struct BtrEmuInputDevice* device, int code) {
-		if (device->axis_known[code] == 0) { return false; }
-		long long offset = (long long)device->axis_value[code] - (long long)device->axis_rest[code];
-		if (offset < 0LL) { offset = -offset; }
-		return offset > (long long)device->axis_reach[code];
+	public static bool axisHeld(BtrEmuInputDevice device, i32 code) {
+		i64 axisIndex = i64(code);
+		if (device.axisKnown[axisIndex] == 0) { return false; }
+		i64 offset = i64(device.axisValue[axisIndex]) - i64(device.axisRest[axisIndex]);
+		if (offset < 0) { offset = -offset; }
+		return offset > i64(device.axisReach[axisIndex]);
 	}
 
-	class bool idle(struct BtrEmuInputDevice* device) {
-		if (device->hat_x != 0 || device->hat_y != 0) { return false; }
-		for (int code = 0; code < BTREMU_SUPERVISOR_KEYS; code++) {
-			if (device->down[code] != 0) { return false; }
+	public static bool idle(BtrEmuInputDevice device) {
+		if (device.hatX != 0 || device.hatY != 0) { return false; }
+		for (i64 code = 0; code < i64(BTREMU_SUPERVISOR_KEYS); code += 1) {
+			if (device.down[code] != 0) { return false; }
 		}
-		for (int code = 0; code < BTREMU_PAD_AXES; code++) {
+		for (i32 code = 0; code < BTREMU_PAD_AXES; code += 1) {
 			if (BtrEmuPadRest.axisHeld(device, code)) { return false; }
 		}
 		return true;
 	}
 
-	class void seed(struct BtrEmuInputDevice* device, unsigned long* keyBits) {  // buttons already down when the pad was opened (EVIOCGKEY)
-		for (int code = 0; code < BTREMU_SUPERVISOR_KEYS && code / 64 < BTREMU_BIT_WORDS; code++) {
-			if (((keyBits[code / 64] >> (code % 64)) & 1UL) == 0UL) { continue; }
-			int position = device->face_swapped != 0 ? BtrEmuFaceLayout.positional(code) : code;  // down[] is indexed by position
-			device->down[position] = (unsigned char)1;
-		}
+	public static void seedKeyDown(BtrEmuInputDevice device, i32 code) {
+		if (code < 0 || code >= BTREMU_SUPERVISOR_KEYS) { return; }
+		i32 position = device.faceSwapped != 0 ? BtrEmuFaceLayout.positional(code) : code;
+		device.down[i64(position)] = 1;
 	}
 }
 
-class BtrEmuPadGrab {  // the device seam's grab: EVIOCGRAB on one pad's descriptor
-	class bool set(struct BtrEmuInputDevice* device, bool hold) {  // true when this call changed what BTREmu asked for
-		if (device->descriptor < 0 || (device->grabbed != 0) == hold) { return false; }
-		unsigned long request = (unsigned long)EVIOCGRAB;
-		int failed = ioctl(device->descriptor, request, hold ? 1 : 0);
-		int reason = errno;
-		device->grabbed = hold ? 1 : 0;  // what BTREmu asked: letting go of a grab another reader owns is harmless
-		if (failed != 0 && getenv("BTREMU_RENDER_DEBUG") != null) {
+public class BtrEmuPadGrab {
+	public static bool set(BtrEmuInputDevice device, bool hold) {
+		if (device.descriptor < 0 || (device.grabbed != 0) == hold) { return false; }
+		bool grabbedOk = btremu_os_evdev_grab(device.descriptor, hold ? 1 : 0) != 0;
+		device.grabbed = hold ? 1 : 0;
+		if (!grabbedOk && Environment.has("BTREMU_RENDER_DEBUG")) {
 			string verb = hold ? "grab" : "release";
-			Console.error(f"btremu: could not {verb} a pad (errno {reason}); the emulator may still see it");
+			Console.printError(f"btremu: could not {verb} a pad; the emulator may still see it");
 		}
 		return true;
 	}
 }
 
-class BtrEmuPadModal {  // applies BtrEmuMenuModal to the pads the supervisor reads, once per supervisor tick
-	class bool padsIdle() {
-		for (int index = 0; index < BtrEmuSupervisorRuntime.device_count; index++) {
-			struct BtrEmuInputDevice* device = &BtrEmuSupervisorRuntime.devices[index];
-			if (device->descriptor >= 0 && device->gamepad != 0 && !BtrEmuPadRest.idle(device)) { return false; }
+public class BtrEmuPadModal {
+	public static bool padsIdle(BtrEmuSupervisorState runtime) {
+		for (i32 index = 0; index < runtime.deviceCount; index += 1) {
+			BtrEmuInputDevice device = runtime.devices[i64(index)];
+			if (device.descriptor >= 0 && device.gamepad != 0 && !BtrEmuPadRest.idle(device)) { return false; }
 		}
 		return true;
 	}
 
-	class void update(long long now) {  // after the drain, so a release just read counts
-		int phase = BtrEmuSupervisorRuntime.modal_phase;
-		bool open = BtrEmuSupervisorRuntime.menu_visible != 0;
-		int next = BtrEmuMenuModal.next(phase, open, BtrEmuPadModal.padsIdle(), BtrEmuSupervisorRuntime.modal_since, now);
+	public static void update(BtrEmuSupervisorState runtime, i64 now) {
+		i32 phase = runtime.modalPhase;
+		bool open = runtime.menuVisible != 0;
+		i32 next = BtrEmuMenuModal.next(phase, open, BtrEmuPadModal.padsIdle(runtime), runtime.modalSince, now);
 		if (next != phase) {
-			BtrEmuSupervisorRuntime.modal_phase = next;
-			BtrEmuSupervisorRuntime.modal_since = now;
+			runtime.modalPhase = next;
+			runtime.modalSince = now;
 		}
 		if (BtrEmuMenuModal.holds(next)) {
-			BtrEmuPadModal.hold();  // also takes a pad plugged in while the menu is open
+			BtrEmuPadModal.hold(runtime);
 		} else if (BtrEmuMenuModal.holds(phase)) {
-			BtrEmuPadModal.releaseAll();
+			BtrEmuPadModal.releaseAll(runtime);
 		}
 	}
 
-	class int hold() {  // grabs every open pad not yet held; how many it took
-		int taken = 0;
-		for (int index = 0; index < BtrEmuSupervisorRuntime.device_count; index++) {
-			struct BtrEmuInputDevice* device = &BtrEmuSupervisorRuntime.devices[index];
-			if (device->gamepad != 0 && device->grabbed == 0 && BtrEmuPadGrab.set(device, true)) { taken++; }
+	public static i32 hold(BtrEmuSupervisorState runtime) {
+		i32 taken = 0;
+		for (i32 index = 0; index < runtime.deviceCount; index += 1) {
+			BtrEmuInputDevice device = runtime.devices[i64(index)];
+			if (device.gamepad != 0 && device.grabbed == 0 && BtrEmuPadGrab.set(device, true)) { taken += 1; }
 		}
-		if (taken > 0 && getenv("BTREMU_RENDER_DEBUG") != null) { Console.error(f"btremu: the menu holds {taken} pad(s); the emulator sees none of their input"); }
+		if (taken > 0 && Environment.has("BTREMU_RENDER_DEBUG")) { Console.printError(f"btremu: the menu holds {taken} pad(s); the emulator sees none of their input"); }
 		return taken;
 	}
 
-	class int releaseAll() {  // lets every held pad go; how many it released
-		int released = 0;
-		for (int index = 0; index < BtrEmuSupervisorRuntime.device_count; index++) {
-			if (BtrEmuPadGrab.set(&BtrEmuSupervisorRuntime.devices[index], false)) { released++; }
+	public static i32 releaseAll(BtrEmuSupervisorState runtime) {
+		i32 released = 0;
+		for (i32 index = 0; index < runtime.deviceCount; index += 1) {
+			if (BtrEmuPadGrab.set(runtime.devices[i64(index)], false)) { released += 1; }
 		}
-		if (released > 0 && getenv("BTREMU_RENDER_DEBUG") != null) { Console.error(f"btremu: the menu gave {released} pad(s) back to the emulator"); }
+		if (released > 0 && Environment.has("BTREMU_RENDER_DEBUG")) { Console.printError(f"btremu: the menu gave {released} pad(s) back to the emulator"); }
 		return released;
 	}
 
-	class void leave() {  // quit, stop, the emulator's exit and the supervisor's end: no pad stays held
-		BtrEmuPadModal.releaseAll();
-		BtrEmuSupervisorRuntime.modal_phase = BTREMU_MODAL_FREE;
+	public static void leave(BtrEmuSupervisorState runtime) {
+		BtrEmuPadModal.releaseAll(runtime);
+		runtime.modalPhase = BTREMU_MODAL_FREE;
 	}
 
-	class void calibrate(struct BtrEmuInputDevice* device, int handle) {  // a freshly opened pad's held buttons and axis ranges
-		unsigned long keyBits[BTREMU_BIT_WORDS];
-		memset(keyBits, 0, sizeof(keyBits));
-		unsigned long keyRequest = (unsigned long)EVIOCGKEY(sizeof(keyBits));
-		if (ioctl(handle, keyRequest, keyBits) >= 0) { BtrEmuPadRest.seed(device, keyBits); }
-		unsigned long axisBits[BTREMU_BIT_WORDS];
-		memset(axisBits, 0, sizeof(axisBits));
-		unsigned long axisRequest = (unsigned long)EVIOCGBIT((int)EV_ABS, sizeof(axisBits));
-		if (ioctl(handle, axisRequest, axisBits) < 0) { return; }
-		for (int code = 0; code < BTREMU_PAD_AXES; code++) {
-			if (((axisBits[code / 64] >> (code % 64)) & 1UL) == 0UL) { continue; }
-			struct input_absinfo info;
-			memset(&info, 0, sizeof(info));
-			unsigned long infoRequest = (unsigned long)EVIOCGABS(code);
-			if (ioctl(handle, infoRequest, &info) < 0) { continue; }
-			BtrEmuPadRest.calibrate(device, code, info.minimum, info.maximum, info.flat, info.value);
+	public static void calibrate(BtrEmuInputDevice device, i32 handle) {
+		if (handle < 0) { return; }
+		for (i32 code = 0; code < BTREMU_SUPERVISOR_KEYS; code += 1) {
+			if (btremu_os_evdev_key_down(handle, code) != 0) {
+				BtrEmuPadRest.seedKeyDown(device, code);
+			}
+		}
+		if (btremu_os_evdev_has_ev(handle, EV_ABS) == 0) { return; }
+		for (i32 code = 0; code < BTREMU_PAD_AXES; code += 1) {
+			var (ok, val, minv, maxv, flat) = btremu_os_evdev_abs_info(handle, code);
+			if (ok != 0) {
+				BtrEmuPadRest.calibrate(device, code, minv, maxv, flat, val);
+			}
 		}
 	}
 }

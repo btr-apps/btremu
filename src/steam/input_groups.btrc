@@ -1,85 +1,87 @@
-import ../lib/json.btrc;
-import ./input_document.btrc;
-import ./input_presets.btrc;
 
-class SteamInputBindings {  // what Steam parses: command, label, icon, two colours
-	class string binding(SteamInputDocument document, string command, string action) { return "\"binding\" \"" + command + ", " + document.label(action) + ", " + document.icon(action) + ", " + document.iconColors + "\""; }
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.steam.input_document;
+import BtrEmu.steam.input_presets;
 
-	class string xinput(string button) { return "\"binding\" \"xinput_button " + button + ", , \""; }
+public class SteamInputBindings {  // what Steam parses: command, label, icon, two colours
+	public static string binding(SteamInputDocument document, string command, string action) { return "\"binding\" \"" + command + ", " + document.label(action) + ", " + document.icon(action) + ", " + document.iconColors + "\""; }
 
-	class string backToGamepad() { return "\"binding\" \"controller_action CHANGE_PRESET 1 0 0, , \""; }
+	public static string xinput(string button) { return "\"binding\" \"xinput_button " + button + ", , \""; }
 
-	class string enter(SteamInputPreset preset) { return "\"binding\" \"" + preset.enter() + ", " + preset.title + ", , \""; }
+	public static string backToGamepad() { return "\"binding\" \"controller_action CHANGE_PRESET 1 0 0, , \""; }
 
-	class string action(SteamInputDocument document, string action) {  // every key of the chord, plus Select+Start for quit
+	public static string enter(SteamInputPreset preset) { return "\"binding\" \"" + preset.enter() + ", " + preset.title + ", , \""; }
+
+	public static string action(SteamInputDocument document, string action) {  // every key of the chord, plus Select+Start for quit
 		Vector<string> parts = [];
 		for key in SteamInputChordNames.keys(document.chord(action)) { parts.push(SteamInputBindings.binding(document, "key_press " + key, action)); }
 		if (action == "app.quit") {
-			for button in document.quitButtons { parts.push(SteamInputBindings.binding(document, "xinput_button " + button.toUpper(), action)); }
+			for button in document.quitButtons { parts.push(SteamInputBindings.binding(document, "xinput_button " + button.toUpperASCII(), action)); }
 		}
-		return parts.join(" ");
+		return string.join(parts, " ");
 	}
 
-	class string slot(SteamInputDocument document, Vector<SteamInputPreset> presets, string identifier) {  // a radial button: a page enters its preset, an action types its chord
+	public static string slot(SteamInputDocument document, Vector<SteamInputPreset> presets, string identifier) {  // a radial button: a page enters its preset, an action types its chord
 		if (document.page(identifier) == null) { return SteamInputBindings.action(document, identifier); }
 		SteamInputPreset? target = SteamInputPresets.find(presets, document.pagePreset(identifier));
 		return target == null ? "" : SteamInputBindings.binding(document, target.enter(), identifier);  // the rules name a page this controller cannot reach
 	}
 
-	class string activator(string name, string bindings) { return "\"" + name + "\" { \"bindings\" { " + bindings + " } }"; }
+	public static string activator(string name, string bindings) { return "\"" + name + "\" { \"bindings\" { " + bindings + " } }"; }
 
-	class string input(string name, string activator, string bindings) { return "\t\t\t\"" + name + "\" { \"activators\" { " + SteamInputBindings.activator(activator, bindings) + " } }"; }
+	public static string input(string name, string activator, string bindings) { return "\t\t\t\"" + name + "\" { \"activators\" { " + SteamInputBindings.activator(activator, bindings) + " } }"; }
 
-	class string felt(string name, string bindings, int haptics) {  // a radial button: Full_Press with Steam's haptic tick
+	public static string felt(string name, string bindings, i32 haptics) {  // a radial button: Full_Press with Steam's haptic tick
 		return "\t\t\t\"" + name + "\" { \"activators\" { \"Full_Press\" { \"bindings\" { " + bindings + " } \"settings\" { \"haptic_intensity\" \"" + Strings.fromInt(haptics) + "\" } } } }";
 	}
 }
 
-class SteamInputButtons {  // hotkey_bindings button names -> the input each group kind reads
-	class Vector<string> face() { return ["A", "B", "X", "Y"]; }
+public class SteamInputButtons {  // hotkey_bindings button names -> the input each group kind reads
+	public static Vector<string> face() { return ["A", "B", "X", "Y"]; }
 
-	class Vector<string> dpad() { return ["D-Pad Up", "D-Pad Down", "D-Pad Right", "D-Pad Left"]; }
+	public static Vector<string> dpad() { return ["D-Pad Up", "D-Pad Down", "D-Pad Right", "D-Pad Left"]; }
 
-	class string faceInput(string button) { return "button_" + button.toLower(); }
+	public static string faceInput(string button) { return "button_" + button.toLowerASCII(); }
 
-	class string xinputDirection(string button) { return "DPAD_" + button.substring(6, button.length - 6).toUpper(); }
+	public static string xinputDirection(string button) { return "DPAD_" + Strings.sub(button, 6, button.length - 6).toUpperASCII(); }
 
-	class string dpadInput(string button) {
-		string direction = button.substring(6, button.length - 6).toLower();
+	public static string dpadInput(string button) {
+		string direction = Strings.sub(button, 6, button.length - 6).toLowerASCII();
 		if (direction == "up") { return "dpad_north"; }
 		if (direction == "down") { return "dpad_south"; }
 		if (direction == "right") { return "dpad_east"; }
 		return "dpad_west";
 	}
 
-	class string switchButton(string input) {  // the hotkey button a switch input stands for
+	public static string switchButton(string input) {  // the hotkey button a switch input stands for
 		if (input == "button_escape") { return "Start"; }
 		if (input == "left_bumper") { return "L1"; }
 		if (input == "right_bumper") { return "R1"; }
 		return "";
 	}
 
-	class bool any(SteamInputDocument document, Vector<string> buttons) {
-		for button in buttons { if (!document.hotkeyAction(button).isEmpty()) { return true; } }
+	public static bool any(SteamInputDocument document, Vector<string> buttons) {
+		for button in buttons { if (!document.hotkeyAction(button).isEmpty) { return true; } }
 		return false;
 	}
 }
 
-class SteamInputGroups {  // one body per kind; presets only name the kind
-	class string resolved(SteamInputDocument document, string kind) {  // a hotkey kind with nothing bound draws the plain one
+public class SteamInputGroups {  // one body per kind; presets only name the kind
+	public static string resolved(SteamInputDocument document, string kind) {  // a hotkey kind with nothing bound draws the plain one
 		if (kind == "hotkey_face") { return SteamInputButtons.any(document, SteamInputButtons.face()) ? kind : "face"; }
 		if (kind == "hotkey_dpad") { return SteamInputButtons.any(document, SteamInputButtons.dpad()) ? kind : "dpad"; }
-		if (kind == "hotkey_left_trigger") { return document.hotkeyAction("L2").isEmpty() ? "left_trigger" : kind; }
-		if (kind == "hotkey_right_trigger") { return document.hotkeyAction("R2").isEmpty() ? "right_trigger" : kind; }
-		if (kind == "hotkey_left_stick") { return document.hotkeyAction("L3").isEmpty() ? "left_stick" : kind; }
-		if (kind == "hotkey_right_stick") { return document.hotkeyAction("R3").isEmpty() ? "right_stick" : kind; }
+		if (kind == "hotkey_left_trigger") { return document.hotkeyAction("L2").isEmpty ? "left_trigger" : kind; }
+		if (kind == "hotkey_right_trigger") { return document.hotkeyAction("R2").isEmpty ? "right_trigger" : kind; }
+		if (kind == "hotkey_left_stick") { return document.hotkeyAction("L3").isEmpty ? "left_stick" : kind; }
+		if (kind == "hotkey_right_stick") { return document.hotkeyAction("R3").isEmpty ? "right_stick" : kind; }
 		return kind;
 	}
 
-	class string identifier(string kind, SteamInputPreset preset) {  // fixed per kind; switches and layer radials per preset
+	public static string identifier(string kind, SteamInputPreset preset) {  // fixed per kind; switches and layer radials per preset
 		Vector<string> kinds = ["face", "dpad", "left_stick", "right_stick", "left_trigger", "right_trigger", "pointer", "", "trackpad_stick", "",  // each kind's index is its group id
 			"hotkey_face", "hotkey_left_trigger", "hotkey_right_trigger", "hotkey_dpad", "", "hotkey_left_stick", "hotkey_right_stick"];
-		for (int index = 0; index < kinds.length; index++) { if (!kinds.get(index).isEmpty() && kinds.get(index) == kind) { return Strings.fromInt(index); } }
+		for (i32 index = 0; index < kinds.length; index += 1) { if (!kinds.get(index).isEmpty && kinds.get(index) == kind) { return Strings.fromInt(index); } }
 		if (kind == "switches") { return preset.index == 0 ? "7" : Strings.fromInt(30 + preset.index); }
 		if (kind == "quick_radial") { return "20"; }
 		if (kind == "menu_radial") { return "21"; }
@@ -88,19 +90,19 @@ class SteamInputGroups {  // one body per kind; presets only name the kind
 		return "";
 	}
 
-	class void head(Vector<string> lines, string identifier, string mode, string name) {
+	public static void head(Vector<string> lines, string identifier, string mode, string name) {
 		lines.push("\t\"group\"");
 		lines.push("\t{");
 		lines.push("\t\t\"id\" \"" + identifier + "\"");
 		lines.push("\t\t\"mode\" \"" + mode + "\"");
-		if (!name.isEmpty()) { lines.push("\t\t\"name\" \"" + name + "\""); }
+		if (!name.isEmpty) { lines.push("\t\t\"name\" \"" + name + "\""); }
 		lines.push("\t\t\"inputs\"");
 		lines.push("\t\t{");
 	}
 
-	class void tail(Vector<string> lines, string settings) {
+	public static void tail(Vector<string> lines, string settings) {
 		lines.push("\t\t}");
-		if (!settings.isEmpty()) {
+		if (!settings.isEmpty) {
 			lines.push("\t\t\"settings\"");
 			lines.push("\t\t{");
 			lines.push(settings);
@@ -109,27 +111,27 @@ class SteamInputGroups {  // one body per kind; presets only name the kind
 		lines.push("\t}");
 	}
 
-	class string single(string identifier, string mode, string bindings, string settings) {  // a group with one click input
-		string tailText = settings.isEmpty() ? "" : " \"settings\" { " + settings + " }";
+	public static string single(string identifier, string mode, string bindings, string settings) {  // a group with one click input
+		string tailText = settings.isEmpty ? "" : " \"settings\" { " + settings + " }";
 		return "\t\"group\" { \"id\" \"" + identifier + "\" \"mode\" \"" + mode + "\" \"inputs\" { \"click\" { \"activators\" { \"Full_Press\" { \"bindings\" { " + bindings + " } } } } }" + tailText + " }";
 	}
 
-	class void buttons(Vector<string> lines, SteamInputDocument document, string identifier, string mode, Vector<string> buttons, bool hotkeys) {
+	public static void buttons(Vector<string> lines, SteamInputDocument document, string identifier, string mode, Vector<string> buttons, bool hotkeys) {
 		SteamInputGroups.head(lines, identifier, mode, "");
 		for button in buttons {
 			bool face = mode == "four_buttons";
 			string input = face ? SteamInputButtons.faceInput(button) : SteamInputButtons.dpadInput(button);
 			string action = document.hotkeyAction(button);
 			if (!hotkeys) { lines.push(SteamInputBindings.input(input, "Full_Press", SteamInputBindings.xinput(face ? button : SteamInputButtons.xinputDirection(button)))); }
-			if (hotkeys && !action.isEmpty()) { lines.push(SteamInputBindings.input(input, "Full_Press", SteamInputBindings.action(document, action))); }
+			if (hotkeys && !action.isEmpty) { lines.push(SteamInputBindings.input(input, "Full_Press", SteamInputBindings.action(document, action))); }
 		}
 		SteamInputGroups.tail(lines, "");
 	}
 
-	class void radial(Vector<string> lines, SteamInputDocument document, Vector<SteamInputPreset> presets, string identifier, Vector<string> slots, string center, string name) {
+	public static void radial(Vector<string> lines, SteamInputDocument document, Vector<SteamInputPreset> presets, string identifier, Vector<string> slots, string center, string name) {
 		SteamInputGroups.head(lines, identifier, "radial_menu", name);
-		if (!center.isEmpty()) { lines.push(SteamInputBindings.felt("touch_menu_button_0", SteamInputBindings.slot(document, presets, center), document.haptics())); }
-		for (int index = 0; index < slots.length; index++) {  // the ring starts at 1; button 0 is the centre
+		if (!center.isEmpty) { lines.push(SteamInputBindings.felt("touch_menu_button_0", SteamInputBindings.slot(document, presets, center), document.haptics())); }
+		for (i32 index = 0; index < slots.length; index += 1) {  // the ring starts at 1; button 0 is the centre
 			lines.push(SteamInputBindings.felt("touch_menu_button_" + Strings.fromInt(index + 1), SteamInputBindings.slot(document, presets, slots.get(index)), document.haptics()));
 		}
 		SteamInputGroups.tail(lines, "\t\t\t\"touchmenu_button_fire_type\" \"" + Strings.fromInt(document.fireType()) + "\"\n\t\t\t\"touch_menu_show_labels\" \"" + (document.showLabels() ? "1" : "0") + "\"");

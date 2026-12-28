@@ -4,69 +4,70 @@
 // suffix; the version is the bracketed number after the version prefix. ROMs that are not mounted change
 // nothing; a title whose updates are gone loses BTREmu's choice file.
 
-import Library.System.FileSystem;
 
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ./manifest.btrc;
-import ./report.btrc;
 
-class BtrEmuTitleUpdate {
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.mods.manifest;
+import BtrEmu.mods.report;
+import BtrEmu.resolve;
+
+public class BtrEmuTitleUpdate {
 	public string title;  // the base title id, in the declared case
 	public string path;
-	public long version;
+	public i64 version;
 
-	public BtrEmuTitleUpdate(string title, string path, long version) {
+	public BtrEmuTitleUpdate(string title, string path, i64 version) {
 		self.title = title;
 		self.path = path;
 		self.version = version;
 	}
 }
 
-class BtrEmuTitleUpdates {
-	class string manifestKind() { return "state.updates"; }  // no mod kind id can hold a dot
+public class BtrEmuTitleUpdates {
+	public static string manifestKind() { return "state.updates"; }  // no mod kind id can hold a dot
 
-	class bool hexadecimal(string value) {
+	public static bool hexadecimal(string value) {
 		string digits = "0123456789abcdefABCDEF";
-		for (int position = 0; position < value.length; position++) {
-			if (!digits.contains(value.substring(position, 1))) { return false; }
+		for (i32 position = 0; position < value.length; position += 1) {
+			if (!digits.contains(Strings.sub(value, position, 1))) { return false; }
 		}
-		return !value.isEmpty();
+		return !value.isEmpty;
 	}
 
-	class long number(string digits) {  // -1 unless every character is a digit
-		long value = 0;
-		for (int position = 0; position < digits.length; position++) {
-			int digit = digits.charAt(position) - 48;
+	public static i64 number(string digits) {  // -1 unless every character is a digit
+		i64 value = 0;
+		for (i32 position = 0; position < digits.length; position += 1) {
+			i32 digit = digits.byteAt(position) - 48;
 			if (digit < 0 || digit > 9 || value > 100000000000000) { return -1; }
-			value = value * 10 + (long)digit;
+			value = value * 10 + i64(digit);
 		}
-		return digits.isEmpty() ? -1 : value;
+		return digits.isEmpty ? -1 : value;
 	}
 
-	class BtrEmuTitleUpdate? parse(JSONValue declaration, string directory, string name) {  // null for a name that is not an update
-		int length = BtrEmuJson.intAt(declaration, "title.length", 16);
+	public static BtrEmuTitleUpdate? parse(JSONValue declaration, string directory, string name) {  // null for a name that is not an update
+		i64 length = BtrEmuJson.intAt(declaration, "title.length", 16);
 		string updateSuffix = BtrEmuJson.textAt(declaration, "title.update_suffix");
 		string baseSuffix = BtrEmuJson.textAt(declaration, "title.base_suffix");
 		string prefix = BtrEmuJson.textAt(declaration, "version_prefix");
 		string title = "";
-		long version = -1;
+		i64 version = -1;
 		for part in Strings.split(name, "[") {
-			int close = part.indexOf("]");
+			i64 close = part.indexOf("]");
 			if (close < 1) { continue; }
-			string token = part.substring(0, close);
-			bool update = token.length == length && BtrEmuTitleUpdates.hexadecimal(token) && token.toLower().endsWith(updateSuffix.toLower()) && updateSuffix.length == baseSuffix.length;
-			if (title.isEmpty() && update) { title = token.substring(0, length - updateSuffix.length) + baseSuffix; }
-			if (version < 0 && !prefix.isEmpty() && token.startsWith(prefix)) { version = BtrEmuTitleUpdates.number(token.substring(prefix.length, token.length - prefix.length)); }
+			string token = Strings.sub(part, 0, close);
+			bool update = token.length == length && BtrEmuTitleUpdates.hexadecimal(token) && token.toLowerASCII().endsWith(updateSuffix.toLowerASCII()) && updateSuffix.length == baseSuffix.length;
+			if (title.isEmpty && update) { title = Strings.sub(token, 0, length - updateSuffix.length) + baseSuffix; }
+			if (version < 0 && !prefix.isEmpty && token.startsWith(prefix)) { version = BtrEmuTitleUpdates.number(Strings.sub(token, prefix.length, token.length - prefix.length)); }
 		}
-		if (title.isEmpty() || version < 0) { return null; }
-		string spelled = BtrEmuJson.textAt(declaration, "title.case") == "upper" ? title.toUpper() : title.toLower();
+		if (title.isEmpty || version < 0) { return null; }
+		string spelled = BtrEmuJson.textAt(declaration, "title.case") == "upper" ? title.toUpperASCII() : title.toLowerASCII();
 		return BtrEmuTitleUpdate(spelled, PathTools.join(directory, name), version);
 	}
 
-	class Vector<BtrEmuTitleUpdate> scan(JSONValue declaration, string directory) {  // sorted by name, so equal versions resolve the same way every launch
+	public static Vector<BtrEmuTitleUpdate> scan(JSONValue declaration, string directory) {  // sorted by name, so equal versions resolve the same way every launch
 		Vector<BtrEmuTitleUpdate> result = [];
 		if (!FileSystem.isDir(directory)) { return result; }
 		Vector<string> extensions = BtrEmuJson.strings(declaration.get("extensions"));
@@ -74,7 +75,7 @@ class BtrEmuTitleUpdates {
 		names.sort();
 		for name in names {
 			bool listed = false;
-			for extension in extensions { if (name.toLower().endsWith(extension)) { listed = true; } }
+			for extension in extensions { if (name.toLowerASCII().endsWith(extension)) { listed = true; } }
 			if (!listed || name.startsWith(".") || !FileSystem.isFile(PathTools.join(directory, name))) { continue; }
 			BtrEmuTitleUpdate? update = BtrEmuTitleUpdates.parse(declaration, directory, name);
 			if (update != null) { result.push(update); }
@@ -82,7 +83,7 @@ class BtrEmuTitleUpdates {
 		return result;
 	}
 
-	class JSONValue render(JSONValue template, string selected, Vector<string> paths) {  // "${selected}" is the chosen file, "${paths}" every file of the title
+	public static JSONValue render(JSONValue template, string selected, Vector<string> paths) {  // "${selected}" is the chosen file, "${paths}" every file of the title
 		if (template.isObject()) {
 			JSONValue result = JSONValue.makeObject();
 			for key in template.keys() { result.set(key, BtrEmuTitleUpdates.render(template.get(key), selected, paths)); }
@@ -93,11 +94,11 @@ class BtrEmuTitleUpdates {
 		return template;
 	}
 
-	class void write(BtrEmuPlan plan, BtrEmuEmulator emulator, string stateRoot, BtrEmuModManifest manifest, BtrEmuModInstallReport report) {
+	public static void write(BtrEmuPlan plan, BtrEmuEmulator emulator, string stateRoot, BtrEmuModManifest manifest, BtrEmuModInstallReport report) {
 		JSONValue declaration = BtrEmuJson.get(emulator.platform(plan.platform), "state.updates");
 		if (!declaration.isObject()) { return; }
 		string roms = plan.romsRoot();
-		if (roms.isEmpty() || !FileSystem.isDir(roms)) {
+		if (roms.isEmpty || !FileSystem.isDir(roms)) {
 			report.add("updates: the ROM folder is absent, nothing changed");
 			return;
 		}

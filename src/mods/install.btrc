@@ -4,42 +4,43 @@
 // links and title settings go); a library that is not mounted changes nothing. Only links and files the
 // manifest lists are ever removed.
 
-import Library.System.FileSystem;
 
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ../emit/composed_scale.btrc;
-import ./kind.btrc;
-import ./library.btrc;
-import ./manifest.btrc;
-import ./report.btrc;
-import ./title_settings.btrc;
-import ./updates.btrc;
 
-class BtrEmuModInstaller {
-	class BtrEmuModInstallReport install(BtrEmuPlan plan, BtrEmuEmulator emulator, BtrEmuSystem system) {  // the caller has bound state_root to this emulator
+import BtrEmu.emit.composed_scale;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.mods.kind;
+import BtrEmu.mods.library;
+import BtrEmu.mods.manifest;
+import BtrEmu.mods.report;
+import BtrEmu.mods.title_settings;
+import BtrEmu.mods.updates;
+import BtrEmu.resolve;
+
+public class BtrEmuModInstaller {
+	public static BtrEmuModInstallReport install(BtrEmuPlan plan, BtrEmuEmulator emulator, BtrEmuSystem system) {  // the caller has bound state_root to this emulator
 		BtrEmuModInstallReport report = BtrEmuModInstallReport();
 		string stateRoot = plan.path("state_root");
 		BtrEmuModManifest manifest = BtrEmuModManifest.read(stateRoot);
 		Vector<BtrEmuModKind> kinds = BtrEmuModKind.declared(plan, emulator);
 		bool off = !BtrEmuModLibrary.configured(plan);
-		if (!kinds.isEmpty() && !off && !BtrEmuModLibrary.available(plan)) {
+		if (!kinds.isEmpty && !off && !BtrEmuModLibrary.available(plan)) {
 			report.add("mods: library absent at " + plan.path("mods") + ", nothing changed");
 		} else {
-			int scale = 0;  // the composed scale, worked out once and only for a kind with title settings
+			i32 scale = 0;  // the composed scale, worked out once and only for a kind with title settings
 			for kind in kinds {
-				if (scale == 0 && !kind.titlePath.isEmpty()) { scale = BtrEmuComposedScale.of(plan, system, emulator.id); }
+				if (scale == 0 && !kind.titlePath.isEmpty) { scale = BtrEmuComposedScale.of(plan, system, emulator.id); }
 				BtrEmuModInstaller.reconcile(plan, kind, stateRoot, off, scale, manifest, report);
 			}
-			if (off && !kinds.isEmpty()) { report.add("mods: off (paths.mods is empty)"); }
+			if (off && !kinds.isEmpty) { report.add("mods: off (paths.mods is empty)"); }
 		}
 		BtrEmuTitleUpdates.write(plan, emulator, stateRoot, manifest, report);
 		if (!manifest.write(stateRoot)) { report.note("mods: could not write " + manifest.path); }
 		return report;
 	}
 
-	class BtrEmuModInstallReport repair(BtrEmuPlan plan, BtrEmuEmulator emulator) {
+	public static BtrEmuModInstallReport repair(BtrEmuPlan plan, BtrEmuEmulator emulator) {
 		BtrEmuModInstallReport report = BtrEmuModInstallReport();
 		if (!BtrEmuModLibrary.available(plan)) { report.note("mods: library absent, nothing repaired"); return report; }
 		string stateRoot = plan.path("state_root");
@@ -47,7 +48,7 @@ class BtrEmuModInstaller {
 		for kind in BtrEmuModKind.declared(plan, emulator) {
 			for entry in BtrEmuModLibrary.entries(plan, kind) {
 				string place = BtrEmuModInstaller.linkPath(kind.target, entry.linkRelative);
-				if (!entry.problem.isEmpty() || !BtrEmuPaths.ownedPlace(stateRoot, place) || !FileSystem.isSymlink(place) || FileSystem.exists(place)) { continue; }
+				if (!entry.problem.isEmpty || !BtrEmuPaths.ownedPlace(stateRoot, place) || !FileSystem.isSymlink(place) || FileSystem.exists(place)) { continue; }
 				string original = FileSystem.readLink(place);
 				string history = PathTools.join(stateRoot, "btremu-mod-repairs.tsv");
 				string record = BtrEmuModRecord("link", kind.id, BtrEmuPaths.relative(stateRoot, place), original).line() + "\n";
@@ -61,25 +62,25 @@ class BtrEmuModInstaller {
 		return report;
 	}
 
-	class string existingName(string directory, string name) {  // the spelling of a real folder whose name differs only in case: reused, never doubled
+	public static string existingName(string directory, string name) {  // the spelling of a real folder whose name differs only in case: reused, never doubled
 		if (!FileSystem.isDir(directory)) { return name; }
 		string found = name;
 		for candidate in FileSystem.listDir(directory) {
 			string path = PathTools.join(directory, candidate);
 			if (candidate == name) { return name; }
-			if (candidate.toLower() == name.toLower() && FileSystem.isDir(path) && !FileSystem.isSymlink(path)) { found = candidate; }
+			if (candidate.toLowerASCII() == name.toLowerASCII() && FileSystem.isDir(path) && !FileSystem.isSymlink(path)) { found = candidate; }
 		}
 		return found;
 	}
 
-	class string linkPath(string target, string linkRelative) {
+	public static string linkPath(string target, string linkRelative) {
 		Vector<string> parts = Strings.split(linkRelative, "/");
 		string current = target;
-		for (int index = 0; index + 1 < parts.length; index++) { current = PathTools.join(current, BtrEmuModInstaller.existingName(current, parts.get(index))); }
-		return PathTools.join(current, parts.last());
+		for (i64 index = 0; index + 1 < parts.length; index += 1) { current = PathTools.join(current, BtrEmuModInstaller.existingName(current, parts[index])); }
+		return parts.isEmpty ? current : PathTools.join(current, parts[parts.length - 1]);
 	}
 
-	class string place(string stateRoot, string linkPath, string source, bool owned) {  // "installed..." when the link now names SOURCE
+	public static string place(string stateRoot, string linkPath, string source, bool owned) {  // "installed..." when the link now names SOURCE
 		if (!BtrEmuPaths.ownedPlace(stateRoot, linkPath) || !BtrEmuPaths.prepareDirectory(PathTools.dirname(linkPath))) { return "skipped: a folder above it in the emulator's state is a link"; }
 		string target = BtrEmuPaths.relative(PathTools.dirname(linkPath), source);
 		if (FileSystem.isSymlink(linkPath)) {
@@ -95,9 +96,9 @@ class BtrEmuModInstaller {
 		return BtrEmuPaths.linkOwned(stateRoot, linkPath, target) ? "installed" : "failed: could not link";
 	}
 
-	class void reconcile(BtrEmuPlan plan, BtrEmuModKind kind, string stateRoot, bool off, int scale, BtrEmuModManifest manifest, BtrEmuModInstallReport report) {
+	public static void reconcile(BtrEmuPlan plan, BtrEmuModKind kind, string stateRoot, bool off, i32 scale, BtrEmuModManifest manifest, BtrEmuModInstallReport report) {
 		string label = kind.emulator + " " + kind.id;
-		bool contained = !stateRoot.isEmpty() && BtrEmuPaths.ownedPlace(stateRoot, kind.target) && !FileSystem.isSymlink(kind.target);
+		bool contained = !stateRoot.isEmpty && BtrEmuPaths.ownedPlace(stateRoot, kind.target) && !FileSystem.isSymlink(kind.target);
 		if (!contained || (!off && !BtrEmuPaths.prepareDirectory(kind.target))) {
 			report.note(f"mods: {label} target {kind.target} is not a real folder in the emulator's state; left alone");
 			return;
@@ -107,7 +108,7 @@ class BtrEmuModInstaller {
 		Vector<BtrEmuModEntry> entries = [];
 		if (!off) { entries = BtrEmuModLibrary.entries(plan, kind); }
 		for entry in entries {
-			if (!entry.problem.isEmpty()) {
+			if (!entry.problem.isEmpty) {
 				report.add(f"{label} {entry.relative}: {entry.problem}");
 				continue;
 			}

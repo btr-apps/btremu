@@ -1,27 +1,28 @@
-import Library.System.FileSystem;
 
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ./settings_ui.btrc;
 
-class BtrEmuXml {
-	class string escape(string value) { return value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;"); }
+import BtrEmu.emit.settings_ui;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
 
-	class string extensions(Vector<string> values) {  // ES-DE matches case-sensitively, so emit both cases
+public class BtrEmuXml {
+	public static string escape(string value) { return value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;"); }
+
+	public static string extensions(Vector<string> values) {  // ES-DE matches case-sensitively, so emit both cases
 		Vector<string> result = [];
 		for value in values {
-			string lower = value.toLower();
-			string upper = value.toUpper();
+			string lower = value.toLowerASCII();
+			string upper = value.toUpperASCII();
 			if (!result.contains(lower)) { result.push(lower); }
 			if (!result.contains(upper)) { result.push(upper); }
 		}
-		return result.join(" ");
+		return string.join(result, " ");
 	}
 }
 
-class BtrEmuEsDeTemplates {
+public class BtrEmuEsDeTemplates {
 	public string root;
 	public BtrEmuDiagnostics diagnostics;
 
@@ -33,7 +34,7 @@ class BtrEmuEsDeTemplates {
 	public string read(string name) {
 		string path = PathTools.join(self.root, name + ".xml");
 		string source = FileSystem.isFile(path) ? FileSystem.readText(path) : "";
-		if (source.isEmpty()) { self.diagnostics.add(path, "template", "ES-DE template is absent or empty"); }
+		if (source.isEmpty) { self.diagnostics.add(path, "template", "ES-DE template is absent or empty"); }
 		return source;
 	}
 
@@ -46,21 +47,21 @@ class BtrEmuEsDeTemplates {
 	}
 }
 
-class BtrEmuEsDeDocuments {
-	class string shim(string emulatorId) { return "btremu-" + emulatorId; }
+public class BtrEmuEsDeDocuments {
+	public static string shim(string emulatorId) { return "btremu-" + emulatorId; }
 
-	class string command(BtrEmuSystem system, BtrEmuSystemBinding binding) {
-		string core = binding.core.isEmpty() ? "" : " --core " + binding.core;
-		return f"%EMULATOR_{binding.emulator.toUpper()}% --system {system.id}{core} --rom %ROM%";
+	public static string command(BtrEmuSystem system, BtrEmuSystemBinding binding) {
+		string core = binding.core.isEmpty ? "" : " --core " + binding.core;
+		return f"%EMULATOR_{binding.emulator.toUpperASCII()}% --system {system.id}{core} --rom %ROM%";
 	}
 
-	class string label(BtrEmuModel model, BtrEmuSystemBinding binding) {
-		if (!binding.label.isEmpty()) { return binding.label; }
+	public static string label(BtrEmuModel model, BtrEmuSystemBinding binding) {
+		if (!binding.label.isEmpty) { return binding.label; }
 		BtrEmuEmulator? emulator = model.emulator(binding.emulator);
 		return emulator == null ? binding.emulator : emulator.name;
 	}
 
-	class string systemEntry(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system, BtrEmuEsDeTemplates templates) {
+	public static string systemEntry(BtrEmuModel model, BtrEmuPlan plan, BtrEmuSystem system, BtrEmuEsDeTemplates templates) {
 		string commands = "";
 		for binding in system.bindingsFor(plan.platform) {
 			Vector<string> labels = [BtrEmuEsDeDocuments.label(model, binding)];
@@ -69,10 +70,10 @@ class BtrEmuEsDeDocuments {
 				commands = commands + templates.complete("command", templates.read("command").replace("${LABEL}", BtrEmuXml.escape(label)).replace("${COMMAND}", BtrEmuXml.escape(BtrEmuEsDeDocuments.command(system, binding))));
 			}
 		}
-		return templates.complete("es_system", templates.read("es_system").replace("${NAME}", BtrEmuXml.escape(system.id)).replace("${FULLNAME}", BtrEmuXml.escape(system.name)).replace("${ROM_DIRECTORY}", BtrEmuXml.escape(system.romDir)).replace("${EXTENSIONS}", BtrEmuXml.escape(BtrEmuXml.extensions(system.extensions))).replace("${COMMANDS}", commands).replace("${PLATFORMS}", BtrEmuXml.escape(system.esPlatforms.join(", "))).replace("${THEME}", BtrEmuXml.escape(system.theme)));
+		return templates.complete("es_system", templates.read("es_system").replace("${NAME}", BtrEmuXml.escape(system.id)).replace("${FULLNAME}", BtrEmuXml.escape(system.name)).replace("${ROM_DIRECTORY}", BtrEmuXml.escape(system.romDir)).replace("${EXTENSIONS}", BtrEmuXml.escape(BtrEmuXml.extensions(system.extensions))).replace("${COMMANDS}", commands).replace("${PLATFORMS}", BtrEmuXml.escape(string.join(system.esPlatforms, ", "))).replace("${THEME}", BtrEmuXml.escape(system.theme)));
 	}
 
-	class string systems(BtrEmuModel model, BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
+	public static string systems(BtrEmuModel model, BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
 		BtrEmuEsDeTemplates templates = BtrEmuEsDeTemplates(plan.configRoot, diagnostics);
 		string entries = "";
 		for systemId in plan.systems {
@@ -82,16 +83,16 @@ class BtrEmuEsDeDocuments {
 		return templates.complete("es_systems", templates.read("es_systems").replace("${SYSTEMS}", entries));
 	}
 
-	class string findRules(BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
+	public static string findRules(BtrEmuPlan plan, BtrEmuDiagnostics diagnostics) {
 		BtrEmuEsDeTemplates templates = BtrEmuEsDeTemplates(plan.configRoot, diagnostics);
 		string rules = "";
 		for emulatorId in plan.emulators {
-			rules = rules + templates.complete("es_find_rule", templates.read("es_find_rule").replace("${NAME}", BtrEmuXml.escape(emulatorId.toUpper())).replace("${SHIM}", BtrEmuXml.escape(BtrEmuEsDeDocuments.shim(emulatorId))));
+			rules = rules + templates.complete("es_find_rule", templates.read("es_find_rule").replace("${NAME}", BtrEmuXml.escape(emulatorId.toUpperASCII())).replace("${SHIM}", BtrEmuXml.escape(BtrEmuEsDeDocuments.shim(emulatorId))));
 		}
 		return templates.complete("es_find_rules", templates.read("es_find_rules").replace("${RULES}", rules));
 	}
 
-	class string upsert(string document, string kind, string name, string value) {  // replace or append one ES-DE setting
+	public static string upsert(string document, string kind, string name, string value) {  // replace or append one ES-DE setting
 		string marker = f"name=\"{name}\"";
 		string replacement = f"<{kind} name=\"{name}\" value=\"{BtrEmuXml.escape(value)}\" />";
 		Vector<string> result = [];
@@ -99,36 +100,36 @@ class BtrEmuEsDeDocuments {
 		for line in Strings.split(document, "\n") {
 			if (line.contains(marker)) {
 				if (!replaced) { result.push(replacement); replaced = true; }
-			} else if (!line.trim().isEmpty()) {
+			} else if (!line.trim().isEmpty) {
 				result.push(line);
 			}
 		}
 		if (!replaced) { result.push(replacement); }
-		return result.join("\n") + "\n";
+		return string.join(result, "\n") + "\n";
 	}
 
-	class string settings(string existing, BtrEmuPlan plan) {
-		string result = existing.trim().isEmpty() ? "<?xml version=\"1.0\"?>\n" : existing;
+	public static string settings(string existing, BtrEmuPlan plan) {
+		string result = existing.trim().isEmpty ? "<?xml version=\"1.0\"?>\n" : existing;
 		result = BtrEmuEsDeDocuments.upsert(result, "string", "ROMDirectory", plan.romsRoot());
 		result = BtrEmuEsDeDocuments.upsert(result, "bool", "CreatePlaceholderSystemDirectories", "false");
 		string theme = BtrEmuJson.textAt(plan.settings, "ui.theme");
-		if (!theme.isEmpty()) { result = BtrEmuEsDeDocuments.upsert(result, "string", "Theme", theme); }
+		if (!theme.isEmpty) { result = BtrEmuEsDeDocuments.upsert(result, "string", "Theme", theme); }
 		string media = plan.path("media");
-		if (!media.isEmpty()) { result = BtrEmuEsDeDocuments.upsert(result, "string", "MediaDirectory", media); }
+		if (!media.isEmpty) { result = BtrEmuEsDeDocuments.upsert(result, "string", "MediaDirectory", media); }
 		return BtrEmuEsDeDocuments.upsert(result, "int", "DisplayIndex", Strings.fromInt(BtrEmuJson.intAt(plan.settings, "ui.display_index", 0)));
 	}
 
-	class bool gamelistsOnly(string esDeHome, bool complete) {  // ES-DE skips its ROM scan only when the gamelists name every game
+	public static bool gamelistsOnly(string esDeHome, bool complete) {  // ES-DE skips its ROM scan only when the gamelists name every game
 		string settingsFile = PathTools.join(esDeHome, "settings/es_settings.xml");
 		string existing = FileSystem.isFile(settingsFile) ? FileSystem.readText(settingsFile) : "<?xml version=\"1.0\"?>\n";
 		string updated = BtrEmuEsDeDocuments.upsert(existing, "bool", "ParseGamelistOnly", complete ? "true" : "false");
 		return updated == existing || BtrEmuPaths.writeOwned(esDeHome, settingsFile, updated);
 	}
 
-	class bool emit(BtrEmuModel model, BtrEmuPlan plan, string outputRoot, BtrEmuDiagnostics diagnostics) {
+	public static bool emit(BtrEmuModel model, BtrEmuPlan plan, string outputRoot, BtrEmuDiagnostics diagnostics) {
 		string systems = BtrEmuEsDeDocuments.systems(model, plan, diagnostics);
 		string rules = BtrEmuEsDeDocuments.findRules(plan, diagnostics);
-		if (systems.isEmpty() || rules.isEmpty()) { return false; }
+		if (systems.isEmpty || rules.isEmpty) { return false; }
 		string directory = PathTools.join(outputRoot, "es-de/custom_systems");
 		if (!BtrEmuPaths.writeOwned(outputRoot, PathTools.join(directory, "es_systems.xml"), systems) || !BtrEmuPaths.writeOwned(outputRoot, PathTools.join(directory, "es_find_rules.xml"), rules)) {
 			diagnostics.add(directory, "output", "could not write ES-DE documents");
@@ -140,12 +141,12 @@ class BtrEmuEsDeDocuments {
 	// The ES-DE home is generated and per machine; what the user owns in it (gamelists, themes, collections) is a
 	// link into the library. Nothing is linked while the library is away (a card not mounted), and a real folder
 	// holding files is left alone and reported.
-	class bool shelve(BtrEmuPlan plan, string esDeHome, BtrEmuDiagnostics diagnostics) {
+	public static bool shelve(BtrEmuPlan plan, string esDeHome, BtrEmuDiagnostics diagnostics) {
 		if (!FileSystem.isDir(plan.path("root"))) { return true; }
 		for name in ["gamelists", "themes", "collections"] {
 			string library = BtrEmuPaths.normalize(plan.path(name));
 			string place = PathTools.join(esDeHome, name);
-			if (library.isEmpty() || library == BtrEmuPaths.normalize(place)) { continue; }
+			if (library.isEmpty || library == BtrEmuPaths.normalize(place)) { continue; }
 			if (FileSystem.isSymlink(place) && FileSystem.readLink(place) == library) { continue; }
 			if (!FileSystem.isSymlink(place) && FileSystem.isDir(place) && !BtrEmuPaths.removeEmptyDirectory(esDeHome, place)) {
 				diagnostics.add(place, "install", "holds files from before the library took them: run 'btremu migrate', or move them into " + library);
@@ -159,10 +160,10 @@ class BtrEmuEsDeDocuments {
 		return true;
 	}
 
-	class bool install(BtrEmuModel model, BtrEmuPlan plan, string esDeHome, BtrEmuDiagnostics diagnostics) {  // ~/ES-DE
+	public static bool install(BtrEmuModel model, BtrEmuPlan plan, string esDeHome, BtrEmuDiagnostics diagnostics) {  // ~/ES-DE
 		string systems = BtrEmuEsDeDocuments.systems(model, plan, diagnostics);
 		string rules = BtrEmuEsDeDocuments.findRules(plan, diagnostics);
-		if (systems.isEmpty() || rules.isEmpty()) { return false; }
+		if (systems.isEmpty || rules.isEmpty) { return false; }
 		string custom = PathTools.join(esDeHome, "custom_systems");
 		string settingsFile = PathTools.join(esDeHome, "settings/es_settings.xml");
 		string existing = FileSystem.isFile(settingsFile) ? FileSystem.readText(settingsFile) : "";
@@ -173,7 +174,7 @@ class BtrEmuEsDeDocuments {
 		if (!BtrEmuEsDeDocuments.shelve(plan, esDeHome, diagnostics)) { return false; }
 		string launcher = BtrEmuSettingsUi.launcher(plan);
 		string manifest = PathTools.join(esDeHome, "settings/btremu_settings.json");
-		if (launcher.isEmpty()) {  // no trusted CLI in this asset root: ES-DE hides the menu entry
+		if (launcher.isEmpty) {  // no trusted CLI in this asset root: ES-DE hides the menu entry
 			BtrEmuPaths.removeFile(manifest);
 			return true;
 		}

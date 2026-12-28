@@ -1,0 +1,8 @@
+//! BTREmu CLI entrypoint (`btremu`).
+
+import BtrEmu.cli;
+import BtrEmu.lib.compat;
+
+i32 main(Vector<string> args) {
+	return BtrEmuCli(CLIArgs.from(args)).run();
+}

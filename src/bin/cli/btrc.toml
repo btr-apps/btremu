@@ -1,0 +1,6 @@
+[package]
+name = "BtrEmuCli"
+stdlib = ["Library.Core", "Library.System"]
+
+[dependencies]
+BtrEmu = { path = "../.." }

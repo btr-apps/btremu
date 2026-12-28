@@ -1,26 +1,28 @@
-import ../lib/json.btrc;
-import ./input_document.btrc;
 
-class SteamInputHold {  // held, it enters the preset; released, back to gamepad
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.steam.input_document;
+
+public class SteamInputHold {  // held, it enters the preset; released, back to gamepad
 	public string input;
 	public string activator;
 
 	public SteamInputHold(string input, string activator) {
 		self.input = input;
-		self.activator = activator.isEmpty() ? "Full_Press" : activator;
+		self.activator = activator.isEmpty ? "Full_Press" : activator;
 	}
 }
 
-class SteamInputPreset {  // one Steam preset: the group each source drives
-	public int index;
+public class SteamInputPreset {  // one Steam preset: the group each source drives
+	public i32 index;
 	public string identifier;  // the declared id a radial page names
 	public string title;
 	public JSONValue sources;  // source -> group kind, in declared order
 	public bool hotkeys;
-	public int layer;  // the system layer it shows, or -1
+	public i32 layer;  // the system layer it shows, or -1
 	public Vector<SteamInputHold> holds;
 
-	public SteamInputPreset(int index, string identifier, string title, JSONValue sources, bool hotkeys, int layer) {
+	public SteamInputPreset(i32 index, string identifier, string title, JSONValue sources, bool hotkeys, i32 layer) {
 		self.index = index;
 		self.identifier = identifier;
 		self.title = title;
@@ -34,7 +36,7 @@ class SteamInputPreset {  // one Steam preset: the group each source drives
 
 	public string enter() { return "controller_action CHANGE_PRESET " + Strings.fromInt(self.index + 1) + " 0 0"; }
 
-	public bool switched() { return self.holds.isEmpty(); }  // the gamepad, or a page a radial slot switches to: holds start from it
+	public bool switched() { return self.holds.isEmpty; }  // the gamepad, or a page a radial slot switches to: holds start from it
 
 	public bool heldBy(string input) {
 		for hold in self.holds { if (hold.input == input) { return true; } }
@@ -43,38 +45,38 @@ class SteamInputPreset {  // one Steam preset: the group each source drives
 
 	public Vector<string> sourceNames() {
 		Vector<string> names = [];
-		if (self.sources != null && self.sources.isObject()) { names = self.sources.keys(); }
+		if (self.sources.isObject()) { names = self.sources.keys(); }
 		return names;
 	}
 
 	public string kind(string source) { return BtrEmuJson.textAt(self.sources, source); }
 }
 
-class SteamInputPresets {  // the layout's presets, then each layer its grips reach
-	class SteamInputPreset? find(Vector<SteamInputPreset> presets, string identifier) {  // null when this controller has no such preset
-		for preset in presets { if (!identifier.isEmpty() && preset.identifier == identifier) { return preset; } }
+public class SteamInputPresets {  // the layout's presets, then each layer its grips reach
+	public static SteamInputPreset? find(Vector<SteamInputPreset> presets, string identifier) {  // null when this controller has no such preset
+		for preset in presets { if (!identifier.isEmpty && preset.identifier == identifier) { return preset; } }
 		return null;
 	}
 
-	class Vector<SteamInputPreset> ordered(SteamInputDocument document, SteamInputController controller) {
+	public static Vector<SteamInputPreset> ordered(SteamInputDocument document, SteamInputController controller) {
 		Vector<SteamInputPreset> presets = [];
 		JSONValue declared = BtrEmuJson.get(controller.layout, "presets");
-		for (int index = 0; declared != null && declared.isArray() && index < declared.length; index++) {
+		for (i32 index = 0; declared.isArray() && index < declared.length; index += 1) {
 			JSONValue row = declared.at(index);
-			SteamInputPreset preset = SteamInputPreset(presets.length, BtrEmuJson.textAt(row, "id"), BtrEmuJson.textAt(row, "title"), row.get("sources"), BtrEmuJson.boolAt(row, "hotkeys", false), -1);
+			SteamInputPreset preset = SteamInputPreset(i32(presets.length), BtrEmuJson.textAt(row, "id"), BtrEmuJson.textAt(row, "title"), row.get("sources"), BtrEmuJson.boolAt(row, "hotkeys", false), -1);
 			JSONValue holds = row.get("held_by");
-			for (int hold = 0; holds != null && holds.isArray() && hold < holds.length; hold++) {
+			for (i32 hold = 0; holds.isArray() && hold < holds.length; hold += 1) {
 				preset.holds.push(SteamInputHold(BtrEmuJson.textAt(holds.at(hold), "input"), BtrEmuJson.textAt(holds.at(hold), "activator")));
 			}
 			presets.push(preset);
 		}
 		JSONValue layers = document.layers();
-		for (int index = 0; layers.isArray() && index < layers.length; index++) {
+		for (i32 index = 0; layers.isArray() && index < layers.length; index += 1) {
 			Vector<string> activators = BtrEmuJson.strings(layers.at(index).get("activators"));
-			bool reachable = !activators.isEmpty();
-			for activator in activators { if (controller.grip(activator).isEmpty()) { reachable = false; } }
+			bool reachable = !activators.isEmpty;
+			for activator in activators { if (controller.grip(activator).isEmpty) { reachable = false; } }
 			if (!reachable) { continue; }  // a controller without those grips gets no such layer
-			SteamInputPreset preset = SteamInputPreset(presets.length, BtrEmuJson.textAt(layers.at(index), "id"), BtrEmuJson.textAt(layers.at(index), "name"), BtrEmuJson.get(controller.layout, "layer_sources"), false, index);
+			SteamInputPreset preset = SteamInputPreset(i32(presets.length), BtrEmuJson.textAt(layers.at(index), "id"), BtrEmuJson.textAt(layers.at(index), "name"), BtrEmuJson.get(controller.layout, "layer_sources"), false, index);
 			for activator in activators { preset.holds.push(SteamInputHold(controller.grip(activator), "")); }
 			presets.push(preset);
 		}

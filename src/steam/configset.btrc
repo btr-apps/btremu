@@ -1,14 +1,16 @@
-import Library.System.FileSystem;
 
-import ../lib/paths.btrc;
 
-class SteamVdfToken {  // a text VDF token and its byte span
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import Library.Core.Time.{Clock, DateTime};
+
+public class SteamVdfToken {  // a text VDF token and its byte span
 	public string text;
-	public int start;
-	public int end;
+	public i32 start;
+	public i32 end;
 	public bool quoted;
 
-	public SteamVdfToken(string text, int start, int end, bool quoted) {
+	public SteamVdfToken(string text, i32 start, i32 end, bool quoted) {
 		self.text = text;
 		self.start = start;
 		self.end = end;
@@ -18,9 +20,9 @@ class SteamVdfToken {  // a text VDF token and its byte span
 	public bool brace(string which) { return !self.quoted && self.text == which; }
 }
 
-class SteamVdfScanner {  // reads Steam's text KeyValues without rewriting a byte of it
+public class SteamVdfScanner {  // reads Steam's text KeyValues without rewriting a byte of it
 	public string text;
-	public int position;
+	public i32 position;
 
 	public SteamVdfScanner(string text) {
 		self.text = text;
@@ -29,110 +31,108 @@ class SteamVdfScanner {  // reads Steam's text KeyValues without rewriting a byt
 
 	public SteamVdfToken? next() {  // null at the end of the text
 		while (self.position < self.text.length) {
-			char character = self.text.charAt(self.position);
-			if (character == '/' && self.position + 1 < self.text.length && self.text.charAt(self.position + 1) == '/') {
-				while (self.position < self.text.length && self.text.charAt(self.position) != '\n') { self.position++; }
+			u8 character = self.text.byteAt(self.position);
+			if (character == '/' && self.position + 1 < self.text.length && self.text.byteAt(self.position + 1) == '/') {
+				while (self.position < self.text.length && self.text.byteAt(self.position) != '\n') { self.position += 1; }
 			} else if (character == ' ' || character == '\t' || character == '\r' || character == '\n') {
-				self.position++;
+				self.position += 1;
 			} else {
 				break;
 			}
 		}
 		if (self.position >= self.text.length) { return null; }
-		int start = self.position;
-		char first = self.text.charAt(start);
+		i32 start = self.position;
+		u8 first = self.text.byteAt(start);
 		if (first == '{' || first == '}') {
-			self.position++;
-			return SteamVdfToken(self.text.substring(start, 1), start, self.position, false);
+			self.position += 1;
+			return SteamVdfToken(Strings.sub(self.text, start, 1), start, self.position, false);
 		}
 		if (first == '"') {
-			self.position++;
-			while (self.position < self.text.length && self.text.charAt(self.position) != '"') { self.position += self.text.charAt(self.position) == '\\' ? 2 : 1; }
+			self.position += 1;
+			while (self.position < self.text.length && self.text.byteAt(self.position) != '"') { self.position += self.text.byteAt(self.position) == '\\' ? 2 : 1; }
 			if (self.position >= self.text.length) { return null; }  // an unterminated string: the caller refuses the file
-			self.position++;
-			return SteamVdfToken(self.text.substring(start + 1, self.position - start - 2), start, self.position, true);
+			self.position += 1;
+			return SteamVdfToken(Strings.sub(self.text, start + 1, self.position - start - 2), start, self.position, true);
 		}
-		while (self.position < self.text.length && !SteamVdfScanner.separator(self.text.charAt(self.position))) { self.position++; }
-		return SteamVdfToken(self.text.substring(start, self.position - start), start, self.position, false);
+		while (self.position < self.text.length && !SteamVdfScanner.separator(self.text.byteAt(self.position))) { self.position += 1; }
+		return SteamVdfToken(Strings.sub(self.text, start, self.position - start), start, self.position, false);
 	}
 
-	class bool separator(char character) { return character == ' ' || character == '\t' || character == '\r' || character == '\n' || character == '"' || character == '{' || character == '}'; }
+	public static bool separator(u8 character) { return character == ' ' || character == '\t' || character == '\r' || character == '\n' || character == '"' || character == '{' || character == '}'; }
 
-	public int skipBlock() {  // past the matching close brace, or -1 if none
-		int depth = 1;
+	public i32 skipBlock() {  // past the matching close brace, or -1 if none
+		i32 depth = 1;
 		while (depth > 0) {
 			SteamVdfToken? token = self.next();
 			if (token == null) { return -1; }
-			if (token.brace("{")) { depth++; }
-			if (token.brace("}")) { depth--; }
+			if (token.brace("{")) { depth += 1; }
+			if (token.brace("}")) { depth -= 1; }
 			if (depth == 0) { return token.end; }
 		}
 		return -1;
 	}
 }
 
-class SteamConfigset {  // which profile Steam loads per app; BTREmu owns one
-	class string block(string key) { return "\t\"" + key + "\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n"; }  // Steam then loads config/<key>/<controller file>
+public class SteamConfigset {  // which profile Steam loads per app; BTREmu owns one
+	public static string block(string key) { return "\t\"" + key + "\"\n\t{\n\t\t\"autosave\"\t\t\"1\"\n\t}\n"; }  // Steam then loads config/<key>/<controller file>
 
-	class int lineStart(string text, int offset) {  // widen to the line when only blanks sit before offset
-		int index = offset;
-		while (index > 0 && (text.charAt(index - 1) == ' ' || text.charAt(index - 1) == '\t')) { index--; }
-		return index == 0 || text.charAt(index - 1) == '\n' ? index : offset;
+	public static i32 lineStart(string text, i32 offset) {  // widen to the line when only blanks sit before offset
+		i32 index = offset;
+		while (index > 0 && (text.byteAt(index - 1) == ' ' || text.byteAt(index - 1) == '\t')) { index -= 1; }
+		return index == 0 || text.byteAt(index - 1) == '\n' ? index : offset;
 	}
 
-	class int lineEnd(string text, int offset) {  // widen past the newline when only blanks follow offset
-		int index = offset;
-		while (index < text.length && (text.charAt(index) == ' ' || text.charAt(index) == '\t' || text.charAt(index) == '\r')) { index++; }
-		return index < text.length && text.charAt(index) == '\n' ? index + 1 : offset;
+	public static i32 lineEnd(string text, i32 offset) {  // widen past the newline when only blanks follow offset
+		i32 index = offset;
+		while (index < text.length && (text.byteAt(index) == ' ' || text.byteAt(index) == '\t' || text.byteAt(index) == '\r')) { index += 1; }
+		return index < text.length && text.byteAt(index) == '\n' ? index + 1 : offset;
 	}
 
-	class string upserted(string text, string key, string* error) {  // every byte outside the one entry kept
-		if (text.trim().isEmpty()) { return "\"controller_config\"\n{\n" + SteamConfigset.block(key) + "}\n"; }
+	public static (string, string) upserted(string text, string key) {  // (rendered, error); every byte outside the one entry kept
+		if (text.trim().isEmpty) { return ("\"controller_config\"\n{\n" + SteamConfigset.block(key) + "}\n", ""); }
 		SteamVdfScanner scanner = SteamVdfScanner(text);
 		SteamVdfToken? root = scanner.next();
 		SteamVdfToken? open = scanner.next();
-		if (root == null || !root.quoted || open == null || !open.brace("{")) { *error = "not a text KeyValues file"; return ""; }
-		Vector<int> spans = [];  // start, end pairs of every existing entry for key
-		int close = -1;
+		if (root == null || !root.quoted || open == null || !open.brace("{")) { return ("", "not a text KeyValues file"); }
+		Vector<i32> spans = [];  // start, end pairs of every existing entry for key
+		i32 close = -1;
 		while (close < 0) {
 			SteamVdfToken? name = scanner.next();
-			if (name == null) { *error = "the root block never closes"; return ""; }
+			if (name == null) { return ("", "the root block never closes"); }
 			if (name.brace("}")) { close = name.start; break; }
 			SteamVdfToken? value = scanner.next();
-			if (!name.quoted || value == null || value.brace("}")) { *error = "a key without a value at byte " + Strings.fromInt(name.start); return ""; }
-			int end = value.brace("{") ? scanner.skipBlock() : value.end;
-			if (end < 0) { *error = "a block never closes"; return ""; }
-			if (name.text.toLower() == key.toLower()) { spans.push(SteamConfigset.lineStart(text, name.start)); spans.push(SteamConfigset.lineEnd(text, end)); }
+			if (!name.quoted || value == null || value.brace("}")) { return ("", "a key without a value at byte " + Strings.fromInt(i64(name.start))); }
+			i32 end = value.brace("{") ? scanner.skipBlock() : value.end;
+			if (end < 0) { return ("", "a block never closes"); }
+			if (name.text.toLowerASCII() == key.toLowerASCII()) { spans.push(SteamConfigset.lineStart(text, name.start)); spans.push(SteamConfigset.lineEnd(text, end)); }
 		}
-		if (spans.isEmpty()) {
-			int insertAt = SteamConfigset.lineStart(text, close);
-			bool ownLine = insertAt == 0 || text.charAt(insertAt - 1) == '\n';  // the closing brace starts its line
-			return text.substring(0, insertAt) + (ownLine ? "" : "\n") + SteamConfigset.block(key) + text.substring(insertAt, text.length - insertAt);
+		if (spans.isEmpty) {
+			i64 insertAt = i64(SteamConfigset.lineStart(text, close));
+			bool ownLine = insertAt == 0 || text.byteAt(insertAt - 1) == 10;
+			return (Strings.sub(text, 0, insertAt) + (ownLine ? "" : "\n") + SteamConfigset.block(key) + Strings.sub(text, insertAt, text.length - insertAt), "");
 		}
-		string result = text.substring(0, spans.get(0)) + SteamConfigset.block(key);  // the first entry is replaced, any repeat dropped
-		for (int index = 0; index < spans.length; index += 2) {
-			int resume = spans.get(index + 1);
-			int stop = index + 2 < spans.length ? spans.get(index + 2) : text.length;
-			result = result + text.substring(resume, stop - resume);
+		string result = Strings.sub(text, 0, i64(spans[0])) + SteamConfigset.block(key);
+		for (i64 index = 0; index < spans.length; index += 2) {
+			i64 resume = i64(spans[index + 1]);
+			i64 stop = index + 2 < spans.length ? i64(spans[index + 2]) : text.length;
+			result = result + Strings.sub(text, resume, stop - resume);
 		}
-		return result;
+		return (result, "");
 	}
 
-	class string stamp() { return DateTime.now().format().replace(" ", "-").replace(":", ""); }  // like 2026-10-04-051203, sortable and colon-free
+	public static string stamp() { return DateTime.fromUnixSeconds(Clock.unixSeconds()).formatISO8601().replace(" ", "-").replace("T", "-").replace(":", "").replace("Z", ""); }  // sortable and colon-free
 
-	class int write(string steamRoot, string path, string key, string* outcome) {  // 1 written, 0 already there, -1 refused
-		if (FileSystem.isSymlink(path)) { *outcome = "refusing a symlinked " + path; return -1; }
+	public static (i32, string) write(string steamRoot, string path, string key) {  // (1 written | 0 already there | -1 refused, outcome)
+		if (FileSystem.isSymlink(path)) { return (-1, "refusing a symlinked " + path); }
 		bool existed = FileSystem.isFile(path);
 		string before = existed ? FileSystem.readText(path) : "";
-		if (existed && before.trim().isEmpty()) { *outcome = path + " reads as empty; left as it was"; return -1; }  // unreadable or truncated: never replace it
-		string error = "";
-		string after = SteamConfigset.upserted(before, key, &error);
-		if (!error.isEmpty()) { *outcome = path + ": " + error + "; left as it was"; return -1; }
-		if (existed && after == before) { *outcome = path + " (already loads " + key + ")"; return 0; }
-		string backup = path + ".btremu-" + SteamConfigset.stamp() + ".bak";  // Steam's own habit: a dated copy beside it
-		if (existed && !FileSystem.isFile(backup) && !BtrEmuPaths.writeOwned(steamRoot, backup, before)) { *outcome = "could not write " + backup; return -1; }
-		if (!BtrEmuPaths.writeOwned(steamRoot, path, after)) { *outcome = "could not write " + path; return -1; }
-		*outcome = path + " (" + key + " loads its autosaved profile)";
-		return 1;
+		if (existed && before.trim().isEmpty) { return (-1, path + " reads as empty; left as it was"); }
+		var (after, error) = SteamConfigset.upserted(before, key);
+		if (!error.isEmpty) { return (-1, path + ": " + error + "; left as it was"); }
+		if (existed && after == before) { return (0, path + " (already loads " + key + ")"); }
+		string backup = path + ".btremu-" + SteamConfigset.stamp() + ".bak";
+		if (existed && !FileSystem.isFile(backup) && !BtrEmuPaths.writeOwned(steamRoot, backup, before)) { return (-1, "could not write " + backup); }
+		if (!BtrEmuPaths.writeOwned(steamRoot, path, after)) { return (-1, "could not write " + path); }
+		return (1, path + " (" + key + " loads its autosaved profile)");
 	}
 }

@@ -1,135 +1,89 @@
-// The evdev devices the supervisor reads, in reusable slots. classify() is the only part that asks
-// the kernel (EVIOCGID, EVIOCGBIT, EVIOCGNAME); what a device is to BTREmu, whether SDL is told to
-// ignore it, its face layout, its routing source and its dedupe identity, is decided by admit() and
-// adopt() from classify()'s answers, so the contracts drive them with socketpairs.
+// The evdev devices the supervisor reads, in reusable slots.
 
-import Library.System.Platform;
+import BtrEmu.launch.input_filters;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.menu_modal;
+import BtrEmu.launch.plan;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.input_codes;
+import BtrEmu.native.OSNative;
+import Library.Core.Text.UTF8;
 
-#include <dirent.h>
-#include <fcntl.h>
-#include <stdio.h>
-#include <string.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
-#include "btremu_evdev.h"
-import ./input_state.btrc;
-import ./input_filters.btrc;
-import ./menu_modal.btrc;
-import ./plan.btrc;
-
-class BtrEmuInputDevices {  // evdev gamepads and keyboards, opened into reusable slots
-	class bool bit(unsigned long* bits, int code) {
-		int word = code / 64;
-		int offset = code % 64;
-		if (word >= BTREMU_BIT_WORDS) { return false; }
-		return ((bits[word] >> offset) & 1UL) != 0UL;
+public class BtrEmuInputDevices {
+	public static (bool, i32, i32, i32, i32) classify(i32 handle) {
+		var (_, _, vendor, product, _) = btremu_os_evdev_id(handle);
+		if (btremu_os_evdev_has_ev(handle, EV_KEY) == 0) { return (false, 0, 0, vendor, product); }
+		MemoryRange<u8> nameBuf = MemoryRange.allocate<u8>(128);
+		i32 nameLen = btremu_os_evdev_name(handle, nameBuf);
+		string name = nameLen > 0 ? UTF8.decodeLossy(nameBuf.subrange(0, i64(nameLen))) : "";
+		if (name == "BTREmu Virtual Keyboard") { return (false, 0, 0, vendor, product); }
+		bool pad = btremu_os_evdev_has_key(handle, BTN_SOUTH) != 0 && btremu_os_evdev_has_key(handle, BTN_START) != 0;
+		bool keys = btremu_os_evdev_has_key(handle, KEY_LEFTCTRL) != 0 && btremu_os_evdev_has_key(handle, KEY_S) != 0 && btremu_os_evdev_has_key(handle, KEY_ENTER) != 0;
+		i32 gamepad = pad ? 1 : 0;
+		i32 keyboard = keys ? 1 : 0;
+		return (gamepad != 0 || keyboard != 0, gamepad, keyboard, vendor, product);
 	}
 
-	class bool classify(int handle, int* gamepad, int* keyboard, int* vendor, int* product) {  // what the kernel says the device is
-		struct input_id identity;
-		memset(&identity, 0, sizeof(identity));
-		unsigned long identityRequest = (unsigned long)EVIOCGID;
-		ioctl(handle, identityRequest, &identity);
-		*vendor = (int)identity.vendor;
-		*product = (int)identity.product;
-		unsigned long eventBits[BTREMU_BIT_WORDS];
-		unsigned long keyBits[BTREMU_BIT_WORDS];
-		memset(eventBits, 0, sizeof(eventBits));
-		memset(keyBits, 0, sizeof(keyBits));
-		unsigned long eventRequest = (unsigned long)EVIOCGBIT(0, sizeof(eventBits));
-		unsigned long keyRequest = (unsigned long)EVIOCGBIT(EV_KEY, sizeof(keyBits));
-		if (ioctl(handle, eventRequest, eventBits) < 0 || !BtrEmuInputDevices.bit(eventBits, EV_KEY)) { return false; }
-		if (ioctl(handle, keyRequest, keyBits) < 0) { return false; }
-		char name[128];
-		memset(name, 0, sizeof(name));
-		unsigned long nameRequest = (unsigned long)EVIOCGNAME(127);
-		ioctl(handle, nameRequest, name);
-		if (strcmp(name, "BTREmu Virtual Keyboard") == 0) { return false; }  // never listen to our own typing
-		int south = BTN_SOUTH;
-		int start = BTN_START;
-		int leftControl = KEY_LEFTCTRL;
-		int keyS = KEY_S;
-		int enter = KEY_ENTER;
-		bool pad = BtrEmuInputDevices.bit(keyBits, south) && BtrEmuInputDevices.bit(keyBits, start);
-		bool keys = BtrEmuInputDevices.bit(keyBits, leftControl) && BtrEmuInputDevices.bit(keyBits, keyS) && BtrEmuInputDevices.bit(keyBits, enter);
-		*gamepad = pad ? 1 : 0;
-		*keyboard = keys ? 1 : 0;
-		return *gamepad != 0 || *keyboard != 0;
-	}
-
-	class int freeSlot() {  // a slot closed by unplug first, then a new one; -1 when full
-		for (int index = 0; index < BtrEmuSupervisorRuntime.device_count; index++) {
-			if (BtrEmuSupervisorRuntime.devices[index].descriptor < 0) { return index; }
+	public static i32 freeSlot(BtrEmuSupervisorState runtime) {
+		for (i32 index = 0; index < runtime.deviceCount; index += 1) {
+			if (runtime.devices[i64(index)].descriptor < 0) { return index; }
 		}
-		return BtrEmuSupervisorRuntime.device_count < BTREMU_SUPERVISOR_DEVICES ? BtrEmuSupervisorRuntime.device_count : -1;
+		return runtime.deviceCount < BTREMU_SUPERVISOR_DEVICES ? runtime.deviceCount : -1;
 	}
 
-	class bool admit(int handle, int gamepad, int keyboard, int vendor, int product, char* path, BtrEmuLaunchPlan launch) {  // classify()'s answer: a slot, or false for a pad SDL is told to ignore
+	public static bool admit(i32 handle, i32 gamepad, i32 keyboard, i32 vendor, i32 product, string path, BtrEmuLaunchPlan launch) {
 		string ignore = Environment.get("SDL_GAMECONTROLLER_IGNORE_DEVICES", "");
 		string except = Environment.get("SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT", "");
-		if (gamepad != 0 && keyboard == 0 && BtrEmuSdlIgnore.ignored(vendor, product, ignore, except)) { return false; }  // the game reads Steam's copy of it, and so does BTREmu
-		int slot = BtrEmuInputDevices.freeSlot();
+		if (gamepad != 0 && keyboard == 0 && BtrEmuSdlIgnore.ignored(vendor, product, ignore, except)) { return false; }
+		i32 slot = BtrEmuInputDevices.freeSlot(launch.runtime);
 		if (slot < 0) { return false; }
-		BtrEmuInputDevices.adopt(slot, handle, gamepad, keyboard, vendor, product, path, launch.xpadLayoutIds);
+		BtrEmuInputDevices.adopt(launch.runtime, slot, handle, gamepad, keyboard, vendor, product, path, launch.xpadLayoutIds);
 		return true;
 	}
 
-	class void adopt(int slot, int handle, int gamepad, int keyboard, int vendor, int product, char* path, Vector<string> xpadLayoutIds) {  // fills a slot with a fresh device
-		struct BtrEmuInputDevice* device = &BtrEmuSupervisorRuntime.devices[slot];
-		memset(device, 0, sizeof(struct BtrEmuInputDevice));
-		device->descriptor = handle;
-		device->gamepad = gamepad;
-		device->keyboard = keyboard;
-		device->source = gamepad != 0 ? BTREMU_SOURCE_GAMEPAD : BTREMU_SOURCE_KEYBOARD;  // a keyboard chord already reached the emulator
-		device->identity = gamepad != 0 ? (int)BTREMU_IDENTITY_PAD_BASE + slot : (int)BTREMU_SOURCE_KEYBOARD;  // each pad its own, so a physical pad and Steam's copy of it fire once
-		device->face_swapped = gamepad != 0 && BtrEmuFaceLayout.swapped(vendor, product, xpadLayoutIds) ? 1 : 0;
-		memcpy(&device->quit_chord, &BtrEmuSupervisorRuntime.quit_template, sizeof(struct BtrEmuChordState));
-		BtrEmuInputDevices.remember(slot, path);
-		if (slot == BtrEmuSupervisorRuntime.device_count) { BtrEmuSupervisorRuntime.device_count++; }
-		if (gamepad != 0) { BtrEmuPadModal.calibrate(device, handle); }  // what it holds now, so the menu never grabs it mid-press
+	public static void adopt(BtrEmuSupervisorState runtime, i32 slot, i32 handle, i32 gamepad, i32 keyboard, i32 vendor, i32 product, string path, Vector<string> xpadLayoutIds) {
+		BtrEmuInputDevice device = runtime.devices[i64(slot)];
+		device.reset();
+		device.descriptor = handle;
+		device.gamepad = gamepad;
+		device.keyboard = keyboard;
+		device.source = gamepad != 0 ? BTREMU_SOURCE_GAMEPAD : BTREMU_SOURCE_KEYBOARD;
+		device.identity = gamepad != 0 ? BTREMU_IDENTITY_PAD_BASE + slot : BTREMU_SOURCE_KEYBOARD;
+		device.faceSwapped = gamepad != 0 && BtrEmuFaceLayout.swapped(vendor, product, xpadLayoutIds) ? 1 : 0;
+		device.quitChord = runtime.quitTemplate.copyFrom();
+		device.devicePath = path;
+		if (slot == runtime.deviceCount) { runtime.deviceCount += 1; }
+		if (gamepad != 0) { BtrEmuPadModal.calibrate(device, handle); }
 	}
 
-	class void vacate(int slot) {  // unplugged: the slot becomes free again
-		struct BtrEmuInputDevice* device = &BtrEmuSupervisorRuntime.devices[slot];
-		if (device->descriptor >= 0) { close(device->descriptor); }  // closing also ends a grab
-		device->descriptor = -1;
-		device->grabbed = 0;
-		BtrEmuDevicePaths[slot * 64] = 0;
+	public static void vacate(BtrEmuSupervisorState runtime, i32 slot) {
+		BtrEmuInputDevice device = runtime.devices[i64(slot)];
+		if (device.descriptor >= 0) { btremu_os_fd_close(device.descriptor); }
+		device.descriptor = -1;
+		device.grabbed = 0;
+		device.devicePath = "";
 	}
 
-	class void scan(BtrEmuLaunchPlan launch) {  // opens every gamepad and keyboard; safe to call repeatedly for hotplug
-		DIR* directory = opendir("/dev/input");
-		if (directory == null) { return; }
-		struct dirent* entry = readdir(directory);
-		while (entry != null && BtrEmuInputDevices.freeSlot() >= 0) {
-			char* name = entry->d_name;
-			if (strncmp(name, "event", 5) == 0) {
-				char path[64];
-				size_t capacity = sizeof(path);
-				snprintf(path, capacity, "/dev/input/%.52s", name);  // the 64-byte slot BtrEmuDevicePaths keeps per device
-				if (!BtrEmuInputDevices.opened(path)) {
-					int flags = (int)O_RDONLY | (int)O_NONBLOCK | (int)O_CLOEXEC;
-					int handle = open(path, flags);
-					if (handle >= 0) {
-						int gamepad = 0;
-						int keyboard = 0;
-						int vendor = 0;
-						int product = 0;
-						bool known = BtrEmuInputDevices.classify(handle, &gamepad, &keyboard, &vendor, &product);
-						if (!known || !BtrEmuInputDevices.admit(handle, gamepad, keyboard, vendor, product, path, launch)) { close(handle); }
-					}
-				}
+	public static void scan(BtrEmuLaunchPlan launch) {
+		if (!FileSystem.isDir("/dev/input")) { return; }
+		for name in FileSystem.listDir("/dev/input") {
+			if (BtrEmuInputDevices.freeSlot(launch.runtime) < 0) { break; }
+			if (!name.startsWith("event")) { continue; }
+			string path = "/dev/input/" + name;
+			if (BtrEmuInputDevices.opened(launch.runtime, path)) { continue; }
+			i32 handle = btremu_os_evdev_open(path);
+			if (handle < 0) { continue; }
+			var (known, gamepad, keyboard, vendor, product) = BtrEmuInputDevices.classify(handle);
+			if (!known || !BtrEmuInputDevices.admit(handle, gamepad, keyboard, vendor, product, path, launch)) {
+				btremu_os_fd_close(handle);
 			}
-			entry = readdir(directory);
 		}
-		closedir(directory);
 	}
 
-	class void remember(int index, char* path) { snprintf(BtrEmuDevicePaths + index * 64, 64, "%s", path); }
-
-	class bool opened(char* path) {
-		for (int index = 0; index < BtrEmuSupervisorRuntime.device_count; index++) {
-			if (strcmp(BtrEmuDevicePaths + index * 64, path) == 0) { return BtrEmuSupervisorRuntime.devices[index].descriptor >= 0; }
+	public static bool opened(BtrEmuSupervisorState runtime, string path) {
+		for (i32 index = 0; index < runtime.deviceCount; index += 1) {
+			BtrEmuInputDevice dev = runtime.devices[i64(index)];
+			if (dev.devicePath == path) { return dev.descriptor >= 0; }
 		}
 		return false;
 	}

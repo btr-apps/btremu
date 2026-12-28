@@ -1,92 +1,88 @@
-// The BTREmu menu's players page: one row per player ("P2  PAD 2  CLASSIC"), then RESTART GAME and
-// BACK. Confirm on a player moves it to the next pad no other player holds, or to none (player 1
-// always holds one); left and right step its layout (BtrEmuControllerLayouts). Pads are dealt at
-// launch, so a pad change waits for RESTART GAME, which is Restart Game (BtrEmuGameRestart): it
-// restarts only when something differs from the launch. The supervisor writes the rows to
-// btremu-render-players.txt beside the journal before each record that changes them; the renderer
-// draws that file. Records: 86 slot 1 opens the page (reserved 3 rows rewritten), 0 returns to the
-// menu, -1 when the game takes one player; 84 slot the pad (-1 none), reserved the player.
+// The BTREmu menu's players page.
 
-import ../lib/paths.btrc;
-import ../lib/settings.btrc;
-import ../renderer/action_abi.btrc;
-import ./controller_layouts.btrc;
-import ./input_state.btrc;
-import ./journal.btrc;
-import ./plan.btrc;
-import ./player_set.btrc;
-import ./game_restart.btrc;
+import BtrEmu.launch.controller_layouts;
+import BtrEmu.launch.game_restart;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.journal;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.player_set;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.lib.settings;
 
-class BtrEmuPlayersPage {
-	class string fileName() { return "btremu-render-players.txt"; }
+public class BtrEmuPlayersPage {
+	public static string fileName() { return "btremu-render-players.txt"; }
+	public static i32 rowCount(BtrEmuPlayerSet set) { return set.count + 2; }
 
-	class int rowCount(BtrEmuPlayerSet set) { return set.count + 2; }  // the players, RESTART GAME, BACK
-
-	class Vector<string> rows(BtrEmuPlayerSet set) {
+	public static Vector<string> rows(BtrEmuPlayerSet set) {
 		Vector<string> result = [];
-		for (int player0 = 0; player0 < set.count; player0++) { result.push(set.row(player0)); }
+		for (i32 player0 = 0; player0 < set.count; player0 += 1) { result.push(set.row(player0)); }
 		result.push("RESTART GAME");
 		result.push("BACK");
 		return result;
 	}
 
-	class bool write(BtrEmuLaunchPlan launch) {  // before the record that makes the renderer read it
-		if (launch.stateDir.isEmpty()) { return false; }
-		return BtrEmuPaths.writeOwned(launch.stateDir, PathTools.join(launch.stateDir, BtrEmuPlayersPage.fileName()), BtrEmuPlayersPage.rows(launch.players).join("\n") + "\n");
+	public static bool write(BtrEmuLaunchPlan launch) {
+		if (launch.stateDir.isEmpty) { return false; }
+		return BtrEmuPaths.writeOwned(launch.stateDir, PathTools.join(launch.stateDir, BtrEmuPlayersPage.fileName()), string.join(BtrEmuPlayersPage.rows(launch.players), "\n") + "\n");
 	}
 
-	class bool open(BtrEmuLaunchPlan launch) {  // the menu is open: show the page, or say the game takes one player
+	public static bool open(BtrEmuLaunchPlan launch) {
 		BtrEmuPlayerSet set = launch.players;
 		if (!set.playersAvailable()) {
 			BtrEmuActionJournal.appendWith(launch, BtrEmuActions.menuPage(), -1, 0);
 			return false;
 		}
 		set.pageOpen = true;
-		BtrEmuSupervisorRuntime.menu_selected = 0;
+		launch.runtime.menuSelected = 0;
 		BtrEmuPlayersPage.write(launch);
 		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.menuPage(), 1, 0);
 		return true;
 	}
 
-	class void back(BtrEmuLaunchPlan launch) {  // to the menu, on its PLAYERS row
+	public static void back(BtrEmuLaunchPlan launch) {
 		launch.players.pageOpen = false;
-		int row = launch.menuActions.indexOf("ui.players");
-		BtrEmuSupervisorRuntime.menu_selected = row < 0 ? 0 : row;
+		i64 row = launch.menuActions.indexOf("ui.players");
+		launch.runtime.menuSelected = row < 0 ? 0 : i32(row);
 		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.menuPage(), 0, 0);
 	}
 
-	class int nextPad(BtrEmuPlayerSet set, int player0) {  // the next pad no other player holds, then none (never for player 1), wrapping
-		Vector<int> choices = [];
-		int current = set.pads.get(player0);
-		for (int pad = current + 1; pad < set.padCount; pad++) { choices.push(pad); }
+	public static i32 nextPad(BtrEmuPlayerSet set, i32 player0) {
+		Vector<i32> choices = [];
+		i32 current = set.pads[i64(player0)];
+		for (i32 pad = current + 1; pad < set.padCount; pad += 1) { choices.push(pad); }
 		if (player0 > 0 && current >= 0) { choices.push(-1); }
-		for (int pad = 0; pad < set.padCount && pad <= current; pad++) { choices.push(pad); }
+		for (i32 pad = 0; pad < set.padCount && pad <= current; pad += 1) { choices.push(pad); }
 		for choice in choices {
 			bool taken = false;
-			for (int other = 0; other < set.count; other++) { if (other != player0 && choice >= 0 && set.pads.get(other) == choice) { taken = true; } }
+			for (i32 other = 0; other < set.count; other += 1) {
+				if (other != player0 && choice >= 0 && set.pads[i64(other)] == choice) { taken = true; }
+			}
 			if (!taken) { return choice; }
 		}
 		return current;
 	}
 
-	class void assign(BtrEmuLaunchPlan launch, int player0) {  // confirm on a player row
+	public static void assign(BtrEmuLaunchPlan launch, i32 player0) {
 		BtrEmuPlayerSet set = launch.players;
-		int pad = BtrEmuPlayersPage.nextPad(set, player0);
-		if (set.padCount < 1 || pad == set.pads.get(player0)) {  // no roster, or nowhere else to go
+		i32 pad = BtrEmuPlayersPage.nextPad(set, player0);
+		if (set.padCount < 1 || pad == set.pads[i64(player0)]) {
 			BtrEmuActionJournal.appendWith(launch, BtrEmuActions.playerAssign(), -1, player0);
 			return;
 		}
-		set.pads.set(player0, pad);
-		if (!launch.btremuHome.isEmpty() && !launch.system.isEmpty()) {
-			BtrEmuSettingsStore.putPath(launch.btremuHome, ["input", "systems", launch.system, "players", Strings.fromInt(player0 + 1), "pad"], JSONValue.makeInt(pad));
+		set.pads[i64(player0)] = pad;
+		if (!launch.btremuHome.isEmpty && !launch.system.isEmpty) {
+			BtrEmuSettingsStore.putPath(launch.btremuHome, ["input", "systems", launch.system, "players", Strings.fromInt(i64(player0 + 1)), "pad"], JSONValue.makeInt(i64(pad)));
 		}
 		BtrEmuPlayersPage.write(launch);
 		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.playerAssign(), pad, player0);
 	}
 
-	class void confirm(BtrEmuLaunchPlan launch) {
+	public static void confirm(BtrEmuLaunchPlan launch) {
 		BtrEmuPlayerSet set = launch.players;
-		int row = BtrEmuSupervisorRuntime.menu_selected;
+		i32 row = launch.runtime.menuSelected;
 		if (row < set.count) {
 			BtrEmuPlayersPage.assign(launch, row);
 		} else if (row == set.count) {
@@ -96,8 +92,8 @@ class BtrEmuPlayersPage {
 		}
 	}
 
-	class void step(BtrEmuLaunchPlan launch, int delta) {  // left and right step the selected player's layout
-		int row = BtrEmuSupervisorRuntime.menu_selected;
+	public static void step(BtrEmuLaunchPlan launch, i32 delta) {
+		i32 row = launch.runtime.menuSelected;
 		if (row >= launch.players.count) { return; }
 		BtrEmuControllerLayouts.step(launch, row, delta);
 		BtrEmuPlayersPage.write(launch);

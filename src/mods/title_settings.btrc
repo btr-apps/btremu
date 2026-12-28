@@ -3,28 +3,29 @@
 // title's linked name and ${composed_scale} the whole multiple the compositor draws the first screen at. The
 // files are BTREmu's: rewritten while the title keeps its entry, removed once it has none.
 
-import Library.System.FileSystem;
 
-import ../lib/paths.btrc;
-import ../resolve.btrc;
-import ./kind.btrc;
-import ./manifest.btrc;
-import ./report.btrc;
 
-class BtrEmuModTitleSettings {
-	class string path(BtrEmuPlan plan, BtrEmuModKind kind, string title) { return plan.tokens.resolve(kind.titlePath.replace("${entry}", title)); }
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import BtrEmu.mods.kind;
+import BtrEmu.mods.manifest;
+import BtrEmu.mods.report;
+import BtrEmu.resolve;
 
-	class string content(BtrEmuPlan plan, BtrEmuModKind kind, string title, int scale) {
+public class BtrEmuModTitleSettings {
+	public static string path(BtrEmuPlan plan, BtrEmuModKind kind, string title) { return plan.tokens.resolve(kind.titlePath.replace("${entry}", title)); }
+
+	public static string content(BtrEmuPlan plan, BtrEmuModKind kind, string title, i32 scale) {
 		Vector<string> lines = [];
 		for line in kind.titleLines { lines.push(line.replace("${entry}", title).replace("${composed_scale}", Strings.fromInt(scale))); }
-		return plan.tokens.resolve(lines.join("\n") + "\n");
+		return plan.tokens.resolve(string.join(lines, "\n") + "\n");
 	}
 
-	class void write(BtrEmuPlan plan, BtrEmuModKind kind, string stateRoot, Vector<string> titles, int scale, BtrEmuModManifest manifest, BtrEmuModInstallReport report) {
+	public static void write(BtrEmuPlan plan, BtrEmuModKind kind, string stateRoot, Vector<string> titles, i32 scale, BtrEmuModManifest manifest, BtrEmuModInstallReport report) {
 		Vector<BtrEmuModRecord> files = [];
 		Vector<string> written = [];
 		for title in titles {
-			if (kind.titlePath.isEmpty() || written.contains(title)) { continue; }
+			if (kind.titlePath.isEmpty || written.contains(title)) { continue; }
 			string path = BtrEmuModTitleSettings.path(plan, kind, title);
 			string content = BtrEmuModTitleSettings.content(plan, kind, title, scale);
 			bool current = FileSystem.isFile(path) && !FileSystem.isSymlink(path) && FileSystem.readText(path) == content;

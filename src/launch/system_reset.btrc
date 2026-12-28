@@ -1,44 +1,37 @@
-// Reset to Default from the radial or the menu: a first press asks for a second within the confirm
-// window; the second removes this system's own choices from btremu.json (its bezel, shader, placement,
-// render scale, each game's output, its players' pads and layouts), journals the defaults as absolute
-// selects the renderer applies live, and switches the players back to the default layout where the
-// emulator can do that live. It never restarts the game: what only a restart applies (the default
-// output and scale, a layout read at boot, the default pads) waits for Restart Game, and the done notice says so
-// (85 slot 1, reserved 1).
+import BtrEmu.emit.render_choices;
+import BtrEmu.launch.controller_layouts;
+import BtrEmu.launch.game_restart;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.journal;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.relaunch;
+import BtrEmu.launch.scale_switch;
+import BtrEmu.launch.visual_cycle;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.settings;
 
-import ../lib/settings.btrc;
-import ../renderer/action_abi.btrc;
-import ./input_state.btrc;
-import ./journal.btrc;
-import ./plan.btrc;
-import ./relaunch.btrc;
-import ./scale_switch.btrc;
-import ./visual_cycle.btrc;
-import ./controller_layouts.btrc;
-import ./game_restart.btrc;
-
-class BtrEmuSystemReset {
-	class void execute(BtrEmuLaunchPlan launch, long long now) {
-		if (!BtrEmuRelaunch.confirmed(BtrEmuActions.resetNotice(), 0, now)) {
-			BtrEmuRelaunch.arm(BtrEmuActions.resetNotice(), 0, now);
+public class BtrEmuSystemReset {
+	public static void execute(BtrEmuLaunchPlan launch, i64 now) {
+		if (!BtrEmuRelaunch.confirmed(launch.runtime, BtrEmuActions.resetNotice(), 0, now)) {
+			BtrEmuRelaunch.arm(launch.runtime, BtrEmuActions.resetNotice(), 0, now);
 			BtrEmuActionJournal.appendWith(launch, BtrEmuActions.resetNotice(), 0, 1);
 			return;
 		}
-		BtrEmuRelaunch.disarm();
-		if (!launch.btremuHome.isEmpty() && !launch.system.isEmpty()) {
+		BtrEmuRelaunch.disarm(launch.runtime);
+		if (!launch.btremuHome.isEmpty && !launch.system.isEmpty) {
 			BtrEmuSettingsStore.removePath(launch.btremuHome, ["visual", "systems", launch.system]);
 			BtrEmuSettingsStore.removePath(launch.btremuHome, ["visual", "games", launch.system]);
-			BtrEmuSettingsStore.removePath(launch.btremuHome, ["input", "systems", launch.system, "players"]);  // the radial's own input choices; play_mode and other settings stay
+			BtrEmuSettingsStore.removePath(launch.btremuHome, ["input", "systems", launch.system, "players"]);
 		}
-		for kind in ["bezel", "shader", "placement"] {  // the defaults, live, as absolute selects
+		for kind in ["bezel", "shader", "placement"] {
 			BtrEmuVariantChoice choice = launch.variants.choice(kind);
 			if (choice.available() && choice.defaultIndex >= 0) { BtrEmuVisualCycle.apply(launch, choice, choice.defaultIndex); }
 		}
 		BtrEmuVariantChoice output = launch.variants.output;
-		if (output.available() && output.defaultIndex >= 0 && output.index != output.defaultIndex) { BtrEmuOutputSwitch.choose(launch, output, output.defaultIndex); }  // the default output, from the next boot
+		if (output.available() && output.defaultIndex >= 0 && output.index != output.defaultIndex) { BtrEmuOutputSwitch.choose(launch, output, output.defaultIndex); }
 		BtrEmuVariantChoice scale = launch.variants.scale;
-		if (scale.available() && scale.defaultIndex >= 0 && scale.index != scale.defaultIndex) { BtrEmuScaleSwitch.apply(launch, scale, scale.defaultIndex); }  // the default render scale, live where the emulator steps it, else from the next boot
-		BtrEmuControllerLayouts.reset(launch);  // every player's layout, live where it can be
+		if (scale.available() && scale.defaultIndex >= 0 && scale.index != scale.defaultIndex) { BtrEmuScaleSwitch.apply(launch, scale, scale.defaultIndex); }
+		BtrEmuControllerLayouts.reset(launch);
 		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.resetNotice(), 1, BtrEmuGameRestart.waiting(launch) ? 1 : 0);
 	}
 }

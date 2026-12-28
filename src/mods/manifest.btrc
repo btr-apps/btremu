@@ -2,11 +2,12 @@
 // (type, kind, path, link target). Only what is listed here is ever removed again, so a folder the emulator
 // made or a link someone else made is never touched.
 
-import Library.System.FileSystem;
 
-import ../lib/paths.btrc;
 
-class BtrEmuModRecord {
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+
+public class BtrEmuModRecord {
 	public string type;  // link or file
 	public string kind;
 	public string path;
@@ -22,7 +23,7 @@ class BtrEmuModRecord {
 	public string line() { return self.type + "\t" + self.kind + "\t" + self.path + "\t" + self.target; }
 }
 
-class BtrEmuModManifest {
+public class BtrEmuModManifest {
 	public string path;
 	public string original;  // the text read, so an unchanged manifest is not rewritten
 	public Vector<BtrEmuModRecord> records;
@@ -41,9 +42,9 @@ class BtrEmuModManifest {
 		}
 	}
 
-	class string fileName() { return "btremu-mods.tsv"; }
+	public static string fileName() { return "btremu-mods.tsv"; }
 
-	class BtrEmuModManifest read(string stateRoot) {
+	public static BtrEmuModManifest read(string stateRoot) {
 		string path = PathTools.join(stateRoot, BtrEmuModManifest.fileName());
 		bool readable = FileSystem.isFile(path) && !FileSystem.isSymlink(path);
 		return BtrEmuModManifest(path, readable ? FileSystem.readText(path) : "");
@@ -85,7 +86,7 @@ class BtrEmuModManifest {
 			string place = BtrEmuPaths.inside(root, record.path) ? BtrEmuPaths.relative(root, record.path) : record.path;
 			lines.push(BtrEmuModRecord(record.type, record.kind, place, record.target).line());
 		}
-		return lines.isEmpty() ? "" : lines.join("\n") + "\n";
+		return lines.isEmpty ? "" : string.join(lines, "\n") + "\n";
 	}
 
 	public bool write(string stateRoot) {

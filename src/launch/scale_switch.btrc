@@ -1,57 +1,49 @@
-// Scale: the render scale a system's emulator draws at (1x native, 2x, 3x), stepped by the settings
-// radial's Scale slot and the menu's SCALE row. Every press steps on and saves the choice for the
-// system (visual.systems.<id>.render_scale), which the next boot reads. An emulator that steps its
-// own scale on a hotkey while running (Dolphin's Increase IR and Decrease IR) is typed there, paced,
-// as many presses as the steps between the scale it runs at and the chosen one, and then runs at it;
-// the others read it at boot, so it waits for Restart Game and the toast says RESTART TO APPLY.
-// Journaled as 88: the absolute index into the launch's scales, reserved 1 while it waits (0: the
-// emulator draws at it).
+// Scale: the render scale a system's emulator draws at (1x native, 2x, 3x).
 
-import Library.System.Terminal.Console;
+import BtrEmu.emit.render_choices;
+import BtrEmu.emit.render_scale;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.journal;
+import BtrEmu.launch.paced_keys;
+import BtrEmu.launch.plan;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.settings;
 
-#include <stdlib.h>
-import ../lib/settings.btrc;
-import ../emit/render_choices.btrc;
-import ../emit/render_scale.btrc;
-import ../renderer/action_abi.btrc;
-import ./journal.btrc;
-import ./paced_keys.btrc;
-import ./plan.btrc;
-import ./input_state.btrc;
+public class BtrEmuScaleSwitch {
+	public static bool pending(BtrEmuVariantChoice choice) { return choice.available() && choice.index != choice.launched; }
 
-class BtrEmuScaleSwitch {
-	class bool pending(BtrEmuVariantChoice choice) { return choice.available() && choice.index != choice.launched; }  // the chosen scale is not the one the game runs at
-
-	class void choose(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int target) {  // follow TARGET in the launch and journal it
+	public static void choose(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, i32 target) {
 		choice.index = target;
 		choice.lastReal = target;
 		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.scaleSelect(), target, BtrEmuScaleSwitch.pending(choice) ? 1 : 0);
 	}
 
-	class int presses(BtrEmuVariantChoice choice, int target) {  // whole steps from the running scale to TARGET's: up positive, down negative
-		if (choice.launched < 0 || choice.launched >= choice.ids.length || target < 0 || target >= choice.ids.length) { return 0; }
-		return BtrEmuRenderScale.parse(choice.ids.get(target)) - BtrEmuRenderScale.parse(choice.ids.get(choice.launched));
+	public static i32 presses(BtrEmuVariantChoice choice, i32 target) {
+		if (choice.launched < 0 || i64(choice.launched) >= choice.ids.length || target < 0 || i64(target) >= choice.ids.length) { return 0; }
+		return BtrEmuRenderScale.parse(choice.ids[i64(target)]) - BtrEmuRenderScale.parse(choice.ids[i64(choice.launched)]);
 	}
 
-	class bool switchLive(BtrEmuRenderScaleSpec spec, BtrEmuVariantChoice choice, int target) {  // the emulator's own hotkey, typed as many times as the steps; true once it runs at TARGET
-		int steps = BtrEmuScaleSwitch.presses(choice, target);
-		if (!spec.live() || !BtrEmuPacedTyper.available()) { return false; }
+	public static bool switchLive(BtrEmuSupervisorState rt, BtrEmuRenderScaleSpec spec, BtrEmuVariantChoice choice, i32 target) {
+		i32 steps = BtrEmuScaleSwitch.presses(choice, target);
+		if (!spec.live() || !BtrEmuPacedTyper.available(rt)) { return false; }
 		if (steps == 0) { return true; }
 		string chord = steps > 0 ? spec.increase : spec.decrease;
-		int count = steps > 0 ? steps : -steps;
-		bool typed = BtrEmuPacedTyper.play(BtrEmuPacedTyper.steps(BtrEmuKeyNames.chord(chord), count, spec.pressMs, spec.gapMs));
-		if (getenv("BTREMU_RENDER_DEBUG") != null) { Console.error("btremu: render scale " + choice.ids.get(target) + ": " + Strings.fromInt(count) + " press(es) of " + chord + " via " + BtrEmuPacedTyper.route() + (typed ? "" : " failed")); }
+		i32 count = steps > 0 ? steps : -steps;
+		bool typed = BtrEmuPacedTyper.play(rt, BtrEmuPacedTyper.steps(BtrEmuKeyNames.chord(chord), count, spec.pressMs, spec.gapMs));
+		if (Environment.has("BTREMU_RENDER_DEBUG")) { Console.printError("btremu: render scale " + choice.ids[i64(target)] + ": " + Strings.fromInt(i64(count)) + " press(es) of " + chord + " via " + BtrEmuPacedTyper.route(rt) + (typed ? "" : " failed")); }
 		return typed;
 	}
 
-	class void apply(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int target) {  // live where the emulator steps it, else from the next boot; journaled either way
-		if (BtrEmuScaleSwitch.switchLive(launch.variants.scaleSpec, choice, target)) { choice.launched = target; }  // the emulator draws at it now: nothing waits
+	public static void apply(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, i32 target) {
+		if (BtrEmuScaleSwitch.switchLive(launch.runtime, launch.variants.scaleSpec, choice, target)) { choice.launched = target; }
 		BtrEmuScaleSwitch.choose(launch, choice, target);
 	}
 
-	class void press(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, int target) {  // saved for the system at once
-		if (!launch.btremuHome.isEmpty() && !launch.system.isEmpty()) {
-			BtrEmuSettingsStore.put(launch.btremuHome, BtrEmuRenderScale.settingKey(launch.system), JSONValue.makeString(choice.ids.get(target)));
+	public static void press(BtrEmuLaunchPlan launch, BtrEmuVariantChoice choice, i32 target) {
+		if (!launch.btremuHome.isEmpty && !launch.system.isEmpty) {
+			BtrEmuSettingsStore.put(launch.btremuHome, BtrEmuRenderScale.settingKey(launch.system), JSONValue.makeString(choice.ids[i64(target)]));
 		}
 		BtrEmuScaleSwitch.apply(launch, choice, target);
 	}

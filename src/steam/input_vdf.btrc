@@ -1,36 +1,38 @@
-import ../lib/json.btrc;
-import ./input_document.btrc;
-import ./input_presets.btrc;
-import ./input_groups.btrc;
 
-class SteamInputVdf {  // one template's controller_mappings, walked from declared presets
-	class string holdEntries(Vector<SteamInputPreset> presets, string input) {  // the gamepad's ways into other presets on one input
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.steam.input_document;
+import BtrEmu.steam.input_groups;
+import BtrEmu.steam.input_presets;
+
+public class SteamInputVdf {  // one template's controller_mappings, walked from declared presets
+	public static string holdEntries(Vector<SteamInputPreset> presets, string input) {  // the gamepad's ways into other presets on one input
 		Vector<string> entries = [];
 		for other in presets {
 			for hold in other.holds { if (hold.input == input) { entries.push(SteamInputBindings.activator(hold.activator, SteamInputBindings.enter(other))); } }
 		}
-		return entries.join(" ");
+		return string.join(entries, " ");
 	}
 
-	class bool replacesPress(Vector<SteamInputPreset> presets, string input) {  // a Full_Press hold leaves no plain press
+	public static bool replacesPress(Vector<SteamInputPreset> presets, string input) {  // a Full_Press hold leaves no plain press
 		for other in presets { for hold in other.holds { if (hold.input == input && hold.activator == "Full_Press") { return true; } } }
 		return false;
 	}
 
-	class void switches(Vector<string> lines, SteamInputDocument document, SteamInputController controller, Vector<SteamInputPreset> presets, SteamInputPreset preset, string identifier) {
+	public static void switches(Vector<string> lines, SteamInputDocument document, SteamInputController controller, Vector<SteamInputPreset> presets, SteamInputPreset preset, string identifier) {
 		JSONValue plain = BtrEmuJson.get(controller.layout, "switches");  // input -> the xinput button it passes through
 		Vector<string> plainInputs = [];
-		if (plain != null && plain.isObject()) { plainInputs = plain.keys(); }
+		if (plain.isObject()) { plainInputs = plain.keys(); }
 		SteamInputGroups.head(lines, identifier, "switches", "");
 		for input in plainInputs {
 			string pass = SteamInputBindings.activator("Full_Press", SteamInputBindings.xinput(BtrEmuJson.textAt(plain, input)));
 			string action = document.hotkeyAction(SteamInputButtons.switchButton(input));
-			if (preset.hotkeys && !action.isEmpty()) { lines.push(SteamInputBindings.input(input, "Full_Press", SteamInputBindings.action(document, action))); continue; }
+			if (preset.hotkeys && !action.isEmpty) { lines.push(SteamInputBindings.input(input, "Full_Press", SteamInputBindings.action(document, action))); continue; }
 			if (preset.index > 0 && preset.heldBy(input)) { lines.push(SteamInputBindings.input(input, "release", SteamInputBindings.backToGamepad())); continue; }
 			if (preset.hotkeys) { continue; }  // the hotkey set passes nothing through
 			string entries = preset.switched() ? SteamInputVdf.holdEntries(presets, input) : "";  // from the gamepad or a page, the holds still work
 			bool pressed = !(preset.switched() && SteamInputVdf.replacesPress(presets, input));
-			string activators = (pressed ? pass : "") + (pressed && !entries.isEmpty() ? " " : "") + entries;
+			string activators = (pressed ? pass : "") + (pressed && !entries.isEmpty ? " " : "") + entries;
 			lines.push("\t\t\t\"" + input + "\" { \"activators\" { " + activators + " } }");
 		}
 		for other in presets {  // holds on inputs that pass nothing through: grips
@@ -43,7 +45,7 @@ class SteamInputVdf {  // one template's controller_mappings, walked from declar
 		SteamInputGroups.tail(lines, "");
 	}
 
-	class void group(Vector<string> lines, SteamInputDocument document, SteamInputController controller, JSONValue? template, Vector<SteamInputPreset> presets, SteamInputPreset preset, string kind, string identifier) {
+	public static void group(Vector<string> lines, SteamInputDocument document, SteamInputController controller, JSONValue? template, Vector<SteamInputPreset> presets, SteamInputPreset preset, string kind, string identifier) {
 		if (kind == "face" || kind == "hotkey_face") { SteamInputGroups.buttons(lines, document, identifier, "four_buttons", SteamInputButtons.face(), kind == "hotkey_face"); }
 		if (kind == "dpad" || kind == "hotkey_dpad") { SteamInputGroups.buttons(lines, document, identifier, "dpad", SteamInputButtons.dpad(), kind == "hotkey_dpad"); }
 		if (kind == "left_stick") { lines.push(SteamInputGroups.single(identifier, "joystick_move", SteamInputBindings.xinput("JOYSTICK_LEFT"), "")); }
@@ -68,7 +70,7 @@ class SteamInputVdf {  // one template's controller_mappings, walked from declar
 		}
 	}
 
-	class string render(SteamInputDocument document, JSONValue? template) {
+	public static string render(SteamInputDocument document, JSONValue? template) {
 		SteamInputController controller = SteamInputController(document, BtrEmuJson.textAt(template, "controller"));
 		Vector<string> lines = [];
 		lines.push("\"controller_mappings\"");
@@ -79,7 +81,7 @@ class SteamInputVdf {  // one template's controller_mappings, walked from declar
 		lines.push("\t\"description\"\t\t\"BTREmu gamepad, radial actions, and Start+Select quit.\"");
 		lines.push("\t\"creator\"\t\t\"BTREmu\"");
 		lines.push("\t\"controller_type\"\t\t\"" + controller.type() + "\"");
-		if (!controller.declared()) { return lines.join("\n") + "\n}\n"; }  // the rules refuse it before anything is written
+		if (!controller.declared()) { return string.join(lines, "\n") + "\n}\n"; }  // the rules refuse it before anything is written
 		Vector<SteamInputPreset> presets = SteamInputPresets.ordered(document, controller);
 		lines.push("\t\"actions\"");
 		lines.push("\t{");
@@ -92,17 +94,17 @@ class SteamInputVdf {  // one template's controller_mappings, walked from declar
 			for source in preset.sourceNames() {
 				string kind = SteamInputGroups.resolved(document, preset.kind(source));
 				string identifier = SteamInputGroups.identifier(kind, preset);
-				if (identifier.isEmpty()) { continue; }  // an unknown kind: the rules name it
+				if (identifier.isEmpty) { continue; }  // an unknown kind: the rules name it
 				pairs.push("\"" + identifier + "\" \"" + source + " active\"");
 				if (drawn.contains(identifier)) { continue; }
 				drawn.push(identifier);
 				SteamInputVdf.group(lines, document, controller, template, presets, preset, kind, identifier);
 			}
-			bindings.push("\t\"preset\" { \"id\" \"" + Strings.fromInt(preset.index) + "\" \"name\" \"" + preset.name() + "\" \"group_source_bindings\" { " + pairs.join(" ") + " } }");
+			bindings.push("\t\"preset\" { \"id\" \"" + Strings.fromInt(preset.index) + "\" \"name\" \"" + preset.name() + "\" \"group_source_bindings\" { " + string.join(pairs, " ") + " } }");
 		}
 		for binding in bindings { lines.push(binding); }
 		lines.push("\t\"settings\" { \"left_trackpad_mode\" \"0\" \"right_trackpad_mode\" \"0\" }");
 		lines.push("}");
-		return lines.join("\n") + "\n";
+		return string.join(lines, "\n") + "\n";
 	}
 }

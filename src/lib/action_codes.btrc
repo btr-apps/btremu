@@ -1,0 +1,196 @@
+//! Pure-BTRC action codes and 56-byte action journal wire contract shared with `libbtremurenderer`.
+
+import BtrEmu.native.OSNative;
+import Library.Core.Bytes.{ByteWriter, Bytes};
+import Library.Core.Text.UTF8;
+
+public const i32 BTREMU_ACTION_EXTENSION_CAPACITY = 64;
+public const i32 BTREMU_ACTION_RECORD_BYTES = 56;
+public const i32 BTREMU_ACTION_RING_CAPACITY = 256;
+
+public class BtrEmuActions {
+	public static i32 none() { return 0; }
+	public static i32 menuToggle() { return 1; }
+	public static i32 menuUp() { return 2; }
+	public static i32 menuDown() { return 3; }
+	public static i32 menuConfirm() { return 4; }
+	public static i32 menuBack() { return 5; }
+	public static i32 stateSave() { return 6; }
+	public static i32 stateLoad() { return 7; }
+	public static i32 stateRequested() { return 1; }
+	public static i32 stateWritten() { return 2; }
+	public static i32 appQuit() { return 8; }
+	public static i32 screenshot() { return 9; }
+	public static i32 escape() { return 10; }
+	public static i32 bezelsToggle() { return 11; }
+	public static i32 shadersToggle() { return 12; }
+	public static i32 extensionBase() { return 13; }
+	public static i32 extensionCapacity() { return BTREMU_ACTION_EXTENSION_CAPACITY; }
+	public static i32 stateNext() { return 77; }
+	public static i32 statePrev() { return 78; }
+	public static i32 bezelSelect() { return 79; }
+	public static i32 shaderSelect() { return 80; }
+	public static i32 placementSelect() { return 81; }
+	public static i32 outputSelect() { return 82; }
+	public static i32 layoutSelect() { return 83; }
+	public static i32 playerAssign() { return 84; }
+	public static i32 resetNotice() { return 85; }
+	public static i32 menuPage() { return 86; }
+	public static i32 restartNotice() { return 87; }
+	public static i32 scaleSelect() { return 88; }
+	public static i32 speedRewind() { return 89; }
+
+	public static void resetExtensions() {
+		btremu_os_action_ext_reset();
+	}
+
+	public static bool extensionId(string actionId) {
+		return actionId.contains(".controller.");
+	}
+
+	public static i32 extensionCode(string actionId) {
+		if (actionId.isEmpty || !BtrEmuActions.extensionId(actionId)) {
+			return BtrEmuActions.none();
+		}
+		return btremu_os_action_ext_code(actionId);
+	}
+
+	public static string extensionIdentity(i32 action) {
+		MemoryRange<u8> buf = MemoryRange.allocate<u8>(64);
+		i32 n = btremu_os_action_ext_id(action, buf);
+		return n > 0 ? UTF8.decodeLossy(buf.subrange(0, i64(n))) : "";
+	}
+
+	public static i32 code(string actionId) {
+		switch (actionId) {
+			case "ui.menu": return BtrEmuActions.menuToggle();
+			case "ui.menu.up": return BtrEmuActions.menuUp();
+			case "ui.menu.down": return BtrEmuActions.menuDown();
+			case "ui.menu.confirm": return BtrEmuActions.menuConfirm();
+			case "ui.menu.back": return BtrEmuActions.menuBack();
+			case "state.save": return BtrEmuActions.stateSave();
+			case "state.load": return BtrEmuActions.stateLoad();
+			case "state.next": return BtrEmuActions.stateNext();
+			case "state.prev": return BtrEmuActions.statePrev();
+			case "app.quit": return BtrEmuActions.appQuit();
+			case "ui.screenshot": return BtrEmuActions.screenshot();
+			case "ui.escape": return BtrEmuActions.escape();
+			case "visual.bezels.toggle": return BtrEmuActions.bezelsToggle();
+			case "visual.shaders.toggle": return BtrEmuActions.shadersToggle();
+			case "visual.bezel.select": return BtrEmuActions.bezelSelect();
+			case "visual.shader.select": return BtrEmuActions.shaderSelect();
+			case "visual.placement.select": return BtrEmuActions.placementSelect();
+			case "visual.output.select": return BtrEmuActions.outputSelect();
+			case "system.reset.notice": return BtrEmuActions.resetNotice();
+			case "controller.layout.select": return BtrEmuActions.layoutSelect();
+			case "player.assign": return BtrEmuActions.playerAssign();
+			case "ui.players.page": return BtrEmuActions.menuPage();
+			case "system.restart.notice": return BtrEmuActions.restartNotice();
+			case "visual.scale.select": return BtrEmuActions.scaleSelect();
+			case "speed.rewind": return BtrEmuActions.speedRewind();
+			default: return BtrEmuActions.extensionCode(actionId);
+		}
+	}
+
+	public static string id(i32 action) {
+		if (action == 1) { return "ui.menu"; }
+		if (action == 2) { return "ui.menu.up"; }
+		if (action == 3) { return "ui.menu.down"; }
+		if (action == 4) { return "ui.menu.confirm"; }
+		if (action == 5) { return "ui.menu.back"; }
+		if (action == 6) { return "state.save"; }
+		if (action == 7) { return "state.load"; }
+		if (action == 77) { return "state.next"; }
+		if (action == 78) { return "state.prev"; }
+		if (action == 8) { return "app.quit"; }
+		if (action == 9) { return "ui.screenshot"; }
+		if (action == 10) { return "ui.escape"; }
+		if (action == 11) { return "visual.bezels.toggle"; }
+		if (action == 12) { return "visual.shaders.toggle"; }
+		if (action == 79) { return "visual.bezel.select"; }
+		if (action == 80) { return "visual.shader.select"; }
+		if (action == 81) { return "visual.placement.select"; }
+		if (action == 82) { return "visual.output.select"; }
+		if (action == 83) { return "controller.layout.select"; }
+		if (action == 84) { return "player.assign"; }
+		if (action == 85) { return "system.reset.notice"; }
+		if (action == 86) { return "ui.players.page"; }
+		if (action == 87) { return "system.restart.notice"; }
+		if (action == 88) { return "visual.scale.select"; }
+		if (action == 89) { return "speed.rewind"; }
+		return BtrEmuActions.extensionIdentity(action);
+	}
+
+	public static bool controllerMode(i32 action) {
+		return action >= BtrEmuActions.extensionBase() && !BtrEmuActions.extensionIdentity(action).isEmpty;
+	}
+
+	public static i32 controllerModeSlot(i32 action) {
+		return BtrEmuActions.controllerMode(action) ? action - BtrEmuActions.extensionBase() : -1;
+	}
+
+	public static bool rendererOwned(i32 action) {
+		return action == BtrEmuActions.menuToggle() || action == BtrEmuActions.menuUp()
+			|| action == BtrEmuActions.menuDown() || action == BtrEmuActions.menuConfirm()
+			|| action == BtrEmuActions.menuBack() || action == BtrEmuActions.stateSave()
+			|| action == BtrEmuActions.stateLoad() || action == BtrEmuActions.stateNext()
+			|| action == BtrEmuActions.statePrev() || action == BtrEmuActions.screenshot()
+			|| action == BtrEmuActions.bezelsToggle() || action == BtrEmuActions.shadersToggle()
+			|| action == BtrEmuActions.bezelSelect() || action == BtrEmuActions.shaderSelect()
+			|| action == BtrEmuActions.placementSelect() || action == BtrEmuActions.outputSelect()
+			|| action == BtrEmuActions.resetNotice() || action == BtrEmuActions.layoutSelect()
+			|| action == BtrEmuActions.playerAssign() || action == BtrEmuActions.menuPage()
+			|| action == BtrEmuActions.restartNotice() || action == BtrEmuActions.scaleSelect()
+			|| action == BtrEmuActions.speedRewind();
+	}
+
+	public static string toastAction(i32 action) {
+		if (action == BtrEmuActions.bezelSelect()) { return "visual.bezel.next"; }
+		if (action == BtrEmuActions.shaderSelect()) { return "visual.shader.next"; }
+		if (action == BtrEmuActions.placementSelect()) { return "visual.placement.next"; }
+		if (action == BtrEmuActions.outputSelect()) { return "visual.output.next"; }
+		if (action == BtrEmuActions.resetNotice()) { return "system.reset"; }
+		if (action == BtrEmuActions.layoutSelect()) { return "controller.layout.next"; }
+		if (action == BtrEmuActions.playerAssign() || action == BtrEmuActions.menuPage()) { return "ui.players"; }
+		if (action == BtrEmuActions.restartNotice()) { return "system.restart"; }
+		if (action == BtrEmuActions.scaleSelect()) { return "visual.scale.next"; }
+		return BtrEmuActions.id(action);
+	}
+}
+
+public class RendererActionJournal {
+	public static i32 abi() { return 1; }
+	public static i32 direct() { return 0; }
+	public static i32 quickRadial() { return 1; }
+	public static i32 radial() { return 1; }
+	public static i32 menuRadial() { return 2; }
+	public static i32 systemRadial() { return 3; }
+	public static i32 ringCapacity() { return BTREMU_ACTION_RING_CAPACITY; }
+	public static string fileName() { return "btremu-render-actions.bin"; }
+	public static string ringFileName() { return "btremu-render-actions.ring"; }
+	public static string evidenceFileName() { return "btremu-input-evidence.log"; }
+	public static string variantsFileName() { return "btremu-render-variants.env"; }
+
+	public static MemoryRange<u8> encode(u64 sequence, i64 monotonicMs, i32 action, i32 radial, i32 slot, i32 reserved, string source = "btremu") {
+		ByteWriter out = ByteWriter();
+		out.writeU32LE(u32(RendererActionJournal.abi()));
+		out.writeU32LE(u32(BTREMU_ACTION_RECORD_BYTES));
+		out.writeU64LE(sequence);
+		out.writeU64LE(u64(monotonicMs));
+		out.writeU32LE(u32(action));
+		out.writeU32LE(u32(radial));
+		out.writeU32LE(u32(slot));
+		out.writeU32LE(u32(reserved));
+		i64 copyLen = source.length < 15 ? source.length : 15;
+		for (i64 i = 0; i < 16; i += 1) {
+			out.writeU8(i < copyLen ? source.byteAt(i) : 0);
+		}
+		return out.take();
+	}
+}
+
+public class RendererPlayersPage {
+	public static string fileName() { return "btremu-render-players.txt"; }
+	public static i32 player(i32 reserved) { return reserved % 16; }
+	public static i32 kind(i32 reserved) { return reserved / 16; }
+}

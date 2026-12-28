@@ -1,26 +1,28 @@
-import ../lib/json.btrc;
-import ./input_document.btrc;
-import ./input_presets.btrc;
-import ./input_groups.btrc;
-import ./input_vdf.btrc;
 
-class SteamInputVocabulary {  // every emitted name must exist on that controller
-	class Vector<string> before(string vdf, string marker) {  // the quoted name right before each marker
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.steam.input_document;
+import BtrEmu.steam.input_groups;
+import BtrEmu.steam.input_presets;
+import BtrEmu.steam.input_vdf;
+
+public class SteamInputVocabulary {  // every emitted name must exist on that controller
+	public static Vector<string> before(string vdf, string marker) {  // the quoted name right before each marker
 		Vector<string> names = [];
 		Vector<string> pieces = Strings.split(vdf, marker);
-		for (int index = 0; index + 1 < pieces.length; index++) {
+		for (i32 index = 0; index + 1 < pieces.length; index += 1) {
 			string piece = pieces.get(index);
-			int quote = Strings.rfind(piece, "\"");
-			if (quote >= 0 && !names.contains(piece.substring(quote + 1, piece.length - quote - 1))) { names.push(piece.substring(quote + 1, piece.length - quote - 1)); }
+			i32 quote = Strings.rfind(piece, "\"");
+			if (quote >= 0 && !names.contains(Strings.sub(piece, quote + 1, piece.length - quote - 1))) { names.push(Strings.sub(piece, quote + 1, piece.length - quote - 1)); }
 		}
 		return names;
 	}
 
-	class Vector<string> inputs(string vdf) { return SteamInputVocabulary.before(vdf, "\" { \"activators\""); }
+	public static Vector<string> inputs(string vdf) { return SteamInputVocabulary.before(vdf, "\" { \"activators\""); }
 
-	class Vector<string> sources(string vdf) { return SteamInputVocabulary.before(vdf, " active\""); }
+	public static Vector<string> sources(string vdf) { return SteamInputVocabulary.before(vdf, " active\""); }
 
-	class Vector<string> problems(SteamInputController controller, string vdf, string where) {
+	public static Vector<string> problems(SteamInputController controller, string vdf, string where) {
 		Vector<string> problems = [];
 		for name in SteamInputVocabulary.inputs(vdf) { if (!controller.knows("inputs", name)) { problems.push(where + " binds input " + name + ", which " + controller.type() + " does not have"); } }
 		for name in SteamInputVocabulary.sources(vdf) { if (!controller.knows("sources", name)) { problems.push(where + " drives source " + name + ", which " + controller.type() + " does not have"); } }
@@ -28,77 +30,77 @@ class SteamInputVocabulary {  // every emitted name must exist on that controlle
 	}
 }
 
-class SteamInputRules {  // what a definition must satisfy before it becomes VDF text
-	class bool safeChord(string chord) {  // letters, digits and plus or minus only
-		if (chord.isEmpty()) { return false; }
-		for (int index = 0; index < chord.length; index++) {
-			char character = chord.charAt(index);
+public class SteamInputRules {  // what a definition must satisfy before it becomes VDF text
+	public static bool safeChord(string chord) {  // letters, digits and plus or minus only
+		if (chord.isEmpty) { return false; }
+		for (i32 index = 0; index < chord.length; index += 1) {
+			u8 character = chord.byteAt(index);
 			bool allowed = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9') || character == '+' || character == '-';
 			if (!allowed) { return false; }
 		}
 		return true;
 	}
 
-	class bool safeText(string value) {  // a comma or quote would split the VDF binding
-		return !value.trim().isEmpty() && !value.contains("\"") && !value.contains(",") && !value.contains("\\") && !value.contains("\n");
+	public static bool safeText(string value) {  // a comma or quote would split the VDF binding
+		return !value.trim().isEmpty && !value.contains("\"") && !value.contains(",") && !value.contains("\\") && !value.contains("\n");
 	}
 
-	class bool modifierLabel(string label) {
-		string lower = label.trim().toLower();
-		return lower == "control" || !SteamInputChordNames.modifier(lower).isEmpty();
+	public static bool modifierLabel(string label) {
+		string lower = label.trim().toLowerASCII();
+		return lower == "control" || !SteamInputChordNames.modifier(lower).isEmpty;
 	}
 
-	class void radial(Vector<string> problems, SteamInputDocument document, Vector<string> slots, string center, string where) {
+	public static void radial(Vector<string> problems, SteamInputDocument document, Vector<string> slots, string center, string where) {
 		if (slots.length < 1 || slots.length > 20) { problems.push(where + " needs 1 to 20 ring slots (touch_menu_button_1..20)"); }
 		Vector<string> all = [];
 		for slot in slots { all.push(slot); }
-		if (!center.isEmpty()) { all.push(center); }
+		if (!center.isEmpty) { all.push(center); }
 		Vector<string> icons = [];
 		for action in all {
-			if (document.label(action).isEmpty()) { problems.push(where + " names undeclared action " + action); continue; }
+			if (document.label(action).isEmpty) { problems.push(where + " names undeclared action " + action); continue; }
 			if (icons.contains(document.icon(action))) { problems.push(where + " shows " + document.icon(action) + " twice: an icon-only radial needs distinct icons"); }
 			icons.push(document.icon(action));
 		}
 	}
 
-	class void radials(Vector<string> problems, SteamInputDocument document) {
+	public static void radials(Vector<string> problems, SteamInputDocument document) {
 		if (document.showLabels()) { problems.push("radial.show_labels must be false so Steam never draws key glyphs"); }
 		if (document.fireType() < 0 || document.fireType() > 3) { problems.push("radial.fire_type must be Steam's 0..3"); }
 		if (document.haptics() < 0 || document.haptics() > 3) { problems.push("radial.haptic_intensity must be Steam's 0..3"); }
 		for radial in document.radials() {
 			Vector<string> slots = document.slots(radial + "_slots");
-			if (radial == "settings" && slots.isEmpty() && document.center("settings_center").isEmpty()) { continue; }  // a definition may have no settings radial
+			if (radial == "settings" && slots.isEmpty && document.center("settings_center").isEmpty) { continue; }  // a definition may have no settings radial
 			SteamInputRules.radial(problems, document, slots, document.center(radial + "_center"), "radial." + radial + "_slots");
 		}
 		for page in document.pageNames() {
 			if (document.action(page).length > 0) { problems.push("radial.pages." + page + " is also an action: a slot either types a chord or switches a preset"); }
 			if (!SteamInputRules.safeText(document.label(page)) || !SteamInputRules.safeText(document.icon(page)) || !document.icon(page).endsWith(".png")) { problems.push("radial.pages." + page + " needs a semantic BTREmu icon and label"); }
-			if (document.pagePreset(page).isEmpty()) { problems.push("radial.pages." + page + " names no preset to switch to"); }
+			if (document.pagePreset(page).isEmpty) { problems.push("radial.pages." + page + " names no preset to switch to"); }
 		}
 		JSONValue layers = document.layers();
-		for (int index = 0; layers.isArray() && index < layers.length; index++) {
+		for (i32 index = 0; layers.isArray() && index < layers.length; index += 1) {
 			SteamInputRules.radial(problems, document, BtrEmuJson.strings(layers.at(index).get("slots")), BtrEmuJson.textAt(layers.at(index), "center"), "radial.system_layers");
 		}
 		for action in document.boundActions() {
-			if (!document.label(action).isEmpty() && !SteamInputChordNames.modified(document.chord(action))) {
+			if (!document.label(action).isEmpty && !SteamInputChordNames.modified(document.chord(action))) {
 				problems.push("a binding sends " + action + " (" + document.chord(action) + "), a key without a modifier the game receives too");
 			}
 		}
 	}
 
-	class void templates(Vector<string> problems, SteamInputDocument document) {
+	public static void templates(Vector<string> problems, SteamInputDocument document) {
 		JSONValue templates = document.templates();
 		if (!templates.isArray() || templates.length == 0) { problems.push("templates must declare at least one template"); return; }
-		int defaults = 0;
-		for (int index = 0; index < templates.length; index++) {
+		i32 defaults = 0;
+		for (i32 index = 0; index < templates.length; index += 1) {
 			JSONValue template = templates.at(index);
 			string where = "template " + BtrEmuJson.textAt(template, "id");
 			SteamInputController controller = SteamInputController(document, BtrEmuJson.textAt(template, "controller"));
 			if (BtrEmuJson.boolAt(template, "default", false)) {
-				defaults++;
-				if (controller.file("controller_file").isEmpty() || controller.file("configset_file").isEmpty()) { problems.push(where + " is the default, so its controller must name controller_file and configset_file"); }
+				defaults += 1;
+				if (controller.file("controller_file").isEmpty || controller.file("configset_file").isEmpty) { problems.push(where + " is the default, so its controller must name controller_file and configset_file"); }
 			}
-			if (!controller.declared() || controller.type().isEmpty()) { problems.push(where + " names controller " + controller.identifier + " without a controller_type, layout and vocabulary"); continue; }
+			if (!controller.declared() || controller.type().isEmpty) { problems.push(where + " names controller " + controller.identifier + " without a controller_type, layout and vocabulary"); continue; }
 			Vector<SteamInputPreset> presets = SteamInputPresets.ordered(document, controller);
 			Vector<string> entered = [];  // preset ids some radial page switches to
 			for page in document.pageNames() {
@@ -107,7 +109,7 @@ class SteamInputRules {  // what a definition must satisfy before it becomes VDF
 			}
 			for preset in presets {
 				for source in preset.sourceNames() {
-					if (SteamInputGroups.identifier(SteamInputGroups.resolved(document, preset.kind(source)), preset).isEmpty()) { problems.push(where + " preset " + preset.title + " drives " + source + " with unknown group " + preset.kind(source)); }
+					if (SteamInputGroups.identifier(SteamInputGroups.resolved(document, preset.kind(source)), preset).isEmpty) { problems.push(where + " preset " + preset.title + " drives " + source + " with unknown group " + preset.kind(source)); }
 				}
 				if (preset.index > 0 && preset.switched() && !entered.contains(preset.identifier)) { problems.push(where + " preset " + preset.title + " is held by nothing and no radial page switches to it"); }
 			}
@@ -116,12 +118,12 @@ class SteamInputRules {  // what a definition must satisfy before it becomes VDF
 		if (defaults != 1) { problems.push("exactly one template carries default:true"); }
 	}
 
-	class Vector<string> problems(SteamInputDocument document) {
+	public static Vector<string> problems(SteamInputDocument document) {
 		Vector<string> problems = [];
-		int window = BtrEmuJson.intAt(document.root, "quit_chord.window_ms", 250);
+		i32 window = BtrEmuJson.intAt(document.root, "quit_chord.window_ms", 250);
 		if (window < 50 || window > 1000) { problems.push("quit_chord.window_ms must be within 50..1000 ms"); }
 		JSONValue actions = document.root.get("actions");
-		if (actions == null || !actions.isObject() || actions.length == 0) {
+		if (!actions.isObject() || actions.length == 0) {
 			problems.push("actions must declare the input vocabulary");
 			return problems;
 		}

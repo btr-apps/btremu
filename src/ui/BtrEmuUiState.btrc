@@ -1,27 +1,24 @@
-//! Pure-BTRC reactive state model for BTREmu's adaptive Game Library, Gameplay Quick-Menu, and Settings UI.
+//! Pure-BTRC v2 reactive state model for BTREmu's native adaptive Game Library, Gameplay Quick-Menu, and Settings UI.
 
-import Library.Core.Collections.Vector;
-import Library.Core.Data.JSON;
-import Library.Core.Reactive.StateCell;
-import Library.System.FileSystem;
-import Library.UI.Native.ContextInteraction;
-
-import ../lib/paths.btrc;
-import ../lib/settings.btrc;
-import ../library/index.btrc;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.lib.settings;
+import BtrEmu.library.index;
+import Library.Core.Reactive.{State, StateList};
 
 /// Unified source that opened the active BTREmu context menu.
-enum BtrEmuContextSource {
-	BTREMU_CONTEXT_NONE = 0,
-	BTREMU_CONTEXT_SECONDARY_CLICK = 1,
-	BTREMU_CONTEXT_CONTROL_CLICK = 2,
-	BTREMU_CONTEXT_TOUCH_LONG_PRESS = 3,
-	BTREMU_CONTEXT_KEYBOARD_MENU = 4,
-	BTREMU_CONTEXT_CONTROLLER_BUTTON = 5
-};
+public enum BtrEmuContextSource : i32 {
+	None = 0,
+	SecondaryClick = 1,
+	ControlClick = 2,
+	TouchLongPress = 3,
+	KeyboardMenu = 4,
+	ControllerButton = 5,
+}
 
 /// One real game row loaded from `BtrEmuLibraryIndexFile` or a session fixture.
-class BtrEmuLibraryEntry {
+public class BtrEmuLibraryEntry {
 	/// Display title for the game card and window header.
 	public string title;
 	/// Canonical system identifier (for example `"snes"`, `"gc"`, `"ps2"`).
@@ -41,97 +38,110 @@ class BtrEmuLibraryEntry {
 }
 
 /// Captured snapshot of user settings for atomic `settings.reset` undo/redo.
-class BtrEmuSettingsSnapshot {
+public class BtrEmuSettingsSnapshot {
 	public bool globalShadersEnabled;
 	public bool globalBezelsEnabled;
-	public int placementIndex;
+	public i32 placementIndex;
 	public bool performanceOverlayEnabled;
-	public int controllerLayoutIndex;
-	public int themeIndex;
+	public i32 controllerLayoutIndex;
+	public i32 themeIndex;
 	public string romsPath;
 	public string biosPath;
-	public int shaderIndex;
-	public int bezelIndex;
-	public int renderScaleIndex;
+	public i32 shaderIndex;
+	public i32 bezelIndex;
+	public i32 renderScaleIndex;
 	public bool rewindEnabled;
 
 	/// Captures the current user settings from `state`.
 	public BtrEmuSettingsSnapshot(BtrEmuUiState state) {
-		self.globalShadersEnabled = state.globalShadersEnabled;
-		self.globalBezelsEnabled = state.globalBezelsEnabled;
-		self.placementIndex = state.placementIndex;
-		self.performanceOverlayEnabled = state.performanceOverlayEnabled;
-		self.controllerLayoutIndex = state.controllerLayoutIndex;
-		self.themeIndex = state.themeIndex;
-		self.romsPath = state.romsPath;
-		self.biosPath = state.biosPath;
-		self.shaderIndex = state.shaderIndex;
-		self.bezelIndex = state.bezelIndex;
-		self.renderScaleIndex = state.renderScaleIndex;
-		self.rewindEnabled = state.rewindEnabled;
+		self.globalShadersEnabled = state.globalShadersEnabled.peek();
+		self.globalBezelsEnabled = state.globalBezelsEnabled.peek();
+		self.placementIndex = state.placementIndex.peek();
+		self.performanceOverlayEnabled = state.performanceOverlayEnabled.peek();
+		self.controllerLayoutIndex = state.controllerLayoutIndex.peek();
+		self.themeIndex = state.themeIndex.peek();
+		self.romsPath = state.romsPath.peek();
+		self.biosPath = state.biosPath.peek();
+		self.shaderIndex = state.shaderIndex.peek();
+		self.bezelIndex = state.bezelIndex.peek();
+		self.renderScaleIndex = state.renderScaleIndex.peek();
+		self.rewindEnabled = state.rewindEnabled.peek();
 	}
 }
 
-/// Reactive state shared across BTREmu's Game Library (`gallery`), Gameplay HUD (`stage_hud`), and Settings (`inspector_form`).
-class BtrEmuUiState {
-	/// Library window title segment bound to `{library.title}`.
-	@state public string libraryTitle = "Game Library";
-	/// Active game title bound to `{game.title}`.
-	@state public string gameTitle = "No Game Selected";
-	/// Active system corner badge bound to `{system.badge}`.
-	@state public string systemBadge = "Library · Slot 0";
-	/// Active save-slot HUD pill bound to `{state.slot_label}`.
-	@state public string slotLabel = "Slot 0";
-	/// Real library entries backing `libraryGames`.
+/// Captured `btremu.json` document state for reversible setting edits without UI-thread I/O.
+public class BtrEmuDiskSettingsState {
+	public bool present;
+	public JSONValue document;
+
+	public BtrEmuDiskSettingsState(bool present, JSONValue document) {
+		self.present = present;
+		self.document = document;
+	}
+}
+
+/// Reactive state shared across BTREmu's Game Library, Gameplay HUD, and Settings UI.
+public class BtrEmuUiState {
+	/// Library window title segment.
+	public const State<string> libraryTitle = State("Game Library");
+	/// Active game title.
+	public const State<string> gameTitle = State("No Game Selected");
+	/// Active system corner badge.
+	public const State<string> systemBadge = State("Library · Slot 0");
+	/// Active save-slot HUD pill.
+	public const State<string> slotLabel = State("Slot 0");
+	/// Real library entries backing the virtualized gallery.
 	public Vector<BtrEmuLibraryEntry> entries = [];
-	/// Library game titles displayed in the responsive box-art gallery.
-	@state public Vector<string> libraryGames = [];
+	/// Reactive list observed directly by `UI.items`.
+	public const StateList<BtrEmuLibraryEntry> libraryItems = StateList<BtrEmuLibraryEntry>();
 	/// Currently focused or selected game index in the library (`-1` when empty).
-	@state public int selectedGameIndex = -1;
+	public const State<i32> selectedGameIndex = State(i32(-1));
 	/// System id of the currently selected game (empty when none selected).
 	public string selectedSystem = "";
 	/// Relative ROM path of the currently selected game (empty when none selected).
 	public string selectedGamePath = "";
 	/// Currently selected emulator override index in the game context modal.
-	@state public int emulatorChoiceIndex = 0;
+	public const State<i32> emulatorChoiceIndex = State(i32(0));
 	/// Whether per-game texture mods are enabled.
-	@state public bool gameModsEnabled = true;
+	public const State<bool> gameModsEnabled = State(true);
 	/// Whether the gameplay Quick-Menu overlay drawer is open.
-	@state public bool quickMenuOpen = false;
+	public const State<bool> quickMenuOpen = State(false);
 	/// Currently open modal name (`""`, `"settings"`, `"save_states"`, `"library_switcher"`, `"game_context"`).
 	public string activeModal = "";
 	/// Whether the BTREmu Settings modal is open.
-	@state public bool settingsModalOpen = false;
+	public const State<bool> settingsModalOpen = State(false);
 	/// Whether the Save-States modal is open.
-	@state public bool saveStatesModalOpen = false;
+	public const State<bool> saveStatesModalOpen = State(false);
 	/// Whether the Library Switcher modal is open.
-	@state public bool librarySwitcherModalOpen = false;
+	public const State<bool> librarySwitcherModalOpen = State(false);
 	/// Whether the context-action menu is currently open.
-	@state public bool contextMenuOpen = false;
+	public const State<bool> contextMenuOpen = State(false);
 	/// Active save-state slot (`0..4`).
-	@state public int saveSlotIndex = 0;
+	public const State<i32> saveSlotIndex = State(i32(0));
 	/// Fast-forward gameplay toggle.
-	@state public bool fastForwardEnabled = false;
-	/// Rewind buffer toggle (defaults off per G14 so per-frame serialization stays opt-in).
-	@state public bool rewindEnabled = false;
+	public const State<bool> fastForwardEnabled = State(false);
+	/// Rewind buffer toggle (defaults off so per-frame serialization stays opt-in).
+	public const State<bool> rewindEnabled = State(false);
 	/// Active shader preset selection index.
-	@state public int shaderIndex = 0;
+	public const State<i32> shaderIndex = State(i32(0));
 	/// Active bezel variant selection index.
-	@state public int bezelIndex = 0;
+	public const State<i32> bezelIndex = State(i32(0));
 	/// Active placement / Fit mode index (`bezel`, `bezel_fractional`, `game`, `game_fractional`).
-	@state public int placementIndex = 0;
+	public const State<i32> placementIndex = State(i32(0));
 	/// Active internal render-scale choice (`1x`, `2x`, `3x`, `4x`).
-	@state public int renderScaleIndex = 0;
+	public const State<i32> renderScaleIndex = State(i32(0));
 	/// Active output aspect choice (`0=4:3`, `1=16:9`).
-	@state public int outputAspectIndex = 0;
+	public const State<i32> outputAspectIndex = State(i32(0));
 	/// True when an output aspect or boot-only choice awaits `game.restart`.
-	@state public bool outputPendingRestart = false;
+	public const State<bool> outputPendingRestart = State(false);
 	/// Assigned pad slot per player (players 1..4; -1 unassigned).
-	public Vector<int> playerPads = [0, -1, -1, -1];
+	public Vector<i32> playerPads = [0, -1, -1, -1];
 	/// Number of asynchronous screenshots queued in this session.
-	public int screenshotCount = 0;
+	public i32 screenshotCount = 0;
 	/// Whether the embedded `Debug -> Goals & Telemetry` drawer is open.
-	@state public bool goalsDrawerOpen = false;
+	public const State<bool> goalsDrawerOpen = State(false);
+	/// Pinch-to-scale library card density (`[0.5, 2.5]`).
+	public const State<f64> densityScale = State(1.0);
 	/// Last ROM path submitted to the launch executor.
 	public string lastLaunchedRom = "";
 	/// Last system id submitted to the launch executor.
@@ -139,21 +149,21 @@ class BtrEmuUiState {
 	/// Last launch refusal or error message, if any.
 	public string launchError = "";
 	/// Kept-open read-only mapped `library.index` for zero-copy O(1) gallery virtualization.
-	private BtrEmuLibraryIndexFile? _mappedIndex = null;
+	@closes private BtrEmuLibraryIndexFile? _mappedIndex = null;
 	/// Global CRT shaders default switch (`visual.crt_shaders`).
-	@state public bool globalShadersEnabled = true;
+	public const State<bool> globalShadersEnabled = State(true);
 	/// Global bezels default switch (`visual.bezels`).
-	@state public bool globalBezelsEnabled = true;
+	public const State<bool> globalBezelsEnabled = State(true);
 	/// Speed overlay and frame log switch (`visual.performance_overlay`).
-	@state public bool performanceOverlayEnabled = false;
+	public const State<bool> performanceOverlayEnabled = State(false);
 	/// Library ROM folder (`paths.roms`).
-	@state public string romsPath = "~/Games/Emulation/roms";
+	public const State<string> romsPath = State("~/Games/Emulation/roms");
 	/// Library BIOS folder (`paths.bios`).
-	@state public string biosPath = "~/Games/Emulation/bios";
+	public const State<string> biosPath = State("~/Games/Emulation/bios");
 	/// Player 1 controller layout choice (`input.p1_layout`).
-	@state public int controllerLayoutIndex = 0;
+	public const State<i32> controllerLayoutIndex = State(i32(0));
 	/// Active ES-DE / interface theme index (`ui.theme`).
-	@state public int themeIndex = 0;
+	public const State<i32> themeIndex = State(i32(0));
 	/// Optional `$BTREMU_HOME` directory for persisting `btremu.json` edits through `BtrEmuSettingsStore`.
 	public string settingsHome = "";
 	/// In-memory mirror of `$BTREMU_HOME/btremu.json` mutated instantaneously by commands (flushed off the UI thread).
@@ -168,32 +178,31 @@ class BtrEmuUiState {
 	public string libraryRoot = "";
 	/// Whether a non-UI reload of `libraryIndexPath` was requested via `library.reload`.
 	public bool libraryReloadRequested = false;
-	/// Truthful backend session state (`"idle"`, `"queued"`, `"no_session"`, `"restarting"`, `"stopping"`).
+	/// Truthful backend session state (`"idle"`, `"queued"`, `"no_session"`, `"restarting"`, `"stopping"`, `"playing"`, `"launching"`).
 	public string sessionStatus = "idle";
 	/// Most recent context-menu logical X anchor.
-	public double contextAnchorX = 0.0;
+	public f64 contextAnchorX = 0.0;
 	/// Most recent context-menu logical Y anchor.
-	public double contextAnchorY = 0.0;
+	public f64 contextAnchorY = 0.0;
 	/// Most recent context-menu trigger source.
-	public BtrEmuContextSource lastContextSource = BTREMU_CONTEXT_NONE;
+	public BtrEmuContextSource lastContextSource = BtrEmuContextSource.None;
 	/// Total number of context-action triggers observed.
-	public int contextTriggerCount = 0;
-	/// Last command identifier executed through `Core.Commands`.
+	public i32 contextTriggerCount = 0;
+	/// Last command identifier executed through `Library.Commands`.
 	public string lastAction = "";
 
-	/// Initializes reactive state with empty library until loaded from an index or caller-supplied entries.
-	public BtrEmuUiState() { self.refreshBadges(); }
+	/// Initializes reactive state with an empty library until loaded from an index or fixture.
+	public BtrEmuUiState() {
+		self.refreshBadges();
+	}
 
-	/// Maps a portable `ContextActionTriggerKind` onto `BtrEmuContextSource`.
-	class BtrEmuContextSource sourceFromTrigger(ContextActionTriggerKind triggerKind) {
-		if (triggerKind == CONTEXT_TRIGGER_SECONDARY_CLICK) { return BTREMU_CONTEXT_SECONDARY_CLICK; }
-		if (triggerKind == CONTEXT_TRIGGER_CONTROL_CLICK) { return BTREMU_CONTEXT_CONTROL_CLICK; }
-		if (triggerKind == CONTEXT_TRIGGER_TOUCH_LONG_PRESS) { return BTREMU_CONTEXT_TOUCH_LONG_PRESS; }
-		return BTREMU_CONTEXT_KEYBOARD_MENU;
+	~BtrEmuUiState() {
+		self._mappedIndex?.close();
+		self._mappedIndex = null;
 	}
 
 	/// Canonical Fit placement identifiers matching `resources/settings/defaults.json`.
-	class string placementName(int index) {
+	public static string placementName(i32 index) {
 		if (index == 1) { return "bezel_fractional"; }
 		if (index == 2) { return "game"; }
 		if (index == 3) { return "game_fractional"; }
@@ -201,7 +210,7 @@ class BtrEmuUiState {
 	}
 
 	/// Maps a Fit placement identifier back to its select index.
-	class int placementIndexOf(string name) {
+	public static i32 placementIndexOf(string name) {
 		if (name == "bezel_fractional") { return 1; }
 		if (name == "game") { return 2; }
 		if (name == "game_fractional") { return 3; }
@@ -210,11 +219,12 @@ class BtrEmuUiState {
 
 	/// Refreshes derived HUD badges from the selected library entry and active save slot.
 	public void refreshBadges() {
-		self.slotLabel = f"Slot {self.saveSlotIndex}";
-		if (self.selectedSystem.isEmpty()) {
-			self.systemBadge = f"Library · Slot {self.saveSlotIndex}";
+		i32 slot = self.saveSlotIndex.peek();
+		self.slotLabel.value = f"Slot {slot}";
+		if (self.selectedSystem.isEmpty) {
+			self.systemBadge.value = f"Library · Slot {slot}";
 		} else {
-			self.systemBadge = f"{self.selectedSystem.toUpper()} · Slot {self.saveSlotIndex}";
+			self.systemBadge.value = f"{self.selectedSystem.toUpperASCII()} · Slot {slot}";
 		}
 	}
 
@@ -222,117 +232,110 @@ class BtrEmuUiState {
 	public void setEntries(Vector<BtrEmuLibraryEntry> nextEntries) {
 		self.closeMappedIndex();
 		self.entries = nextEntries;
-		Vector<string> titles = [];
-		for entry in nextEntries { titles.push(entry.title); }
-		self.libraryGames = titles;
-		if (nextEntries.isEmpty()) {
-			self.selectedGameIndex = -1;
+		self.libraryItems.setAll(nextEntries);
+		if (nextEntries.isEmpty) {
+			self.selectedGameIndex.value = -1;
 			self.selectedSystem = "";
 			self.selectedGamePath = "";
-			self.gameTitle = "No Game Selected";
+			self.gameTitle.value = "No Game Selected";
 			self.refreshBadges();
 			return;
 		}
-		int idx = self.selectedGameIndex;
-		if (idx < 0 || idx >= nextEntries.length) { idx = 0; }
+		i32 idx = self.selectedGameIndex.peek();
+		if (idx < 0 || i64(idx) >= nextEntries.length) { idx = 0; }
 		self.selectGame(idx);
 	}
 
 	/// Releases any open mapped `library.index` handle. Idempotent.
-	public void closeMappedIndex() {
-		BtrEmuLibraryIndexFile? index = self._mappedIndex;
-		if (index != null) {
-			index.close();
-			self._mappedIndex = null;
-		}
+	@noThrow public void closeMappedIndex() {
+		self._mappedIndex?.close();
+		self._mappedIndex = null;
 	}
 
 	/// True when the library is backed directly by a read-only mmap `library.index`.
 	public bool hasMappedIndex() {
 		BtrEmuLibraryIndexFile? index = self._mappedIndex;
-		return index != null && index.mapped != null;
+		return index != null && index.isOpen();
 	}
 
 	/// Total games available from either the mapped `library.index` or in-memory entries.
-	public int libraryCount() {
+	public i32 libraryCount() {
 		BtrEmuLibraryIndexFile? index = self._mappedIndex;
-		if (index != null && index.mapped != null) { return index.games; }
-		return self.entries.length;
+		if (index != null && index.isOpen()) { return index.games; }
+		return i32(self.entries.length);
 	}
 
 	/// Returns the display title at `row` in O(1) without copying the full library.
-	public string titleAt(int row) {
+	public string titleAt(i32 row) {
 		BtrEmuLibraryIndexFile? index = self._mappedIndex;
-		if (index != null && index.mapped != null) {
+		if (index != null && index.isOpen()) {
 			if (row < 0 || row >= index.games) { return ""; }
 			string title = index.title(row);
-			return title.isEmpty() ? PathTools.basename(index.gamePath(row)) : title;
+			return title.isEmpty ? PathTools.basename(index.gamePath(row)) : title;
 		}
-		if (row < 0 || row >= self.entries.length) { return ""; }
-		return self.entries.get(row).title;
+		if (row < 0 || i64(row) >= self.entries.length) { return ""; }
+		return self.entries[i64(row)].title;
 	}
 
 	/// Returns the resolved artwork file path at `row` in O(1), or empty when unavailable.
-	public string artPathAt(int row) {
+	public string artPathAt(i32 row) {
 		string raw = "";
 		BtrEmuLibraryIndexFile? index = self._mappedIndex;
-		if (index != null && index.mapped != null) {
+		if (index != null && index.isOpen()) {
 			if (row < 0 || row >= index.games) { return ""; }
 			raw = index.art(row);
 		} else {
-			if (row < 0 || row >= self.entries.length) { return ""; }
-			raw = self.entries.get(row).artPath;
+			if (row < 0 || i64(row) >= self.entries.length) { return ""; }
+			raw = self.entries[i64(row)].artPath;
 		}
-		if (raw.isEmpty()) { return ""; }
+		if (raw.isEmpty) { return ""; }
 		if (raw.startsWith("/")) { return raw; }
-		if (!self.libraryRoot.isEmpty()) {
+		if (!self.libraryRoot.isEmpty) {
 			return PathTools.join(PathTools.join(self.libraryRoot, "media"), raw);
 		}
 		return "";
 	}
 
 	/// Reads one `BtrEmuLibraryEntry` at `row` from the mapped index or in-memory vector.
-	public BtrEmuLibraryEntry? entryAt(int row) {
+	public BtrEmuLibraryEntry? entryAt(i32 row) {
 		BtrEmuLibraryIndexFile? index = self._mappedIndex;
-		if (index != null && index.mapped != null) {
+		if (index != null && index.isOpen()) {
 			if (row < 0 || row >= index.games) { return null; }
 			string sysId = index.systemId(index.system(row));
 			string path = index.gamePath(row);
 			string title = index.title(row);
 			string art = index.art(row);
-			return BtrEmuLibraryEntry(title.isEmpty() ? PathTools.basename(path) : title, sysId, path, art);
+			return BtrEmuLibraryEntry(title.isEmpty ? PathTools.basename(path) : title, sysId, path, art);
 		}
-		if (row < 0 || row >= self.entries.length) { return null; }
-		return self.entries.get(row);
+		if (row < 0 || i64(row) >= self.entries.length) { return null; }
+		return self.entries[i64(row)];
 	}
 
-	/// Loads seed entries from a GoalSandbox `library.json` fixture file.
-	@blocking(io)
-	public int loadFromFixtureJson(string jsonPath) {
-		if (jsonPath.isEmpty() || !FileSystem.isFile(jsonPath)) { return 0; }
+	/// Loads seed entries from a fixture `library.json` file.
+	public i32 loadFromFixtureJson(string jsonPath) {
+		if (jsonPath.isEmpty || !FileSystem.isFile(jsonPath)) { return 0; }
 		JSONValue root = JSONValue.parse(FileSystem.readText(jsonPath));
-		if (root == null || root.isError() || !root.isObject()) { return 0; }
-		JSONValue? games = root.get("games");
-		if (games == null || !games.isArray()) { return 0; }
+		if (root.isError() || !root.isObject()) { return 0; }
+		JSONValue games = root.get("games");
+		if (!games.isArray()) { return 0; }
 		Vector<BtrEmuLibraryEntry> loaded = [];
-		for (int i = 0; i < games.length; i++) {
+		for (i64 i = 0; i < games.length; i += 1) {
 			JSONValue item = games.at(i);
 			if (!item.isObject()) { continue; }
 			string title = item.has("title") ? item.get("title").asString() : "";
 			string sys = item.has("system") ? item.get("system").asString() : "";
 			string path = item.has("path") ? item.get("path").asString() : "";
 			string art = item.has("art") ? item.get("art").asString() : "";
-			if (!title.isEmpty() && !path.isEmpty()) { loaded.push(BtrEmuLibraryEntry(title, sys, path, art)); }
+			if (!title.isEmpty && !path.isEmpty) { loaded.push(BtrEmuLibraryEntry(title, sys, path, art)); }
 		}
 		self.setEntries(loaded);
-		return loaded.length;
+		return i32(loaded.length);
 	}
 
 	/// Loads existing `$BTREMU_HOME/btremu.json` into the in-memory `settingsDocument` mirror off the UI frame path.
-	@blocking(io)
 	public bool loadSettingsFromHome(string home) {
 		self.settingsHome = home;
-		if (home.isEmpty()) {
+		if (home.isEmpty) {
 			self.settingsDocument = JSONValue.makeObject();
 			self.settingsPresent = false;
 			self.settingsDirty = false;
@@ -347,9 +350,8 @@ class BtrEmuUiState {
 	}
 
 	/// Atomically flushes pending in-memory `settingsDocument` changes to `$BTREMU_HOME/btremu.json` off the UI thread.
-	@blocking(io)
 	public bool flushSettings() {
-		if (self.settingsHome.isEmpty() || !self.settingsDirty) { return true; }
+		if (self.settingsHome.isEmpty || !self.settingsDirty) { return true; }
 		string file = PathTools.join(self.settingsHome, "btremu.json");
 		bool ok = false;
 		if (self.settingsPresent) {
@@ -361,36 +363,73 @@ class BtrEmuUiState {
 		return ok;
 	}
 
-	/// Opens a mapped columnar `library.index` (`src/library/index.btrc`) directly with zero full-library title copies.
-	@blocking(io)
-	public int loadFromLibraryIndex(string indexPath) {
+	/// Captures the current in-memory `btremu.json` mirror state for undo/redo.
+	public BtrEmuDiskSettingsState captureDiskSettings() {
+		return BtrEmuDiskSettingsState(self.settingsPresent, self.settingsDocument);
+	}
+
+	/// Restores a captured `btremu.json` mirror state and marks dirty for off-thread flush.
+	public void restoreDiskSettings(BtrEmuDiskSettingsState saved) {
+		self.settingsPresent = saved.present;
+		self.settingsDocument = saved.document;
+		self.settingsDirty = true;
+	}
+
+	/// Updates `settingsDocument` with `path = rawValue` (parsing JSON scalars when valid, else string) and returns the new snapshot.
+	public BtrEmuDiskSettingsState stageDiskSetting(string path, string rawValue) {
+		JSONValue parsed = JSONValue.parse(rawValue);
+		if (rawValue.isEmpty || parsed.isError()) { parsed = JSONValue.makeString(rawValue); }
+		JSONValue updated = BtrEmuSettingsStore.withPath(self.settingsDocument, Strings.split(path, "."), 0, parsed);
+		self.settingsDocument = updated;
+		self.settingsPresent = true;
+		self.settingsDirty = true;
+		return BtrEmuDiskSettingsState(true, updated);
+	}
+
+	/// Clears the staged `btremu.json` mirror so flush removes the file.
+	public BtrEmuDiskSettingsState clearDiskSettings() {
+		self.settingsDocument = JSONValue.makeObject();
+		self.settingsPresent = false;
+		self.settingsDirty = true;
+		return BtrEmuDiskSettingsState(false, self.settingsDocument);
+	}
+
+	/// Opens a mapped columnar `library.index` directly.
+	public i32 loadFromLibraryIndex(string indexPath) {
 		self.libraryIndexPath = indexPath;
-		self.closeMappedIndex();
-		if (indexPath.isEmpty() || !FileSystem.isFile(indexPath)) {
+		self._mappedIndex?.close();
+		self._mappedIndex = null;
+		if (indexPath.isEmpty || !FileSystem.isFile(indexPath)) {
 			self.setEntries([]);
 			return 0;
 		}
-		BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile.open(indexPath);
-		if (index.mapped == null || index.games <= 0) {
-			index.close();
+		self._mappedIndex = BtrEmuLibraryIndexFile.open(indexPath);
+		bool opened = self.hasMappedIndex();
+		i32 count = opened ? self.libraryCount() : 0;
+		if (!opened || count <= 0) {
 			self.setEntries([]);
 			return 0;
 		}
-		self._mappedIndex = index;
 		self.entries = [];
-		self.libraryGames = [];
-		int idx = self.selectedGameIndex;
-		if (idx < 0 || idx >= index.games) { idx = 0; }
+		Vector<BtrEmuLibraryEntry> initialWindow = [];
+		i32 cap = count < 512 ? count : 512;
+		for (i32 row = 0; row < cap; row += 1) {
+			BtrEmuLibraryEntry? entry = self.entryAt(row);
+			if (entry != null) { initialWindow.push(entry); }
+		}
+		self.libraryItems.setAll(initialWindow);
+		i32 idx = self.selectedGameIndex.peek();
+		if (idx < 0 || idx >= count) { idx = 0; }
 		self.selectGame(idx);
-		return index.games;
+		return count;
 	}
 
 	/// Selects the game at `index` in O(1), updating reactive title, system, path, and corner badge.
-	public bool selectGame(int index) {
+	public bool selectGame(i32 index) {
 		BtrEmuLibraryEntry? entry = self.entryAt(index);
 		if (entry == null) { return false; }
-		self.selectedGameIndex = index;
-		self.gameTitle = entry.title;
+		self.selectedGameIndex.value = index;
+		self.gameTitle.value = entry.title;
 		self.selectedSystem = entry.system;
 		self.selectedGamePath = entry.gamePath;
 		self.refreshBadges();
@@ -398,36 +437,36 @@ class BtrEmuUiState {
 	}
 
 	/// Assigns `pad` (`-1..3`) to 1-based `player` (`1..4`).
-	public bool setPlayerPad(int player, int pad) {
-		if (player < 1 || player > self.playerPads.length || pad < -1 || pad > 3) { return false; }
-		self.playerPads.set(player - 1, pad);
+	public bool setPlayerPad(i32 player, i32 pad) {
+		if (player < 1 || i64(player) > self.playerPads.length || pad < -1 || pad > 3) { return false; }
+		self.playerPads[i64(player - 1)] = pad;
 		return true;
 	}
 
 	/// Reads the assigned pad index for 1-based `player` (`1..4`).
-	public int playerPad(int player) {
-		if (player < 1 || player > self.playerPads.length) { return -1; }
-		return self.playerPads.get(player - 1);
+	public i32 playerPad(i32 player) {
+		if (player < 1 || i64(player) > self.playerPads.length) { return -1; }
+		return self.playerPads[i64(player - 1)];
 	}
 
 	/// Sets the active save slot clamped to `0..4` and updates reactive badges.
-	public void setSaveSlot(int slot) {
-		int clamped = slot < 0 ? 0 : (slot > 4 ? 4 : slot);
-		self.saveSlotIndex = clamped;
+	public void setSaveSlot(i32 slot) {
+		i32 clamped = slot < 0 ? 0 : (slot > 4 ? 4 : slot);
+		self.saveSlotIndex.value = clamped;
 		self.refreshBadges();
 	}
 
 	/// Updates active modal state flags consistently so at most one modal is open.
 	public void setActiveModal(string modalName) {
 		self.activeModal = modalName;
-		self.settingsModalOpen = modalName == "settings";
-		self.saveStatesModalOpen = modalName == "save_states";
-		self.librarySwitcherModalOpen = modalName == "library_switcher";
-		self.contextMenuOpen = modalName == "game_context";
+		self.settingsModalOpen.value = modalName == "settings";
+		self.saveStatesModalOpen.value = modalName == "save_states";
+		self.librarySwitcherModalOpen.value = modalName == "library_switcher";
+		self.contextMenuOpen.value = modalName == "game_context";
 	}
 
-	/// Opens the unified context menu anchored at `(anchorX, anchorY)` from pointer, touch long-press, keyboard, or controller.
-	public void openContextMenu(double anchorX, double anchorY, BtrEmuContextSource source) {
+	/// Opens the unified context menu anchored at `(anchorX, anchorY)`.
+	public void openContextMenu(f64 anchorX, f64 anchorY, BtrEmuContextSource source) {
 		self.contextAnchorX = anchorX;
 		self.contextAnchorY = anchorY;
 		self.lastContextSource = source;
@@ -439,13 +478,13 @@ class BtrEmuUiState {
 	/// Closes the context menu without disturbing active selection.
 	public void closeContextMenu() {
 		if (self.activeModal == "game_context") { self.setActiveModal(""); }
-		else { self.contextMenuOpen = false; }
+		else { self.contextMenuOpen.value = false; }
 		self.lastAction = "context.close";
 	}
 
 	/// Toggles the gameplay Quick-Menu overlay drawer.
 	public void toggleQuickMenu() {
-		self.quickMenuOpen = !self.quickMenuOpen;
+		self.quickMenuOpen.value = !self.quickMenuOpen.peek();
 		self.lastAction = "quick_menu.toggle";
 	}
 
@@ -454,70 +493,70 @@ class BtrEmuUiState {
 
 	/// Restores all user settings from `snap`.
 	public void restoreSettings(BtrEmuSettingsSnapshot snap) {
-		self.globalShadersEnabled = snap.globalShadersEnabled;
-		self.globalBezelsEnabled = snap.globalBezelsEnabled;
-		self.placementIndex = snap.placementIndex;
-		self.performanceOverlayEnabled = snap.performanceOverlayEnabled;
-		self.controllerLayoutIndex = snap.controllerLayoutIndex;
-		self.themeIndex = snap.themeIndex;
-		self.romsPath = snap.romsPath;
-		self.biosPath = snap.biosPath;
-		self.shaderIndex = snap.shaderIndex;
-		self.bezelIndex = snap.bezelIndex;
-		self.renderScaleIndex = snap.renderScaleIndex;
-		self.rewindEnabled = snap.rewindEnabled;
+		self.globalShadersEnabled.value = snap.globalShadersEnabled;
+		self.globalBezelsEnabled.value = snap.globalBezelsEnabled;
+		self.placementIndex.value = snap.placementIndex;
+		self.performanceOverlayEnabled.value = snap.performanceOverlayEnabled;
+		self.controllerLayoutIndex.value = snap.controllerLayoutIndex;
+		self.themeIndex.value = snap.themeIndex;
+		self.romsPath.value = snap.romsPath;
+		self.biosPath.value = snap.biosPath;
+		self.shaderIndex.value = snap.shaderIndex;
+		self.bezelIndex.value = snap.bezelIndex;
+		self.renderScaleIndex.value = snap.renderScaleIndex;
+		self.rewindEnabled.value = snap.rewindEnabled;
 	}
 
 	/// Applies a dotted settings key/value onto in-memory reactive state.
 	public bool applySettingPath(string path, string rawValue) {
-		string lower = rawValue.trim().toLower();
+		string lower = rawValue.trim().toLowerASCII();
 		bool asBool = lower == "true" || lower == "1" || lower == "yes";
-		if (path == "visual.crt_shaders") { self.globalShadersEnabled = asBool; return true; }
-		if (path == "visual.bezels") { self.globalBezelsEnabled = asBool; return true; }
-		if (path == "visual.placement") { self.placementIndex = BtrEmuUiState.placementIndexOf(lower); return true; }
-		if (path == "visual.performance_overlay") { self.performanceOverlayEnabled = asBool; return true; }
-		if (path == "visual.shader") { self.shaderIndex = Strings.toInt(rawValue); return true; }
-		if (path == "visual.bezel") { self.bezelIndex = Strings.toInt(rawValue); return true; }
-		if (path == "visual.render_scale") { self.renderScaleIndex = Strings.toInt(rawValue); return true; }
-		if (path == "paths.roms") { self.romsPath = rawValue; return true; }
-		if (path == "paths.bios") { self.biosPath = rawValue; return true; }
-		if (path == "input.p1_layout") { self.controllerLayoutIndex = Strings.toInt(rawValue); return true; }
-		if (path == "ui.theme") { self.themeIndex = Strings.toInt(rawValue); return true; }
-		if (path == "emu.rewind") { self.rewindEnabled = asBool; return true; }
+		if (path == "visual.crt_shaders") { self.globalShadersEnabled.value = asBool; return true; }
+		if (path == "visual.bezels") { self.globalBezelsEnabled.value = asBool; return true; }
+		if (path == "visual.placement") { self.placementIndex.value = BtrEmuUiState.placementIndexOf(lower); return true; }
+		if (path == "visual.performance_overlay") { self.performanceOverlayEnabled.value = asBool; return true; }
+		if (path == "visual.shader") { self.shaderIndex.value = Strings.toInt(rawValue); return true; }
+		if (path == "visual.bezel") { self.bezelIndex.value = Strings.toInt(rawValue); return true; }
+		if (path == "visual.render_scale") { self.renderScaleIndex.value = Strings.toInt(rawValue); return true; }
+		if (path == "paths.roms") { self.romsPath.value = rawValue; return true; }
+		if (path == "paths.bios") { self.biosPath.value = rawValue; return true; }
+		if (path == "input.p1_layout") { self.controllerLayoutIndex.value = Strings.toInt(rawValue); return true; }
+		if (path == "ui.theme") { self.themeIndex.value = Strings.toInt(rawValue); return true; }
+		if (path == "emu.rewind") { self.rewindEnabled.value = asBool; return true; }
 		return false;
 	}
 
 	/// Reads the current in-memory value for a dotted settings key as text.
 	public string readSettingPath(string path) {
-		if (path == "visual.crt_shaders") { return self.globalShadersEnabled ? "true" : "false"; }
-		if (path == "visual.bezels") { return self.globalBezelsEnabled ? "true" : "false"; }
-		if (path == "visual.placement") { return BtrEmuUiState.placementName(self.placementIndex); }
-		if (path == "visual.performance_overlay") { return self.performanceOverlayEnabled ? "true" : "false"; }
-		if (path == "visual.shader") { return Strings.fromInt(self.shaderIndex); }
-		if (path == "visual.bezel") { return Strings.fromInt(self.bezelIndex); }
-		if (path == "visual.render_scale") { return Strings.fromInt(self.renderScaleIndex); }
-		if (path == "paths.roms") { return self.romsPath; }
-		if (path == "paths.bios") { return self.biosPath; }
-		if (path == "input.p1_layout") { return Strings.fromInt(self.controllerLayoutIndex); }
-		if (path == "ui.theme") { return Strings.fromInt(self.themeIndex); }
-		if (path == "emu.rewind") { return self.rewindEnabled ? "true" : "false"; }
+		if (path == "visual.crt_shaders") { return self.globalShadersEnabled.peek() ? "true" : "false"; }
+		if (path == "visual.bezels") { return self.globalBezelsEnabled.peek() ? "true" : "false"; }
+		if (path == "visual.placement") { return BtrEmuUiState.placementName(self.placementIndex.peek()); }
+		if (path == "visual.performance_overlay") { return self.performanceOverlayEnabled.peek() ? "true" : "false"; }
+		if (path == "visual.shader") { return Strings.fromInt(self.shaderIndex.peek()); }
+		if (path == "visual.bezel") { return Strings.fromInt(self.bezelIndex.peek()); }
+		if (path == "visual.render_scale") { return Strings.fromInt(self.renderScaleIndex.peek()); }
+		if (path == "paths.roms") { return self.romsPath.peek(); }
+		if (path == "paths.bios") { return self.biosPath.peek(); }
+		if (path == "input.p1_layout") { return Strings.fromInt(self.controllerLayoutIndex.peek()); }
+		if (path == "ui.theme") { return Strings.fromInt(self.themeIndex.peek()); }
+		if (path == "emu.rewind") { return self.rewindEnabled.peek() ? "true" : "false"; }
 		return "";
 	}
 
 	/// Resets user-facing visual and interface controls to BTREmu defaults.
 	public void resetSettings() {
-		self.globalShadersEnabled = true;
-		self.globalBezelsEnabled = true;
-		self.placementIndex = 0;
-		self.performanceOverlayEnabled = false;
-		self.controllerLayoutIndex = 0;
-		self.themeIndex = 0;
-		self.shaderIndex = 0;
-		self.bezelIndex = 0;
-		self.renderScaleIndex = 0;
-		self.rewindEnabled = false;
-		self.romsPath = "~/Games/Emulation/roms";
-		self.biosPath = "~/Games/Emulation/bios";
+		self.globalShadersEnabled.value = true;
+		self.globalBezelsEnabled.value = true;
+		self.placementIndex.value = 0;
+		self.performanceOverlayEnabled.value = false;
+		self.controllerLayoutIndex.value = 0;
+		self.themeIndex.value = 0;
+		self.shaderIndex.value = 0;
+		self.bezelIndex.value = 0;
+		self.renderScaleIndex.value = 0;
+		self.rewindEnabled.value = false;
+		self.romsPath.value = "~/Games/Emulation/roms";
+		self.biosPath.value = "~/Games/Emulation/bios";
 		self.lastAction = "settings.reset";
 	}
 }

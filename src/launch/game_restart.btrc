@@ -1,43 +1,33 @@
-// Restart Game: the settings radial's slot, the Wii layer's centre, its chord, the menu's RESTART GAME row
-// and the players page's. It is the one action that restarts the game, so the choices an emulator reads
-// only at boot (a Wii game's output, a render scale, a GameCube pad on the Wii, a pad dealt to another player) are saved
-// when chosen, say RESTART TO APPLY, and wait here. The action restarts once when something waits; a
-// layout already switched live waits for nothing, so a stray click on the Wii layer's centre after a live
-// switch never reboots the game. The players page's RESTART GAME also restarts after a layout switched
-// live (the page saw a change; every file then comes from the saved choice). The supervisor stops the
-// emulator as it does on quit and `btremu launch` plans the same game again from btremu.json. With nothing to
-// apply it says so and restarts nothing. Records: 87 slot 1 restarting, 0 nothing to apply.
+import BtrEmu.launch.journal;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.player_set;
+import BtrEmu.launch.relaunch;
+import BtrEmu.launch.scale_switch;
+import BtrEmu.lib.action_codes;
 
-import ../renderer/action_abi.btrc;
-import ./journal.btrc;
-import ./plan.btrc;
-import ./player_set.btrc;
-import ./relaunch.btrc;
-import ./scale_switch.btrc;
-
-class BtrEmuGameRestart {
-	class bool waiting(BtrEmuLaunchPlan launch) {  // something only a restart applies: the chosen output or render scale, a pad dealt anew, a layout read at boot
+public class BtrEmuGameRestart {
+	public static bool waiting(BtrEmuLaunchPlan launch) {
 		return BtrEmuOutputSwitch.pending(launch.variants.output) || BtrEmuScaleSwitch.pending(launch.variants.scale) || launch.players.pending();
 	}
 
-	class bool due(BtrEmuLaunchPlan launch) {  // anything differs from the launch: what waits, or a layout already switched live
+	public static bool due(BtrEmuLaunchPlan launch) {
 		return BtrEmuOutputSwitch.pending(launch.variants.output) || BtrEmuScaleSwitch.pending(launch.variants.scale) || launch.players.changed();
 	}
 
-	class void execute(BtrEmuLaunchPlan launch) {  // the action (radial, Wii layer centre, chord, menu row): only what waits
+	public static void execute(BtrEmuLaunchPlan launch) {
 		BtrEmuGameRestart.restartWhen(launch, BtrEmuGameRestart.waiting(launch));
 	}
 
-	class void confirmPage(BtrEmuLaunchPlan launch) {  // the players page's RESTART GAME: any change the page saw
+	public static void confirmPage(BtrEmuLaunchPlan launch) {
 		BtrEmuGameRestart.restartWhen(launch, BtrEmuGameRestart.due(launch));
 	}
 
-	class void restartWhen(BtrEmuLaunchPlan launch, bool needed) {
+	public static void restartWhen(BtrEmuLaunchPlan launch, bool needed) {
 		if (!needed) {
 			BtrEmuActionJournal.appendWith(launch, BtrEmuActions.restartNotice(), 0, 0);
 			return;
 		}
 		BtrEmuActionJournal.appendWith(launch, BtrEmuActions.restartNotice(), 1, 0);
-		BtrEmuRelaunch.request();
+		BtrEmuRelaunch.request(launch.runtime);
 	}
 }

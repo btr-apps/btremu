@@ -7,28 +7,28 @@
 // to look through and delete. A move is a rename; across filesystems it is a copy that keeps the source.
 // Nothing is deleted except folders the moves emptied. A marker file makes a second run a no-op.
 
-import Library.System.Terminal.Console;
-import Library.System.FileSystem;
 
-import ./lib/json.btrc;
-import ./lib/migration_files.btrc;
-import ./lib/paths.btrc;
 
-class BtrEmuLayoutMigration {
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.migration_files;
+import BtrEmu.lib.paths;
+
+public class BtrEmuLayoutMigration {
 	public string root;
 	public string state;
 	public bool dryRun;
 	public JSONValue table;
 	public Vector<string> lines;
 	public Vector<string> planned;  // a dry run's destinations, so a later move merges as the real run would
-	public int moved;
-	public int copied;
-	public int kept;
-	public int failed;
+	public i32 moved;
+	public i32 copied;
+	public i32 kept;
+	public i32 failed;
 
 	public BtrEmuLayoutMigration(string root, string state, bool dryRun, JSONValue table) {
 		self.root = BtrEmuPaths.normalize(root);
-		self.state = state.isEmpty() ? "" : BtrEmuPaths.normalize(state);
+		self.state = state.isEmpty ? "" : BtrEmuPaths.normalize(state);
 		self.dryRun = dryRun;
 		self.table = table;
 		self.lines = [];
@@ -39,68 +39,68 @@ class BtrEmuLayoutMigration {
 		self.failed = 0;
 	}
 
-	class JSONValue load(string configRoot) { return BtrEmuJson.readFile(PathTools.join(configRoot, "migrations/layout.json")); }
+	public static JSONValue load(string configRoot) { return BtrEmuJson.readFile(PathTools.join(configRoot, "migrations/layout.json")); }
 
 	public string marker() { return PathTools.join(self.root, BtrEmuJson.textAt(self.table, "marker")); }
 
 	public string refusal() {  // "" when there is a library to rearrange
-		if (self.table == null || self.table.isError() || !self.table.isObject() || BtrEmuJson.textAt(self.table, "marker").isEmpty() || BtrEmuJson.textAt(self.table, "legacy").isEmpty()) { return "resources/migrations/layout.json is missing or malformed"; }
-		if (self.root.isEmpty() || !PathTools.isAbsolute(self.root)) { return "the library root must be an absolute path"; }
+		if (self.table.isError() || !self.table.isObject() || BtrEmuJson.textAt(self.table, "marker").isEmpty || BtrEmuJson.textAt(self.table, "legacy").isEmpty) { return "resources/migrations/layout.json is missing or malformed"; }
+		if (self.root.isEmpty || !PathTools.isAbsolute(self.root)) { return "the library root must be an absolute path"; }
 		if (FileSystem.isSymlink(self.root)) { return self.root + " is a link; BTREmu never rearranges a library through it"; }
 		if (!FileSystem.isDir(self.root)) { return self.root + " is not there (is the card or drive mounted?); nothing moved"; }
-		if (!self.state.isEmpty() && !FileSystem.isDir(self.state)) { return self.state + " is not a folder; name the old state root or leave --state out"; }
+		if (!self.state.isEmpty && !FileSystem.isDir(self.state)) { return self.state + " is not a folder; name the old state root or leave --state out"; }
 		return "";
 	}
 
 	public bool done() { return FileSystem.isFile(self.marker()); }
 
-	public void note(string outcome, string source, string destination) { self.lines.push(outcome + "  " + source + (destination.isEmpty() ? "" : "  ->  " + destination)); }
+	public void note(string outcome, string source, string destination) { self.lines.push(outcome + "  " + source + (destination.isEmpty ? "" : "  ->  " + destination)); }
 
 	public bool present(string path) { return BtrEmuMigrationFiles.present(path); }
 
 	public void place(string source, string destination) {  // DESTINATION is free: rename, or copy across filesystems and keep the source
 		if (self.dryRun) {
-			self.moved++;
+			self.moved += 1;
 			self.planned.push(destination);
 			self.note("move", source, destination);
 			return;
 		}
 		if (FileSystem.mkdirp(PathTools.dirname(destination)) != 0 && !FileSystem.isDir(PathTools.dirname(destination))) {
-			self.failed++;
+			self.failed += 1;
 			self.note("failed: could not create " + PathTools.dirname(destination), source, destination);
 			return;
 		}
 		try {
 			var result = FileSystem.renameNoReplace(source, destination);
 			if (result == RENAME_NO_REPLACE_RENAMED) {
-				self.moved++;
+				self.moved += 1;
 				self.note("moved", source, destination);
 				return;
 			}
 			if (result == RENAME_NO_REPLACE_DESTINATION_EXISTS) {
-				self.kept++;
+				self.kept += 1;
 				self.note("kept: the library already has it", source, destination);
 				return;
 			}
-		} catch (string problem) {
-			self.failed++;
-			self.note("failed: " + problem, source, destination);
+		} catch (IError problem) {
+			self.failed += 1;
+			self.note("failed: " + problem.message(), source, destination);
 			return;
 		}
 		string failure = BtrEmuMigrationFiles.copyEntry(source, destination, archive=true);
-		if (failure.isEmpty()) {
-			self.copied++;
+		if (failure.isEmpty) {
+			self.copied += 1;
 			self.note("copied (source kept)", source, destination);
 			return;
 		}
-		self.failed++;
+		self.failed += 1;
 		self.note("failed: " + failure, source, destination);
 	}
 
 	public void carry(string source, string destination) {  // one file or folder into its new place, merging folders, never replacing a file
 		if (!self.present(source)) { return; }
 		if (FileSystem.isSymlink(source)) {
-			self.kept++;
+			self.kept += 1;
 			self.note("link: left in place", source, "");
 			return;
 		}
@@ -110,11 +110,11 @@ class BtrEmuLayoutMigration {
 			return;
 		}
 		if (FileSystem.isDir(source) && (expected || (FileSystem.isDir(destination) && !FileSystem.isSymlink(destination)))) {
-			for name in FileSystem.listDir(source).sorted() { self.carry(PathTools.join(source, name), PathTools.join(destination, name)); }
+			for name in Strings.sorted(FileSystem.listDir(source)) { self.carry(PathTools.join(source, name), PathTools.join(destination, name)); }
 			if (!self.dryRun) { BtrEmuPaths.removeEmptyDirectory(PathTools.dirname(source), source); }  // goes only if the moves emptied it
 			return;
 		}
-		self.kept++;
+		self.kept += 1;
 		self.note("kept: the library already has it", source, destination);
 	}
 
@@ -123,34 +123,34 @@ class BtrEmuLayoutMigration {
 		string destination = PathTools.join(self.root, BtrEmuJson.textAt(move, "to"));
 		string containing = BtrEmuJson.textAt(move, "containing");
 		string ending = BtrEmuJson.textAt(move, "ending");
-		if (containing.isEmpty() && ending.isEmpty()) {
+		if (containing.isEmpty && ending.isEmpty) {
 			self.carry(source, destination);
 			return;
 		}
 		if (!FileSystem.isDir(source) || FileSystem.isSymlink(source)) { return; }
-		for name in FileSystem.listDir(source).sorted() {  // only the folder's own files of that name, e.g. Flycast's VMUs beside its BIOS
-			bool wanted = (!containing.isEmpty() && name.contains(containing)) || (!ending.isEmpty() && name.endsWith(ending));
+		for name in Strings.sorted(FileSystem.listDir(source)) {  // only the folder's own files of that name, e.g. Flycast's VMUs beside its BIOS
+			bool wanted = (!containing.isEmpty && name.contains(containing)) || (!ending.isEmpty && name.endsWith(ending));
 			if (wanted) { self.carry(PathTools.join(source, name), PathTools.join(destination, name)); }
 		}
 	}
 
 	public void entries(string base, string list) {
 		JSONValue moves = self.table.get(list);
-		for (int index = 0; moves != null && moves.isArray() && index < moves.length; index++) { self.entry(base, moves.at(index)); }
+		for (i64 index = 0; moves.isArray() && index < moves.length; index += 1) { self.entry(base, moves.at(index)); }
 	}
 
 	public void sweep() {  // everything else at the top of the root is the old layout's: under _legacy, for the owner to look through
 		Vector<string> staying = BtrEmuJson.strings(self.table.get("keep"));
 		string legacyName = BtrEmuJson.textAt(self.table, "legacy");
 		string markerName = BtrEmuJson.textAt(self.table, "marker");
-		for name in FileSystem.listDir(self.root).sorted() {
+		for name in Strings.sorted(FileSystem.listDir(self.root)) {
 			if (staying.contains(name) || name == legacyName || name == markerName) { continue; }
 			self.carry(PathTools.join(self.root, name), PathTools.join(PathTools.join(self.root, legacyName), name));
 		}
 	}
 
 	public bool run() {  // false when something could not be moved; the marker is written only on a clean run
-		if (!self.state.isEmpty()) { self.entries(self.state, "state"); }
+		if (!self.state.isEmpty) { self.entries(self.state, "state"); }
 		self.entries(self.root, "library");
 		self.sweep();
 		if (self.failed > 0 || self.dryRun) { return self.failed == 0; }
@@ -162,21 +162,21 @@ class BtrEmuLayoutMigration {
 		return f"{verb} {self.moved}, copied {self.copied}, left {self.kept}, failed {self.failed}";
 	}
 
-	class int command(string configRoot, string root, string state, bool dryRun) {
+	public static i32 command(string configRoot, string root, string state, bool dryRun) {
 		BtrEmuLayoutMigration migration = BtrEmuLayoutMigration(root, state, dryRun, BtrEmuLayoutMigration.load(configRoot));
 		string refusal = migration.refusal();
-		if (!refusal.isEmpty()) {
-			Console.error("btremu: " + refusal);
+		if (!refusal.isEmpty) {
+			Console.printError("btremu: " + refusal);
 			return 1;
 		}
 		if (migration.done()) {
-			Console.log(migration.root + " already has the single-root layout; nothing moved");
+			Console.print(migration.root + " already has the single-root layout; nothing moved");
 			return 0;
 		}
 		bool clean = migration.run();
-		for line in migration.lines { Console.log(line); }
-		Console.log(migration.summary());
-		if (!clean) { Console.error("btremu: the migration did not finish; fix what failed and run it again"); }
+		for line in migration.lines { Console.print(line); }
+		Console.print(migration.summary());
+		if (!clean) { Console.printError("btremu: the migration did not finish; fix what failed and run it again"); }
 		return clean ? 0 : 1;
 	}
 }

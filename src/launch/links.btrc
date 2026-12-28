@@ -2,27 +2,28 @@
 // states/ under the root), so every save lives in the library and the state can be thrown away. A real
 // folder already holding files at the link's place is never moved or replaced here: btremu migrate does that.
 
-import Library.System.FileSystem;
 
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../resolve.btrc;
-import ./plan.btrc;
 
-class BtrEmuStateLinks {
-	class bool shelf(BtrEmuPlan plan, string library) {  // strictly inside the library's saves or states folder
+import BtrEmu.launch.plan;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.resolve;
+
+public class BtrEmuStateLinks {
+	public static bool shelf(BtrEmuPlan plan, string library) {  // strictly inside the library's saves or states folder
 		for name in ["saves", "states"] {
 			string root = BtrEmuPaths.normalize(plan.path(name));
-			if (!root.isEmpty() && library != root && BtrEmuPaths.inside(root, library)) { return true; }
+			if (!root.isEmpty && library != root && BtrEmuPaths.inside(root, library)) { return true; }
 		}
 		return false;
 	}
 
-	class bool link(BtrEmuPlan plan, JSONValue platform, BtrEmuLaunchPlan launch) {
+	public static bool link(BtrEmuPlan plan, JSONValue platform, BtrEmuLaunchPlan launch) {
 		JSONValue links = BtrEmuJson.get(platform, "state.links");
-		if (links == null || !links.isArray()) { return true; }
+		if (!links.isArray()) { return true; }
 		string stateRoot = plan.path("state_root");
-		for (int index = 0; index < links.length; index++) {
+		for (i32 index = 0; index < links.length; index += 1) {
 			JSONValue link = links.at(index);
 			string target = BtrEmuPaths.normalize(plan.tokens.resolve(BtrEmuJson.textAt(link, "target")));
 			string library = BtrEmuPaths.normalize(plan.tokens.resolve(BtrEmuJson.textAt(link, "library")));

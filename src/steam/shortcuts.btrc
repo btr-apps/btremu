@@ -1,19 +1,15 @@
-import Library.System.Terminal.Console;
-import Library.System.FileSystem;
-import Library.System.Platform;
-
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.native.OSNative;
+import BtrEmu.resolve;
 import Steam.SteamShortcuts;
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-#include <errno.h>
-#include <signal.h>
 
-class BtrEmuShortcut {  // BTREmu's own entry in each Steam profile; the file itself is Library.Steam's
-	class Vector<string> steamRoots(string steamRoot) {
+public class BtrEmuShortcut {  // BTREmu's own entry in each Steam profile; the file itself is Steam's
+	public static Vector<string> steamRoots(string steamRoot) {
 		Vector<string> roots = [];
-		if (!steamRoot.isEmpty()) {
+		if (!steamRoot.isEmpty) {
 			roots.push(steamRoot);
 			return roots;
 		}
@@ -21,12 +17,12 @@ class BtrEmuShortcut {  // BTREmu's own entry in each Steam profile; the file it
 		for candidate in [".steam/steam", ".local/share/Steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"] {
 			string root = PathTools.join(home, candidate);
 			string real = FileSystem.realPath(root);
-			if (!real.isEmpty() && FileSystem.isDir(PathTools.join(real, "userdata")) && !roots.contains(real)) { roots.push(real); }
+			if (!real.isEmpty && FileSystem.isDir(PathTools.join(real, "userdata")) && !roots.contains(real)) { roots.push(real); }
 		}
 		return roots;
 	}
 
-	class Vector<string> files(string steamRoot) {  // one per Steam user profile
+	public static Vector<string> files(string steamRoot) {  // one per Steam user profile
 		Vector<string> files = [];
 		for root in BtrEmuShortcut.steamRoots(steamRoot) {
 			for file in SteamShortcuts.files(root) { files.push(file); }
@@ -34,50 +30,49 @@ class BtrEmuShortcut {  // BTREmu's own entry in each Steam profile; the file it
 		return files;
 	}
 
-	class bool steamRunning() {  // Steam rewrites shortcuts.vdf when it exits
+	public static bool steamRunning() {  // Steam rewrites shortcuts.vdf when it exits
 		string pidFile = PathTools.join(BtrEmuPaths.home(), ".steam/steam.pid");
 		if (!FileSystem.isFile(pidFile)) { return false; }
-		int pid = Strings.toInt(FileSystem.readText(pidFile).trim());
+		i32 pid = Strings.toInt(FileSystem.readText(pidFile).trim());
 		if (pid <= 1) { return false; }
-		errno = 0;
-		return kill((pid_t)pid, 0) == 0 || errno == EPERM;
+		return btremu_os_process_alive(pid) != 0;
 	}
 
-	class JSONValue definition(BtrEmuPlan plan) { return BtrEmuJson.get(plan.target.definition, "steam"); }
+	public static JSONValue definition(BtrEmuPlan plan) { return BtrEmuJson.get(plan.target.definition, "steam"); }
 
-	class string name(BtrEmuPlan plan) {
+	public static string name(BtrEmuPlan plan) {
 		string name = BtrEmuJson.textAt(BtrEmuShortcut.definition(plan), "name");
-		return name.isEmpty() ? "BTREmu" : name;
+		return name.isEmpty ? "BTREmu" : name;
 	}
 
-	class string launcher(BtrEmuPlan plan) { return plan.tokens.resolve(BtrEmuJson.textAt(BtrEmuShortcut.definition(plan), "launcher")); }
+	public static string launcher(BtrEmuPlan plan) { return plan.tokens.resolve(BtrEmuJson.textAt(BtrEmuShortcut.definition(plan), "launcher")); }
 
-	class string startDir(BtrEmuPlan plan) {
+	public static string startDir(BtrEmuPlan plan) {
 		string directory = plan.tokens.resolve(BtrEmuJson.textAt(BtrEmuShortcut.definition(plan), "start_dir"));
-		return directory.isEmpty() ? BtrEmuPaths.home() : directory;
+		return directory.isEmpty ? BtrEmuPaths.home() : directory;
 	}
 
-	class int preferredRefreshHz(BtrEmuPlan plan) { return BtrEmuJson.intAt(BtrEmuShortcut.definition(plan), "preferred_refresh_hz", 0); }
+	public static i32 preferredRefreshHz(BtrEmuPlan plan) { return BtrEmuJson.intAt(BtrEmuShortcut.definition(plan), "preferred_refresh_hz", 0); }
 
-	class string refreshGuidance(BtrEmuPlan plan) {
-		int hz = BtrEmuShortcut.preferredRefreshHz(plan);
+	public static string refreshGuidance(BtrEmuPlan plan) {
+		i32 hz = BtrEmuShortcut.preferredRefreshHz(plan);
 		if (hz <= 0) { return ""; }
 		return f"Steam Deck OLED: set {BtrEmuShortcut.name(plan)}'s per-game Refresh Rate to {hz} Hz in Steam Quick Access (...) for even 60 fps pacing";
 	}
 
-	class int install(BtrEmuPlan plan, string steamRoot, bool force) {
+	public static i32 install(BtrEmuPlan plan, string steamRoot, bool force) {
 		string launcher = BtrEmuShortcut.launcher(plan);
-		if (launcher.isEmpty() || launcher.contains("${")) {
-			Console.error("btremu: target " + plan.target.id + " declares no steam.launcher");
+		if (launcher.isEmpty || launcher.contains("${")) {
+			Console.printError("btremu: target " + plan.target.id + " declares no steam.launcher");
 			return 1;
 		}
 		Vector<string> files = BtrEmuShortcut.files(steamRoot);
-		if (files.isEmpty()) {
-			Console.error("btremu: no Steam user profile found (userdata/<id>/config); log into Steam once first");
+		if (files.isEmpty) {
+			Console.printError("btremu: no Steam user profile found (userdata/<id>/config); log into Steam once first");
 			return 1;
 		}
-		if (steamRoot.isEmpty() && !force && BtrEmuShortcut.steamRunning()) {
-			Console.error("btremu: Steam is running and would overwrite the shortcut on exit; quit Steam first or pass --force");
+		if (steamRoot.isEmpty && !force && BtrEmuShortcut.steamRunning()) {
+			Console.printError("btremu: Steam is running and would overwrite the shortcut on exit; quit Steam first or pass --force");
 			return 1;
 		}
 		for file in files {
@@ -85,24 +80,24 @@ class BtrEmuShortcut {  // BTREmu's own entry in each Steam profile; the file it
 				SteamShortcuts shortcuts = SteamShortcuts.read(file);
 				SteamShortcut entry = shortcuts.ensure(BtrEmuShortcut.name(plan), launcher, BtrEmuShortcut.startDir(plan), Platform.hostname());
 				shortcuts.write(file);
-				Console.log(f"{file}: {entry.name} -> {entry.executable} ({entry.launchUrl()})");
-			} catch (string error) {
-				Console.error(f"btremu: {file}: {error}; not rewriting it");
+				Console.print(f"{file}: {entry.name} -> {entry.executable} ({entry.launchUrl()})");
+			} catch (IError error) {
+				Console.printError(f"btremu: {file}: {error.message()}; not rewriting it");
 				return 1;
 			}
 		}
 		string guidance = BtrEmuShortcut.refreshGuidance(plan);
-		if (!guidance.isEmpty()) { Console.log(guidance); }
+		if (!guidance.isEmpty) { Console.print(guidance); }
 		return 0;
 	}
 
-	class int status(BtrEmuPlan plan, string steamRoot) {
+	public static i32 status(BtrEmuPlan plan, string steamRoot) {
 		Vector<string> files = BtrEmuShortcut.files(steamRoot);
-		if (files.isEmpty()) {
-			Console.log("no Steam user profile found");
+		if (files.isEmpty) {
+			Console.print("no Steam user profile found");
 			return 1;
 		}
-		int missing = 0;
+		i32 missing = 0;
 		for file in files {
 			try {
 				SteamShortcuts shortcuts = SteamShortcuts.read(file);
@@ -111,18 +106,18 @@ class BtrEmuShortcut {  // BTREmu's own entry in each Steam profile; the file it
 					for other in shortcuts.entries { if (other.runs(BtrEmuShortcut.launcher(plan))) { entry = other; break; } }
 				}
 				if (entry == null) {
-					missing++;
-					Console.log(f"{file}: no BTREmu shortcut ({shortcuts.entries.length} entries)");
+					missing += 1;
+					Console.print(f"{file}: no BTREmu shortcut ({shortcuts.entries.length} entries)");
 				} else {
-					Console.log(f"{file}: {entry.name} -> {entry.executable} ({entry.launchUrl()})");
+					Console.print(f"{file}: {entry.name} -> {entry.executable} ({entry.launchUrl()})");
 				}
-			} catch (string error) {
-				missing++;
-				Console.log(f"{file}: unreadable ({error})");
+			} catch (IError error) {
+				missing += 1;
+				Console.print(f"{file}: unreadable ({error.message()})");
 			}
 		}
 		string guidance = BtrEmuShortcut.refreshGuidance(plan);
-		if (!guidance.isEmpty()) { Console.log(guidance); }
+		if (!guidance.isEmpty) { Console.print(guidance); }
 		return missing == 0 ? 0 : 1;
 	}
 }

@@ -4,21 +4,22 @@
 // reads. It warns when ES-DE starts a system's games in another emulator, which would not see these mods.
 // Everything is read from the library and the targets: listing writes nothing.
 
-import Library.System.FileSystem;
 
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ../emit/esde.btrc;
-import ../emit/esde_choice.btrc;
-import ./kind.btrc;
-import ./library.btrc;
-import ./manifest.btrc;
-import ./install.btrc;
-import ./titles.btrc;
 
-class BtrEmuModState {  // one library entry as the emulator will see it
+import BtrEmu.emit.esde;
+import BtrEmu.emit.esde_choice;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.mods.install;
+import BtrEmu.mods.kind;
+import BtrEmu.mods.library;
+import BtrEmu.mods.manifest;
+import BtrEmu.mods.titles;
+import BtrEmu.resolve;
+
+public class BtrEmuModState {  // one library entry as the emulator will see it
 	public string status;
 	public string detail;
 
@@ -27,10 +28,10 @@ class BtrEmuModState {  // one library entry as the emulator will see it
 		self.detail = detail;
 	}
 
-	class BtrEmuModState of(BtrEmuModKind kind, BtrEmuModEntry entry, BtrEmuModManifest manifest) {
+	public static BtrEmuModState of(BtrEmuModKind kind, BtrEmuModEntry entry, BtrEmuModManifest manifest) {
 		if (entry.problem.startsWith("parked")) { return BtrEmuModState("parked", entry.problem); }
 		if (entry.problem.startsWith("duplicate")) { return BtrEmuModState("duplicate", entry.problem); }
-		if (!entry.problem.isEmpty()) { return BtrEmuModState("invalid", entry.problem); }
+		if (!entry.problem.isEmpty) { return BtrEmuModState("invalid", entry.problem); }
 		string path = BtrEmuModInstaller.linkPath(kind.target, entry.linkRelative);
 		if (FileSystem.isSymlink(path)) {
 			if (BtrEmuPaths.linkDestination(path) == entry.source) { return BtrEmuModState("installed", path); }
@@ -41,9 +42,9 @@ class BtrEmuModState {  // one library entry as the emulator will see it
 		return BtrEmuModState("pending", "linked at the next launch");
 	}
 
-	class Vector<string> ignored(BtrEmuModKind kind, BtrEmuModEntry entry) {  // top-level names the emulator never reads, for kinds that name what they read
+	public static Vector<string> ignored(BtrEmuModKind kind, BtrEmuModEntry entry) {  // top-level names the emulator never reads, for kinds that name what they read
 		Vector<string> result = [];
-		if (entry.file || !entry.problem.isEmpty() || kind.reads.contains("*") || kind.reads.contains("/")) { return result; }
+		if (entry.file || !entry.problem.isEmpty || kind.reads.contains("*") || kind.reads.contains("/")) { return result; }
 		Vector<string> names = FileSystem.listDir(entry.source);
 		names.sort();
 		for name in names {
@@ -53,8 +54,8 @@ class BtrEmuModState {  // one library entry as the emulator will see it
 	}
 }
 
-class BtrEmuModListing {
-	class Vector<BtrEmuSystem> systems(BtrEmuModel model, BtrEmuPlan plan, string emulatorId) {  // the systems ES-DE may start in this emulator
+public class BtrEmuModListing {
+	public static Vector<BtrEmuSystem> systems(BtrEmuModel model, BtrEmuPlan plan, string emulatorId) {  // the systems ES-DE may start in this emulator
 		Vector<BtrEmuSystem> result = [];
 		for systemId in plan.systems {
 			BtrEmuSystem? system = model.system(systemId);
@@ -66,7 +67,7 @@ class BtrEmuModListing {
 		return result;
 	}
 
-	class Vector<string> warnings(BtrEmuModel model, BtrEmuPlan plan, string emulatorId) {
+	public static Vector<string> warnings(BtrEmuModel model, BtrEmuPlan plan, string emulatorId) {
 		Vector<string> result = [];
 		for system in BtrEmuModListing.systems(model, plan, emulatorId) {
 			BtrEmuEsDeChoice choice = BtrEmuEsDeChoice.of(model, plan, system);
@@ -79,12 +80,12 @@ class BtrEmuModListing {
 		return result;
 	}
 
-	class JSONValue kindReport(BtrEmuPlan plan, BtrEmuEmulator emulator, BtrEmuModKind kind, BtrEmuModManifest manifest, Map<string, string> games) {
+	public static JSONValue kindReport(BtrEmuPlan plan, BtrEmuEmulator emulator, BtrEmuModKind kind, BtrEmuModManifest manifest, Map<string, string> games) {
 		JSONValue result = JSONValue.makeObject();
 		result.set("kind", JSONValue.makeString(kind.id));
 		result.set("library", JSONValue.makeString(kind.libraryPath(plan)));
 		result.set("target", JSONValue.makeString(kind.target));
-		if (!kind.setting.isEmpty()) { result.set("setting", JSONValue.makeString(kind.setting + "=" + BtrEmuModKind.settingValue(plan, emulator, kind.setting))); }
+		if (!kind.setting.isEmpty) { result.set("setting", JSONValue.makeString(kind.setting + "=" + BtrEmuModKind.settingValue(plan, emulator, kind.setting))); }
 		JSONValue entries = JSONValue.makeArray();
 		Vector<BtrEmuModEntry> found = [];
 		if (BtrEmuModLibrary.available(plan)) { found = BtrEmuModLibrary.entries(plan, kind); }
@@ -94,7 +95,8 @@ class BtrEmuModListing {
 			item.set("entry", JSONValue.makeString(entry.relative));
 			item.set("status", JSONValue.makeString(state.status));
 			item.set("detail", JSONValue.makeString(state.detail));
-			item.set("game", JSONValue.makeString(games.getOrDefault(entry.title().toUpper(), "")));
+			string? gameTitle = games[entry.title().toUpperASCII()];
+			item.set("game", JSONValue.makeString(gameTitle != null ? gameTitle : ""));
 			item.set("ignored", BtrEmuJson.array(BtrEmuModState.ignored(kind, entry)));
 			entries.push(item);
 		}
@@ -102,7 +104,7 @@ class BtrEmuModListing {
 		return result;
 	}
 
-	class JSONValue report(BtrEmuModel model, BtrEmuPlan plan, bool readHeaders) {
+	public static JSONValue report(BtrEmuModel model, BtrEmuPlan plan, bool readHeaders) {
 		JSONValue result = JSONValue.makeObject();
 		result.set("mods", JSONValue.makeString(plan.path("mods")));
 		result.set("library", JSONValue.makeString(!BtrEmuModLibrary.configured(plan) ? "off" : (BtrEmuModLibrary.available(plan) ? "ok" : "absent")));
@@ -114,22 +116,26 @@ class BtrEmuModListing {
 			string stateRoot = PathTools.join(plan.stateRoot(), emulatorId);
 			plan.tokens.put("state_root", stateRoot);  // each kind resolves inside this emulator's state
 			Vector<BtrEmuModKind> kinds = BtrEmuModKind.declared(plan, emulator);
-			if (kinds.isEmpty()) { continue; }
-			Map<string, string> games = {};
+			if (kinds.isEmpty) { continue; }
+			Map<string, string> games = Map<string, string>();
 			JSONValue systems = JSONValue.makeArray();
 			for system in BtrEmuModListing.systems(model, plan, emulatorId) {
 				systems.push(JSONValue.makeString(system.id));
-				games.merge(BtrEmuRomTitles.index(plan, system, readHeaders));
+				Map<string, string> foundTitles = BtrEmuRomTitles.index(plan, system, readHeaders);
+				for titleKey in foundTitles.keys() {
+					string? titleVal = foundTitles[titleKey];
+					if (titleVal != null) { games[titleKey] = titleVal; }
+				}
 			}
 			BtrEmuModManifest manifest = BtrEmuModManifest.read(stateRoot);
 			JSONValue item = JSONValue.makeObject();
 			item.set("emulator", JSONValue.makeString(emulatorId));
 			item.set("systems", systems);
 			JSONValue kindReports = JSONValue.makeArray();
-			int count = 0;
+			i32 count = 0;
 			for kind in kinds {
 				JSONValue kindReport = BtrEmuModListing.kindReport(plan, emulator, kind, manifest, games);
-				count += kindReport.get("entries").length;
+				count += i32(kindReport.get("entries").length);
 				kindReports.push(kindReport);
 			}
 			item.set("kinds", kindReports);
@@ -138,68 +144,68 @@ class BtrEmuModListing {
 			item.set("warnings", BtrEmuJson.array(warnings));
 			emulators.push(item);
 		}
-		if (saved.isEmpty()) { plan.tokens.remove("state_root"); } else { plan.tokens.put("state_root", saved); }
+		if (saved.isEmpty) { plan.tokens.remove("state_root"); } else { plan.tokens.put("state_root", saved); }
 		result.set("emulators", emulators);
 		return result;
 	}
 
-	class string text(JSONValue report) {
+	public static string text(JSONValue report) {
 		Vector<string> lines = [f"mods library: {BtrEmuJson.textAt(report, "mods")} [{BtrEmuJson.textAt(report, "library")}]"];
 		JSONValue emulators = report.get("emulators");
-		for (int index = 0; index < emulators.length; index++) {
+		for (i32 index = 0; index < emulators.length; index += 1) {
 			JSONValue emulator = emulators.at(index);
-			lines.push(f"{BtrEmuJson.textAt(emulator, "emulator")} ({BtrEmuJson.strings(emulator.get("systems")).join(", ")})");
+			lines.push(f"{BtrEmuJson.textAt(emulator, "emulator")} ({string.join(BtrEmuJson.strings(emulator.get("systems")), ", ")})");
 			JSONValue kinds = emulator.get("kinds");
-			for (int which = 0; which < kinds.length; which++) {
+			for (i32 which = 0; which < kinds.length; which += 1) {
 				JSONValue kind = kinds.at(which);
 				string setting = BtrEmuJson.textAt(kind, "setting");
-				lines.push(f"  {BtrEmuJson.textAt(kind, "kind")}: {BtrEmuJson.textAt(kind, "library")}" + (setting.isEmpty() ? "" : f" ({setting})"));
+				lines.push(f"  {BtrEmuJson.textAt(kind, "kind")}: {BtrEmuJson.textAt(kind, "library")}" + (setting.isEmpty ? "" : f" ({setting})"));
 				JSONValue entries = kind.get("entries");
 				if (entries.length == 0) { lines.push(BtrEmuJson.textAt(report, "library") == "ok" ? "    (empty)" : "    (library " + BtrEmuJson.textAt(report, "library") + ")"); }
-				for (int entry = 0; entry < entries.length; entry++) { lines.push(BtrEmuModListing.entryLine(entries.at(entry))); }
+				for (i32 entry = 0; entry < entries.length; entry += 1) { lines.push(BtrEmuModListing.entryLine(entries.at(entry))); }
 			}
 			for warning in BtrEmuJson.strings(emulator.get("warnings")) { lines.push("  warning: " + warning); }
 		}
-		return lines.join("\n");
+		return string.join(lines, "\n");
 	}
 
-	class string entryLine(JSONValue entry) {
+	public static string entryLine(JSONValue entry) {
 		string status = BtrEmuJson.textAt(entry, "status");
 		string line = f"    {BtrEmuJson.textAt(entry, "entry")}  {status}";
-		if (!BtrEmuJson.textAt(entry, "game").isEmpty()) { line = line + "  " + BtrEmuJson.textAt(entry, "game"); }
+		if (!BtrEmuJson.textAt(entry, "game").isEmpty) { line = line + "  " + BtrEmuJson.textAt(entry, "game"); }
 		if (status != "installed") { line = line + "  (" + BtrEmuJson.textAt(entry, "detail") + ")"; }
 		Vector<string> ignored = BtrEmuJson.strings(entry.get("ignored"));
-		if (!ignored.isEmpty()) { line = line + "  ignored: " + ignored.join(", "); }
+		if (!ignored.isEmpty) { line = line + "  ignored: " + string.join(ignored, ", "); }
 		return line;
 	}
 
-	class Vector<string> doctorLines(JSONValue report, string emulatorId) {  // e.g. "mods: textures 3 installed, 1 pending"
+	public static Vector<string> doctorLines(JSONValue report, string emulatorId) {  // e.g. "mods: textures 3 installed, 1 pending"
 		Vector<string> result = [];
 		JSONValue emulators = report.get("emulators");
-		for (int index = 0; index < emulators.length; index++) {
+		for (i32 index = 0; index < emulators.length; index += 1) {
 			JSONValue emulator = emulators.at(index);
 			if (BtrEmuJson.textAt(emulator, "emulator") != emulatorId) { continue; }
 			Vector<string> parts = [];
 			JSONValue kinds = emulator.get("kinds");
-			for (int which = 0; which < kinds.length; which++) {
+			for (i32 which = 0; which < kinds.length; which += 1) {
 				JSONValue entries = kinds.at(which).get("entries");
 				Vector<string> statuses = [];
-				Vector<int> counts = [];
-				for (int entry = 0; entry < entries.length; entry++) {
+				Vector<i32> counts = [];
+				for (i32 entry = 0; entry < entries.length; entry += 1) {
 					string status = BtrEmuJson.textAt(entries.at(entry), "status");
-					int position = statuses.indexOf(status);
+					i32 position = i32(statuses.indexOf(status));
 					if (position < 0) {
 						statuses.push(status);
 						counts.push(1);
 					} else {
-						counts.set(position, counts.get(position) + 1);
+						counts[i64(position)] = counts[i64(position)] + 1;
 					}
 				}
 				Vector<string> tallies = [];
-				for (int position = 0; position < statuses.length; position++) { tallies.push(f"{counts.get(position)} {statuses.get(position)}"); }
-				if (!tallies.isEmpty()) { parts.push(BtrEmuJson.textAt(kinds.at(which), "kind") + " " + tallies.join(", ")); }
+				for (i64 position = 0; position < statuses.length; position += 1) { tallies.push(f"{counts[position]} {statuses[position]}"); }
+				if (!tallies.isEmpty) { parts.push(BtrEmuJson.textAt(kinds.at(which), "kind") + " " + string.join(tallies, ", ")); }
 			}
-			if (!parts.isEmpty()) { result.push("    mods: " + parts.join("; ")); }
+			if (!parts.isEmpty) { result.push("    mods: " + string.join(parts, "; ")); }
 			for warning in BtrEmuJson.strings(emulator.get("warnings")) { result.push("    mods warning: " + warning); }
 		}
 		return result;

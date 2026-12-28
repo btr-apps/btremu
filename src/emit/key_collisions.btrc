@@ -1,35 +1,36 @@
 // An emulator's own keyboard defaults that share a key with a BTREmu chord: vendored rows of
 // {setting, key}, cleared so the emulator never acts on a chord the supervisor already handles.
 
-import ../lib/json.btrc;
 
-class BtrEmuKeyCollisions {
-	class bool rendered(JSONValue row, string platform, Vector<string> actions) {  // renders on this platform, for a declared action
-		if (row == null) { return false; }
+import BtrEmu.lib.json;
+
+public class BtrEmuKeyCollisions {
+	public static bool rendered(JSONValue row, string platform, Vector<string> actions) {  // renders on this platform, for a declared action
+		if (row.isNull()) { return false; }
 		if (!row.isObject()) { return true; }  // a bare value row has neither
 		if (row.has("platforms") && !BtrEmuJson.strings(row.get("platforms")).contains(platform)) { return false; }
 		string action = BtrEmuJson.textAt(row, "action");
-		return action.isEmpty() || actions.contains(action);
+		return action.isEmpty || actions.contains(action);
 	}
 
-	class Vector<string> settings(JSONValue rows, string platform, Vector<string> actions) {  // settings of the rows rendered here, e.g. BTREmu's keymap
+	public static Vector<string> settings(JSONValue rows, string platform, Vector<string> actions) {  // settings of the rows rendered here, e.g. BTREmu's keymap
 		Vector<string> result = [];
-		for (int index = 0; rows != null && rows.isArray() && index < rows.length; index++) {
+		for (i32 index = 0; rows.isArray() && index < rows.length; index += 1) {
 			JSONValue row = rows.at(index);
 			string setting = BtrEmuJson.textAt(row, "setting");
-			if (!setting.isEmpty() && BtrEmuKeyCollisions.rendered(row, platform, actions)) { result.push(setting); }
+			if (!setting.isEmpty && BtrEmuKeyCollisions.rendered(row, platform, actions)) { result.push(setting); }
 		}
 		return result;
 	}
 
-	class bool collides(JSONValue row, Vector<string> chordKeys, Vector<string> always) { return chordKeys.contains(BtrEmuJson.textAt(row, "key")) || always.contains(BtrEmuJson.textAt(row, "setting")); }
+	public static bool collides(JSONValue row, Vector<string> chordKeys, Vector<string> always) { return chordKeys.contains(BtrEmuJson.textAt(row, "key")) || always.contains(BtrEmuJson.textAt(row, "setting")); }
 
-	class Vector<string> lines(JSONValue rows, Vector<string> chordKeys, Vector<string> excluded, Vector<string> always, string format) {  // one line per colliding default, in vendored order
+	public static Vector<string> lines(JSONValue rows, Vector<string> chordKeys, Vector<string> excluded, Vector<string> always, string format) {  // one line per colliding default, in vendored order
 		Vector<string> result = [];
-		for (int index = 0; rows != null && rows.isArray() && index < rows.length; index++) {
+		for (i32 index = 0; rows.isArray() && index < rows.length; index += 1) {
 			JSONValue row = rows.at(index);
 			string setting = BtrEmuJson.textAt(row, "setting");
-			if (setting.isEmpty() || excluded.contains(setting) || !BtrEmuKeyCollisions.collides(row, chordKeys, always)) { continue; }
+			if (setting.isEmpty || excluded.contains(setting) || !BtrEmuKeyCollisions.collides(row, chordKeys, always)) { continue; }
 			result.push(format.replace("${setting}", setting).replace("${key}", BtrEmuJson.textAt(row, "key")));
 		}
 		return result;

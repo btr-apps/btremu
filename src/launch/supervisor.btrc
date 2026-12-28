@@ -1,419 +1,360 @@
-import Library.System.Terminal.Console;
+import BtrEmu.launch.actions;
+import BtrEmu.launch.controller_layouts;
+import BtrEmu.launch.gamepad;
+import BtrEmu.launch.input_devices;
+import BtrEmu.launch.input_filters;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.journal;
+import BtrEmu.launch.menu_modal;
+import BtrEmu.launch.paced_keys;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.process;
+import BtrEmu.launch.x11_keys;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.input_codes;
+import BtrEmu.native.OSNative;
 
-#include <errno.h>
-#include <fcntl.h>
-#include <poll.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/ioctl.h>
-#include <sys/types.h>
-#include <unistd.h>
-#include "btremu_evdev.h"
-import ../renderer/action_abi.btrc;
-import ./input_state.btrc;
-import ./input_filters.btrc;
-import ./actions.btrc;
-import ./controller_layouts.btrc;
-import ./journal.btrc;
-import ./process.btrc;
-import ./plan.btrc;
-import ./gamepad.btrc;
-import ./x11_keys.btrc;
-import ./menu_modal.btrc;
-import ./input_devices.btrc;
-
-struct BtrEmuInputDevice BtrEmuControllerDevices[BTREMU_SUPERVISOR_DEVICES];  // GameController pads, one slot per connected controller
-unsigned int BtrEmuControllerButtons[BTREMU_SUPERVISOR_DEVICES];  // last polled button bits per pad
-void* BtrEmuControllerIdentities[BTREMU_SUPERVISOR_DEVICES];  // the GameController object each slot belongs to, null when free
-
-class BtrEmuDeviceWatch {  // btremu_evdev.h's /dev/input watch, called where no managed value is alive
-	class int open() { return (int)btremu_input_watch_open(); }
-
-	class bool changed(int watch) { return (int)btremu_input_watch_drain(watch) != 0; }
+public class BtrEmuDeviceWatch {
+	public static i32 open() { return btremu_os_input_watch_open(); }
+	public static bool changed(i32 watch) { return btremu_os_input_watch_drain(watch) != 0; }
 }
 
-class BtrEmuKeyChords {  // "action=Ctrl+S" entries parsed once per launch, not on every key press
-	class void compile(BtrEmuLaunchPlan launch) {
-		if (launch.keyChordActions.length > 0 || launch.actionChords.isEmpty()) { return; }
-		int leftCtrl = KEY_LEFTCTRL;
-		int leftShift = KEY_LEFTSHIFT;
-		int leftAlt = KEY_LEFTALT;
-		int leftMeta = KEY_LEFTMETA;
+public class BtrEmuKeyChords {
+	public static void compile(BtrEmuLaunchPlan launch) {
+		if (launch.keyChordActions.length > 0 || launch.actionChords.isEmpty) { return; }
 		for entry in launch.actionChords {
-			int equals = BtrEmuSupervisor.indexOf(entry, "=");
+			i64 equals = entry.indexOf("=");
 			if (equals < 0) { continue; }
-			Vector<int> codes = BtrEmuKeyNames.chord(entry.substring(equals + 1, entry.length - equals - 1));
-			if (codes.isEmpty()) { continue; }
-			int mask = 0;
-			for (int index = 0; index < codes.length - 1; index++) {
-				int modifier = codes.get(index);
-				if (modifier == leftCtrl) { mask = mask | 1; }
-				if (modifier == leftShift) { mask = mask | 2; }
-				if (modifier == leftAlt) { mask = mask | 4; }
-				if (modifier == leftMeta) { mask = mask | 8; }
+			Vector<i32> codes = BtrEmuKeyNames.chord(entry.sliceFrom(equals + 1));
+			if (codes.isEmpty) { continue; }
+			i32 mask = 0;
+			for (i64 index = 0; index < codes.length - 1; index += 1) {
+				i32 modifier = codes[index];
+				if (modifier == KEY_LEFTCTRL) { mask = mask | 1; }
+				if (modifier == KEY_LEFTSHIFT) { mask = mask | 2; }
+				if (modifier == KEY_LEFTALT) { mask = mask | 4; }
+				if (modifier == KEY_LEFTMETA) { mask = mask | 8; }
 			}
-			launch.keyChordActions.push(entry.substring(0, equals));
-			launch.keyChordKeys.push(codes.get(codes.length - 1));
+			launch.keyChordActions.push(entry.slice(0, equals));
+			launch.keyChordKeys.push(codes[codes.length - 1]);
 			launch.keyChordModifiers.push(mask);
 		}
 	}
 }
 
-class BtrEmuInputEvents {  // evdev events to BTREmu actions and the quit chord
-	class bool held(struct BtrEmuInputDevice* device, int left, int right) { return device->down[left] != 0 || device->down[right] != 0; }
+public class BtrEmuInputEvents {
+	public static bool held(BtrEmuInputDevice device, i32 left, i32 right) {
+		return device.down[i64(left)] != 0 || device.down[i64(right)] != 0;
+	}
 
-	class int heldModifiers(struct BtrEmuInputDevice* device) {  // BtrEmuKeyChords' mask of the modifiers held now
-		int leftCtrl = KEY_LEFTCTRL;
-		int leftShift = KEY_LEFTSHIFT;
-		int leftAlt = KEY_LEFTALT;
-		int leftMeta = KEY_LEFTMETA;
-		int rightCtrl = KEY_RIGHTCTRL;
-		int rightShift = KEY_RIGHTSHIFT;
-		int rightAlt = KEY_RIGHTALT;
-		int rightMeta = KEY_RIGHTMETA;
-		int mask = 0;
-		if (BtrEmuInputEvents.held(device, leftCtrl, rightCtrl)) { mask = mask | 1; }
-		if (BtrEmuInputEvents.held(device, leftShift, rightShift)) { mask = mask | 2; }
-		if (BtrEmuInputEvents.held(device, leftAlt, rightAlt)) { mask = mask | 4; }
-		if (BtrEmuInputEvents.held(device, leftMeta, rightMeta)) { mask = mask | 8; }
+	public static i32 heldModifiers(BtrEmuInputDevice device) {
+		i32 mask = 0;
+		if (BtrEmuInputEvents.held(device, KEY_LEFTCTRL, KEY_RIGHTCTRL)) { mask = mask | 1; }
+		if (BtrEmuInputEvents.held(device, KEY_LEFTSHIFT, KEY_RIGHTSHIFT)) { mask = mask | 2; }
+		if (BtrEmuInputEvents.held(device, KEY_LEFTALT, KEY_RIGHTALT)) { mask = mask | 4; }
+		if (BtrEmuInputEvents.held(device, KEY_LEFTMETA, KEY_RIGHTMETA)) { mask = mask | 8; }
 		return mask;
 	}
 
-	class string keyboardAction(BtrEmuLaunchPlan launch, struct BtrEmuInputDevice* device, int code) {  // fires on the chord's own key with exactly its modifiers held
+	public static string keyboardAction(BtrEmuLaunchPlan launch, BtrEmuInputDevice device, i32 code) {
 		BtrEmuKeyChords.compile(launch);
-		int modifiers = BtrEmuInputEvents.heldModifiers(device);
-		for (int index = 0; index < launch.keyChordKeys.length; index++) {
-			if (launch.keyChordModifiers.get(index) == modifiers && BtrEmuKeyNames.same(launch.keyChordKeys.get(index), code)) { return launch.keyChordActions.get(index); }
+		i32 modifiers = BtrEmuInputEvents.heldModifiers(device);
+		for (i64 index = 0; index < launch.keyChordKeys.length; index += 1) {
+			if (launch.keyChordModifiers[index] == modifiers && BtrEmuKeyNames.same(launch.keyChordKeys[index], code)) { return launch.keyChordActions[index]; }
 		}
-		if (BtrEmuSupervisorRuntime.menu_visible != 0) {  // bare keys steer the open menu too
-			int upward = KEY_UP;
-			int downward = KEY_DOWN;
-			int enter = KEY_ENTER;
-			int space = KEY_SPACE;
-			int backspace = KEY_BACKSPACE;
-			int escape = KEY_ESC;
-			int leftward = KEY_LEFT;
-			int rightward = KEY_RIGHT;
-			if (code == upward) { return "ui.menu.up"; }
-			if (code == downward) { return "ui.menu.down"; }
-			if (code == leftward) { return "ui.menu.left"; }  // steps a BEZEL or SHADER row
-			if (code == rightward) { return "ui.menu.right"; }
-			if (code == enter || code == space) { return "ui.menu.confirm"; }
-			if (code == backspace || code == escape) { return "ui.menu.back"; }
+		if (launch.runtime.menuVisible != 0) {
+			if (code == KEY_UP) { return "ui.menu.up"; }
+			if (code == KEY_DOWN) { return "ui.menu.down"; }
+			if (code == KEY_LEFT) { return "ui.menu.left"; }
+			if (code == KEY_RIGHT) { return "ui.menu.right"; }
+			if (code == KEY_ENTER || code == KEY_SPACE) { return "ui.menu.confirm"; }
+			if (code == KEY_BACKSPACE || code == KEY_ESC) { return "ui.menu.back"; }
 		}
 		return "";
 	}
 
-	class string gamepadAction(BtrEmuLaunchPlan launch, struct BtrEmuInputDevice* device, int code) {
-		int modifier = BtrEmuKeyNames.button(launch.chordModifier);
-		if (modifier != 0 && code != modifier && device->down[modifier] != 0) {
-			for (int index = 0; index < launch.chordButtons.length; index++) {
-				if (BtrEmuKeyNames.button(launch.chordButtons.get(index)) == code) { return launch.chordActions.get(index); }
+	public static string gamepadAction(BtrEmuLaunchPlan launch, BtrEmuInputDevice device, i32 code) {
+		i32 modifier = BtrEmuKeyNames.button(launch.chordModifier);
+		if (modifier != 0 && code != modifier && device.down[i64(modifier)] != 0) {
+			for (i64 index = 0; index < launch.chordButtons.length; index += 1) {
+				if (BtrEmuKeyNames.button(launch.chordButtons[index]) == code) { return launch.chordActions[index]; }
 			}
 			return "";
 		}
-		if (BtrEmuSupervisorRuntime.menu_visible != 0) {
-			int upward = BTN_DPAD_UP;
-			int downward = BTN_DPAD_DOWN;
-			int south = BTN_SOUTH;
-			int east = BTN_EAST;
-			int leftward = BTN_DPAD_LEFT;
-			int rightward = BTN_DPAD_RIGHT;
-			if (code == upward) { return "ui.menu.up"; }
-			if (code == downward) { return "ui.menu.down"; }
-			if (code == leftward) { return "ui.menu.left"; }  // steps a BEZEL or SHADER row
-			if (code == rightward) { return "ui.menu.right"; }
-			if (code == south) { return "ui.menu.confirm"; }
-			if (code == east) { return "ui.menu.back"; }
+		if (launch.runtime.menuVisible != 0) {
+			if (code == BTN_DPAD_UP) { return "ui.menu.up"; }
+			if (code == BTN_DPAD_DOWN) { return "ui.menu.down"; }
+			if (code == BTN_DPAD_LEFT) { return "ui.menu.left"; }
+			if (code == BTN_DPAD_RIGHT) { return "ui.menu.right"; }
+			if (code == BTN_SOUTH) { return "ui.menu.confirm"; }
+			if (code == BTN_EAST) { return "ui.menu.back"; }
 		}
 		return "";
 	}
 
-	class void hat(BtrEmuLaunchPlan launch, struct BtrEmuInputDevice* device, int axis, int value) {  // xpad style d-pads
-		int hatX = ABS_HAT0X;
-		int left = BTN_DPAD_LEFT;
-		int right = BTN_DPAD_RIGHT;
-		int upward = BTN_DPAD_UP;
-		int downward = BTN_DPAD_DOWN;
-		bool horizontal = axis == hatX;
-		int previous = horizontal ? device->hat_x : device->hat_y;
-		if (horizontal) { device->hat_x = value; } else { device->hat_y = value; }
+	public static void hat(BtrEmuLaunchPlan launch, BtrEmuInputDevice device, i32 axis, i32 value) {
+		bool horizontal = axis == ABS_HAT0X;
+		i32 previous = horizontal ? device.hatX : device.hatY;
+		if (horizontal) { device.hatX = value; } else { device.hatY = value; }
 		if (value == previous || value == 0) { return; }
-		int code = downward;
-		if (horizontal) { code = value < 0 ? left : right; } else if (value < 0) { code = upward; }
+		i32 code = BTN_DPAD_DOWN;
+		if (horizontal) { code = value < 0 ? BTN_DPAD_LEFT : BTN_DPAD_RIGHT; } else if (value < 0) { code = BTN_DPAD_UP; }
 		BtrEmuActionExecutor.fromDevice(launch, BtrEmuInputEvents.gamepadAction(launch, device, code), device);
 	}
 
-	class void drain(BtrEmuLaunchPlan launch, struct BtrEmuInputDevice* device) {
-		struct input_event events[32];
+	public static void drain(BtrEmuLaunchPlan launch, BtrEmuInputDevice device) {
 		while (true) {
-			int handle = device->descriptor;
-			ssize_t got = read(handle, events, sizeof(events));
-			if (got <= (ssize_t)0) { return; }
-			size_t count = (size_t)got / sizeof(struct input_event);
-			long long now = BtrEmuClock.milliseconds();
-			for (size_t index = (size_t)0; index < count; index++) {
-				int type = (int)events[index].type;
-				int code = (int)events[index].code;
-				int value = events[index].value;
-				int absoluteType = EV_ABS;
-				int hatX = ABS_HAT0X;
-				int hatY = ABS_HAT0Y;
-				int keyType = EV_KEY;
-				if (type == absoluteType && device->gamepad != 0) { BtrEmuPadRest.move(device, code, value); }  // whether the pad is at rest
-				if (type == absoluteType && device->gamepad != 0 && (code == hatX || code == hatY)) {
-					BtrEmuInputEvents.hat(launch, device, code, value);
-					continue;
-				}
-				if (type != keyType || value == 2) { continue; }  // autorepeat
-				if (BtrEmuInputEvents.key(launch, device, code, value, now)) { return; }
+			var (got, evType, code, value) = btremu_os_evdev_read(device.descriptor);
+			if (got <= 0) { return; }
+			i64 now = BtrEmuClock.milliseconds();
+			if (evType == EV_ABS && device.gamepad != 0) { BtrEmuPadRest.move(device, code, value); }
+			if (evType == EV_ABS && device.gamepad != 0 && (code == ABS_HAT0X || code == ABS_HAT0Y)) {
+				BtrEmuInputEvents.hat(launch, device, code, value);
+				continue;
 			}
+			if (evType != EV_KEY || value == 2) { continue; }
+			if (BtrEmuInputEvents.key(launch, device, code, value, now)) { return; }
 		}
 	}
 
-	class bool key(BtrEmuLaunchPlan launch, struct BtrEmuInputDevice* device, int pressedCode, int value, long long now) {  // true once the quit chord completes
-		int keyLimit = BTREMU_SUPERVISOR_KEYS;
-		if (pressedCode < 0 || pressedCode >= keyLimit) { return false; }
-		int code = device->face_swapped != 0 ? BtrEmuFaceLayout.positional(pressedCode) : pressedCode;
-		bool press = value != 0 && device->down[code] == 0;
-		device->down[code] = value != 0 ? 1 : 0;
-		if (device->gamepad != 0) {
-			if (BtrEmuQuitChord.event(&device->quit_chord, code, value, now)) {
-				BtrEmuSupervisorRuntime.quit = 1;
+	public static bool key(BtrEmuLaunchPlan launch, BtrEmuInputDevice device, i32 pressedCode, i32 value, i64 now) {
+		if (pressedCode < 0 || pressedCode >= BTREMU_SUPERVISOR_KEYS) { return false; }
+		i32 code = device.faceSwapped != 0 ? BtrEmuFaceLayout.positional(pressedCode) : pressedCode;
+		bool press = value != 0 && device.down[i64(code)] == 0;
+		device.down[i64(code)] = value != 0 ? u8(1) : u8(0);
+		if (device.gamepad != 0) {
+			if (BtrEmuQuitChord.event(device.quitChord, code, value, now)) {
+				launch.runtime.quit = 1;
 				return true;
 			}
 			if (press) { BtrEmuActionExecutor.fromDevice(launch, BtrEmuInputEvents.gamepadAction(launch, device, code), device); }
-		} else if (device->keyboard != 0 && press) {
-			if (device->source == BTREMU_SOURCE_X11 && BtrEmuKeyEcho.consume(code, now)) { return false; }  // our own typing, back through X
+		} else if (device.keyboard != 0 && press) {
+			if (device.source == BTREMU_SOURCE_X11 && BtrEmuKeyEcho.consume(launch.runtime, code, now)) { return false; }
 			BtrEmuActionExecutor.fromDevice(launch, BtrEmuInputEvents.keyboardAction(launch, device, code), device);
 		}
 		return false;
 	}
 
-	class void keys(BtrEmuLaunchPlan launch) {  // drains the key source: the X display's keyboard as one pseudo-device
-		int code = 0;
-		int pressed = 0;
-		long long now = BtrEmuClock.milliseconds();
-		while (BtrEmuX11KeyListener.next(&BtrEmuSupervisorRuntime.key_source, &code, &pressed)) {
-			if (BtrEmuInputEvents.key(launch, &BtrEmuSupervisorRuntime.x11_keyboard, code, pressed, now)) { return; }
+	public static void keys(BtrEmuLaunchPlan launch) {
+		BtrEmuSupervisorState rt = launch.runtime;
+		i64 now = BtrEmuClock.milliseconds();
+		while (true) {
+			var (ok, code, pressed) = BtrEmuX11KeyListener.next(rt.keySource);
+			if (!ok) { break; }
+			if (BtrEmuInputEvents.key(launch, rt.x11Keyboard, code, pressed, now)) { return; }
 		}
 	}
 }
 
-class BtrEmuGameControllers {  // macOS pads through GameController, fed to the same chord and actions
-	class void reset() {
-		memset(BtrEmuControllerDevices, 0, sizeof(BtrEmuControllerDevices));
-		memset(BtrEmuControllerButtons, 0, sizeof(BtrEmuControllerButtons));
-		memset(BtrEmuControllerIdentities, 0, sizeof(BtrEmuControllerIdentities));
+public class BtrEmuGameControllers {
+	public static void reset(BtrEmuSupervisorState rt) {
+		rt.gcDevices = [];
+		rt.gcButtons = [];
+		rt.gcIdentities = [];
+		for (i32 i = 0; i < BTREMU_SUPERVISOR_DEVICES; i += 1) {
+			rt.gcDevices.push(BtrEmuInputDevice());
+			rt.gcButtons.push(0);
+			rt.gcIdentities.push(0);
+		}
 	}
 
-	class int slot(void* identity) {  // the pad's slot, claimed on first sight; -1 when every slot is taken
-		int free = -1;
-		for (int index = 0; index < BTREMU_SUPERVISOR_DEVICES; index++) {
-			if (BtrEmuControllerIdentities[index] == identity) { return index; }
-			if (free < 0 && BtrEmuControllerIdentities[index] == null) { free = index; }
+	public static i32 slot(BtrEmuSupervisorState rt, u64 identity) {
+		i32 free = -1;
+		for (i32 index = 0; index < BTREMU_SUPERVISOR_DEVICES; index += 1) {
+			if (rt.gcIdentities[i64(index)] == identity) { return index; }
+			if (free < 0 && rt.gcIdentities[i64(index)] == 0) { free = index; }
 		}
 		if (free < 0) { return -1; }
-		struct BtrEmuInputDevice* pad = &BtrEmuControllerDevices[free];
-		memset(pad, 0, sizeof(struct BtrEmuInputDevice));
-		pad->descriptor = -1;
-		pad->gamepad = 1;
-		pad->identity = (int)BTREMU_IDENTITY_CONTROLLER_BASE + free;  // its own, as every evdev pad has
-		memcpy(&pad->quit_chord, &BtrEmuSupervisorRuntime.quit_template, sizeof(struct BtrEmuChordState));
-		BtrEmuControllerButtons[free] = 0u;
-		BtrEmuControllerIdentities[free] = identity;
+		BtrEmuInputDevice pad = rt.gcDevices[i64(free)];
+		pad.reset();
+		pad.descriptor = -1;
+		pad.gamepad = 1;
+		pad.identity = BTREMU_IDENTITY_CONTROLLER_BASE + free;
+		pad.quitChord = rt.quitTemplate.copyFrom();
+		rt.gcButtons[i64(free)] = 0;
+		rt.gcIdentities[i64(free)] = identity;
 		return free;
 	}
 
-	class bool update(BtrEmuLaunchPlan launch, int index, unsigned int pressed, long long now) {  // button edges become key events; true once quit fires
-		unsigned int changed = pressed ^ BtrEmuControllerButtons[index];
-		BtrEmuControllerButtons[index] = pressed;
-		for (int bit = 0; bit < BTREMU_GAMEPAD_BUTTONS; bit++) {
-			unsigned int mask = 1u << bit;
-			if ((changed & mask) == 0u) { continue; }
-			int value = (pressed & mask) != 0u ? 1 : 0;
-			if (BtrEmuInputEvents.key(launch, &BtrEmuControllerDevices[index], BtrEmuGameControllerFramework.code(bit), value, now)) { return true; }
+	public static bool update(BtrEmuLaunchPlan launch, i32 index, u32 pressed, i64 now) {
+		BtrEmuSupervisorState rt = launch.runtime;
+		u32 changed = pressed ^ rt.gcButtons[i64(index)];
+		rt.gcButtons[i64(index)] = pressed;
+		for (i32 bit = 0; bit < BTREMU_GAMEPAD_BUTTONS; bit += 1) {
+			u32 mask = u32(1) << u32(bit);
+			if ((changed & mask) == 0) { continue; }
+			i32 value = (pressed & mask) != 0 ? 1 : 0;
+			if (BtrEmuInputEvents.key(launch, rt.gcDevices[i64(index)], BtrEmuGameControllerFramework.code(bit), value, now)) { return true; }
 		}
 		return false;
 	}
 
-	class int poll(BtrEmuLaunchPlan launch) {  // returns connected pads
-		void* identities[BTREMU_SUPERVISOR_DEVICES];
-		unsigned int pressed[BTREMU_SUPERVISOR_DEVICES];
-		int count = BtrEmuGameControllerFramework.poll(identities, pressed, BTREMU_SUPERVISOR_DEVICES);
+	public static i32 poll(BtrEmuLaunchPlan launch) {
+		var (count, identities, pressed) = BtrEmuGameControllerFramework.poll(BTREMU_SUPERVISOR_DEVICES);
 		BtrEmuGameControllers.apply(launch, identities, pressed, count, BtrEmuClock.milliseconds());
 		return count;
 	}
 
-	class void apply(BtrEmuLaunchPlan launch, void** identities, unsigned int* pressed, int count, long long now) {  // one poll's pads; a pad that left releases what it held
-		for (int index = 0; index < BTREMU_SUPERVISOR_DEVICES; index++) {
-			if (BtrEmuControllerIdentities[index] == null) { continue; }
+	public static void apply(BtrEmuLaunchPlan launch, const MemoryRange<u64> identities, const MemoryRange<u32> pressed, i32 count, i64 now) {
+		BtrEmuSupervisorState rt = launch.runtime;
+		for (i32 index = 0; index < BTREMU_SUPERVISOR_DEVICES; index += 1) {
+			u64 id = rt.gcIdentities[i64(index)];
+			if (id == 0) { continue; }
 			bool present = false;
-			for (int seen = 0; seen < count; seen++) {
-				if (identities[seen] == BtrEmuControllerIdentities[index]) { present = true; }
+			for (i32 seen = 0; seen < count; seen += 1) {
+				if (identities[i64(seen)] == id) { present = true; }
 			}
 			if (present) { continue; }
-			bool quit = BtrEmuGameControllers.update(launch, index, 0u, now);
-			BtrEmuControllerIdentities[index] = null;
+			bool quit = BtrEmuGameControllers.update(launch, index, 0, now);
+			rt.gcIdentities[i64(index)] = 0;
 			if (quit) { return; }
 		}
-		for (int seen = 0; seen < count; seen++) {
-			int index = BtrEmuGameControllers.slot(identities[seen]);
+		for (i32 seen = 0; seen < count; seen += 1) {
+			i32 index = BtrEmuGameControllers.slot(rt, identities[i64(seen)]);
 			if (index < 0) { continue; }
-			if (BtrEmuGameControllers.update(launch, index, pressed[seen], now)) { return; }
+			if (BtrEmuGameControllers.update(launch, index, pressed[i64(seen)], now)) { return; }
 		}
 	}
 }
 
-class BtrEmuSupervisor {  // one action vocabulary for every emulator, until exit or quit
-	class int indexOf(string haystack, string needle) {
-		for (int index = 0; index + needle.length <= haystack.length; index++) {
-			if (haystack.substring(index, needle.length) == needle) { return index; }
-		}
-		return -1;
-	}
-
-	class void begin(BtrEmuLaunchPlan launch) {  // fresh runtime, configured chord, first device scan
-		memset(&BtrEmuSupervisorRuntime, 0, sizeof(BtrEmuSupervisorRuntime));
-		memset(BtrEmuDevicePaths, 0, sizeof(BtrEmuDevicePaths));
-		BtrEmuSupervisorRuntime.slot = 0;  // the first of the emulator's slots, shown as save_states.first_slot
-		bool chord = BtrEmuQuitChord.configure(&BtrEmuSupervisorRuntime.quit_template, launch.quitButtons, launch.chordWindowMs);
-		if (!chord) { Console.error("btremu: the quit chord is not usable: " + BtrEmuQuitChord.describe(launch.quitButtons)); }
+public class BtrEmuSupervisor {
+	public static void begin(BtrEmuLaunchPlan launch) {
+		launch.runtime.reset();
+		BtrEmuSupervisorState rt = launch.runtime;
+		rt.slot = 0;
+		bool chord = BtrEmuQuitChord.configure(rt.quitTemplate, launch.quitButtons, launch.chordWindowMs);
+		if (!chord) { Console.printError("btremu: the quit chord is not usable: " + BtrEmuQuitChord.describe(launch.quitButtons)); }
 		BtrEmuActionJournal.reset(launch);
-		BtrEmuControllerLayouts.prepare(launch.players);  // BTREmu's one profile in the folder the emulator cycles
-		if (getenv("BTREMU_RENDER_DEBUG") != null) {
-			for (int player0 = 0; player0 < launch.players.count; player0++) { Console.error("btremu: player " + launch.players.row(player0)); }  // the pads dealt at launch
+		BtrEmuControllerLayouts.prepare(launch.players);
+		if (Environment.has("BTREMU_RENDER_DEBUG")) {
+			for (i32 player0 = 0; player0 < launch.players.count; player0 += 1) { Console.printError("btremu: player " + launch.players.row(player0)); }
 		}
-		BtrEmuSupervisorRuntime.device_watch = BtrEmuDeviceWatch.open();  // before the scan: a pad plugged in between is still seen
+		rt.deviceWatch = BtrEmuDeviceWatch.open();
 		BtrEmuInputDevices.scan(launch);
-		BtrEmuSupervisorRuntime.last_rescan_ms = BtrEmuClock.milliseconds();
-		BtrEmuSupervisor.keySource();
-		BtrEmuX11KeyListener.connect(&BtrEmuSupervisorRuntime.key_source);
-		BtrEmuGameControllers.reset();
+		rt.lastRescanMs = BtrEmuClock.milliseconds();
+		BtrEmuSupervisor.keySource(rt);
+		BtrEmuX11KeyListener.connect(rt, rt.keySource);
+		BtrEmuGameControllers.reset(rt);
 		bool anyPad = BtrEmuGameControllers.poll(launch) > 0;
-		for (int index = 0; index < BtrEmuSupervisorRuntime.device_count; index++) { if (BtrEmuSupervisorRuntime.devices[index].gamepad != 0) { anyPad = true; } }
-		if (!anyPad) { Console.error("btremu: no gamepad found for the " + BtrEmuQuitChord.describe(launch.quitButtons) + " quit chord"); }
+		for (i32 index = 0; index < rt.deviceCount; index += 1) { if (rt.devices[i64(index)].gamepad != 0) { anyPad = true; } }
+		if (!anyPad) { Console.printError("btremu: no gamepad found for the " + BtrEmuQuitChord.describe(launch.quitButtons) + " quit chord"); }
 	}
 
-	class void keySource() {  // the X keyboard pseudo-device and an idle key source
-		struct BtrEmuInputDevice* keyboard = &BtrEmuSupervisorRuntime.x11_keyboard;
-		memset(keyboard, 0, sizeof(struct BtrEmuInputDevice));
-		keyboard->descriptor = -1;
-		keyboard->keyboard = 1;
-		keyboard->source = BTREMU_SOURCE_X11;
-		keyboard->identity = BTREMU_SOURCE_X11;
-		memset(&BtrEmuSupervisorRuntime.key_source, 0, sizeof(struct BtrEmuKeySource));
-		BtrEmuSupervisorRuntime.key_source.descriptor = -1;
+	public static void keySource(BtrEmuSupervisorState rt) {
+		rt.x11Keyboard.reset();
+		rt.x11Keyboard.descriptor = -1;
+		rt.x11Keyboard.keyboard = 1;
+		rt.x11Keyboard.source = BTREMU_SOURCE_X11;
+		rt.x11Keyboard.identity = BTREMU_SOURCE_X11;
+		rt.keySource.reset();
 	}
 
-	class void pollDevices(BtrEmuLaunchPlan launch) {  // one bounded wait for evdev devices and the key source, then drain them and update the menu's hold on the pads
-		struct pollfd polls[BTREMU_SUPERVISOR_DEVICES + 2];
-		int count = BtrEmuSupervisorRuntime.device_count;
-		int open = 0;
-		for (int index = 0; index < count; index++) {
-			polls[index].fd = BtrEmuSupervisorRuntime.devices[index].descriptor;
-			polls[index].events = POLLIN;
-			polls[index].revents = 0;
-			if (polls[index].fd >= 0) { open++; }
+	public static void pollDevices(BtrEmuLaunchPlan launch) {
+		BtrEmuSupervisorState rt = launch.runtime;
+		i32 count = rt.deviceCount;
+		i32 total = count + 2;
+		MemoryRange<i32> fds = MemoryRange.allocate<i32>(i64(total));
+		MemoryRange<i32> revents = MemoryRange.allocate<i32>(i64(total));
+		i32 open = 0;
+		for (i32 index = 0; index < count; index += 1) {
+			i32 fd = rt.devices[i64(index)].descriptor;
+			fds[i64(index)] = fd;
+			if (fd >= 0) { open += 1; }
 		}
-		struct BtrEmuKeySource* source = &BtrEmuSupervisorRuntime.key_source;
-		bool keys = BtrEmuX11KeyListener.active(source);
-		polls[count].fd = keys ? source->descriptor : -1;
-		polls[count].events = POLLIN;
-		polls[count].revents = 0;
-		if (keys) { open++; }
-		polls[count + 1].fd = BtrEmuSupervisorRuntime.device_watch > 0 ? BtrEmuSupervisorRuntime.device_watch : -1;  // a hotplug ends the wait like a press; 0 is a runtime never begun
-		polls[count + 1].events = POLLIN;
-		polls[count + 1].revents = 0;
-		if (BtrEmuSupervisorRuntime.device_watch > 0) { open++; }
-		long long pollNow = BtrEmuClock.milliseconds();
-		BtrEmuKeyScheduler.tick(pollNow);  // dispatch any scheduled key edges already due before waiting
-		int timeoutMs = BtrEmuKeyScheduler.pollTimeoutMs(pollNow, BTREMU_POLL_MS);
-		int ready = 0;
-		nfds_t total = (nfds_t)(count + 2);
-		if (open > 0) { ready = poll(polls, total, timeoutMs); } else if (timeoutMs > 0 && !BtrEmuGameControllerFramework.wait(timeoutMs)) { usleep((unsigned int)(timeoutMs * 1000)); }  // macOS waits on the run loop, which a pad's change ends
-		if (ready > 0) { BtrEmuSupervisor.drainReady(launch, polls, count, keys); }
-		if (ready > 0 && ((int)polls[count + 1].revents & (int)POLLIN) != 0 && BtrEmuDeviceWatch.changed(BtrEmuSupervisorRuntime.device_watch)) { BtrEmuInputDevices.scan(launch); }  // only nodes not yet open are probed
-		long long afterPoll = BtrEmuClock.milliseconds();
-		BtrEmuKeyScheduler.tick(afterPoll);  // fire any non-blocking scheduled key release now due
-		BtrEmuPadModal.update(afterPoll);  // grabs once every pad is at rest, releases once the closing press is up
-	}
-
-	class void drainReady(BtrEmuLaunchPlan launch, struct pollfd* polls, int count, bool keys) {  // the devices and key source poll() found readable
-		struct BtrEmuKeySource* source = &BtrEmuSupervisorRuntime.key_source;
-		for (int index = 0; index < count; index++) {
-			int returned = (int)polls[index].revents;
-			struct BtrEmuInputDevice* device = &BtrEmuSupervisorRuntime.devices[index];
-			if (device->descriptor < 0) { continue; }
-			if ((returned & (int)POLLIN) != 0) { BtrEmuInputEvents.drain(launch, device); }
-			if ((returned & ((int)POLLERR | (int)POLLHUP)) != 0) { BtrEmuInputDevices.vacate(index); }
+		bool keys = BtrEmuX11KeyListener.active(rt.keySource);
+		fds[i64(count)] = keys ? rt.keySource.descriptor : -1;
+		if (keys) { open += 1; }
+		fds[i64(count + 1)] = rt.deviceWatch > 0 ? rt.deviceWatch : -1;
+		if (rt.deviceWatch > 0) { open += 1; }
+		i64 pollNow = BtrEmuClock.milliseconds();
+		BtrEmuKeyScheduler.tick(rt, pollNow);
+		i32 timeoutMs = BtrEmuKeyScheduler.pollTimeoutMs(rt, pollNow, BTREMU_POLL_MS);
+		i32 ready = 0;
+		if (open > 0) {
+			ready = btremu_os_poll_fds_revents(fds, revents, timeoutMs);
+		} else if (timeoutMs > 0 && !BtrEmuGameControllerFramework.wait(timeoutMs)) {
+			btremu_os_sleep_ms(timeoutMs);
 		}
-		int sourceReturned = (int)polls[count].revents;
-		if (keys && (sourceReturned & (int)POLLIN) != 0) { BtrEmuInputEvents.keys(launch); }
-		if (keys && (sourceReturned & ((int)POLLERR | (int)POLLHUP)) != 0) { BtrEmuX11KeyListener.disconnect(source); }  // the next rescan reconnects
-	}
-
-	class void end() {  // lets every pad go, then closes every device, the key source and the virtual keyboard
-		BtrEmuPadModal.leave();
-		for (int index = 0; index < BtrEmuSupervisorRuntime.device_count; index++) {
-			if (BtrEmuSupervisorRuntime.devices[index].descriptor >= 0) { BtrEmuInputDevices.vacate(index); }
+		if (ready > 0) {
+			for (i32 index = 0; index < count; index += 1) {
+				i32 returned = revents[i64(index)];
+				BtrEmuInputDevice device = rt.devices[i64(index)];
+				if (device.descriptor < 0) { continue; }
+				if ((returned & 1) != 0) { BtrEmuInputEvents.drain(launch, device); }
+				if ((returned & 2) != 0) { BtrEmuInputDevices.vacate(rt, index); }
+			}
+			i32 sourceReturned = revents[i64(count)];
+			if (keys && (sourceReturned & 1) != 0) { BtrEmuInputEvents.keys(launch); }
+			if (keys && (sourceReturned & 2) != 0) { BtrEmuX11KeyListener.disconnect(rt.keySource); }
+			if ((revents[i64(count + 1)] & 1) != 0 && BtrEmuDeviceWatch.changed(rt.deviceWatch)) { BtrEmuInputDevices.scan(launch); }
 		}
-		BtrEmuX11KeyListener.disconnect(&BtrEmuSupervisorRuntime.key_source);
-		BtrEmuVirtualKeyboard.removeDevice();
-		if (BtrEmuSupervisorRuntime.device_watch > 0) { close(BtrEmuSupervisorRuntime.device_watch); }
-		BtrEmuSupervisorRuntime.device_watch = -1;
+		i64 afterPoll = BtrEmuClock.milliseconds();
+		BtrEmuKeyScheduler.tick(rt, afterPoll);
+		BtrEmuPadModal.update(rt, afterPoll);
 	}
 
-	class bool relaunching() { return BtrEmuSupervisorRuntime.relaunch != 0; }  // the last run stopped the game to start it again on a new choice
+	public static void end(BtrEmuSupervisorState rt) {
+		BtrEmuPadModal.leave(rt);
+		for (i32 index = 0; index < rt.deviceCount; index += 1) {
+			if (rt.devices[i64(index)].descriptor >= 0) { BtrEmuInputDevices.vacate(rt, index); }
+		}
+		BtrEmuX11KeyListener.disconnect(rt.keySource);
+		BtrEmuVirtualKeyboard.removeDevice(rt);
+		if (rt.deviceWatch > 0) { btremu_os_fd_close(rt.deviceWatch); }
+		rt.deviceWatch = -1;
+	}
 
-	class int run(int child, BtrEmuLaunchPlan launch) {  // waits for exit, the quit chord, or a quit action
+	public static bool relaunching(BtrEmuLaunchPlan launch) { return launch.runtime.relaunch != 0; }
+
+	public static i32 run(i32 child, BtrEmuLaunchPlan launch) {
 		BtrEmuSupervisor.begin(launch);
 		launch.saveReceipt.begin();
-		BtrEmuSupervisorRuntime.child_pid = child;
-		int exitCode = 0;
-		bool exited = false;
+		BtrEmuSupervisorState rt = launch.runtime;
+		rt.childPid = child;
+		i32 exitCode = 0;
 		BtrEmuStopSignals.install();
 		while (true) {
-			exitCode = BtrEmuProcessGroup.reap(child, &exited);
+			var (code, exited) = BtrEmuProcessGroup.reapStatus(child);
 			if (exited) {
-				BtrEmuPadModal.leave();  // the emulator died, perhaps under the open menu: the pads are free at once
-				BtrEmuProcessGroup.finish(child);  // no orphan outlives the emulator
+				exitCode = code;
+				BtrEmuPadModal.leave(rt);
+				BtrEmuProcessGroup.finish(child);
 				break;
 			}
 			if (BtrEmuStopSignals.pending() != 0) {
-				BtrEmuPadModal.leave();
-				BtrEmuSupervisorRuntime.relaunch = 0;  // stopped from outside: never started again
-				BtrEmuSupervisorRuntime.process_paused = 0;
+				BtrEmuPadModal.leave(rt);
+				rt.relaunch = 0;
+				rt.processPaused = 0;
 				bool honoured = BtrEmuProcessGroup.stopWith(child, launch.retroarchPort, BtrEmuProcessGroup.signalNumber(launch.stopSignal));
-				Console.error(honoured ? "btremu: stopped; the emulator honoured QUIT" : "btremu: stopped by signal");
+				Console.printError(honoured ? "btremu: stopped; the emulator honoured QUIT" : "btremu: stopped by signal");
 				exitCode = 128 + BtrEmuStopSignals.pending();
 				break;
 			}
-			long long loopNow = BtrEmuClock.milliseconds();
+			i64 loopNow = BtrEmuClock.milliseconds();
 			if (launch.saveReceipt.written(loopNow)) {
 				BtrEmuActionJournal.appendWith(launch, BtrEmuActions.stateSave(), launch.saveReceipt.slot, BtrEmuActions.stateWritten());
 			}
-			if (loopNow - BtrEmuSupervisorRuntime.last_rescan_ms >= (long long)BTREMU_SUPERVISOR_RESCAN_MS) {
-				BtrEmuSupervisorRuntime.last_rescan_ms = loopNow;
-				if (BtrEmuSupervisorRuntime.device_watch <= 0) { BtrEmuInputDevices.scan(launch); }  // no watch: the timed scan stands in
-				BtrEmuX11KeyListener.connect(&BtrEmuSupervisorRuntime.key_source);  // a no-op while connected or without DISPLAY
+			if (loopNow - rt.lastRescanMs >= i64(BTREMU_SUPERVISOR_RESCAN_MS)) {
+				rt.lastRescanMs = loopNow;
+				if (rt.deviceWatch <= 0) { BtrEmuInputDevices.scan(launch); }
+				BtrEmuX11KeyListener.connect(rt, rt.keySource);
 			}
 			BtrEmuSupervisor.pollDevices(launch);
-			if (BtrEmuSupervisorRuntime.quit == 0) { BtrEmuGameControllers.poll(launch); }
-			if (BtrEmuSupervisorRuntime.quit != 0) {
-				BtrEmuPadModal.leave();  // before the QUIT wait: QUIT GAME from the menu never keeps a pad held
-				BtrEmuSupervisorRuntime.process_paused = 0;
+			if (rt.quit == 0) { BtrEmuGameControllers.poll(launch); }
+			if (rt.quit != 0) {
+				BtrEmuPadModal.leave(rt);
+				rt.processPaused = 0;
 				bool honoured = BtrEmuProcessGroup.stopWith(child, launch.retroarchPort, BtrEmuProcessGroup.signalNumber(launch.stopSignal));
-				if (BtrEmuSupervisorRuntime.relaunch != 0) { Console.error("btremu: stopping the game to restart it on the new choice"); }  // `btremu launch` starts it again once the group is gone
-				Console.error(honoured ? "btremu: quit; the emulator honoured QUIT" : "btremu: quit");
+				if (rt.relaunch != 0) { Console.printError("btremu: stopping the game to restart it on the new choice"); }
+				Console.printError(honoured ? "btremu: quit; the emulator honoured QUIT" : "btremu: quit");
 				exitCode = 0;
 				break;
 			}
 		}
 		BtrEmuProcessGroup.reapGroup(child);
 		launch.saveReceipt.close();
-		BtrEmuSupervisor.end();
+		BtrEmuSupervisor.end(rt);
 		return exitCode;
 	}
 }

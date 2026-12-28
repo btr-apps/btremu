@@ -1,0 +1,124 @@
+[package]
+name = "BtrEmu"
+stdlib = ["Library.Core", "Library.Crypto", "Library.Net", "Library.System"]
+
+[dependencies]
+Steam = { path = "../build/steam-cli" }
+
+[[native.bindings]]
+module = "BtrEmu.native.OSNative"
+conventions = "c"
+header = ["native/btremu_os.h"]
+symbols = [
+	"btremu_os_pid",
+	"btremu_os_process_alive",
+	"btremu_os_install_stop_signals",
+	"btremu_os_stop_signal_pending",
+	"btremu_os_spawn_group",
+	"btremu_os_poll_exit",
+	"btremu_os_group_alive",
+	"btremu_os_reap_group",
+	"btremu_os_signal_group",
+	"btremu_os_fork_detach",
+	"btremu_os_exit_immediate",
+	"btremu_os_sleep_ms",
+	"btremu_os_udp_send_loopback",
+	"btremu_os_rename_noreplace",
+	"btremu_os_lock_create_excl",
+	"btremu_os_append_bytes",
+	"btremu_os_file_watch_open",
+	"btremu_os_file_watch_poll",
+	"btremu_os_file_watch_close",
+	"btremu_os_lstat_inode",
+	"btremu_os_stat_device",
+	"btremu_os_format_g",
+	"btremu_os_format_json_number",
+	"btremu_os_open_devnull",
+	"btremu_os_socketpair_nonblock",
+	"btremu_os_evdev_write_event",
+	"btremu_os_pine_state",
+	"btremu_os_pine_status",
+	"btremu_os_pine_close",
+	"btremu_os_action_ring_open",
+	"btremu_os_action_ring_write",
+	"btremu_os_action_ring_read",
+	"btremu_os_action_ring_close",
+	"btremu_os_ring_create",
+	"btremu_os_ring_write",
+	"btremu_os_ring_read",
+	"btremu_os_ring_pending",
+	"btremu_os_ring_close",
+	"btremu_os_input_watch_open",
+	"btremu_os_input_watch_drain",
+	"btremu_os_fd_close",
+	"btremu_os_fd_set_nonblock",
+	"btremu_os_fd_read",
+	"btremu_os_evdev_open",
+	"btremu_os_evdev_name",
+	"btremu_os_evdev_id",
+	"btremu_os_evdev_has_ev",
+	"btremu_os_evdev_has_key",
+	"btremu_os_evdev_key_down",
+	"btremu_os_evdev_abs_info",
+	"btremu_os_evdev_grab",
+	"btremu_os_evdev_read",
+	"btremu_os_uinput_open_keyboard",
+	"btremu_os_uinput_emit_key",
+	"btremu_os_uinput_destroy",
+	"btremu_os_poll_fds",
+	"btremu_os_poll_fds_revents",
+	"btremu_os_x11_open",
+	"btremu_os_x11_fd",
+	"btremu_os_x11_poll_key",
+	"btremu_os_x11_xtest_ready",
+	"btremu_os_x11_fake_key",
+	"btremu_os_x11_close",
+	"btremu_os_gc_begin",
+	"btremu_os_gc_wait",
+	"btremu_os_gc_take_change",
+	"btremu_os_gc_poll_pads",
+	"btremu_os_action_ext_reset",
+	"btremu_os_action_ext_code",
+	"btremu_os_action_ext_id",
+]
+
+[native.bindings.overrides]
+btremu_os_spawn_group = { status = "none", parameters = { argv = "str_array", envp = "str_array" } }
+btremu_os_poll_exit = { status = "none", parameters = { exited_out = "out" } }
+btremu_os_fork_detach = { status = "none", parameters = { log_path = "text" } }
+btremu_os_udp_send_loopback = { status = "none", parameters = { command = "text" } }
+btremu_os_rename_noreplace = { status = "none", parameters = { src = "text", dst = "text" } }
+btremu_os_lock_create_excl = { status = "none", parameters = { path = "text", content = "text" } }
+btremu_os_append_bytes = { status = "none", parameters = { path = "text", data = "buffer:length" } }
+btremu_os_file_watch_open = { status = "none", parameters = { directory = "text" } }
+btremu_os_lstat_inode = { status = "none", parameters = { path = "text" } }
+btremu_os_stat_device = { status = "none", parameters = { path = "text" } }
+btremu_os_format_g = { status = "none", parameters = { out = "buffer:capacity" } }
+btremu_os_format_json_number = { status = "none", parameters = { out = "buffer:capacity" } }
+btremu_os_socketpair_nonblock = { status = "none", parameters = { reader_out = "out", writer_out = "out" } }
+btremu_os_action_ring_open = { status = "none", parameters = { path = "text" } }
+btremu_os_action_ring_write = { status = "none", parameters = { record = "buffer:length" } }
+btremu_os_action_ring_read = { status = "none", parameters = { out = "buffer:capacity" } }
+btremu_os_ring_create = { status = "none", parameters = { path = "text" } }
+btremu_os_ring_write = { status = "none", parameters = { record = "buffer:length" } }
+btremu_os_ring_read = { status = "none", parameters = { out = "buffer:capacity" } }
+btremu_os_fd_read = { status = "none", parameters = { out = "buffer:capacity" } }
+btremu_os_evdev_open = { status = "none", parameters = { path = "text" } }
+btremu_os_evdev_name = { status = "none", parameters = { out = "buffer:capacity" } }
+btremu_os_evdev_id = { status = "none", parameters = { bustype = "out", vendor = "out", product = "out", version = "out" } }
+btremu_os_evdev_abs_info = { status = "none", parameters = { val = "out", minv = "out", maxv = "out", flat = "out" } }
+btremu_os_evdev_read = { status = "none", parameters = { type_out = "out", code_out = "out", val_out = "out" } }
+btremu_os_uinput_open_keyboard = { status = "none", parameters = { name = "text" } }
+btremu_os_poll_fds = { status = "none", parameters = { fds = "buffer:count" } }
+btremu_os_poll_fds_revents = { status = "none", parameters = { fds = "buffer:count", revents_out = "buffer:revents_count" } }
+btremu_os_x11_open = { status = "none", parameters = { display = "text" } }
+btremu_os_x11_poll_key = { status = "none", parameters = { code_out = "out", pressed_out = "out" } }
+btremu_os_x11_fake_key = { status = "none", parameters = { display = "text" } }
+btremu_os_gc_poll_pads = { status = "none", parameters = { count_out = "out", buttons_out = "buffer:buttons_cap", ids_out = "buffer:ids_cap" } }
+btremu_os_action_ext_code = { status = "none", parameters = { action_id = "text" } }
+btremu_os_action_ext_id = { status = "none", parameters = { out = "buffer:capacity" } }
+
+[[native.libraries]]
+modules = ["BtrEmu.native.OSNative"]
+sources = ["native/btremu_os.c"]
+include-dirs = ["native"]

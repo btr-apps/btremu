@@ -1,60 +1,71 @@
-import Library.System.FileSystem;
-import Library.System.Platform;
+//! Safe owned-path helpers for BTREmu (pure BTRC v2, zero raw C).
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <unistd.h>
+import BtrEmu.lib.compat;
+import Library.System.{Directory, File};
 
-class BtrEmuPaths {
-	class string home() { return Environment.get("HOME", ""); }
+public class BtrEmuPaths {
+	public static string home() {
+		return Environment.get("HOME", "");
+	}
 
-	class string expandHome(string path) {
-		if (path.startsWith("~/")) { return PathTools.join(BtrEmuPaths.home(), path.substring(2, path.length - 2)); }
+	public static string expandHome(string path) {
+		if (path.startsWith("~/")) {
+			return PathTools.join(BtrEmuPaths.home(), path.sliceFrom(2));
+		}
 		return path.replace("${home}", BtrEmuPaths.home());
 	}
 
-	class string normalize(string path) {  // lexical: collapses . and .. without touching the disk
+	public static string normalize(string path) {
 		Vector<string> kept = [];
 		for part in Strings.split(path, "/") {
-			if (part.isEmpty() || part == ".") { continue; }
-			if (part == "..") { if (kept.length > 0) { kept.pop(); } continue; }
+			if (part.isEmpty || part == ".") { continue; }
+			if (part == "..") {
+				if (kept.length > 0) { kept.pop(); }
+				continue;
+			}
 			kept.push(part);
 		}
 		return (path.startsWith("/") ? "/" : "") + Strings.join(kept, "/");
 	}
 
-	class string relative(string directory, string target) {
+	public static string relative(string directory, string target) {
 		Vector<string> base = Strings.split(BtrEmuPaths.normalize(directory), "/");
 		Vector<string> destination = Strings.split(BtrEmuPaths.normalize(target), "/");
-		int common = 0;
-		while (common < base.length && common < destination.length && base.get(common) == destination.get(common)) { common++; }
+		i64 common = 0;
+		while (common < base.length && common < destination.length && base[common] == destination[common]) {
+			common += 1;
+		}
 		Vector<string> parts = [];
-		for (int index = common; index < base.length; index++) { if (!base.get(index).isEmpty()) { parts.push(".."); } }
-		for (int index = common; index < destination.length; index++) { parts.push(destination.get(index)); }
-		return parts.isEmpty() ? "." : parts.join("/");
+		for (i64 index = common; index < base.length; index += 1) {
+			if (!base[index].isEmpty) { parts.push(".."); }
+		}
+		for (i64 index = common; index < destination.length; index += 1) {
+			parts.push(destination[index]);
+		}
+		return parts.isEmpty ? "." : Strings.join(parts, "/");
 	}
 
-	class string linkDestination(string path) {
+	public static string linkDestination(string path) {
 		if (!FileSystem.isSymlink(path)) { return ""; }
 		string target = FileSystem.readLink(path);
 		return BtrEmuPaths.normalize(PathTools.isAbsolute(target) ? target : PathTools.join(PathTools.dirname(path), target));
 	}
 
-	class bool inside(string root, string path) {  // after normalizing both, so root/../x is outside
+	public static bool inside(string root, string path) {
 		string normalRoot = BtrEmuPaths.normalize(root);
 		string normalPath = BtrEmuPaths.normalize(path);
 		string base = normalRoot.endsWith("/") ? normalRoot : normalRoot + "/";
 		return normalPath == normalRoot || normalPath.startsWith(base);
 	}
 
-	class bool fileInside(string root, string path) {  // a real file under root's real path
+	public static bool fileInside(string root, string path) {
 		string realRoot = FileSystem.realPath(root);
 		string realPath = FileSystem.realPath(path);
-		if (realRoot.isEmpty() || realPath.isEmpty() || !BtrEmuPaths.inside(realRoot, realPath)) { return false; }
+		if (realRoot.isEmpty || realPath.isEmpty || !BtrEmuPaths.inside(realRoot, realPath)) { return false; }
 		return FileSystem.isFile(realPath);
 	}
 
-	class bool ancestorsAreRealDirectories(string root, string path) {  // no symlink may sit between root and path
+	public static bool ancestorsAreRealDirectories(string root, string path) {
 		string current = PathTools.dirname(BtrEmuPaths.normalize(path));
 		string normalRoot = BtrEmuPaths.normalize(root);
 		while (current.length > normalRoot.length && BtrEmuPaths.inside(normalRoot, current)) {
@@ -64,32 +75,44 @@ class BtrEmuPaths {
 		return !FileSystem.isSymlink(normalRoot);
 	}
 
-	class bool inSourceTree(string path) {  // under src/ or resources/ of a BTREmu checkout, which only a person edits
+	public static bool inSourceTree(string path) {
 		string current = PathTools.dirname(BtrEmuPaths.normalize(path));
 		while (current.length > 1) {
 			string name = PathTools.basename(current);
 			string parent = PathTools.dirname(current);
-			if ((name == "src" || name == "resources") && FileSystem.isFile(PathTools.join(parent, "src/btremu.btrc")) && FileSystem.isDir(PathTools.join(parent, "resources/systems"))) { return true; }
+			if ((name == "src" || name == "resources")
+				&& (FileSystem.isFile(PathTools.join(parent, "src/btrc.toml")) || FileSystem.isFile(PathTools.join(parent, "src/btremu.btrc")))
+				&& FileSystem.isDir(PathTools.join(parent, "resources/systems"))) {
+				return true;
+			}
 			current = parent;
 		}
 		return false;
 	}
 
-	class bool prepareDirectory(string path) {
+	public static bool prepareDirectory(string path) {
 		if (FileSystem.isSymlink(path)) { return false; }
 		if (FileSystem.isDir(path)) { return true; }
 		return FileSystem.mkdirp(path) == 0 && FileSystem.isDir(path);
 	}
 
-	class bool replace(string path, string content) {  // write beside, then rename over: readers never see half a file
+	public static bool replace(string path, string content) {
 		string temporary = path + ".btremu-tmp";
-		if (!FileSystem.writeText(temporary, content)) { unlink(temporary); return false; }
-		if (rename(temporary, path) != 0) { unlink(temporary); return false; }
+		if (!FileSystem.writeText(temporary, content)) {
+			FileSystem.remove(temporary);
+			return false;
+		}
+		if (!FileSystem.rename(temporary, path)) {
+			FileSystem.remove(temporary);
+			return false;
+		}
 		return true;
 	}
 
-	class bool writeOwned(string root, string path, string content) {  // refuse escapes, symlinked ancestors and the source tree
-		if (root.isEmpty() || !PathTools.isAbsolute(root) || !BtrEmuPaths.inside(root, path) || BtrEmuPaths.inSourceTree(path)) { return false; }
+	public static bool writeOwned(string root, string path, string content) {
+		if (root.isEmpty || !PathTools.isAbsolute(root) || !BtrEmuPaths.inside(root, path) || BtrEmuPaths.inSourceTree(path)) {
+			return false;
+		}
 		string target = BtrEmuPaths.normalize(path);
 		if (!BtrEmuPaths.prepareDirectory(root) || !BtrEmuPaths.ancestorsAreRealDirectories(root, target)) { return false; }
 		if (FileSystem.isSymlink(target) || FileSystem.isDir(target)) { return false; }
@@ -97,72 +120,98 @@ class BtrEmuPaths {
 		return BtrEmuPaths.replace(target, content);
 	}
 
-	class bool writeSource(string configRoot, string path, string content) {  // the one way into resources/: a bezel package's own bezel.json
+	public static bool writeSource(string configRoot, string path, string content) {
 		string relative = BtrEmuPaths.normalize(path);
 		string root = BtrEmuPaths.normalize(configRoot);
 		if (!BtrEmuPaths.inside(root + "/bezels", relative) || !relative.endsWith("/bezel.json")) { return false; }
-		Vector<string> parts = Strings.split(relative.substring(root.length + 1, relative.length - root.length - 1), "/");
-		if (parts.length != 3 || FileSystem.isSymlink(relative) || !BtrEmuPaths.ancestorsAreRealDirectories(root, relative)) { return false; }
+		Vector<string> parts = Strings.split(relative.sliceFrom(root.length + 1), "/");
+		if (parts.length != 3 || FileSystem.isSymlink(relative) || !BtrEmuPaths.ancestorsAreRealDirectories(root, relative)) {
+			return false;
+		}
 		return BtrEmuPaths.replace(relative, content);
 	}
 
-	class bool removeFile(string path) { return !FileSystem.isFile(path) || unlink(path) == 0; }  // missing counts as removed
-
-	class Bytes readBytes(string path) {  // the stdlib reads only regular files, and a Nix bundle links its files into the store
-		string real = FileSystem.realPath(path);
-		return FileSystem.readBytes(real.isEmpty() ? path : real);
+	public static bool removeFile(string path) {
+		return (!FileSystem.isFile(path) && !FileSystem.isSymlink(path)) || FileSystem.remove(path);
 	}
 
-	class bool ownedPlace(string root, string path) {  // strictly inside an absolute root, real folders all the way down
-		if (root.isEmpty() || !PathTools.isAbsolute(root) || !BtrEmuPaths.inside(root, path) || BtrEmuPaths.inSourceTree(path)) { return false; }
+	public static MemoryRange<u8> readBytes(string path) {
+		string real = FileSystem.realPath(path);
+		return FileSystem.readBytes(real.isEmpty ? path : real);
+	}
+
+	public static bool ownedPlace(string root, string path) {
+		if (root.isEmpty || !PathTools.isAbsolute(root) || !BtrEmuPaths.inside(root, path) || BtrEmuPaths.inSourceTree(path)) {
+			return false;
+		}
 		string normal = BtrEmuPaths.normalize(path);
 		return normal != BtrEmuPaths.normalize(root) && BtrEmuPaths.ancestorsAreRealDirectories(root, normal);
 	}
 
-	class bool linkOwned(string root, string path, string target) {  // a symlink made beside, then renamed in; never over a real file or folder
+	public static bool linkOwned(string root, string path, string target) {
 		if (!BtrEmuPaths.ownedPlace(root, path)) { return false; }
 		string normal = BtrEmuPaths.normalize(path);
 		if (FileSystem.exists(normal) && !FileSystem.isSymlink(normal)) { return false; }
 		string temporary = normal + ".btremu-link";
-		if (FileSystem.isSymlink(temporary)) { unlink(temporary); }
+		if (FileSystem.isSymlink(temporary)) { FileSystem.remove(temporary); }
 		if (FileSystem.exists(temporary) || FileSystem.symlink(target, temporary) != 0) { return false; }
-		if (rename(temporary, normal) != 0) {
-			unlink(temporary);
+		if (!FileSystem.rename(temporary, normal)) {
+			FileSystem.remove(temporary);
 			return false;
 		}
 		return true;
 	}
 
-	class bool removeOwnedLink(string root, string path, string target) {  // only a symlink that still names TARGET
+	public static bool removeOwnedLink(string root, string path, string target) {
 		string normal = BtrEmuPaths.normalize(path);
-		if (!BtrEmuPaths.ownedPlace(root, normal) || !FileSystem.isSymlink(normal) || FileSystem.readLink(normal) != target) { return false; }
-		return unlink(normal) == 0;
-	}
-
-	class bool removeEmptyDirectory(string root, string path) {  // rmdir refuses a folder that holds anything
-		string normal = BtrEmuPaths.normalize(path);
-		if (!BtrEmuPaths.ownedPlace(root, normal) || FileSystem.isSymlink(normal) || !FileSystem.isDir(normal)) { return false; }
-		return rmdir(normal) == 0;
-	}
-
-	class bool removeOwnedFile(string root, string path) {  // a regular file BTREmu wrote, never a link or a folder
-		string normal = BtrEmuPaths.normalize(path);
-		if (!BtrEmuPaths.ownedPlace(root, normal) || FileSystem.isSymlink(normal) || !FileSystem.isFile(normal)) { return false; }
-		return unlink(normal) == 0;
-	}
-
-	class Bytes readPrefix(string path, int count) {  // the first COUNT bytes at most: a header, never a whole pack
-		Bytes result = Bytes();
-		if (count < 1 || !FileSystem.isFile(path)) { return result; }
-		FILE* file = fopen(path, "rb");
-		if (file == null) { return result; }
-		char* buffer = (char*)malloc((size_t)count);
-		if (buffer != null) {
-			size_t received = fread(buffer, 1, (size_t)count, file);
-			result.appendRaw(buffer, (int)received);
-			free(buffer);
+		if (!BtrEmuPaths.ownedPlace(root, normal) || !FileSystem.isSymlink(normal) || FileSystem.readLink(normal) != target) {
+			return false;
 		}
-		fclose(file);
-		return result;
+		return FileSystem.remove(normal);
+	}
+
+	public static bool removeEmptyDirectory(string root, string path) {
+		string normal = BtrEmuPaths.normalize(path);
+		if (!BtrEmuPaths.ownedPlace(root, normal) || FileSystem.isSymlink(normal) || !FileSystem.isDir(normal)) {
+			return false;
+		}
+		return FileSystem.removeDir(normal);
+	}
+
+	public static bool removeOwnedFile(string root, string path) {
+		string normal = BtrEmuPaths.normalize(path);
+		if (!BtrEmuPaths.ownedPlace(root, normal) || FileSystem.isSymlink(normal) || !FileSystem.isFile(normal)) {
+			return false;
+		}
+		return FileSystem.remove(normal);
+	}
+
+	public static bool bytesEqual(const MemoryRange<u8> a, const MemoryRange<u8> b) {
+		if (a.length != b.length) { return false; }
+		for (i64 i = 0; i < a.length; i += 1) {
+			if (a[i] != b[i]) { return false; }
+		}
+		return true;
+	}
+
+	public static MemoryRange<u8> readPrefix(string path, i64 count) {
+		if (count < 1 || !FileSystem.isFile(path)) {
+			return MemoryRange.allocate<u8>(0);
+		}
+		try {
+			File file = File.openRead(path);
+			try {
+				MemoryRange<u8> buf = MemoryRange.allocate<u8>(count);
+				i64 got = file.read(buf);
+				if (got <= 0) {
+					return MemoryRange.allocate<u8>(0);
+				}
+				return buf.subrange(0, got).clone();
+			} finally {
+				file.close();
+			}
+		} catch (IError ignored) {
+			return MemoryRange.allocate<u8>(0);
+		}
 	}
 }

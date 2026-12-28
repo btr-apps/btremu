@@ -1,111 +1,238 @@
-#include <string.h>
-#include "btremu_evdev.h"
-#include "btremu_x11.h"
+import BtrEmu.lib.compat;
+import BtrEmu.lib.input_codes;
 
-#define BTREMU_SUPERVISOR_DEVICES 64
-#define BTREMU_SUPERVISOR_KEYS 768
-#define BTREMU_SUPERVISOR_RESCAN_MS 1500
-#define BTREMU_SCHEDULED_KEYS 256
-#define BTREMU_BIT_WORDS 16
-#define BTREMU_QUIT_CHORD_BUTTONS 4
-#define BTREMU_SOURCE_GAMEPAD 0  // evdev pads and macOS GameController pads
-#define BTREMU_SOURCE_KEYBOARD 1  // evdev keyboards the supervisor can open
-#define BTREMU_SOURCE_X11 2  // raw keys from the emulator's own X display
-#define BTREMU_IDENTITY_PAD_BASE 16  // an evdev pad deduplicates as this plus its slot: one chord read from two pads runs once
-#define BTREMU_IDENTITY_CONTROLLER_BASE 96  // a GameController pad, plus its slot
-#define BTREMU_KEY_SOURCE_XCB 1  // a libxcb connection drained with xcb_poll_for_event
-#define BTREMU_KEY_SOURCE_WIRE 2  // raw X event bytes read from the descriptor
-#define BTREMU_ECHO_CODES 16
-#define BTREMU_ECHO_MS 750  // how long BTREmu's own typing may take to echo back
-#define BTREMU_DEDUPE_ACTIONS 32
-#define BTREMU_DEDUPE_ACTION_BYTES 64
-#define BTREMU_DEDUPE_TABLE_BYTES 2048  // thirty-two action ids of sixty-four bytes each
-#define BTREMU_DEDUPE_WINDOW_MS 250  // one chord through two sources inside this window
-#define BTREMU_PAD_AXES 64  // ABS_CNT: every absolute axis evdev numbers
+public const i32 BTREMU_SUPERVISOR_DEVICES = 64;
+public const i32 BTREMU_SUPERVISOR_KEYS = 768;
+public const i32 BTREMU_SUPERVISOR_RESCAN_MS = 1500;
+public const i32 BTREMU_SCHEDULED_KEYS = 256;
+public const i32 BTREMU_QUIT_CHORD_BUTTONS = 4;
+public const i32 BTREMU_SOURCE_GAMEPAD = 0;
+public const i32 BTREMU_SOURCE_KEYBOARD = 1;
+public const i32 BTREMU_SOURCE_X11 = 2;
+public const i32 BTREMU_IDENTITY_PAD_BASE = 16;
+public const i32 BTREMU_IDENTITY_CONTROLLER_BASE = 96;
+public const i32 BTREMU_KEY_SOURCE_XCB = 1;
+public const i32 BTREMU_KEY_SOURCE_WIRE = 2;
+public const i32 BTREMU_ECHO_CODES = 16;
+public const i32 BTREMU_ECHO_MS = 750;
+public const i32 BTREMU_DEDUPE_ACTIONS = 32;
+public const i32 BTREMU_DEDUPE_WINDOW_MS = 250;
+public const i32 BTREMU_PAD_AXES = 64;
+public const i32 BTREMU_X11_BUFFER = 512;
 
-struct BtrEmuChordState {  // one device's view of the configured quit chord
-	int buttons[BTREMU_QUIT_CHORD_BUTTONS];
-	int count;
-	int window_ms;
-	int held[BTREMU_QUIT_CHORD_BUTTONS];
-	long long pressed_at[BTREMU_QUIT_CHORD_BUTTONS];
-};
+public class BtrEmuChordState {
+	public Vector<i32> buttons = [];
+	public i32 count = 0;
+	public i32 windowMs = 0;
+	public Vector<i32> held = [];
+	public Vector<i64> pressedAt = [];
 
-struct BtrEmuInputDevice {
-	int descriptor;
-	int gamepad;
-	int keyboard;
-	int source;  // BTREMU_SOURCE_*: a keyboard chord already reached the emulator, a pad press did not
-	int identity;  // which input this is to the dedupe: the source for keyboards and X, one per pad; 0 falls back to the source
-	int face_swapped;  // an xpad-ordered pad: BTN_WEST is its top button
-	unsigned char down[BTREMU_SUPERVISOR_KEYS];
-	int hat_x;
-	int hat_y;
-	struct BtrEmuChordState quit_chord;
-	int grabbed;  // BTREmu asked for EVIOCGRAB: while the menu holds the pad no other reader gets its events
-	unsigned char axis_known[BTREMU_PAD_AXES];  // calibrated from EVIOCGABS when the pad was opened
-	int axis_value[BTREMU_PAD_AXES];
-	int axis_rest[BTREMU_PAD_AXES];  // where the axis sits untouched: centre for a stick or hat, minimum for a trigger
-	int axis_reach[BTREMU_PAD_AXES];  // how far from rest still counts as untouched
-};
+	public BtrEmuChordState() {
+		self.reset();
+	}
 
-struct BtrEmuKeySource {  // keys beside evdev: one descriptor to poll and its drain
-	int descriptor;  // -1 while idle
-	int kind;  // BTREMU_KEY_SOURCE_XCB or BTREMU_KEY_SOURCE_WIRE
-	int opcode;  // the XInputExtension major opcode events must carry
-	void* connection;  // the xcb_connection_t of an XCB source
-	int buffered;
-	unsigned char buffer[BTREMU_X11_BUFFER];
-};
+	public void reset() {
+		self.buttons = [0, 0, 0, 0];
+		self.held = [0, 0, 0, 0];
+		self.pressedAt = [0, 0, 0, 0];
+		self.count = 0;
+		self.windowMs = 0;
+	}
 
-struct BtrEmuScheduledKey {  // non-blocking key edge dispatched inside the supervisor poll loop
-	long long due_ms;
-	int code;
-	int down;
-	int use_xtest;
-};
+	public BtrEmuChordState copyFrom() {
+		BtrEmuChordState copy = BtrEmuChordState();
+		copy.count = self.count;
+		copy.windowMs = self.windowMs;
+		for (i64 i = 0; i < 4; i += 1) {
+			copy.buttons[i] = self.buttons[i];
+			copy.held[i] = self.held[i];
+			copy.pressedAt[i] = self.pressedAt[i];
+		}
+		return copy;
+	}
+}
 
-struct BtrEmuSupervisorState {
-	struct BtrEmuInputDevice devices[BTREMU_SUPERVISOR_DEVICES];
-	int device_count;
-	int uinput_descriptor;
-	long long uinput_ready_ms;  // monotonic settle timestamp after uinput device creation (no blocking usleep)
-	long long last_rescan_ms;  // monotonic timestamp of last /dev/input + X11 rescan
-	int device_watch;  // inotify on /dev/input, -1 without one (then a timed rescan)
-	int child_pid;
-	int process_paused;  // 1 when paused via SIGSTOP while overlay menu is open
-	struct BtrEmuScheduledKey scheduled_keys[BTREMU_SCHEDULED_KEYS];
-	int scheduled_count;
-	unsigned long long sequence;
-	int menu_visible;
-	int menu_selected;
-	int slot;
-	int quit;
-	struct BtrEmuChordState quit_template;
-	struct BtrEmuInputDevice x11_keyboard;  // the X display's keyboard as one pseudo-device
-	struct BtrEmuKeySource key_source;
-	int echo_codes[BTREMU_ECHO_CODES];
-	long long echo_deadlines[BTREMU_ECHO_CODES];
-	int echo_count;
-	char dedupe_actions[BTREMU_DEDUPE_TABLE_BYTES];
-	int dedupe_sources[BTREMU_DEDUPE_ACTIONS];
-	long long dedupe_ms[BTREMU_DEDUPE_ACTIONS];
-	int dedupe_count;
-	int modal_phase;  // BTREMU_MODAL_*: whether the open menu holds the pads
-	long long modal_since;  // when that phase began
-	int confirm_action;  // the journal code a first press armed (an output select or a reset), 0 for none
-	int confirm_slot;  // the choice it armed: only the same choice confirms
-	long long confirm_until_ms;  // the confirming press must come before this
-	int relaunch;  // set with quit: stop the emulator, then start the same game again on the new choice
-};
+public class BtrEmuInputDevice {
+	public i32 descriptor = -1;
+	public i32 gamepad = 0;
+	public i32 keyboard = 0;
+	public i32 source = 0;
+	public i32 identity = 0;
+	public i32 faceSwapped = 0;
+	public MemoryRange<u8> down = MemoryRange.allocate<u8>(i64(BTREMU_SUPERVISOR_KEYS));
+	public i32 hatX = 0;
+	public i32 hatY = 0;
+	public BtrEmuChordState quitChord = BtrEmuChordState();
+	public i32 grabbed = 0;
+	public MemoryRange<u8> axisKnown = MemoryRange.allocate<u8>(i64(BTREMU_PAD_AXES));
+	public Vector<i32> axisValue = [];
+	public Vector<i32> axisRest = [];
+	public Vector<i32> axisReach = [];
+	public string devicePath = "";
 
-struct BtrEmuSupervisorState BtrEmuSupervisorRuntime;
+	public BtrEmuInputDevice() {
+		self.reset();
+	}
 
-char BtrEmuDevicePaths[BTREMU_SUPERVISOR_DEVICES * 64];  // one 64-byte path per device slot
+	public void reset() {
+		self.descriptor = -1;
+		self.gamepad = 0;
+		self.keyboard = 0;
+		self.source = 0;
+		self.identity = 0;
+		self.faceSwapped = 0;
+		self.hatX = 0;
+		self.hatY = 0;
+		self.grabbed = 0;
+		self.devicePath = "";
+		self.quitChord.reset();
+		for (i64 i = 0; i < self.down.length; i += 1) { self.down[i] = 0; }
+		for (i64 i = 0; i < self.axisKnown.length; i += 1) { self.axisKnown[i] = 0; }
+		self.axisValue = [];
+		self.axisRest = [];
+		self.axisReach = [];
+		for (i32 i = 0; i < BTREMU_PAD_AXES; i += 1) {
+			self.axisValue.push(0);
+			self.axisRest.push(0);
+			self.axisReach.push(0);
+		}
+	}
+}
 
-class BtrEmuKeyNames {  // "Ctrl+Shift+S" -> evdev codes; the same table types chords into the emulator
-	class int modifier(string name) {
-		string lower = name.toLower();
+public class BtrEmuKeySource {
+	public i32 descriptor = -1;
+	public i32 kind = 0;
+	public i32 opcode = 0;
+	public i32 buffered = 0;
+	public MemoryRange<u8> buffer = MemoryRange.allocate<u8>(i64(BTREMU_X11_BUFFER));
+
+	public BtrEmuKeySource() {}
+
+	public void reset() {
+		self.descriptor = -1;
+		self.kind = 0;
+		self.opcode = 0;
+		self.buffered = 0;
+	}
+}
+
+public class BtrEmuScheduledKey {
+	public i64 dueMs;
+	public i32 code;
+	public bool down;
+	public bool useXTest;
+
+	public BtrEmuScheduledKey(i64 dueMs, i32 code, bool down, bool useXTest) {
+		self.dueMs = dueMs;
+		self.code = code;
+		self.down = down;
+		self.useXTest = useXTest;
+	}
+}
+
+public class BtrEmuTypedLog {
+	public bool recording = false;
+	public Vector<i32> offsetMs = [];
+	public Vector<i32> code = [];
+	public Vector<i32> down = [];
+
+	public BtrEmuTypedLog() {}
+
+	public void reset(bool record = false) {
+		self.recording = record;
+		self.offsetMs = [];
+		self.code = [];
+		self.down = [];
+	}
+
+	public i32 count() { return i32(self.code.length); }
+}
+
+public class BtrEmuSupervisorState {
+	public Vector<BtrEmuInputDevice> devices = [];
+	public i32 deviceCount = 0;
+	public i32 uinputDescriptor = 0;
+	public i64 uinputReadyMs = 0;
+	public i64 lastRescanMs = 0;
+	public i32 deviceWatch = -1;
+	public i32 childPid = 0;
+	public i32 processPaused = 0;
+	public Vector<BtrEmuScheduledKey> scheduledKeys = [];
+	public u64 sequence = 0;
+	public i32 menuVisible = 0;
+	public i32 menuSelected = 0;
+	public i32 slot = 0;
+	public i32 quit = 0;
+	public BtrEmuChordState quitTemplate = BtrEmuChordState();
+	public BtrEmuInputDevice x11Keyboard = BtrEmuInputDevice();
+	public BtrEmuKeySource keySource = BtrEmuKeySource();
+	public bool x11Reported = false;
+	public Vector<i32> echoCodes = [];
+	public Vector<i64> echoDeadlines = [];
+	public Vector<string> dedupeActions = [];
+	public Vector<i32> dedupeSources = [];
+	public Vector<i64> dedupeMs = [];
+	public i32 modalPhase = 0;
+	public i64 modalSince = 0;
+	public i32 confirmAction = 0;
+	public i32 confirmSlot = 0;
+	public i64 confirmUntilMs = 0;
+	public i32 relaunch = 0;
+	public BtrEmuTypedLog typedSteps = BtrEmuTypedLog();
+	public Vector<BtrEmuInputDevice> gcDevices = [];
+	public Vector<u32> gcButtons = [];
+	public Vector<u64> gcIdentities = [];
+
+	public BtrEmuSupervisorState() {
+		self.reset();
+	}
+
+	public void reset() {
+		self.devices = [];
+		self.gcDevices = [];
+		self.gcButtons = [];
+		self.gcIdentities = [];
+		for (i32 i = 0; i < BTREMU_SUPERVISOR_DEVICES; i += 1) {
+			self.devices.push(BtrEmuInputDevice());
+			self.gcDevices.push(BtrEmuInputDevice());
+			self.gcButtons.push(0);
+			self.gcIdentities.push(0);
+		}
+		self.deviceCount = 0;
+		self.uinputDescriptor = 0;
+		self.uinputReadyMs = 0;
+		self.lastRescanMs = 0;
+		self.deviceWatch = -1;
+		self.childPid = 0;
+		self.processPaused = 0;
+		self.scheduledKeys = [];
+		self.sequence = 0;
+		self.menuVisible = 0;
+		self.menuSelected = 0;
+		self.slot = 0;
+		self.quit = 0;
+		self.quitTemplate.reset();
+		self.x11Keyboard.reset();
+		self.keySource.reset();
+		self.x11Reported = false;
+		self.echoCodes = [];
+		self.echoDeadlines = [];
+		self.dedupeActions = [];
+		self.dedupeSources = [];
+		self.dedupeMs = [];
+		self.modalPhase = 0;
+		self.modalSince = 0;
+		self.confirmAction = 0;
+		self.confirmSlot = 0;
+		self.confirmUntilMs = 0;
+		self.relaunch = 0;
+		self.typedSteps.reset(false);
+	}
+}
+
+public class BtrEmuKeyNames {
+	public static i32 modifier(string name) {
+		string lower = name.toLowerASCII();
 		if (lower == "ctrl" || lower == "control") { return KEY_LEFTCTRL; }
 		if (lower == "shift") { return KEY_LEFTSHIFT; }
 		if (lower == "alt") { return KEY_LEFTALT; }
@@ -113,21 +240,21 @@ class BtrEmuKeyNames {  // "Ctrl+Shift+S" -> evdev codes; the same table types c
 		return 0;
 	}
 
-	class int key(string name) {
-		string lower = name.toLower();
+	public static i32 key(string name) {
+		string lower = name.toLowerASCII();
 		if (lower.length == 1) {
-			char character = lower.charAt(0);
-			if (character >= 'a' && character <= 'z') {
-				int letters[26] = {KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I, KEY_J, KEY_K, KEY_L, KEY_M,
-					KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R, KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z};
-				return letters[character - 'a'];
+			u8 ch = lower.byteAt(0);
+			if (ch >= 97 && ch <= 122) {
+				Vector<i32> letters = [KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I, KEY_J, KEY_K, KEY_L, KEY_M,
+					KEY_N, KEY_O, KEY_P, KEY_Q, KEY_R, KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z];
+				return letters[i64(ch - 97)];
 			}
-			if (character >= '0' && character <= '9') {
-				int digits[10] = {KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9};
-				return digits[character - '0'];
+			if (ch >= 48 && ch <= 57) {
+				Vector<i32> digits = [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9];
+				return digits[i64(ch - 48)];
 			}
-			if (character == '+') { return KEY_EQUAL; }  // also matches KEY_KPPLUS: Steam types KEYPAD_PLUS
-			if (character == '-') { return KEY_MINUS; }
+			if (ch == 43) { return KEY_EQUAL; }
+			if (ch == 45) { return KEY_MINUS; }
 		}
 		if (lower == "kp_plus" || lower == "kpplus") { return KEY_KPPLUS; }
 		if (lower == "kp_minus" || lower == "kpminus") { return KEY_KPMINUS; }
@@ -140,7 +267,7 @@ class BtrEmuKeyNames {  // "Ctrl+Shift+S" -> evdev codes; the same table types c
 		if (lower == "backspace") { return KEY_BACKSPACE; }
 		if (lower == "esc" || lower == "escape") { return KEY_ESC; }
 		if (lower == "tab") { return KEY_TAB; }
-		if (lower == "insert") { return KEY_INSERT; }  // the navigation block, named as X names its keysyms (Prior and Next are Page Up and Page Down)
+		if (lower == "insert") { return KEY_INSERT; }
 		if (lower == "delete") { return KEY_DELETE; }
 		if (lower == "home") { return KEY_HOME; }
 		if (lower == "end") { return KEY_END; }
@@ -148,40 +275,42 @@ class BtrEmuKeyNames {  // "Ctrl+Shift+S" -> evdev codes; the same table types c
 		if (lower == "next" || lower == "pagedown") { return KEY_PAGEDOWN; }
 		if (lower == "pause") { return KEY_PAUSE; }
 		if (lower.startsWith("f") && lower.length <= 3) {
-			int number = Strings.toInt(lower.substring(1, lower.length - 1));
-			int functions[24] = {KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_F11, KEY_F12,
-				KEY_F13, KEY_F14, KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F22, KEY_F23, KEY_F24};
-			if (number >= 1 && number <= 24) { return functions[number - 1]; }
+			i32 number = Strings.toInt(lower.sliceFrom(1));
+			Vector<i32> functions = [KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_F11, KEY_F12,
+				KEY_F13, KEY_F14, KEY_F15, KEY_F16, KEY_F17, KEY_F18, KEY_F19, KEY_F20, KEY_F21, KEY_F22, KEY_F23, KEY_F24];
+			if (number >= 1 && number <= 24) { return functions[i64(number - 1)]; }
 		}
 		return 0;
 	}
 
-	class bool same(int chordKey, int code) {  // a chord's key and a pressed code; the keypad stands in for + and -
-		int equal = KEY_EQUAL;
-		int minus = KEY_MINUS;
-		int keypadPlus = KEY_KPPLUS;
-		int keypadMinus = KEY_KPMINUS;
+	public static bool same(i32 chordKey, i32 code) {
 		if (chordKey == code) { return true; }
-		return (chordKey == equal && code == keypadPlus) || (chordKey == minus && code == keypadMinus);
+		return (chordKey == KEY_EQUAL && code == KEY_KPPLUS) || (chordKey == KEY_MINUS && code == KEY_KPMINUS);
 	}
 
-	class Vector<int> chord(string text) {  // modifiers first, the key last; empty when any part is unknown
-		Vector<int> codes = [];
+	public static Vector<i32> chord(string text) {
+		Vector<i32> codes = [];
 		Vector<string> parts = Strings.split(text, "+");
-		if (text.endsWith("++")) { parts = Strings.split(text.substring(0, text.length - 2), "+"); parts.push("+"); }
-		for (int index = 0; index < parts.length; index++) {
-			string part = parts.get(index).trim();
-			if (part.isEmpty()) { continue; }
-			int code = index == parts.length - 1 ? BtrEmuKeyNames.key(part) : BtrEmuKeyNames.modifier(part);
+		if (text.endsWith("++")) {
+			parts = Strings.split(text.slice(0, text.length - 2), "+");
+			parts.push("+");
+		}
+		for (i64 index = 0; index < parts.length; index += 1) {
+			string part = parts[index].trim();
+			if (part.isEmpty) { continue; }
+			i32 code = index == parts.length - 1 ? BtrEmuKeyNames.key(part) : BtrEmuKeyNames.modifier(part);
 			if (code == 0 && index == parts.length - 1) { code = BtrEmuKeyNames.modifier(part); }
-			if (code == 0) { Vector<int> none = []; return none; }
+			if (code == 0) {
+				Vector<i32> none = [];
+				return none;
+			}
 			codes.push(code);
 		}
 		return codes;
 	}
 
-	class int button(string name) {  // gamepad button names from resources/input
-		string lower = name.toLower();
+	public static i32 button(string name) {
+		string lower = name.toLowerASCII();
 		if (lower == "south" || lower == "a") { return BTN_SOUTH; }
 		if (lower == "east" || lower == "b") { return BTN_EAST; }
 		if (lower == "north" || lower == "y") { return BTN_NORTH; }
@@ -203,46 +332,48 @@ class BtrEmuKeyNames {  // "Ctrl+Shift+S" -> evdev codes; the same table types c
 	}
 }
 
-class BtrEmuQuitChord {  // pure state machine: every configured button held within the window
-	class bool configure(struct BtrEmuChordState* state, Vector<string> names, int windowMs) {  // false when a name is unknown
-		memset(state, 0, sizeof(struct BtrEmuChordState));
-		state->window_ms = windowMs;
+public class BtrEmuQuitChord {
+	public static bool configure(BtrEmuChordState state, Vector<string> names, i32 windowMs) {
+		state.reset();
+		state.windowMs = windowMs;
 		for name in names {
-			int code = BtrEmuKeyNames.button(name);
-			if (code == 0 || state->count >= BTREMU_QUIT_CHORD_BUTTONS) {
-				state->count = 0;
+			i32 code = BtrEmuKeyNames.button(name);
+			if (code == 0 || state.count >= BTREMU_QUIT_CHORD_BUTTONS) {
+				state.count = 0;
 				return false;
 			}
-			state->buttons[state->count] = code;
-			state->count++;
+			state.buttons[i64(state.count)] = code;
+			state.count += 1;
 		}
-		return state->count >= 2;
+		return state.count >= 2;
 	}
 
-	class bool event(struct BtrEmuChordState* state, int code, int value, long long now) {  // true the moment the chord completes
+	public static bool event(BtrEmuChordState state, i32 code, i32 value, i64 now) {
 		bool matched = false;
-		for (int index = 0; index < state->count; index++) {
-			if (state->buttons[index] != code) { continue; }
+		for (i32 index = 0; index < state.count; index += 1) {
+			i64 idx = i64(index);
+			if (state.buttons[idx] != code) { continue; }
 			matched = true;
 			if (value == 0) {
-				state->held[index] = 0;
-			} else if (state->held[index] == 0) {
-				state->held[index] = 1;
-				state->pressed_at[index] = now;
+				state.held[idx] = 0;
+			} else if (state.held[idx] == 0) {
+				state.held[idx] = 1;
+				state.pressedAt[idx] = now;
 			}
 		}
-		if (!matched || value == 0 || state->count < 2) { return false; }
-		long long earliest = state->pressed_at[0];
-		long long latest = state->pressed_at[0];
-		for (int index = 0; index < state->count; index++) {
-			if (state->held[index] == 0) { return false; }
-			if (state->pressed_at[index] < earliest) { earliest = state->pressed_at[index]; }
-			if (state->pressed_at[index] > latest) { latest = state->pressed_at[index]; }
+		if (!matched || value == 0 || state.count < 2) { return false; }
+		i64 earliest = state.pressedAt[0];
+		i64 latest = state.pressedAt[0];
+		for (i32 index = 0; index < state.count; index += 1) {
+			i64 idx = i64(index);
+			if (state.held[idx] == 0) { return false; }
+			if (state.pressedAt[idx] < earliest) { earliest = state.pressedAt[idx]; }
+			if (state.pressedAt[idx] > latest) { latest = state.pressedAt[idx]; }
 		}
-		return latest - earliest <= (long long)state->window_ms;
+		return latest - earliest <= i64(state.windowMs);
 	}
 
-	class string describe(Vector<string> names) {  // "start+select" for messages
-		return names.isEmpty() ? "(no quit chord configured)" : names.join("+");
+	public static string describe(Vector<string> names) {
+		return names.isEmpty ? "(no quit chord configured)" : string.join(names, "+");
 	}
 }

@@ -1,0 +1,47 @@
+//! Variant-scoped BTREMU_RENDER_* key grammar shared between launcher and renderer.
+
+public class RendererVariantKeys {
+	public static i32 schema() { return 2; }
+	public static string systemKey() { return "system"; }
+	public static string bezelsKey() { return "bezels"; }
+	public static string bezelLabelsKey() { return "bezel_labels"; }
+	public static string shadersKey() { return "shaders"; }
+	public static string shaderLabelsKey() { return "shader_labels"; }
+	public static string placementsKey() { return "placements"; }
+	public static string placementLabelsKey() { return "placement_labels"; }
+	public static string outputsKey() { return "outputs"; }
+	public static string outputLabelsKey() { return "output_labels"; }
+	public static string scalesKey() { return "scales"; }
+	public static string scaleLabelsKey() { return "scale_labels"; }
+	public static string currentKey() { return "current"; }
+	public static string tokenKey() { return "token"; }
+	public static string tokenVariable() { return "BTREMU_MENU_VARIANTS_TOKEN"; }
+	public static i32 labelCapacity() { return 31; }
+	public static i32 choiceCapacity() { return 10; }
+
+	public static bool scoped(string name) {
+		if (!name.startsWith("BTREMU_RENDER_")) {
+			return false;
+		}
+		string rest = name.sliceFrom(14);
+		if (rest == "SHADERS" || rest == "BEZELS" || rest == "FRAME" || rest == "FRAME_B") {
+			return true;
+		}
+		return rest.startsWith("SHADER_PRESET")
+			|| rest.startsWith("BEZEL_ID")
+			|| rest.startsWith("ART")
+			|| rest.startsWith("BACKGROUND")
+			|| rest.startsWith("LAYOUT")
+			|| rest.startsWith("CANVAS")
+			|| rest.startsWith("LAYER_")
+			|| rest.startsWith("SCREEN_");
+	}
+
+	public static bool scopedLine(string line) {
+		i64 eq = line.indexOf("=");
+		if (eq < 1) {
+			return false;
+		}
+		return RendererVariantKeys.scoped(line.slice(0, eq));
+	}
+}

@@ -1,9 +1,10 @@
-import Library.System.FileSystem;
 
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
 
-class BtrEmuPlaylistLaunch {  // what one picked game puts on argv
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+
+public class BtrEmuPlaylistLaunch {  // what one picked game puts on argv
 	public string rom;  // the file that goes last on argv
 	public string playlist;  // the playlist BTREmu opened, or empty
 	public string directory;  // the opened playlist's own folder
@@ -21,28 +22,28 @@ class BtrEmuPlaylistLaunch {  // what one picked game puts on argv
 	}
 }
 
-class BtrEmuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
-	class bool isPlaylist(string path) { return path.toLower().endsWith(".m3u"); }
+public class BtrEmuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
+	public static bool isPlaylist(string path) { return path.toLowerASCII().endsWith(".m3u"); }
 
-	class string mode(JSONValue platform) {  // native passes the playlist on unchanged
+	public static string mode(JSONValue platform) {  // native passes the playlist on unchanged
 		string declared = BtrEmuJson.textAt(platform, "playlist.open");
-		return declared.isEmpty() ? "native" : declared;
+		return declared.isEmpty ? "native" : declared;
 	}
 
-	class Vector<string> entries(string text) {  // one disc per line: BOM, CR, blanks, comments dropped
-		string marker = "\xEF\xBB\xBF";
-		string body = text.startsWith(marker) ? text.substring(marker.length, text.length - marker.length) : text;
+	public static Vector<string> entries(string text) {  // one disc per line: BOM, CR, blanks, comments dropped
+		string marker = "\u{FEFF}";
+		string body = text.startsWith(marker) ? Strings.sub(text, marker.length, text.length - marker.length) : text;
 		Vector<string> result = [];
 		for line in Strings.split(body, "\n") {
 			string entry = line.trim();
-			if (!entry.isEmpty() && !entry.startsWith("#")) { result.push(entry); }
+			if (!entry.isEmpty && !entry.startsWith("#")) { result.push(entry); }
 		}
 		return result;
 	}
 
 	// The value inside the first declared mark it does not contain. A value holding every mark,
 	// or a character the emulator's parser splits on, cannot be expressed: "".
-	class string quoted(JSONValue quote, string value) {
+	public static string quoted(JSONValue quote, string value) {
 		for character in BtrEmuJson.strings(BtrEmuJson.get(quote, "unquotable")) { if (value.contains(character)) { return ""; } }
 		for mark in BtrEmuJson.strings(BtrEmuJson.get(quote, "marks")) { if (!value.contains(mark)) { return mark + value + mark; } }
 		return "";
@@ -51,7 +52,7 @@ class BtrEmuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
 	// playlist.args, with ${playlist_dir} and ${playlist} quoted when the platform declares a
 	// quote. One that cannot be quoted, or a playlist sitting loose in the system ROM directory
 	// when an argument names ${playlist_dir}, leaves all of them out: disc 1 boots, only the extra is lost.
-	class void arguments(JSONValue playlist, BtrEmuPlaylistLaunch content, bool loose) {
+	public static void arguments(JSONValue playlist, BtrEmuPlaylistLaunch content, bool loose) {
 		Vector<string> templates = BtrEmuJson.strings(BtrEmuJson.get(playlist, "args"));
 		if (loose) {
 			for argument in templates {
@@ -70,7 +71,7 @@ class BtrEmuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
 		string folder = BtrEmuPlaylist.quoted(quote, content.directory);
 		string file = BtrEmuPlaylist.quoted(quote, content.playlist);
 		for argument in templates {
-			if ((argument.contains("${playlist_dir}") && folder.isEmpty()) || (argument.contains("${playlist}") && file.isEmpty())) {
+			if ((argument.contains("${playlist_dir}") && folder.isEmpty) || (argument.contains("${playlist}") && file.isEmpty)) {
 				content.arguments = [];
 				content.notice = "playlist arguments left out, the path cannot be quoted for this emulator: " + content.playlist;
 				return;
@@ -82,11 +83,11 @@ class BtrEmuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
 	// first_entry: the emulator gets disc 1, which must pass the ROM rule
 	// romPath applies. Later discs are never opened here: the emulator's own
 	// disc change reports a missing one, and it must not block disc 1.
-	class BtrEmuPlaylistLaunch open(JSONValue platform, string romRoot, string rom) {
+	public static BtrEmuPlaylistLaunch open(JSONValue platform, string romRoot, string rom) {
 		BtrEmuPlaylistLaunch content = BtrEmuPlaylistLaunch(rom);
 		if (BtrEmuPlaylist.mode(platform) != "first_entry" || !BtrEmuPlaylist.isPlaylist(rom)) { return content; }
 		Vector<string> discs = BtrEmuPlaylist.entries(FileSystem.readText(rom));
-		if (discs.isEmpty()) {
+		if (discs.isEmpty) {
 			content.error = "playlist lists no disc: " + rom;
 			return content;
 		}
@@ -103,7 +104,7 @@ class BtrEmuPlaylist {  // an .m3u ES-DE picked, for emulators that open none
 		string folder = PathTools.dirname(rom);
 		string realFolder = FileSystem.realPath(folder);
 		string realRoot = FileSystem.realPath(romRoot);
-		bool loose = !realFolder.isEmpty() && realFolder == realRoot;
+		bool loose = !realFolder.isEmpty && realFolder == realRoot;
 		content.rom = disc;
 		content.playlist = rom;
 		content.directory = folder;

@@ -1,64 +1,42 @@
-// The actions the renderer reads: fixed 56-byte records, written first to a shared-memory ring in the
-// emulator's state directory (the renderer reads it every frame without a system call), then appended
-// to the journal file as evidence. Both start empty when a session starts.
+// The actions the renderer reads: fixed 56-byte records written to the shared-memory ring and journal file.
 
-#include <stdio.h>
-#include <string.h>
-#include "../renderer/shm_record_ring.h"
-import ../lib/paths.btrc;
-import ../renderer/action_abi.btrc;
-import ./input_state.btrc;
-import ./process.btrc;
-import ./plan.btrc;
+import BtrEmu.ipc.ActionChannel;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.process;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import BtrEmu.native.OSNative;
 
-struct BtrEmuShmRecordRing BtrEmuActionRingWriter;  // the session's ring, mapped once
-char BtrEmuActionRingPath[4096];
-
-class BtrEmuActionJournal {  // the renderer reads these records; same ABI as action_abi
-	class bool create(char* path) { return btremu_shm_record_ring_create(&BtrEmuActionRingWriter, path, (unsigned int)RendererActionJournal.ringCapacity(), (unsigned int)sizeof(struct BtrEmuActionRecord)) != 0; }  // no owned locals: the C result needs none
-
-	class bool ring(BtrEmuLaunchPlan launch, bool reset) {  // the state directory's ring, made or reset in place
+public class BtrEmuActionJournal {
+	private static bool ring(BtrEmuLaunchPlan launch, bool reset) {
 		string path = PathTools.join(launch.stateDir, RendererActionJournal.ringFileName());
-		if (!reset && BtrEmuActionRingWriter.base != null && strcmp(BtrEmuActionRingPath, path) == 0) { return true; }
-		btremu_shm_record_ring_close(&BtrEmuActionRingWriter);
-		snprintf(BtrEmuActionRingPath, sizeof(BtrEmuActionRingPath), "%s", path);
-		return BtrEmuActionJournal.create(BtrEmuActionRingPath);  // the raw copy: a C call takes no managed string
+		return btremu_os_action_ring_open(path, RendererActionJournal.ringCapacity(), BtrEmuActionCodec.recordBytes(), reset ? 1 : 0) != 0;
 	}
 
-	class bool append(BtrEmuLaunchPlan launch, int action, int slot) { return BtrEmuActionJournal.appendWith(launch, action, slot, 0); }
+	public static bool append(BtrEmuLaunchPlan launch, i32 action, i32 slot) {
+		return BtrEmuActionJournal.appendWith(launch, action, slot, 0);
+	}
 
-	class bool appendWith(BtrEmuLaunchPlan launch, int action, int slot, int reserved) {  // RESERVED: a prompt (see BtrEmuActions), 0 for a plain record
-		if (launch.stateDir.isEmpty() || action == BtrEmuActions.none()) { return false; }
-		struct BtrEmuActionRecord record;
-		memset(&record, 0, sizeof(record));
-		record.abi = (unsigned int)RendererActionJournal.abi();
-		record.size = (unsigned int)sizeof(struct BtrEmuActionRecord);
-		BtrEmuSupervisorRuntime.sequence = BtrEmuSupervisorRuntime.sequence + 1ULL;
-		record.sequence = BtrEmuSupervisorRuntime.sequence;
-		record.monotonic_ms = BtrEmuClock.milliseconds();
-		record.action = action;
-		record.radial = RendererActionJournal.direct();
-		record.slot = slot;
-		record.reserved = reserved;
-		size_t sourceCapacity = sizeof(record.source);
-		snprintf(record.source, sourceCapacity, "%s", "btremu");
+	public static bool appendWith(BtrEmuLaunchPlan launch, i32 action, i32 slot, i32 reserved) {
+		if (launch.stateDir.isEmpty || action == BtrEmuActions.none()) { return false; }
+		BtrEmuSupervisorState rt = launch.runtime;
+		rt.sequence += 1;
+		MemoryRange<u8> record = MemoryRange.allocate<u8>(56);
+		BtrEmuActionCodec.encodeFields(record, rt.sequence, BtrEmuClock.milliseconds(), action, RendererActionJournal.direct(), slot, reserved);
 		bool rung = BtrEmuActionJournal.ring(launch, false);
-		if (rung) { btremu_shm_record_ring_write(&BtrEmuActionRingWriter, &record); }  // the renderer sees it on its next frame
+		if (rung) { btremu_os_action_ring_write(record); }
 		string path = PathTools.join(launch.stateDir, RendererActionJournal.fileName());
-		FILE* file = fopen(path, "ab");
-		if (file == null) { return rung; }
-		size_t recordSize = sizeof(record);
-		bool written = fwrite(&record, recordSize, 1, file) == (size_t)1;
-		fclose(file);
+		bool written = btremu_os_append_bytes(path, record) != 0;
 		return rung || written;
 	}
 
-	class void reset(BtrEmuLaunchPlan launch) {  // a fresh session starts an empty journal
-		if (launch.stateDir.isEmpty()) { return; }
+	public static void reset(BtrEmuLaunchPlan launch) {
+		if (launch.stateDir.isEmpty) { return; }
 		string path = PathTools.join(launch.stateDir, RendererActionJournal.fileName());
-		FILE* file = fopen(path, "wb");
-		if (file != null) { fclose(file); }
+		FileSystem.writeBytes(path, MemoryRange.allocate<u8>(0));
 		BtrEmuActionJournal.ring(launch, true);
-		BtrEmuSupervisorRuntime.sequence = 0ULL;
+		launch.runtime.sequence = 0;
 	}
 }

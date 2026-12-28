@@ -1,27 +1,27 @@
-import Library.Core.Collections.Map;
-import Library.System.FileSystem;
-import Library.System.FileSystem.FileWatcher;
 
 // Observe the declared save-state file pattern on disk (exact filename or *suffix wildcard).
 // Never trusts a synthetic keystroke alone: confirms a state write only when a matching file
 // changes size or mtime and stabilizes above zero bytes.
-class BtrEmuSaveReceipt {
+
+import BtrEmu.lib.compat;
+
+public class BtrEmuSaveReceipt {
 	public string directory;
 	public string core;
 	public string pattern;
-	public int firstSlot;
+	public i32 firstSlot;
 	public FileWatcher? watcher;
 	public string expected;
 	public string changed;
-	public int slot;
+	public i32 slot;
 	private string folder;
-	private long long previousSize;
-	private long long previousTime;
+	private i64 previousSize;
+	private i64 previousTime;
 	private Map<string, string> previousFiles;
-	private long long deadline;
-	private long long stableAt;
-	private long long size;
-	private long long modified;
+	private i64 deadline;
+	private i64 stableAt;
+	private i64 size;
+	private i64 modified;
 
 	public BtrEmuSaveReceipt() {
 		self.directory = "";
@@ -33,20 +33,20 @@ class BtrEmuSaveReceipt {
 		self.changed = "";
 		self.slot = 0;
 		self.folder = "";
-		self.previousSize = -1LL;
-		self.previousTime = -1LL;
-		self.previousFiles = {};
-		self.deadline = 0LL;
-		self.stableAt = 0LL;
-		self.size = 0LL;
-		self.modified = 0LL;
+		self.previousSize = -1;
+		self.previousTime = -1;
+		self.previousFiles = Map<string, string>();
+		self.deadline = 0;
+		self.stableAt = 0;
+		self.size = 0;
+		self.modified = 0;
 	}
 
 	private bool matchesName(string name) {
-		if (self.expected.isEmpty()) { return false; }
+		if (self.expected.isEmpty) { return false; }
 		if (self.expected.startsWith("*")) {
-			string suffix = self.expected.substring(1, self.expected.length - 1).toLower();
-			return !suffix.isEmpty() && name.toLower().endsWith(suffix);
+			string suffix = Strings.sub(self.expected, 1, self.expected.length - 1).toLowerASCII();
+			return !suffix.isEmpty && name.toLowerASCII().endsWith(suffix);
 		}
 		return name == self.expected;
 	}
@@ -54,51 +54,52 @@ class BtrEmuSaveReceipt {
 	private bool unchangedSinceRequest(string path, FileStatus status) {
 		if (self.expected.startsWith("*")) {
 			string key = PathTools.basename(path);
-			if (!self.previousFiles.has(key)) { return false; }
-			string prev = self.previousFiles.get(key);
+			string? prev = self.previousFiles[key];
+			if (prev == null) { return false; }
 			return prev == f"{status.size}:{status.mtimeSeconds}";
 		}
 		return status.size == self.previousSize && status.mtimeSeconds == self.previousTime;
 	}
 
 	public void begin() {
-		if (self.directory.isEmpty() || !FileWatcher.supported() || !FileSystem.isDir(self.directory)) { return; }
+		if (self.directory.isEmpty || !FileWatcher.supported() || !FileSystem.isDir(self.directory)) { return; }
 		self.folder = self.directory;
-		if (!self.core.isEmpty()) {
+		if (!self.core.isEmpty) {
 			self.folder = "";
 			for entry in FileSystem.listDir(self.directory) {
-				if (entry.toLower() == self.core.toLower()) { self.folder = PathTools.join(self.directory, entry); break; }
+				if (entry.toLowerASCII() == self.core.toLowerASCII()) { self.folder = PathTools.join(self.directory, entry); break; }
 			}
 		}
 		try {
 			self.watcher = FileWatcher.open(self.directory, 25);
-		} catch (string error) {
+		} catch (IError error) {
 			self.watcher = null;
 		}
 	}
 
-	public void request(string rom, int slot, long long now) {
-		if (self.watcher == null) { return; }
-		FileWatcher watcher = self.watcher;
+	public void request(string rom, i32 slot, i64 now) {
+		FileWatcher? watcherOpt = self.watcher;
+		if (watcherOpt == null) { return; }
+		FileWatcher watcher = watcherOpt;
 		watcher.poll(0);  // discard changes from before the command
 		string file = PathTools.basename(rom);
-		int dot = file.lastIndexOf(".");
-		string stem = dot > 0 ? file.substring(0, dot) : file;
-		string activePattern = self.pattern.isEmpty() ? "{stem}.state{slot_suffix}" : self.pattern;
-		int displaySlot = self.firstSlot + slot;
-		string slotSuffix = slot == 0 ? "" : Strings.fromInt(slot);
-		string slot1 = Strings.fromInt(displaySlot);
-		string slot2 = (displaySlot >= 0 && displaySlot < 10 ? "0" : "") + Strings.fromInt(displaySlot);
-		self.expected = activePattern.replace("{stem}", stem).replace("{slot_suffix}", slotSuffix).replace("{slot2}", slot2).replace("{slot1}", slot1).replace("{slot}", Strings.fromInt(slot));
-		self.previousSize = -1LL;
-		self.previousTime = -1LL;
-		self.previousFiles = {};
-		if (!self.folder.isEmpty()) {
+		i64 dot = file.lastIndexOf(".");
+		string stem = dot > 0 ? Strings.sub(file, 0, dot) : file;
+		string activePattern = self.pattern.isEmpty ? "{stem}.state{slot_suffix}" : self.pattern;
+		i32 displaySlot = self.firstSlot + slot;
+		string slotSuffix = slot == 0 ? "" : Strings.fromInt(i64(slot));
+		string slot1 = Strings.fromInt(i64(displaySlot));
+		string slot2 = (displaySlot >= 0 && displaySlot < 10 ? "0" : "") + Strings.fromInt(i64(displaySlot));
+		self.expected = activePattern.replace("{stem}", stem).replace("{slot_suffix}", slotSuffix).replace("{slot2}", slot2).replace("{slot1}", slot1).replace("{slot}", Strings.fromInt(i64(slot)));
+		self.previousSize = -1;
+		self.previousTime = -1;
+		self.previousFiles = Map<string, string>();
+		if (!self.folder.isEmpty) {
 			if (self.expected.startsWith("*")) {
 				for entry in FileSystem.listDir(self.folder) {
 					if (!self.matchesName(entry)) { continue; }
 					FileStatus prev = FileSystem.stat(PathTools.join(self.folder, entry));
-					if (prev.isFile()) { self.previousFiles.put(entry, f"{prev.size}:{prev.mtimeSeconds}"); }
+					if (prev.isFile()) { self.previousFiles[entry] = f"{prev.size}:{prev.mtimeSeconds}"; }
 				}
 			} else {
 				FileStatus previous = FileSystem.stat(PathTools.join(self.folder, self.expected));
@@ -110,32 +111,33 @@ class BtrEmuSaveReceipt {
 		}
 		self.changed = "";
 		self.slot = slot;
-		self.deadline = now + 5000LL;
+		self.deadline = now + 5000;
 	}
 
-	public bool written(long long now) {
-		if (self.expected.isEmpty() || self.watcher == null) { return false; }
+	public bool written(i64 now) {
+		FileWatcher? watcherOpt = self.watcher;
+		if (self.expected.isEmpty || watcherOpt == null) { return false; }
 		if (now >= self.deadline) { self.expected = ""; return false; }
-		FileWatcher watcher = self.watcher;
+		FileWatcher watcher = watcherOpt;
 		for event in watcher.poll(0) {
 			if (event.isDirectory || !self.matchesName(PathTools.basename(event.path))) { continue; }
-			if (!self.core.isEmpty() && PathTools.basename(PathTools.dirname(event.path)).toLower() != self.core.toLower()) { continue; }
+			if (!self.core.isEmpty && PathTools.basename(PathTools.dirname(event.path)).toLowerASCII() != self.core.toLowerASCII()) { continue; }
 			FileStatus updated = FileSystem.stat(event.path);
 			if (self.unchangedSinceRequest(event.path, updated)) { continue; }
 			self.folder = PathTools.dirname(event.path);
 			self.changed = event.path;
 			self.size = updated.size;
 			self.modified = updated.mtimeSeconds;
-			self.stableAt = now + 100LL;
+			self.stableAt = now + 100;
 		}
-		if (self.changed.isEmpty() || now < self.stableAt) { return false; }
+		if (self.changed.isEmpty || now < self.stableAt) { return false; }
 		FileStatus status = FileSystem.stat(self.changed);
-		if (!status.isFile() || status.size <= 0LL) { self.changed = ""; return false; }
+		if (!status.isFile() || status.size <= 0) { self.changed = ""; return false; }
 		if (self.unchangedSinceRequest(self.changed, status)) { self.changed = ""; return false; }
 		if (status.size != self.size || status.mtimeSeconds != self.modified) {
 			self.size = status.size;
 			self.modified = status.mtimeSeconds;
-			self.stableAt = now + 100LL;
+			self.stableAt = now + 100;
 			return false;
 		}
 		self.expected = "";
@@ -143,7 +145,7 @@ class BtrEmuSaveReceipt {
 	}
 
 	public void close() {
-		if (self.watcher != null) { self.watcher.close(); }
+		self.watcher?.close();
 		self.watcher = null;
 		self.expected = "";
 	}

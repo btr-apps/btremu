@@ -2,34 +2,31 @@
 // btremu.json and what the plan was resolved from. A launch whose digest matches the last passing check skips
 // the checker and loads only its own emulator; prepare and CI check every time.
 
-import Library.Core.Collections.Vector;
-import Library.System.FileSystem;
-import Library.System.FileSystem.DirectoryEnumerator;
 
-import ./lib/paths.btrc;
-import ./resolve.btrc;
 
-class BtrEmuCheckStamp {
-	class unsigned long long mix(unsigned long long value, string text) {  // FNV-1a over the text and a separator
-		unsigned long long result = value;
-		for (int index = 0; index < text.length; index++) { result = (result ^ (unsigned long long)(unsigned char)text.charAt(index)) * 1099511628211ULL; }
-		return (result ^ 10ULL) * 1099511628211ULL;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import BtrEmu.resolve;
+
+public class BtrEmuCheckStamp {
+	public static u64 mix(u64 value, string text) {  // FNV-1a over the text and a separator
+		u64 result = value;
+		for (i64 index = 0; index < text.length; index += 1) { result = (result ^ u64(text.byteAt(index))) * 1099511628211; }
+		return (result ^ 10) * 1099511628211;
 	}
-
-	@blocking(io)
-	class unsigned long long walk(unsigned long long value, string directory) {  // every file under DIRECTORY, streamed via DirectoryEnumerator in sorted order
+	public static u64 walk(u64 value, string directory) {  // every file under DIRECTORY, streamed via DirectoryEnumerator in sorted order
 		if (!FileSystem.isDir(directory)) { return value; }
 		Vector<string> records = [];
 		DirectoryEnumerator walker = DirectoryEnumerator.open(directory, true, true, -1, false);
 		Vector<EnumeratedEntry> batch = [];
 		while (walker.nextBatch(batch, 64) > 0) {
-			for (int index = 0; index < batch.length; index++) {
-				EnumeratedEntry entry = batch.get(index);
+			for (i64 index = 0; index < batch.length; index += 1) {
+				EnumeratedEntry entry = batch[index];
 				if (entry.isDirectory()) {
 					records.push("D\t" + entry.path);
 				} else if (entry.isFile()) {
-					long long size = entry.size;
-					long long mtime = entry.mtimeSeconds;
+					i64 size = entry.size;
+					i64 mtime = entry.mtimeSeconds;
 					if (!entry.hasMetadata) {
 						FileStatus status = FileSystem.stat(entry.path);
 						size = status.size;
@@ -41,37 +38,35 @@ class BtrEmuCheckStamp {
 		}
 		walker.close();
 		records.sort();
-		unsigned long long result = value;
+		u64 result = value;
 		for record in records { result = BtrEmuCheckStamp.mix(result, record); }
 		return result;
 	}
-
-	@blocking(io)
-	class string digestFast(string configRoot, string btremuHome, string assetRoot, string inputs) {  // INPUTS: what the caller resolved the plan from
-		unsigned long long value = BtrEmuCheckStamp.mix(14695981039346656037ULL, inputs);
+	public static string digestFast(string configRoot, string btremuHome, string assetRoot, string inputs) {  // INPUTS: what the caller resolved the plan from
+		u64 seed = 14695981039346656037;
+		u64 value = BtrEmuCheckStamp.mix(seed, inputs);
 		value = BtrEmuCheckStamp.mix(value, assetRoot);
 		FileStatus settings = FileSystem.stat(PathTools.join(btremuHome, "btremu.json"));
-		value = BtrEmuCheckStamp.mix(value, f"btremu.json:{settings.found ? 1 : 0}:{settings.size}:{settings.mtimeSeconds}");
+		i32 foundInt = settings.found ? 1 : 0;
+		value = BtrEmuCheckStamp.mix(value, f"btremu.json:{foundInt}:{settings.size}:{settings.mtimeSeconds}");
 		value = BtrEmuCheckStamp.walk(value, PathTools.join(btremuHome, "overrides"));
 		value = BtrEmuCheckStamp.walk(value, configRoot);
 		return f"{value}";
 	}
+	public static string digest(BtrEmuPlan plan, string inputs) { return BtrEmuCheckStamp.digestFast(plan.configRoot, plan.btremuHome, plan.assetRoot, inputs); }
 
-	@blocking(io)
-	class string digest(BtrEmuPlan plan, string inputs) { return BtrEmuCheckStamp.digestFast(plan.configRoot, plan.btremuHome, plan.assetRoot, inputs); }
+	public static string pathAt(string stateRoot) { return PathTools.join(stateRoot, "checked-config"); }
 
-	class string pathAt(string stateRoot) { return PathTools.join(stateRoot, "checked-config"); }
+	public static string path(BtrEmuPlan plan) { return BtrEmuCheckStamp.pathAt(plan.stateRoot()); }
 
-	class string path(BtrEmuPlan plan) { return BtrEmuCheckStamp.pathAt(plan.stateRoot()); }
-
-	class bool matchesAt(string stateRoot, string digest) {
+	public static bool matchesAt(string stateRoot, string digest) {
 		string file = BtrEmuCheckStamp.pathAt(stateRoot);
 		return FileSystem.isFile(file) && FileSystem.readText(file).trim() == digest;
 	}
 
-	class bool matches(BtrEmuPlan plan, string digest) { return BtrEmuCheckStamp.matchesAt(plan.stateRoot(), digest); }
+	public static bool matches(BtrEmuPlan plan, string digest) { return BtrEmuCheckStamp.matchesAt(plan.stateRoot(), digest); }
 
-	class void record(BtrEmuPlan plan, string digest) {
+	public static void record(BtrEmuPlan plan, string digest) {
 		if (BtrEmuPaths.prepareDirectory(plan.stateRoot())) { BtrEmuPaths.writeOwned(plan.stateRoot(), BtrEmuCheckStamp.path(plan), digest + "\n"); }
 	}
 }

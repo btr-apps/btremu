@@ -3,29 +3,26 @@
 // missing ROMs and leaves existing entries alone. ES-DE can use ParseGamelistOnly once every entry
 // names a file on disk.
 
-import Library.Core.Collections.Vector;
-import Library.Core.Time.DateTime;
-import Library.Core.Time.Timer;
-import Library.System.FileSystem;
-import Library.System.FileSystem.DirectoryEnumerator;
-import Library.System.FileSystem.MappedFile;
+import BtrEmu.emit.esde;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.resolve;
+import Library.Core.Bytes.{ByteWriter, Bytes};
+import Library.Core.Text.UTF8;
+import Library.System.MappedFile;
 
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ../emit/esde.btrc;
-
-class BtrEmuLibraryGame {
-	public int system;  // index into the index's systems
-	public string path;  // relative to the roms root, e.g. snes/Sub/Game.sfc
-	public string directory;  // the folder holding it, relative to the roms root
+public class BtrEmuLibraryGame {
+	public i32 system;
+	public string path;
+	public string directory;
 	public string title;
-	public string art;  // relative to the media root, "" without one
-	public long long size;
-	public long long modified;
-	public long long lastPlayed;  // the gamelist's stamp as YYYYMMDDHHMMSS, 0 never
+	public string art;
+	public i64 size;
+	public i64 modified;
+	public i64 lastPlayed;
 
-	public BtrEmuLibraryGame(int system, string path, string directory, long long size, long long modified) {
+	public BtrEmuLibraryGame(i32 system, string path, string directory, i64 size, i64 modified) {
 		self.system = system;
 		self.path = path;
 		self.directory = directory;
@@ -33,45 +30,45 @@ class BtrEmuLibraryGame {
 		self.art = "";
 		self.size = size;
 		self.modified = modified;
-		self.lastPlayed = 0LL;
+		self.lastPlayed = 0;
 	}
 }
 
-class BtrEmuLibraryFolder {  // a scanned folder and the time it had then
-	public string path;  // relative to the roms root
-	public long long modified;
-	public int system;
+public class BtrEmuLibraryFolder {
+	public string path;
+	public i64 modified;
+	public i32 system;
 
-	public BtrEmuLibraryFolder(string path, long long modified, int system) {
+	public BtrEmuLibraryFolder(string path, i64 modified, i32 system) {
 		self.path = path;
 		self.modified = modified;
 		self.system = system;
 	}
 }
 
-class BtrEmuLibraryStamp {  // a gamelist or covers folder as last read: size and time
+public class BtrEmuLibraryStamp {
 	public string path;
-	public long long size;
-	public long long modified;
+	public i64 size;
+	public i64 modified;
 
-	public BtrEmuLibraryStamp(string path, long long size, long long modified) {
+	public BtrEmuLibraryStamp(string path, i64 size, i64 modified) {
 		self.path = path;
 		self.size = size;
 		self.modified = modified;
 	}
 }
 
-class BtrEmuLibraryReport {
-	public int games;
-	public int systems;
-	public int foldersListed;  // folders whose time changed, listed again
-	public int foldersKept;  // folders taken from the last index after one stat
-	public int gamelistsRead;
-	public int entriesAdded;  // ROMs the gamelists did not have
-	public int entriesMissing;  // gamelist entries whose file is not on disk
+public class BtrEmuLibraryReport {
+	public i32 games;
+	public i32 systems;
+	public i32 foldersListed;
+	public i32 foldersKept;
+	public i32 gamelistsRead;
+	public i32 entriesAdded;
+	public i32 entriesMissing;
 	public bool written;
-	public bool complete;  // every gamelist names every ROM and nothing else: ParseGamelistOnly is safe
-	public long long microseconds;
+	public bool complete;
+	public i64 microseconds;
 
 	public BtrEmuLibraryReport() {
 		self.games = 0;
@@ -83,131 +80,166 @@ class BtrEmuLibraryReport {
 		self.entriesMissing = 0;
 		self.written = false;
 		self.complete = false;
-		self.microseconds = 0LL;
+		self.microseconds = 0;
 	}
 
 	public string line() { return f"library: {self.games} games in {self.systems} systems; {self.foldersListed} folders listed, {self.foldersKept} kept; {self.gamelistsRead} gamelists read, {self.entriesAdded} entries added, {self.entriesMissing} missing; {self.microseconds} us"; }
 }
 
-class BtrEmuLibraryIndexFile {
-	public MappedFile? mapped;
-	public int games;
-	public int systems;
-	public int folders;
-	public int stamps;
-	public long long indexedAt;
-	public long long gamesAt;
-	public long long systemsAt;
-	public long long foldersAt;
-	public long long stampsAt;
-	public long long stringsAt;
+public class BtrEmuLibraryIndexFile {
+	@closes private MappedFile? mapped;
+	public i32 games;
+	public i32 systems;
+	public i32 folders;
+	public i32 stamps;
+	public i64 indexedAt;
+	public i64 gamesAt;
+	public i64 systemsAt;
+	public i64 foldersAt;
+	public i64 stampsAt;
+	public i64 stringsAt;
 
-	public BtrEmuLibraryIndexFile() {
-		self.mapped = null;
+	public BtrEmuLibraryIndexFile(@closes MappedFile? mapped = null) {
+		self.mapped = mapped;
 		self.games = 0;
 		self.systems = 0;
 		self.folders = 0;
 		self.stamps = 0;
-		self.indexedAt = 0LL;
-		self.gamesAt = 0LL;
-		self.systemsAt = 0LL;
-		self.foldersAt = 0LL;
-		self.stampsAt = 0LL;
-		self.stringsAt = 0LL;
+		self.indexedAt = 0;
+		self.gamesAt = 0;
+		self.systemsAt = 0;
+		self.foldersAt = 0;
+		self.stampsAt = 0;
+		self.stringsAt = 0;
 	}
 
-	class string path(BtrEmuPlan plan) { return PathTools.join(plan.stateRoot(), "library.index"); }
+	~BtrEmuLibraryIndexFile() {
+		self.close();
+	}
 
-	class BtrEmuLibraryIndexFile open(string path) {
+	public bool isOpen() { return self.mapped != null; }
+
+	public static string path(BtrEmuPlan plan) { return PathTools.join(plan.stateRoot(), "library.index"); }
+
+	private static u32 readU32(MappedFile mapped, i64 at) {
+		return Bytes.readU32LE(mapped.readSlice(at, 4), 0);
+	}
+
+	private static i64 readI64(MappedFile mapped, i64 at) {
+		return Bytes.readI64LE(mapped.readSlice(at, 8), 0);
+	}
+
+	private static bool matchesMagic(MappedFile mapped, i64 at, string magic) {
+		if (at + magic.length > mapped.length) { return false; }
+		MemoryRange<u8> slice = mapped.readSlice(at, magic.length);
+		return UTF8.decodeLossy(slice) == magic;
+	}
+
+	public static BtrEmuLibraryIndexFile open(string path) {
 		try {
-			return BtrEmuLibraryIndexFile.read(MappedFile.openReadOnly(path));
-		} catch (string error) {
-			return BtrEmuLibraryIndexFile();  // a missing cache is rebuilt on refresh
+			return BtrEmuLibraryIndexFile.read(MappedFile.openRead(path));
+		} catch (IError ignored) {
+			return BtrEmuLibraryIndexFile();
 		}
 	}
 
-	class BtrEmuLibraryIndexFile read(MappedFile mapped) {
-		BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile();
-		if (mapped.size() < 64LL || !mapped.matchesAscii(0LL, "BTRLIB01") || mapped.readU32LE(8LL) != 1u) { return index; }
-		index.games = (int)mapped.readU32LE(12LL);
-		index.systems = (int)mapped.readU32LE(16LL);
-		index.folders = (int)mapped.readU32LE(20LL);
-		index.stamps = (int)mapped.readU32LE(24LL);
-		index.indexedAt = mapped.readI64LE(32LL);
-		index.gamesAt = (long long)mapped.readU32LE(40LL);
-		index.systemsAt = (long long)mapped.readU32LE(44LL);
-		index.foldersAt = (long long)mapped.readU32LE(48LL);
-		index.stampsAt = (long long)mapped.readU32LE(52LL);
-		index.stringsAt = (long long)mapped.readU32LE(56LL);
-		if (index.games < 0 || index.systems < 0 || index.folders < 0 || index.stamps < 0 || index.gamesAt != 64LL || index.systemsAt != index.gamesAt + (long long)index.games * 40LL || index.foldersAt != index.systemsAt + (long long)index.systems * 12LL || index.stampsAt != index.foldersAt + (long long)index.folders * 16LL || index.stringsAt != index.stampsAt + (long long)index.stamps * 20LL || index.stringsAt > mapped.size()) { return BtrEmuLibraryIndexFile(); }
-		index.mapped = mapped;
+	private bool parseHeader() {
+		MappedFile? file = self.mapped;
+		if (file == null || file.length < 64 || !BtrEmuLibraryIndexFile.matchesMagic(file, 0, "BTRLIB01") || BtrEmuLibraryIndexFile.readU32(file, 8) != 1) {
+			return false;
+		}
+		self.games = i32(BtrEmuLibraryIndexFile.readU32(file, 12));
+		self.systems = i32(BtrEmuLibraryIndexFile.readU32(file, 16));
+		self.folders = i32(BtrEmuLibraryIndexFile.readU32(file, 20));
+		self.stamps = i32(BtrEmuLibraryIndexFile.readU32(file, 24));
+		self.indexedAt = BtrEmuLibraryIndexFile.readI64(file, 32);
+		self.gamesAt = i64(BtrEmuLibraryIndexFile.readU32(file, 40));
+		self.systemsAt = i64(BtrEmuLibraryIndexFile.readU32(file, 44));
+		self.foldersAt = i64(BtrEmuLibraryIndexFile.readU32(file, 48));
+		self.stampsAt = i64(BtrEmuLibraryIndexFile.readU32(file, 52));
+		self.stringsAt = i64(BtrEmuLibraryIndexFile.readU32(file, 56));
+		if (self.games < 0 || self.systems < 0 || self.folders < 0 || self.stamps < 0 ||
+			self.gamesAt != 64 ||
+			self.systemsAt != self.gamesAt + i64(self.games) * 40 ||
+			self.foldersAt != self.systemsAt + i64(self.systems) * 12 ||
+			self.stampsAt != self.foldersAt + i64(self.folders) * 16 ||
+			self.stringsAt != self.stampsAt + i64(self.stamps) * 20 ||
+			self.stringsAt > file.length) {
+			return false;
+		}
+		return true;
+	}
+
+	public static BtrEmuLibraryIndexFile read(@closes MappedFile mapped) {
+		BtrEmuLibraryIndexFile index = BtrEmuLibraryIndexFile(mapped);
+		bool ok = false;
+		try {
+			ok = index.parseHeader();
+		} catch (IError err) {
+			index.close();
+			throw err;
+		}
+		if (!ok) {
+			index.close();
+			return BtrEmuLibraryIndexFile();
+		}
 		return index;
 	}
 
-	public long long u32(long long at) {
-		if (self.mapped == null) { return 0LL; }
-		MappedFile mapped = self.mapped;
-		return (long long)mapped.readU32LE(at);
+	public i64 u32At(i64 at) {
+		MappedFile? mapped = self.mapped;
+		if (mapped == null) { return 0; }
+		return i64(BtrEmuLibraryIndexFile.readU32(mapped, at));
 	}
 
-	public long long i64(long long at) {
-		if (self.mapped == null) { return 0LL; }
-		MappedFile mapped = self.mapped;
-		return mapped.readI64LE(at);
+	public i64 i64At(i64 at) {
+		MappedFile? mapped = self.mapped;
+		if (mapped == null) { return 0; }
+		return BtrEmuLibraryIndexFile.readI64(mapped, at);
 	}
 
-	public string text(long long reference) {  // a string by its offset in the string table
-		if (self.mapped == null || reference == 4294967295LL) { return ""; }
-		MappedFile mapped = self.mapped;
-		long long at = self.stringsAt + reference;
-		if (reference < 0LL || at > mapped.size() - 4LL) { return ""; }
-		int length = (int)mapped.readU32LE(at);
-		if (length <= 0 || (long long)length > mapped.size() - at - 4LL) { return ""; }
-		return mapped.sliceBytes(at + 4LL, length).toString();
+	public string text(i64 reference) {
+		MappedFile? mapped = self.mapped;
+		if (mapped == null || reference == 4294967295) { return ""; }
+		i64 at = self.stringsAt + reference;
+		if (reference < 0 || at > mapped.length - 4) { return ""; }
+		i64 length = i64(BtrEmuLibraryIndexFile.readU32(mapped, at));
+		if (length <= 0 || length > mapped.length - at - 4) { return ""; }
+		return UTF8.decodeLossy(mapped.readSlice(at + 4, length));
 	}
 
-	// One game's columns: path, title, art (string refs), system, then size, modified and last played (i64).
-	public long long column(int column, int row) { return self.gamesAt + (long long)column * (long long)self.games * 4LL + (long long)row * 4LL; }
+	public i64 column(i32 column, i32 row) { return self.gamesAt + i64(column) * i64(self.games) * 4 + i64(row) * 4; }
+	public i64 wide(i32 column, i32 row) { return self.gamesAt + i64(self.games) * 16 + i64(column) * i64(self.games) * 8 + i64(row) * 8; }
 
-	public long long wide(int column, int row) { return self.gamesAt + (long long)self.games * 16LL + (long long)column * (long long)self.games * 8LL + (long long)row * 8LL; }
+	public string gamePath(i32 row) { return self.text(self.u32At(self.column(0, row))); }
+	public string title(i32 row) { return self.text(self.u32At(self.column(1, row))); }
+	public string art(i32 row) { return self.text(self.u32At(self.column(2, row))); }
+	public i32 system(i32 row) { return i32(self.u32At(self.column(3, row))); }
+	public i64 size(i32 row) { return self.i64At(self.wide(0, row)); }
+	public i64 modified(i32 row) { return self.i64At(self.wide(1, row)); }
+	public i64 lastPlayed(i32 row) { return self.i64At(self.wide(2, row)); }
 
-	public string gamePath(int row) { return self.text(self.u32(self.column(0, row))); }
+	public string systemId(i32 system) { return self.text(self.u32At(self.systemsAt + i64(system) * 12)); }
+	public i32 systemFirst(i32 system) { return i32(self.u32At(self.systemsAt + i64(system) * 12 + 4)); }
+	public i32 systemCount(i32 system) { return i32(self.u32At(self.systemsAt + i64(system) * 12 + 8)); }
 
-	public string title(int row) { return self.text(self.u32(self.column(1, row))); }
-
-	public string art(int row) { return self.text(self.u32(self.column(2, row))); }
-
-	public int system(int row) { return (int)self.u32(self.column(3, row)); }
-
-	public long long size(int row) { return self.i64(self.wide(0, row)); }
-
-	public long long modified(int row) { return self.i64(self.wide(1, row)); }
-
-	public long long lastPlayed(int row) { return self.i64(self.wide(2, row)); }
-
-	public string systemId(int system) { return self.text(self.u32(self.systemsAt + (long long)system * 12LL)); }
-
-	public int systemFirst(int system) { return (int)self.u32(self.systemsAt + (long long)system * 12LL + 4LL); }
-
-	public int systemCount(int system) { return (int)self.u32(self.systemsAt + (long long)system * 12LL + 8LL); }
-
-	public BtrEmuLibraryFolder folder(int row) {
-		long long at = self.foldersAt + (long long)row * 16LL;
-		return BtrEmuLibraryFolder(self.text(self.u32(at)), self.i64(at + 8LL), (int)self.u32(at + 4LL));
+	public BtrEmuLibraryFolder folder(i32 row) {
+		i64 at = self.foldersAt + i64(row) * 16;
+		return BtrEmuLibraryFolder(self.text(self.u32At(at)), self.i64At(at + 8), i32(self.u32At(at + 4)));
 	}
 
-	public BtrEmuLibraryStamp stamp(int row) {
-		long long at = self.stampsAt + (long long)row * 20LL;
-		return BtrEmuLibraryStamp(self.text(self.u32(at)), self.i64(at + 4LL), self.i64(at + 12LL));
+	public BtrEmuLibraryStamp stamp(i32 row) {
+		i64 at = self.stampsAt + i64(row) * 20;
+		return BtrEmuLibraryStamp(self.text(self.u32At(at)), self.i64At(at + 4), self.i64At(at + 12));
 	}
 
-	public void close() {
-		if (self.mapped != null) { self.mapped.close(); }
+	@closes @noThrow public void close() {
+		self.mapped?.close();
 		self.mapped = null;
 	}
 }
 
-class BtrEmuLibraryLaunch {
+public class BtrEmuLibraryLaunch {
 	public string emulator;
 	public string core;
 	public string rom;
@@ -218,147 +250,149 @@ class BtrEmuLibraryLaunch {
 		self.rom = rom;
 	}
 
-	class BtrEmuLibraryLaunch? resolve(BtrEmuModel model, BtrEmuPlan plan, string systemId, string relative, string emulator, string core) {
+	public static BtrEmuLibraryLaunch? resolve(BtrEmuModel model, BtrEmuPlan plan, string systemId, string relative, string emulator, string core) {
 		BtrEmuSystem? system = model.system(systemId);
 		if (system == null || !plan.systems.contains(systemId)) { return null; }
 		if (relative != BtrEmuPaths.normalize(relative) || !relative.startsWith(system.romDir + "/")) { return null; }
 		string rom = PathTools.join(plan.romsRoot(), relative);
 		string root = PathTools.join(plan.romsRoot(), system.romDir);
 		if (!BtrEmuLibraryIndex.matches(relative, system.extensions) || !BtrEmuPaths.fileInside(root, rom)) { return null; }
-		for binding in system.bindingsFor(plan.platform) {  // preserve the configured order used by ES-DE
+		for binding in system.bindingsFor(plan.platform) {
 			if (!plan.emulators.contains(binding.emulator)) { continue; }
-			if (!emulator.isEmpty() && emulator != binding.emulator) { continue; }
-			if (!core.isEmpty() && core != binding.core) { continue; }
+			if (!emulator.isEmpty && emulator != binding.emulator) { continue; }
+			if (!core.isEmpty && core != binding.core) { continue; }
 			return BtrEmuLibraryLaunch(binding, rom);
 		}
 		return null;
 	}
 }
 
-class BtrEmuLibraryStrings {  // the string table being written: each string once, length-prefixed
-	public Bytes bytes;
-	public Map<string, int> offsets;
+public class BtrEmuLibraryStrings {
+	public ByteWriter bytes;
+	public Map<string, i32> offsets;
 
 	public BtrEmuLibraryStrings() {
-		self.bytes = Bytes();
-		self.offsets = {};
+		self.bytes = ByteWriter();
+		self.offsets = Map<string, i32>();
 	}
 
-	public unsigned int add(string text) {
-		if (self.offsets.has(text)) { return (unsigned int)self.offsets.get(text); }
-		int offset = self.bytes.length;
-		Bytes encoded = Bytes.fromString(text);
-		self.bytes.appendU32LE((unsigned int)encoded.length);
-		self.bytes.appendBytes(encoded);
-		self.offsets.put(text, offset);
-		return (unsigned int)offset;
+	public u32 add(string text) {
+		i32? existing = self.offsets[text];
+		if (existing != null) { return u32(existing); }
+		i32 offset = i32(self.bytes.length);
+		MemoryRange<u8> encoded = text.toBytes();
+		self.bytes.writeU32LE(u32(encoded.length));
+		self.bytes.writeBytes(encoded);
+		self.offsets[text] = offset;
+		return u32(offset);
 	}
 }
 
-class BtrEmuLibraryIndexWriter {
-	class Bytes encode(Vector<string> systems, Vector<BtrEmuLibraryGame> games, Vector<BtrEmuLibraryFolder> folders, Vector<BtrEmuLibraryStamp> stamps, long long indexedAt) {
+public class BtrEmuLibraryIndexWriter {
+	public static MemoryRange<u8> encode(Vector<string> systems, Vector<BtrEmuLibraryGame> games, Vector<BtrEmuLibraryFolder> folders, Vector<BtrEmuLibraryStamp> stamps, i64 indexedAt) {
 		BtrEmuLibraryStrings strings = BtrEmuLibraryStrings();
-		Bytes body = Bytes();
-		int count = games.length;
-		for game in games { body.appendU32LE(strings.add(game.path)); }
-		for game in games { body.appendU32LE(strings.add(game.title)); }
-		for game in games { body.appendU32LE(game.art.isEmpty() ? 4294967295u : strings.add(game.art)); }
-		for game in games { body.appendU32LE((unsigned int)game.system); }
-		for game in games { body.appendU64LE((unsigned long long)game.size); }
-		for game in games { body.appendU64LE((unsigned long long)game.modified); }
-		for game in games { body.appendU64LE((unsigned long long)game.lastPlayed); }
-		int systemsAt = 64 + body.length;
-		for (int system = 0; system < systems.length; system++) {
-			int first = -1;
-			int members = 0;
-			for (int row = 0; row < count; row++) {
-				if (games.get(row).system != system) { continue; }
+		ByteWriter body = ByteWriter();
+		i64 count = games.length;
+		for game in games { body.writeU32LE(strings.add(game.path)); }
+		for game in games { body.writeU32LE(strings.add(game.title)); }
+		for game in games { body.writeU32LE(game.art.isEmpty ? u32(4294967295) : strings.add(game.art)); }
+		for game in games { body.writeU32LE(u32(game.system)); }
+		for game in games { body.writeU64LE(u64(game.size)); }
+		for game in games { body.writeU64LE(u64(game.modified)); }
+		for game in games { body.writeU64LE(u64(game.lastPlayed)); }
+		i64 systemsAt = 64 + body.length;
+		for (i64 system = 0; system < systems.length; system += 1) {
+			i64 first = -1;
+			i64 members = 0;
+			for (i64 row = 0; row < count; row += 1) {
+				if (i64(games[row].system) != system) { continue; }
 				if (first < 0) { first = row; }
-				members++;
+				members += 1;
 			}
-			body.appendU32LE(strings.add(systems.get(system)));
-			body.appendU32LE((unsigned int)(first < 0 ? 0 : first));
-			body.appendU32LE((unsigned int)members);
+			body.writeU32LE(strings.add(systems[system]));
+			body.writeU32LE(u32(first < 0 ? 0 : first));
+			body.writeU32LE(u32(members));
 		}
-		int foldersAt = 64 + body.length;
+		i64 foldersAt = 64 + body.length;
 		for folder in folders {
-			body.appendU32LE(strings.add(folder.path));
-			body.appendU32LE((unsigned int)folder.system);
-			body.appendU64LE((unsigned long long)folder.modified);
+			body.writeU32LE(strings.add(folder.path));
+			body.writeU32LE(u32(folder.system));
+			body.writeU64LE(u64(folder.modified));
 		}
-		int stampsAt = 64 + body.length;
+		i64 stampsAt = 64 + body.length;
 		for stamp in stamps {
-			body.appendU32LE(strings.add(stamp.path));
-			body.appendU64LE((unsigned long long)stamp.size);
-			body.appendU64LE((unsigned long long)stamp.modified);
+			body.writeU32LE(strings.add(stamp.path));
+			body.writeU64LE(u64(stamp.size));
+			body.writeU64LE(u64(stamp.modified));
 		}
-		int stringsAt = 64 + body.length;
-		Bytes file = Bytes.fromString("BTRLIB01");
-		file.appendU32LE(1u);
-		file.appendU32LE((unsigned int)count);
-		file.appendU32LE((unsigned int)systems.length);
-		file.appendU32LE((unsigned int)folders.length);
-		file.appendU32LE((unsigned int)stamps.length);
-		file.appendU32LE(0u);
-		file.appendU64LE((unsigned long long)indexedAt);
-		file.appendU32LE(64u);
-		file.appendU32LE((unsigned int)systemsAt);
-		file.appendU32LE((unsigned int)foldersAt);
-		file.appendU32LE((unsigned int)stampsAt);
-		file.appendU32LE((unsigned int)stringsAt);
-		file.appendU32LE(0u);
-		file.appendBytes(body);
-		file.appendBytes(strings.bytes);
-		return file;
+		i64 stringsAt = 64 + body.length;
+		ByteWriter file = ByteWriter();
+		file.writeString("BTRLIB01");
+		file.writeU32LE(1);
+		file.writeU32LE(u32(count));
+		file.writeU32LE(u32(systems.length));
+		file.writeU32LE(u32(folders.length));
+		file.writeU32LE(u32(stamps.length));
+		file.writeU32LE(0);
+		file.writeU64LE(u64(indexedAt));
+		file.writeU32LE(64);
+		file.writeU32LE(u32(systemsAt));
+		file.writeU32LE(u32(foldersAt));
+		file.writeU32LE(u32(stampsAt));
+		file.writeU32LE(u32(stringsAt));
+		file.writeU32LE(0);
+		file.writeBytes(body.take());
+		file.writeBytes(strings.bytes.take());
+		return file.take();
 	}
 
-	class bool write(string path, Bytes content) {  // beside, then renamed over: a reader maps a whole file
+	public static bool write(string path, const MemoryRange<u8> content) {
 		return BtrEmuPaths.prepareDirectory(PathTools.dirname(path)) && FileSystem.writeAtomicBytes(path, content);
 	}
 }
 
-class BtrEmuGamelistEntry {
-	public string path;  // as written, e.g. ./Sub/Game.sfc
+public class BtrEmuGamelistEntry {
+	public string path;
 	public string name;
-	public long long lastPlayed;
+	public i64 lastPlayed;
 
-	public BtrEmuGamelistEntry(string path, string name, long long lastPlayed) {
+	public BtrEmuGamelistEntry(string path, string name, i64 lastPlayed) {
 		self.path = path;
 		self.name = name;
 		self.lastPlayed = lastPlayed;
 	}
 }
 
-class BtrEmuGamelist {  // ES-DE's gamelist.xml, read by tag; ES-DE writes one element per line
-	class string file(BtrEmuPlan plan, string systemId) { return PathTools.join(plan.path("gamelists"), systemId + "/gamelist.xml"); }
+public class BtrEmuGamelist {
+	public static string file(BtrEmuPlan plan, string systemId) { return PathTools.join(plan.path("gamelists"), systemId + "/gamelist.xml"); }
 
-	class string between(string text, int from, int until, string open, string close) {  // inside the first OPEN..CLOSE in [from, until)
-		int start = text.find(open, from);
+	public static string between(string text, i64 from, i64 until, string open, string close) {
+		i64 start = text.indexOf(open, from);
 		if (start < 0 || start >= until) { return ""; }
 		start = start + open.length;
-		int end = text.find(close, start);
+		i64 end = text.indexOf(close, start);
 		if (end < 0 || end > until) { return ""; }
-		return text.substring(start, end - start);
+		return text.slice(start, end);
 	}
 
-	class string unescape(string text) { return text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"); }
+	public static string unescape(string text) { return text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"); }
 
-	class long long stamp(string text) {  // 20240131T235959 as 20240131235959, 0 when absent
-		long long value = 0LL;
-		for (int index = 0; index < text.length; index++) {
-			char c = text.charAt(index);
-			if (c >= '0' && c <= '9') { value = value * 10LL + (long long)(c - '0'); }
+	public static i64 stamp(string text) {
+		i64 value = 0;
+		for (i64 index = 0; index < text.length; index += 1) {
+			u8 c = text.byteAt(index);
+			if (c >= 48 && c <= 57) { value = value * 10 + i64(c - 48); }
 		}
 		return value;
 	}
 
-	class Vector<BtrEmuGamelistEntry> entries(string document) {
+	public static Vector<BtrEmuGamelistEntry> entries(string document) {
 		Vector<BtrEmuGamelistEntry> result = [];
-		int at = 0;
+		i64 at = 0;
 		while (true) {
-			int start = document.find("<game>", at);
+			i64 start = document.indexOf("<game>", at);
 			if (start < 0) { break; }
-			int end = document.find("</game>", start);
+			i64 end = document.indexOf("</game>", start);
 			if (end < 0) { break; }
 			string path = BtrEmuGamelist.unescape(BtrEmuGamelist.between(document, start, end, "<path>", "</path>").trim());
 			string name = BtrEmuGamelist.unescape(BtrEmuGamelist.between(document, start, end, "<name>", "</name>").trim());
@@ -368,59 +402,57 @@ class BtrEmuGamelist {  // ES-DE's gamelist.xml, read by tag; ES-DE writes one e
 		return result;
 	}
 
-	class string relative(string gamelistPath) {  // ./Sub/Game.sfc as Sub/Game.sfc
+	public static string relative(string gamelistPath) {
 		string path = gamelistPath;
-		while (path.startsWith("./")) { path = path.substring(2, path.length - 2); }
+		while (path.startsWith("./")) { path = path.sliceFrom(2); }
 		return path;
 	}
 
-	class string completed(string document, Vector<string> missing) {  // MISSING appended as path and name entries before </gameList>
+	public static string completed(string document, Vector<string> missing) {
 		StringBuilder added = StringBuilder();
 		for path in missing {
 			string file = PathTools.basename(path);
-			int dot = file.lastIndexOf(".");
-			string stem = dot > 0 ? file.substring(0, dot) : file;
+			i64 dot = file.lastIndexOf(".");
+			string stem = dot > 0 ? file.slice(0, dot) : file;
 			added.append("\t<game>\n\t\t<path>./" + BtrEmuXml.escape(path) + "</path>\n\t\t<name>" + BtrEmuXml.escape(stem) + "</name>\n\t</game>\n");
 		}
-		string body = document.trim().isEmpty() ? "<?xml version=\"1.0\"?>\n<gameList>\n</gameList>\n" : document;
-		int close = body.lastIndexOf("</gameList>");
+		string body = document.trim().isEmpty ? "<?xml version=\"1.0\"?>\n<gameList>\n</gameList>\n" : document;
+		i64 close = body.lastIndexOf("</gameList>");
 		if (close < 0) { return body + "<gameList>\n" + added.toString() + "</gameList>\n"; }
-		return body.substring(0, close) + added.toString() + body.substring(close, body.length - close);
+		return body.slice(0, close) + added.toString() + body.sliceFrom(close);
 	}
 }
 
-class BtrEmuLibraryIndex {
-	class long long nowSeconds() { return DateTime.nowUtc().toUnix(); }
+public class BtrEmuLibraryIndex {
+	public static i64 nowSeconds() { return Platform.unixSeconds(); }
+	public static i64 microseconds() { return Platform.monotonicMicros(); }
 
-	class long long microseconds() { return MonotonicClock.nanoseconds() / 1000LL; }
-
-	class bool matches(string name, Vector<string> extensions) {
-		string lower = name.toLower();
+	public static bool matches(string name, Vector<string> extensions) {
+		string lower = name.toLowerASCII();
 		for extension in extensions {
-			if (lower.endsWith(extension.toLower())) { return true; }
+			if (lower.endsWith(extension.toLowerASCII())) { return true; }
 		}
 		return false;
 	}
 
-	class string stem(string path) {
+	public static string stem(string path) {
 		string file = PathTools.basename(path);
-		int dot = file.lastIndexOf(".");
-		return dot > 0 ? file.substring(0, dot) : file;
+		i64 dot = file.lastIndexOf(".");
+		return dot > 0 ? file.slice(0, dot) : file;
 	}
 
-	// One folder: kept from the last index when its time is the same and older than the index by a second
-	// (a file added in the second the index was written would share the time), else streamed via DirectoryEnumerator.
-	@blocking(io)
-	class void walk(string romsRoot, string relative, int system, Vector<string> extensions, BtrEmuLibraryIndexFile previous, Map<string, long long> previousFolders, Map<string, Vector<int>> previousGames, Map<string, Vector<string>> previousChildren, Vector<BtrEmuLibraryGame> games, Vector<BtrEmuLibraryFolder> folders, BtrEmuLibraryReport report) {
+	public static void walk(string romsRoot, string relative, i32 system, Vector<string> extensions, BtrEmuLibraryIndexFile previous, Map<string, i64> previousFolders, Map<string, Vector<i32>> previousGames, Map<string, Vector<string>> previousChildren, Vector<BtrEmuLibraryGame> games, Vector<BtrEmuLibraryFolder> folders, BtrEmuLibraryReport report) {
 		string absolute = PathTools.join(romsRoot, relative);
-		FileStatus status = FileSystem.stat(absolute);
+		FileStatus status = FileSystem.statFollow(absolute);
 		if (!status.isDir()) { return; }
 		folders.push(BtrEmuLibraryFolder(relative, status.mtimeSeconds, system));
-		bool kept = previousFolders.has(relative) && previousFolders.get(relative) == status.mtimeSeconds && status.mtimeSeconds < previous.indexedAt - 1LL;
+		i64? prevMtime = previousFolders[relative];
+		bool kept = prevMtime != null && prevMtime == status.mtimeSeconds && status.mtimeSeconds < previous.indexedAt - 1;
 		if (kept) {
 			report.foldersKept = report.foldersKept + 1;
-			if (previousGames.has(relative)) {
-				for row in previousGames.get(relative) {
+			Vector<i32>? prevRows = previousGames[relative];
+			if (prevRows != null) {
+				for row in prevRows {
 					BtrEmuLibraryGame game = BtrEmuLibraryGame(system, previous.gamePath(row), relative, previous.size(row), previous.modified(row));
 					game.title = previous.title(row);
 					game.art = previous.art(row);
@@ -428,8 +460,9 @@ class BtrEmuLibraryIndex {
 					games.push(game);
 				}
 			}
-			if (previousChildren.has(relative)) {
-				for child in previousChildren.get(relative) { BtrEmuLibraryIndex.walk(romsRoot, child, system, extensions, previous, previousFolders, previousGames, previousChildren, games, folders, report); }
+			Vector<string>? prevKids = previousChildren[relative];
+			if (prevKids != null) {
+				for child in prevKids { BtrEmuLibraryIndex.walk(romsRoot, child, system, extensions, previous, previousFolders, previousGames, previousChildren, games, folders, report); }
 			}
 			return;
 		}
@@ -438,31 +471,31 @@ class BtrEmuLibraryIndex {
 		Vector<EnumeratedEntry> batch = [];
 		Vector<string> subDirs = [];
 		Vector<string> romNames = [];
-		Map<string, long long> romSizes = {};
-		Map<string, long long> romMtimes = {};
-		Map<string, bool> romHasMeta = {};
+		Map<string, i64> romSizes = Map<string, i64>();
+		Map<string, i64> romMtimes = Map<string, i64>();
+		Map<string, bool> romHasMeta = Map<string, bool>();
 		while (walker.nextBatch(batch, 64) > 0) {
-			for (int index = 0; index < batch.length; index++) {
-				EnumeratedEntry entry = batch.get(index);
-				if (entry.name.isEmpty() || entry.name.startsWith(".")) { continue; }
+			for (i64 index = 0; index < batch.length; index += 1) {
+				EnumeratedEntry entry = batch[index];
+				if (entry.name.isEmpty || entry.name.startsWith(".")) { continue; }
 				if (entry.isDirectory()) {
 					subDirs.push(entry.name);
 				} else if (entry.isFile() && BtrEmuLibraryIndex.matches(entry.name, extensions)) {
 					romNames.push(entry.name);
 					if (entry.hasMetadata) {
-						romSizes.put(entry.name, entry.size);
-						romMtimes.put(entry.name, entry.mtimeSeconds);
-						romHasMeta.put(entry.name, true);
+						romSizes[entry.name] = entry.size;
+						romMtimes[entry.name] = entry.mtimeSeconds;
+						romHasMeta[entry.name] = true;
 					}
 				} else if (entry.isSymlink()) {
-					FileStatus target = FileSystem.stat(entry.path);
+					FileStatus target = FileSystem.statFollow(entry.path);
 					if (target.isDir()) {
 						subDirs.push(entry.name);
 					} else if (target.isFile() && BtrEmuLibraryIndex.matches(entry.name, extensions)) {
 						romNames.push(entry.name);
-						romSizes.put(entry.name, target.size);
-						romMtimes.put(entry.name, target.mtimeSeconds);
-						romHasMeta.put(entry.name, true);
+						romSizes[entry.name] = target.size;
+						romMtimes[entry.name] = target.mtimeSeconds;
+						romHasMeta[entry.name] = true;
 					}
 				}
 			}
@@ -475,13 +508,13 @@ class BtrEmuLibraryIndex {
 		}
 		for name in romNames {
 			string child = relative + "/" + name;
-			long long size = 0LL;
-			long long modified = 0LL;
+			i64 size = 0;
+			i64 modified = 0;
 			if (romHasMeta.has(name)) {
-				size = romSizes.get(name);
-				modified = romMtimes.get(name);
+				size = romSizes[name] || 0;
+				modified = romMtimes[name] || 0;
 			} else {
-				FileStatus entry = FileSystem.stat(PathTools.join(romsRoot, child));
+				FileStatus entry = FileSystem.statFollow(PathTools.join(romsRoot, child));
 				size = entry.size;
 				modified = entry.mtimeSeconds;
 			}
@@ -489,27 +522,28 @@ class BtrEmuLibraryIndex {
 		}
 	}
 
-	class BtrEmuLibraryStamp stampOf(string path) {
-		FileStatus status = FileSystem.stat(path);
-		return BtrEmuLibraryStamp(path, status.found ? status.size : -1LL, status.found ? status.mtimeSeconds : -1LL);
+	public static BtrEmuLibraryStamp stampOf(string path) {
+		FileStatus status = FileSystem.statFollow(path);
+		return BtrEmuLibraryStamp(path, status.found ? status.size : -1, status.found ? status.mtimeSeconds : -1);
 	}
 
-	class bool sameStamp(BtrEmuLibraryStamp now, Map<string, string> previousStamps) { return previousStamps.has(now.path) && previousStamps.get(now.path) == f"{now.size}:{now.modified}"; }
+	public static bool sameStamp(BtrEmuLibraryStamp now, Map<string, string> previousStamps) {
+		string? prev = previousStamps[now.path];
+		return prev != null && prev == f"{now.size}:{now.modified}";
+	}
 
-	// The covers ES-DE shows for a system, by file stem: media/<system>/covers/<stem>.<png|jpg>.
-	@blocking(io)
-	class Map<string, string> covers(string mediaRoot, string systemId) {
-		Map<string, string> result = {};
+	public static Map<string, string> covers(string mediaRoot, string systemId) {
+		Map<string, string> result = Map<string, string>();
 		string directory = PathTools.join(mediaRoot, systemId + "/covers");
-		if (mediaRoot.isEmpty() || !FileSystem.isDir(directory)) { return result; }
+		if (mediaRoot.isEmpty || !FileSystem.isDir(directory)) { return result; }
 		DirectoryEnumerator walker = DirectoryEnumerator.open(directory, false, false, 0, true);
 		Vector<EnumeratedEntry> batch = [];
 		while (walker.nextBatch(batch, 64) > 0) {
-			for (int index = 0; index < batch.length; index++) {
-				EnumeratedEntry entry = batch.get(index);
-				if (entry.name.isEmpty() || entry.name.startsWith(".")) { continue; }
+			for (i64 index = 0; index < batch.length; index += 1) {
+				EnumeratedEntry entry = batch[index];
+				if (entry.name.isEmpty || entry.name.startsWith(".")) { continue; }
 				if (entry.isFile() || entry.isSymlink()) {
-					result.put(BtrEmuLibraryIndex.stem(entry.name), systemId + "/covers/" + entry.name);
+					result[BtrEmuLibraryIndex.stem(entry.name)] = systemId + "/covers/" + entry.name;
 				}
 			}
 		}
@@ -517,123 +551,139 @@ class BtrEmuLibraryIndex {
 		return result;
 	}
 
-	@blocking(io)
-	class BtrEmuLibraryReport refresh(BtrEmuModel model, BtrEmuPlan plan) {
-		long long started = BtrEmuLibraryIndex.microseconds();
+	public static BtrEmuLibraryReport refresh(BtrEmuModel model, BtrEmuPlan plan) {
+		i64 started = BtrEmuLibraryIndex.microseconds();
 		BtrEmuLibraryReport report = BtrEmuLibraryReport();
 		string romsRoot = plan.romsRoot();
 		string indexPath = BtrEmuLibraryIndexFile.path(plan);
 		BtrEmuLibraryIndexFile previous = BtrEmuLibraryIndexFile.open(indexPath);
-		Map<string, long long> previousFolders = {};
-		Map<string, Vector<string>> previousChildren = {};
-		for (int row = 0; row < previous.folders; row++) {
-			BtrEmuLibraryFolder folder = previous.folder(row);
-			previousFolders.put(folder.path, folder.modified);
-			int slash = folder.path.lastIndexOf("/");
-			if (slash <= 0) { continue; }
-			string parent = folder.path.substring(0, slash);
-			if (!previousChildren.has(parent)) { previousChildren.put(parent, []); }
-			previousChildren.get(parent).push(folder.path);
-		}
-		Map<string, Vector<int>> previousGames = {};
-		for (int row = 0; row < previous.games; row++) {
-			string path = previous.gamePath(row);
-			int slash = path.lastIndexOf("/");
-			string parent = slash > 0 ? path.substring(0, slash) : "";
-			if (!previousGames.has(parent)) { previousGames.put(parent, []); }
-			previousGames.get(parent).push(row);
-		}
-		Map<string, string> previousStamps = {};
-		for (int row = 0; row < previous.stamps; row++) {
-			BtrEmuLibraryStamp stamp = previous.stamp(row);
-			previousStamps.put(stamp.path, f"{stamp.size}:{stamp.modified}");
-		}
-		Vector<string> systems = [];
-		Vector<BtrEmuLibraryGame> games = [];
-		Vector<BtrEmuLibraryFolder> folders = [];
-		Vector<BtrEmuLibraryStamp> stamps = [];
-		bool complete = FileSystem.isDir(romsRoot);
-		bool changed = previous.mapped == null;
-		for systemId in plan.systems {
-			BtrEmuSystem? system = model.system(systemId);
-			if (system == null || system.romDir.isEmpty() || system.extensions.isEmpty()) { continue; }
-			int systemIndex = systems.length;
-			systems.push(systemId);
-			int first = games.length;
-			int listedBefore = report.foldersListed;
-			BtrEmuLibraryIndex.walk(romsRoot, system.romDir, systemIndex, system.extensions, previous, previousFolders, previousGames, previousChildren, games, folders, report);
-			string gamelistPath = BtrEmuGamelist.file(plan, systemId);
-			BtrEmuLibraryStamp gamelistStamp = BtrEmuLibraryIndex.stampOf(gamelistPath);
-			BtrEmuLibraryStamp coversStamp = BtrEmuLibraryIndex.stampOf(PathTools.join(plan.path("media"), systemId + "/covers"));
-			bool systemComplete = previousStamps.has("complete:" + systemId);  // kept when nothing of the system changed
-			bool fresh = report.foldersListed == listedBefore && BtrEmuLibraryIndex.sameStamp(gamelistStamp, previousStamps) && BtrEmuLibraryIndex.sameStamp(coversStamp, previousStamps);
-			if (!fresh) {
-				changed = true;
-				systemComplete = true;
-				report.gamelistsRead = report.gamelistsRead + 1;
-				string document = gamelistStamp.size >= 0LL ? FileSystem.readText(gamelistPath) : "";
-				Map<string, BtrEmuGamelistEntry> named = {};
-				for entry in BtrEmuGamelist.entries(document) { named.put(BtrEmuGamelist.relative(entry.path), entry); }
-				Map<string, string> covers = BtrEmuLibraryIndex.covers(plan.path("media"), systemId);
-				Map<string, bool> onDisk = {};
-				Vector<string> missing = [];
-				int prefix = system.romDir.length + 1;
-				for (int row = first; row < games.length; row++) {
-					BtrEmuLibraryGame game = games.get(row);
-					string inSystem = game.path.substring(prefix, game.path.length - prefix);
-					onDisk.put(inSystem, true);
-					string stem = BtrEmuLibraryIndex.stem(game.path);
-					game.art = covers.has(stem) ? covers.get(stem) : "";
-					if (named.has(inSystem)) {
-						BtrEmuGamelistEntry entry = named.get(inSystem);
-						game.title = entry.name.isEmpty() ? stem : entry.name;
-						game.lastPlayed = entry.lastPlayed;
-					} else {
-						game.title = stem;
-						missing.push(inSystem);
-					}
+		try {
+			Map<string, i64> previousFolders = Map<string, i64>();
+			Map<string, Vector<string>> previousChildren = Map<string, Vector<string>>();
+			for (i32 row = 0; row < previous.folders; row += 1) {
+				BtrEmuLibraryFolder folder = previous.folder(row);
+				previousFolders[folder.path] = folder.modified;
+				i64 slash = folder.path.lastIndexOf("/");
+				if (slash <= 0) { continue; }
+				string parent = folder.path.slice(0, slash);
+				Vector<string>? kids = previousChildren[parent];
+				if (kids == null) {
+					Vector<string> created = [folder.path];
+					previousChildren[parent] = created;
+				} else {
+					kids.push(folder.path);
 				}
-				int stale = 0;
-				for key in named.keys() { if (!onDisk.has(key)) { stale++; } }
-				report.entriesMissing = report.entriesMissing + stale;
-				if (!missing.isEmpty() && FileSystem.isDir(romsRoot)) {
-					if (BtrEmuPaths.writeOwned(plan.path("gamelists"), gamelistPath, BtrEmuGamelist.completed(document, missing))) {
-						report.entriesAdded = report.entriesAdded + missing.length;
-						gamelistStamp = BtrEmuLibraryIndex.stampOf(gamelistPath);
-					} else {
-						systemComplete = false;
-					}
-				}
-				if (stale > 0) { systemComplete = false; }
 			}
-			if (systemComplete) { stamps.push(BtrEmuLibraryStamp("complete:" + systemId, 0LL, 0LL)); } else { complete = false; }
-			stamps.push(gamelistStamp);  // an absent gamelist too, so a system without one is not read again
-			stamps.push(coversStamp);
-			BtrEmuLibraryIndex.sortSystem(games, first);
+			Map<string, Vector<i32>> previousGames = Map<string, Vector<i32>>();
+			for (i32 row = 0; row < previous.games; row += 1) {
+				string path = previous.gamePath(row);
+				i64 slash = path.lastIndexOf("/");
+				string parent = slash > 0 ? path.slice(0, slash) : "";
+				Vector<i32>? rows = previousGames[parent];
+				if (rows == null) {
+					Vector<i32> created = [row];
+					previousGames[parent] = created;
+				} else {
+					rows.push(row);
+				}
+			}
+			Map<string, string> previousStamps = Map<string, string>();
+			for (i32 row = 0; row < previous.stamps; row += 1) {
+				BtrEmuLibraryStamp stamp = previous.stamp(row);
+				previousStamps[stamp.path] = f"{stamp.size}:{stamp.modified}";
+			}
+			Vector<string> systems = [];
+			Vector<BtrEmuLibraryGame> games = [];
+			Vector<BtrEmuLibraryFolder> folders = [];
+			Vector<BtrEmuLibraryStamp> stamps = [];
+			bool complete = FileSystem.isDir(romsRoot);
+			bool changed = !previous.isOpen();
+			for systemId in plan.systems {
+				BtrEmuSystem? system = model.system(systemId);
+				if (system == null || system.romDir.isEmpty || system.extensions.isEmpty) { continue; }
+				i32 systemIndex = i32(systems.length);
+				systems.push(systemId);
+				i32 first = i32(games.length);
+				i32 listedBefore = report.foldersListed;
+				BtrEmuLibraryIndex.walk(romsRoot, system.romDir, systemIndex, system.extensions, previous, previousFolders, previousGames, previousChildren, games, folders, report);
+				string gamelistPath = BtrEmuGamelist.file(plan, systemId);
+				BtrEmuLibraryStamp gamelistStamp = BtrEmuLibraryIndex.stampOf(gamelistPath);
+				BtrEmuLibraryStamp coversStamp = BtrEmuLibraryIndex.stampOf(PathTools.join(plan.path("media"), systemId + "/covers"));
+				bool systemComplete = previousStamps.has("complete:" + systemId);
+				bool fresh = report.foldersListed == listedBefore && BtrEmuLibraryIndex.sameStamp(gamelistStamp, previousStamps) && BtrEmuLibraryIndex.sameStamp(coversStamp, previousStamps);
+				if (!fresh) {
+					changed = true;
+					systemComplete = true;
+					report.gamelistsRead = report.gamelistsRead + 1;
+					string document = gamelistStamp.size >= 0 ? FileSystem.readText(gamelistPath) : "";
+					Map<string, BtrEmuGamelistEntry> named = Map<string, BtrEmuGamelistEntry>();
+					for entry in BtrEmuGamelist.entries(document) { named[BtrEmuGamelist.relative(entry.path)] = entry; }
+					Map<string, string> covers = BtrEmuLibraryIndex.covers(plan.path("media"), systemId);
+					Map<string, bool> onDisk = Map<string, bool>();
+					Vector<string> missing = [];
+					i64 prefix = system.romDir.length + 1;
+					for (i64 row = i64(first); row < games.length; row += 1) {
+						BtrEmuLibraryGame game = games[row];
+						string inSystem = game.path.sliceFrom(prefix);
+						onDisk[inSystem] = true;
+						string stem = BtrEmuLibraryIndex.stem(game.path);
+						game.art = covers[stem] || "";
+						BtrEmuGamelistEntry? found = named[inSystem];
+						if (found != null) {
+							game.title = found.name.isEmpty ? stem : found.name;
+							game.lastPlayed = found.lastPlayed;
+						} else {
+							game.title = stem;
+							missing.push(inSystem);
+						}
+					}
+					i32 stale = 0;
+					for key in named.keys() { if (!onDisk.has(key)) { stale += 1; } }
+					report.entriesMissing = report.entriesMissing + stale;
+					if (!missing.isEmpty && FileSystem.isDir(romsRoot)) {
+						if (BtrEmuPaths.writeOwned(plan.path("gamelists"), gamelistPath, BtrEmuGamelist.completed(document, missing))) {
+							report.entriesAdded = report.entriesAdded + i32(missing.length);
+							gamelistStamp = BtrEmuLibraryIndex.stampOf(gamelistPath);
+						} else {
+							systemComplete = false;
+						}
+					}
+					if (stale > 0) { systemComplete = false; }
+				}
+				if (systemComplete) { stamps.push(BtrEmuLibraryStamp("complete:" + systemId, 0, 0)); } else { complete = false; }
+				stamps.push(gamelistStamp);
+				stamps.push(coversStamp);
+				BtrEmuLibraryIndex.sortSystem(games, first);
+			}
+			if (!changed && i64(previous.games) == games.length && i64(previous.folders) == folders.length) {
+				report.written = false;
+			} else {
+				report.written = BtrEmuLibraryIndexWriter.write(indexPath, BtrEmuLibraryIndexWriter.encode(systems, games, folders, stamps, BtrEmuLibraryIndex.nowSeconds()));
+			}
+			report.games = i32(games.length);
+			report.systems = i32(systems.length);
+			report.complete = complete && FileSystem.isDir(romsRoot);
+			report.microseconds = BtrEmuLibraryIndex.microseconds() - started;
+			return report;
+		} finally {
+			previous.close();
 		}
-		if (!changed && previous.games == games.length && previous.folders == folders.length) {
-			report.written = false;
-		} else {
-			report.written = BtrEmuLibraryIndexWriter.write(indexPath, BtrEmuLibraryIndexWriter.encode(systems, games, folders, stamps, BtrEmuLibraryIndex.nowSeconds()));
-		}
-		previous.close();
-		report.games = games.length;
-		report.systems = systems.length;
-		report.complete = complete && FileSystem.isDir(romsRoot);
-		report.microseconds = BtrEmuLibraryIndex.microseconds() - started;
-		return report;
 	}
 
-	class void sortSystem(Vector<BtrEmuLibraryGame> games, int first) {  // one system's rows by title, then path
-		if (games.length - first < 2) { return; }
+	public static void sortSystem(Vector<BtrEmuLibraryGame> games, i32 first) {
+		if (games.length - i64(first) < 2) { return; }
 		Vector<string> keys = [];
-		for (int row = first; row < games.length; row++) { keys.push(games.get(row).title.toLower() + "\t" + games.get(row).path + "\t" + Strings.fromInt(row)); }
+		for (i64 row = i64(first); row < games.length; row += 1) {
+			keys.push(games[row].title.toLowerASCII() + "\t" + games[row].path + "\t" + Strings.fromInt(row));
+		}
 		keys.sort();
 		Vector<BtrEmuLibraryGame> ordered = [];
 		for key in keys {
-			int mark = key.lastIndexOf("\t");
-			ordered.push(games.get(Strings.toInt(key.substring(mark + 1, key.length - mark - 1))));
+			i64 mark = key.lastIndexOf("\t");
+			ordered.push(games[Strings.toLong(key.sliceFrom(mark + 1))]);
 		}
-		for (int index = 0; index < ordered.length; index++) { games.set(first + index, ordered.get(index)); }
+		for (i64 index = 0; index < ordered.length; index += 1) {
+			games[i64(first) + index] = ordered[index];
+		}
 	}
 }

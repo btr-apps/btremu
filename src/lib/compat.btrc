@@ -1,0 +1,889 @@
+//! Pure-BTRC v2 compatibility helpers built directly on `Library.Core`, `Library.System`, and `BtrEmu.native.OSNative`.
+
+import BtrEmu.native.OSNative;
+import Library.Core.Bytes.{ByteWriter, Bytes};
+import Library.Core.Text.UTF8;
+import Library.Core.Time.{Clock, DateTime};
+import Library.System.{Directory, Env, File, Path, Process, TargetOS};
+
+/// Wraps `Library.System.Env` for BTREmu modules.
+public class Environment {
+	public static string get(string name, string fallback = "") {
+		return Env.getOr(name, fallback);
+	}
+
+	public static bool has(string name) {
+		return Env.has(name);
+	}
+
+	public static void set(string name, string value) {
+		Env.set(name, value);
+	}
+
+	public static void unset(string name) {
+		Env.unset(name);
+	}
+}
+
+/// Wraps `Library.System.Path` for BTREmu modules.
+public class PathTools {
+	public static string join(string a, string b) {
+		if (a.isEmpty) {
+			return b;
+		}
+		if (b.isEmpty) {
+			return a;
+		}
+		return Path.join(a, b);
+	}
+
+	public static string dirname(string path) {
+		return Path.parent(path);
+	}
+
+	public static string basename(string path) {
+		return Path.fileName(path);
+	}
+
+	public static bool isAbsolute(string path) {
+		return Path.isAbsolute(path);
+	}
+
+	public static string extension(string path) {
+		return Path.extension(path);
+	}
+
+	public static string stem(string path) {
+		return Path.stem(path);
+	}
+}
+
+/// Platform queries backed by `Library.System.{Directory, Env, TargetOS}`.
+public class Platform {
+	public static string currentDirectory() {
+		return Directory.current();
+	}
+
+	public static string hostname() {
+		try {
+			return Env.hostName();
+		} catch (IError ignored) {
+			return "";
+		}
+	}
+
+	public static bool isMacOS() {
+		return PlatformInfo.current().target == TargetOS.MacOS;
+	}
+
+	public static bool isLinux() {
+		return PlatformInfo.current().target == TargetOS.Linux;
+	}
+
+	public static i64 unixSeconds() {
+		return Clock.unixSeconds();
+	}
+
+	public static i64 monotonicMillis() {
+		return Clock.monotonicMillis();
+	}
+
+	public static i64 monotonicMicros() {
+		return Clock.monotonicNanos() / 1000;
+	}
+}
+
+/// String helpers on top of `Library.Core.String`.
+public class Strings {
+	public static Vector<string> split(string text, string separator) {
+		return text.split(separator);
+	}
+
+	public static string join(Vector<string> parts, string separator) {
+		return string.join(parts, separator);
+	}
+
+	public static i32 find(string text, string needle, i32 from = 0) {
+		return i32(text.indexOf(needle, i64(from)));
+	}
+
+	public static i32 rfind(string text, string needle) {
+		return i32(text.lastIndexOf(needle));
+	}
+
+	public static string fromInt(i64 value) {
+		return f"{value}";
+	}
+
+	public static i32 toInt(string text) {
+		i64? parsed = text.trim().parseI64();
+		return parsed != null ? i32(parsed) : 0;
+	}
+
+	public static i64 toLong(string text) {
+		i64? parsed = text.trim().parseI64();
+		return parsed != null ? parsed : 0;
+	}
+
+	public static f64 toDouble(string text) {
+		f64? parsed = text.trim().parseF64();
+		return parsed != null ? parsed : 0.0;
+	}
+
+	public static string fromDouble(f64 value, i32 decimals = 6) {
+		if (!Math.isFinite(value)) {
+			return "0";
+		}
+		if (decimals <= 0) {
+			return f"{i64(Math.round(value))}";
+		}
+		bool neg = value < 0.0;
+		f64 absVal = neg ? -value : value;
+		i64 scale = 1;
+		for (i32 i = 0; i < decimals; i += 1) {
+			scale *= 10;
+		}
+		i64 scaled = i64(Math.round(absVal * f64(scale)));
+		i64 whole = scaled / scale;
+		i64 frac = scaled % scale;
+		string fracStr = f"{frac}";
+		while (fracStr.length < i64(decimals)) {
+			fracStr = "0" + fracStr;
+		}
+		return (neg && scaled != 0 ? "-" : "") + f"{whole}.{fracStr}";
+	}
+
+	public static string formatG(f64 value) {
+		if (!Math.isFinite(value)) {
+			return "0";
+		}
+		MemoryRange<u8> buffer = MemoryRange.allocate<u8>(32);
+		i32 written = btremu_os_format_g(value, buffer);
+		if (written <= 0) {
+			return "0";
+		}
+		string formatted = UTF8.decodeLossy(buffer.subrange(0, i64(written)));
+		return formatted == "-0" ? "0" : formatted;
+	}
+
+	public static string formatJsonNumber(f64 value) {
+		if (!Math.isFinite(value)) {
+			return "null";
+		}
+		MemoryRange<u8> buffer = MemoryRange.allocate<u8>(48);
+		i32 written = btremu_os_format_json_number(value, buffer);
+		if (written <= 0) {
+			return "0";
+		}
+		string formatted = UTF8.decodeLossy(buffer.subrange(0, i64(written)));
+		return formatted == "-0" ? "0" : formatted;
+	}
+
+	public static string fromByte(u8 byte) {
+		MemoryRange<u8> buf = MemoryRange.allocate<u8>(1);
+		buf[0] = byte;
+		return string.fromBytes(buf, 1);
+	}
+
+	public static bool isDigitString(string text) {
+		if (text.isEmpty) {
+			return false;
+		}
+		for (i64 i = 0; i < text.length; i += 1) {
+			u8 b = text.byteAt(i);
+			if (b < 48 || b > 57) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	public static Vector<string> sorted(Vector<string> items) {
+		Vector<string> out = items.clone();
+		out.sort();
+		return out;
+	}
+
+	public static string sub(string text, i64 start, i64 count) {
+		if (count <= 0 || start >= text.length) {
+			return "";
+		}
+		i64 s = start < 0 ? 0 : start;
+		i64 e = s + count;
+		if (e > text.length) {
+			e = text.length;
+		}
+		return text.slice(s, e);
+	}
+}
+
+/// File status metadata returned by `FileSystem.stat`.
+public class FileStatus {
+	public bool exists;
+	public bool found;
+	public bool file;
+	public bool dir;
+	public bool link;
+	public i64 size;
+	public i64 modified;
+	public i64 mtimeSeconds;
+	public u64 volume;
+
+	public FileStatus(bool exists = false, bool file = false, bool dir = false, bool link = false, i64 size = 0, i64 modified = 0, u64 volume = 0) {
+		self.exists = exists;
+		self.found = exists;
+		self.file = file;
+		self.dir = dir;
+		self.link = link;
+		self.size = size;
+		self.modified = modified;
+		self.mtimeSeconds = modified;
+		self.volume = volume;
+	}
+
+	public bool isFile() { return self.file; }
+	public bool isDir() { return self.dir; }
+	public bool isSymlink() { return self.link; }
+	public u64 device() { return self.volume; }
+}
+
+/// Result wrapper for `FileSystem.inspectExact`.
+public class FileInspectResult {
+	public FileStatus? info;
+
+	public FileInspectResult(FileStatus? info) {
+		self.info = info;
+	}
+
+	public bool ok() { return self.info != null; }
+	public FileStatus value() {
+		FileStatus? s = self.info;
+		return s != null ? s : FileStatus();
+	}
+}
+
+public const i32 RENAME_NO_REPLACE_RENAMED = 0;
+public const i32 RENAME_NO_REPLACE_DESTINATION_EXISTS = 1;
+public const i32 RENAME_NO_REPLACE_CROSS_DEVICE = 2;
+public const i32 RENAME_NO_REPLACE_DIFFERENT_FILE_SYSTEMS = 2;
+
+/// Filesystem facade backed by `Library.System.{File, Directory, Path}` and `OSNative`.
+public class FileSystem {
+	public static bool exists(string path) {
+		if (path.isEmpty) { return false; }
+		return File.exists(path);
+	}
+
+	public static bool isFile(string path) {
+		if (path.isEmpty) { return false; }
+		try {
+			return File.info(path).isFile;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static bool isExecutable(string path) {
+		if (path.isEmpty) { return false; }
+		try {
+			FileInfo info = File.info(path);
+			return info.isFile && (info.mode & 0o111) != 0;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static bool isDir(string path) {
+		if (path.isEmpty) { return false; }
+		try {
+			return File.info(path).isDirectory;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static bool isSymlink(string path) {
+		if (path.isEmpty) { return false; }
+		return File.isSymlink(path);
+	}
+
+	public static string readLink(string path) {
+		try {
+			return File.readLink(path);
+		} catch (IError ignored) {
+			return "";
+		}
+	}
+
+	public static string realPath(string path) {
+		try {
+			return File.realPath(path);
+		} catch (IError ignored) {
+			return "";
+		}
+	}
+
+	public static string absolutePath(string path) {
+		if (path.isEmpty) { return Directory.current(); }
+		if (Path.isAbsolute(path)) { return Path.normalize(path); }
+		return Path.normalize(Path.join(Directory.current(), path));
+	}
+
+	public static string readText(string path) {
+		try {
+			return File.readText(path);
+		} catch (IError ignored) {
+			return "";
+		}
+	}
+
+	public static MemoryRange<u8> readBytes(string path) {
+		try {
+			return File.readBytes(path);
+		} catch (IError ignored) {
+			return MemoryRange.allocate<u8>(0);
+		}
+	}
+
+	public static bool writeText(string path, string content) {
+		try {
+			File.writeText(path, content);
+			return true;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static bool writeBytes(string path, const MemoryRange<u8> data) {
+		try {
+			File.writeBytes(path, data);
+			return true;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static bool writeAtomic(string path, string content, u32 mode = 0o644) {
+		try {
+			File.atomicWriteText(path, content, mode);
+			return true;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static bool writeAtomicPrivate(string path, string content) {
+		return FileSystem.writeAtomic(path, content, 0o600);
+	}
+
+	public static bool writeAtomicBytes(string path, const MemoryRange<u8> data) {
+		try {
+			File.atomicWrite(path, data);
+			return true;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static i32 mkdir(string path, u32 mode = 0o755) {
+		try {
+			Directory.create(path, mode);
+			return 0;
+		} catch (IError ignored) {
+			return -1;
+		}
+	}
+
+	public static i32 mkdirp(string path, u32 mode = 0o755) {
+		try {
+			Directory.createAll(path, mode);
+			return 0;
+		} catch (IError ignored) {
+			return -1;
+		}
+	}
+
+	public static i32 symlink(string target, string linkPath) {
+		try {
+			File.symlink(target, linkPath);
+			return 0;
+		} catch (IError ignored) {
+			return -1;
+		}
+	}
+
+	public static bool remove(string path) {
+		try {
+			File.remove(path);
+			return true;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static bool removeDir(string path) {
+		try {
+			Directory.remove(path);
+			return true;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static bool removeRecursive(string path) {
+		try {
+			Directory.removeAll(path);
+			return true;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static bool rename(string from, string to) {
+		try {
+			File.rename(from, to);
+			return true;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+
+	public static i32 renameNoReplace(string from, string to) {
+		i32 rc = btremu_os_rename_noreplace(from, to);
+		if (rc == 0) { return RENAME_NO_REPLACE_RENAMED; }
+		if (rc == 1) { return RENAME_NO_REPLACE_DESTINATION_EXISTS; }
+		if (rc == 2) { return RENAME_NO_REPLACE_CROSS_DEVICE; }
+		throw StateError(f"rename failed from {from} to {to}");
+	}
+
+	public static Vector<string> listDir(string path) {
+		Vector<string> names = [];
+		try {
+			for entry in Directory.list(path) {
+				names.push(entry.name);
+			}
+		} catch (IError ignored) {}
+		names.sort();
+		return names;
+	}
+
+	public static FileStatus stat(string path) {
+		try {
+			FileInfo info = File.linkInfo(path);
+			u64 vol = 0;
+			try {
+				vol = File.id(path).volume;
+			} catch (IError ignored) {}
+			return FileStatus(true, info.isFile, info.isDirectory, info.isSymlink, info.size, info.modifiedSec, vol);
+		} catch (IError ignored) {
+			return FileStatus();
+		}
+	}
+
+	public static FileStatus statFollow(string path) {
+		try {
+			FileInfo info = File.info(path);
+			u64 vol = 0;
+			try {
+				vol = File.id(path).volume;
+			} catch (IError ignored) {}
+			return FileStatus(true, info.isFile, info.isDirectory, info.isSymlink, info.size, info.modifiedSec, vol);
+		} catch (IError ignored) {
+			return FileStatus();
+		}
+	}
+
+	public static FileInspectResult inspectExact(string path) {
+		FileStatus s = FileSystem.stat(path);
+		return s.exists ? FileInspectResult(s) : FileInspectResult(null);
+	}
+
+	public static string tempDir(string prefix = "btremu-") {
+		return Directory.makeTempDir(prefix);
+	}
+
+	public static bool chmod(string path, u32 mode) {
+		try {
+			File.setPermissions(path, mode);
+			return true;
+		} catch (IError ignored) {
+			return false;
+		}
+	}
+}
+
+/// Process execution wrapper over `Library.System.Process`.
+public class ExecResult {
+	public i32 code;
+	public string out;
+	public string err;
+
+	public ExecResult(i32 code, string out, string err) {
+		self.code = code;
+		self.out = out;
+		self.err = err;
+	}
+
+	public bool ok() { return self.code == 0; }
+	public string stdout() { return self.out; }
+	public string stderr() { return self.err; }
+	public string trimmed() { return self.out.trim(); }
+}
+
+public class ChildProcess {
+	public static ExecResult run(string program, Vector<string> args, string? cwd = null, Vector<string>? envPairs = null, i32? timeoutMs = null) {
+		try {
+			string? realCwd = cwd != null && !cwd.isEmpty ? cwd : null;
+			Map<string, string>? envMap = null;
+			if (envPairs != null && !envPairs.isEmpty) {
+				Map<string, string> parsed = Map<string, string>();
+				for entry in envPairs {
+					i64 eq = entry.indexOf("=");
+					if (eq > 0) {
+						parsed[entry.slice(0, eq)] = entry.sliceFrom(eq + 1);
+					}
+				}
+				envMap = parsed;
+			}
+			ProcessOutput res = Process.run(program, args, env = envMap, cwd = realCwd, timeoutMs = timeoutMs);
+			return ExecResult(res.exitCode, res.stdout, res.stderr);
+		} catch (IError err) {
+			return ExecResult(127, "", err.message());
+		}
+	}
+
+	public static string? findExecutable(string name) {
+		if (name.isEmpty) { return null; }
+		if (name.contains("/")) {
+			return FileSystem.isFile(name) ? name : null;
+		}
+		string pathEnv = Env.getOr("PATH", "");
+		for dir in pathEnv.split(":") {
+			if (dir.isEmpty) { continue; }
+			string candidate = Path.join(dir, name);
+			if (FileSystem.isFile(candidate)) {
+				return candidate;
+			}
+		}
+		return null;
+	}
+}
+
+/// CLI argument parser helpers replacing v1 `Library.System.CLI`.
+public class CLIArgs {
+	public string program;
+	public Vector<string> raw;
+
+	public CLIArgs(string program, Vector<string> raw) {
+		self.program = program;
+		self.raw = raw;
+	}
+
+	public static CLIArgs from(Vector<string> args, string? program = null) {
+		if (program != null) {
+			Vector<string> full = [program];
+			for item in args {
+				full.push(item);
+			}
+			return CLIArgs(program, full);
+		}
+		string prog = args.length > 0 ? args[0] : "btremu";
+		return CLIArgs(prog, args);
+	}
+}
+
+public class CLICommandLine {
+	public Vector<string> positional = [];
+	public Map<string, string> options = Map<string, string>();
+	public Set<string> flags = Set<string>();
+	public Vector<string> errors = [];
+
+	public CLICommandLine() {}
+
+	private static bool isBooleanFlag(string tok) {
+		return tok == "--help" || tok == "--list" || tok == "--watch" || tok == "--print-plan" ||
+			tok == "--apply" || tok == "--force" || tok == "--dry-run" || tok == "--allow-copy" ||
+			tok == "--detach" || tok == "--reverse" || tok == "--json" || tok == "--roms" ||
+			tok == "--loopback" || tok == "--audit" || tok == "--mcp-stdio" || tok == "--sandbox-launch";
+	}
+
+	public static CLICommandLine parse(CLIArgs args) {
+		CLICommandLine line = CLICommandLine();
+		i64 i = 1;
+		bool rawRest = false;
+		while (i < args.raw.length) {
+			string tok = args.raw[i];
+			if (!rawRest && tok == "--") {
+				rawRest = true;
+				i += 1;
+				continue;
+			}
+			if (!rawRest && tok.startsWith("--")) {
+				i64 eq = tok.indexOf("=");
+				if (eq > 0) {
+					string key = tok.slice(0, eq);
+					string val = tok.sliceFrom(eq + 1);
+					line.options[key] = val;
+					line.flags.add(key);
+				} else if (CLICommandLine.isBooleanFlag(tok)) {
+					line.flags.add(tok);
+				} else {
+					line.flags.add(tok);
+					if (i + 1 < args.raw.length && !args.raw[i + 1].startsWith("--")) {
+						line.options[tok] = args.raw[i + 1];
+						i += 1;
+					} else {
+						line.errors.push(f"missing value for {tok}");
+					}
+				}
+			} else {
+				line.positional.push(tok);
+			}
+			i += 1;
+		}
+		return line;
+	}
+
+	public bool ok() {
+		return self.errors.isEmpty;
+	}
+
+	public bool has(string name) {
+		return self.flags.has(name);
+	}
+
+	public bool hasFlag(string name) {
+		return self.flags.has(name);
+	}
+
+	public string option(string name, string fallback = "") {
+		string? val = self.options[name];
+		return val != null ? val : fallback;
+	}
+
+	public string operand(i32 index, string fallback = "") {
+		return self.positionalAt(index, fallback);
+	}
+
+	public i32 operandCount() {
+		return i32(self.positional.length);
+	}
+
+	public string positionalAt(i32 index, string fallback = "") {
+		i64 idx = i64(index);
+		if (idx < 0 || idx >= self.positional.length) {
+			return fallback;
+		}
+		return self.positional[idx];
+	}
+
+	public i32 positionalCount() {
+		return i32(self.positional.length);
+	}
+}
+
+public class CLIHelp {
+	private Vector<string> lines = [];
+
+	public CLIHelp() {}
+
+	public void line(string text) {
+		self.lines.push(text);
+	}
+
+	public void section(string title) {
+		self.lines.push("");
+		self.lines.push(f"{title}:");
+	}
+
+	public void item(string usage, string description) {
+		self.lines.push(f"  {usage}\n      {description}");
+	}
+
+	public void show() {
+		Console.print(string.join(self.lines, "\n"));
+	}
+}
+
+/// Directory watcher backed by Linux `inotify` via `OSNative` (graceful no-op where unsupported).
+public const i32 FILE_WATCH_CHANGED = 1;
+public const i32 FILE_WATCH_RESCAN = 2;
+
+public class FileWatchEvent {
+	public i32 kind;
+	public string path;
+	public bool isDirectory;
+
+	public FileWatchEvent(i32 kind, string path, bool isDirectory = false) {
+		self.kind = kind;
+		self.path = path;
+		self.isDirectory = isDirectory;
+	}
+}
+
+public class FileWatcher {
+	private i32 fd;
+	private string root;
+	private bool opened;
+	private Map<string, string> snapshot;
+
+	private FileWatcher(i32 fd, string root, Map<string, string> snapshot) {
+		self.fd = fd;
+		self.root = root;
+		self.opened = true;
+		self.snapshot = snapshot;
+	}
+
+	public static bool supported() {
+		return true;
+	}
+
+	private static Map<string, string> scan(string root) {
+		Map<string, string> state = Map<string, string>();
+		try {
+			for entry in Directory.walk(root, true) {
+				if (entry.isDirectory) { continue; }
+				try {
+					FileInfo info = File.info(entry.path);
+					state[entry.path] = f"{info.size}:{info.modifiedSec}:{info.modifiedNsec}";
+				} catch (IError ignored) {}
+			}
+		} catch (IError ignored) {}
+		return state;
+	}
+
+	public static FileWatcher open(string path, i32 latencyMs = 50) {
+		if (path.isEmpty || !FileSystem.isDir(path) || latencyMs < -1) {
+			throw StateError(f"cannot watch {path}");
+		}
+		i32 watchFd = btremu_os_file_watch_open(path);
+		return FileWatcher(watchFd, path, FileWatcher.scan(path));
+	}
+
+	public bool isOpen() {
+		return self.opened;
+	}
+
+	private Vector<FileWatchEvent> diffNow() {
+		Vector<FileWatchEvent> events = [];
+		Map<string, string> current = FileWatcher.scan(self.root);
+		for path, stamp in current {
+			string? previous = self.snapshot[path];
+			if (previous == null || previous != stamp) {
+				events.push(FileWatchEvent(FILE_WATCH_CHANGED, path, false));
+			}
+		}
+		for path, _old in self.snapshot {
+			if (!current.has(path)) {
+				events.push(FileWatchEvent(FILE_WATCH_CHANGED, path, false));
+			}
+		}
+		self.snapshot = current;
+		return events;
+	}
+
+	public Vector<FileWatchEvent> poll(i32 timeoutMs = 0) {
+		if (!self.opened) {
+			Vector<FileWatchEvent> empty = [];
+			return empty;
+		}
+		if (self.fd >= 0) {
+			btremu_os_file_watch_poll(self.fd, 0);
+		}
+		Vector<FileWatchEvent> events = self.diffNow();
+		if (!events.isEmpty || timeoutMs <= 0) {
+			return events;
+		}
+		i64 deadline = Platform.monotonicMillis() + i64(timeoutMs);
+		while (Platform.monotonicMillis() < deadline) {
+			i64 remaining = deadline - Platform.monotonicMillis();
+			i32 step = remaining > 25 ? 25 : i32(remaining);
+			if (step <= 0) { break; }
+			if (self.fd >= 0) {
+				btremu_os_file_watch_poll(self.fd, step);
+			} else {
+				btremu_os_sleep_ms(step);
+			}
+			events = self.diffNow();
+			if (!events.isEmpty) { return events; }
+		}
+		return events;
+	}
+
+	@noThrow public void close() {
+		self.opened = false;
+		if (self.fd >= 0) {
+			btremu_os_file_watch_close(self.fd);
+			self.fd = -1;
+		}
+	}
+}
+
+/// Directory entry enumeration adapter over `Library.System.Directory`.
+public class EnumeratedEntry {
+	public string name;
+	public string path;
+	public bool file;
+	public bool dir;
+	public bool link;
+	public bool hasMetadata;
+	public i64 size;
+	public i64 mtimeSeconds;
+
+	public EnumeratedEntry(string name, string path, bool file, bool dir, bool link, bool hasMetadata = false, i64 size = 0, i64 mtimeSeconds = 0) {
+		self.name = name;
+		self.path = path;
+		self.file = file;
+		self.dir = dir;
+		self.link = link;
+		self.hasMetadata = hasMetadata;
+		self.size = size;
+		self.mtimeSeconds = mtimeSeconds;
+	}
+
+	public bool isFile() { return self.file; }
+	public bool isDir() { return self.dir; }
+	public bool isDirectory() { return self.dir; }
+	public bool isSymlink() { return self.link; }
+}
+
+public class DirectoryEnumerator {
+	private Vector<EnumeratedEntry> items = [];
+	private i64 cursor = 0;
+
+	private DirectoryEnumerator(Vector<EnumeratedEntry> items) {
+		self.items = items;
+	}
+
+	public static DirectoryEnumerator open(string path, bool recursive = false, bool followLinks = false, i32 maxDepth = 0, bool sorted = true) {
+		bool _f = followLinks;
+		i32 _d = maxDepth;
+		Vector<EnumeratedEntry> items = [];
+		try {
+			Vector<DirEntry> entries = recursive ? Directory.walk(path, true) : Directory.list(path);
+			for entry in entries {
+				items.push(EnumeratedEntry(entry.name, entry.path, entry.isFile, entry.isDirectory, entry.isSymlink, false, 0, 0));
+			}
+		} catch (IError ignored) {}
+		if (sorted) {
+			items.sortBy((a, b) => a.path < b.path ? -1 : (a.path == b.path ? 0 : 1));
+		}
+		return DirectoryEnumerator(items);
+	}
+
+	public i32 nextBatch(Vector<EnumeratedEntry> batch, i32 limit) {
+		batch.clear();
+		i32 taken = 0;
+		while (self.cursor < self.items.length && taken < limit) {
+			batch.push(self.items[self.cursor]);
+			self.cursor += 1;
+			taken += 1;
+		}
+		return taken;
+	}
+
+	public void close() {
+		self.items.clear();
+		self.cursor = 0;
+	}
+}

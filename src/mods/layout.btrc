@@ -4,29 +4,30 @@
 // top. Init writes only folders and README files that are absent (an edited README is kept), never inside an
 // entry and never in an emulator's state, and only below a mounted emulation folder. `btremu mods` dispatches.
 
-import Library.System.Terminal.Console;
-import Library.System.FileSystem;
 
-import ../lib/paths.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ./kind.btrc;
-import ./library.btrc;
-import ./listing.btrc;
 
-class BtrEmuModLayout {
-	class string levelRule(BtrEmuModLevel level) {
-		if (!level.files.isEmpty()) { return "<" + level.rule() + ", or the file " + level.files.join(" or ") + ">"; }
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.model;
+import BtrEmu.mods.kind;
+import BtrEmu.mods.library;
+import BtrEmu.mods.listing;
+import BtrEmu.resolve;
+
+public class BtrEmuModLayout {
+	public static string levelRule(BtrEmuModLevel level) {
+		if (!level.files.isEmpty) { return "<" + level.rule() + ", or the file " + string.join(level.files, " or ") + ">"; }
 		return "<" + level.rule() + ">";
 	}
 
-	class string pattern(BtrEmuPlan plan, BtrEmuModKind kind) {  // e.g. <mods>/<emulator>/<library>/<16 characters of ...>/
+	public static string pattern(BtrEmuPlan plan, BtrEmuModKind kind) {  // e.g. <mods>/<emulator>/<library>/<16 characters of ...>/
 		string result = kind.libraryPath(plan);
 		for level in kind.levels { result = result + "/" + BtrEmuModLayout.levelRule(level); }
 		return result;
 	}
 
-	class Vector<BtrEmuModKind> kinds(BtrEmuModel model, BtrEmuPlan plan) {  // every kind on this platform, each resolved in its emulator's state
+	public static Vector<BtrEmuModKind> kinds(BtrEmuModel model, BtrEmuPlan plan) {  // every kind on this platform, each resolved in its emulator's state
 		Vector<BtrEmuModKind> result = [];
 		string saved = plan.tokens.get("state_root");
 		for emulatorId in plan.emulators {
@@ -35,39 +36,39 @@ class BtrEmuModLayout {
 			if (emulator == null) { continue; }  // plan.emulators came from the model
 			for kind in BtrEmuModKind.declared(plan, emulator) { result.push(kind); }
 		}
-		if (saved.isEmpty()) { plan.tokens.remove("state_root"); } else { plan.tokens.put("state_root", saved); }
+		if (saved.isEmpty) { plan.tokens.remove("state_root"); } else { plan.tokens.put("state_root", saved); }
 		return result;
 	}
 
-	class string text(BtrEmuModel model, BtrEmuPlan plan) {
+	public static string text(BtrEmuModel model, BtrEmuPlan plan) {
 		Vector<string> lines = [];
 		for kind in BtrEmuModLayout.kinds(model, plan) {
 			lines.push(BtrEmuModLayout.pattern(plan, kind));
 			lines.push("  " + BtrEmuJson.textAt(kind.definition, "about"));
-			lines.push("  linked into " + kind.target + (kind.setting.isEmpty() ? "" : f", switching {kind.setting} on while installed"));
+			lines.push("  linked into " + kind.target + (kind.setting.isEmpty ? "" : f", switching {kind.setting} on while installed"));
 		}
-		return lines.join("\n");
+		return string.join(lines, "\n");
 	}
 
-	class string readme(BtrEmuPlan plan, BtrEmuModKind kind) { return BtrEmuJson.textAt(kind.definition, "about") + "\n\nLayout: " + BtrEmuModLayout.pattern(plan, kind) + "\nLinked into: " + kind.target + "\n\nBTREmu links each entry into the emulator at the next launch of a game and never copies or changes it. Take a folder out to remove a mod; put an empty file named .btremu-off in it to park it.\n"; }
+	public static string readme(BtrEmuPlan plan, BtrEmuModKind kind) { return BtrEmuJson.textAt(kind.definition, "about") + "\n\nLayout: " + BtrEmuModLayout.pattern(plan, kind) + "\nLinked into: " + kind.target + "\n\nBTREmu links each entry into the emulator at the next launch of a game and never copies or changes it. Take a folder out to remove a mod; put an empty file named .btremu-off in it to park it.\n"; }
 
-	class string overview() { return "Mods library: one folder per emulator, inside it one folder per kind of mod, in the emulator's own format.\nEach kind folder has a README.txt saying what goes there. BTREmu links every entry into the emulator's state when a game starts, never copies it and never writes inside it; `btremu mods list` shows what is installed for each game.\n"; }
+	public static string overview() { return "Mods library: one folder per emulator, inside it one folder per kind of mod, in the emulator's own format.\nEach kind folder has a README.txt saying what goes there. BTREmu links every entry into the emulator's state when a game starts, never copies it and never writes inside it; `btremu mods list` shows what is installed for each game.\n"; }
 
-	class bool writeReadme(string path, string content, Vector<string> created) {  // only when absent: an edited README is the owner's
+	public static bool writeReadme(string path, string content, Vector<string> created) {  // only when absent: an edited README is the owner's
 		if (FileSystem.exists(path) || FileSystem.isSymlink(path)) { return true; }
 		if (!BtrEmuPaths.replace(path, content)) { return false; }
 		created.push(path);
 		return true;
 	}
 
-	class int create(BtrEmuModel model, BtrEmuPlan plan) {
+	public static i32 create(BtrEmuModel model, BtrEmuPlan plan) {
 		string root = plan.path("mods");
-		if (root.isEmpty()) {
-			Console.error("btremu: paths.mods is empty, so mods are off; set it to create the library");
+		if (root.isEmpty) {
+			Console.printError("btremu: paths.mods is empty, so mods are off; set it to create the library");
 			return 1;
 		}
 		if (!FileSystem.isDir(PathTools.dirname(root))) {
-			Console.error("btremu: " + PathTools.dirname(root) + " is not there (is the card or drive mounted?); nothing created");
+			Console.printError("btremu: " + PathTools.dirname(root) + " is not there (is the card or drive mounted?); nothing created");
 			return 1;
 		}
 		Vector<string> created = [];
@@ -76,12 +77,12 @@ class BtrEmuModLayout {
 			string library = kind.libraryPath(plan);
 			complete = complete && BtrEmuModLayout.folder(library, created) && BtrEmuModLayout.writeReadme(PathTools.join(library, "README.txt"), BtrEmuModLayout.readme(plan, kind), created);
 		}
-		for path in created { Console.log("created " + path); }
-		if (!complete) { Console.error("btremu: could not create the whole library layout under " + root); }
+		for path in created { Console.print("created " + path); }
+		if (!complete) { Console.printError("btremu: could not create the whole library layout under " + root); }
 		return complete ? 0 : 1;
 	}
 
-	class bool folder(string path, Vector<string> created) {
+	public static bool folder(string path, Vector<string> created) {
 		if (FileSystem.isDir(path)) { return true; }
 		if (!BtrEmuPaths.prepareDirectory(path)) { return false; }
 		created.push(path + "/");
@@ -89,15 +90,15 @@ class BtrEmuModLayout {
 	}
 }
 
-class BtrEmuModCommand {
-	class int run(BtrEmuModel model, BtrEmuPlan plan, string action, bool json, bool readHeaders) {  // mods list [--json] [--roms] | layout | init
+public class BtrEmuModCommand {
+	public static i32 run(BtrEmuModel model, BtrEmuPlan plan, string action, bool json, bool readHeaders) {  // mods list [--json] [--roms] | layout | init
 		if (action == "list") {
 			JSONValue report = BtrEmuModListing.report(model, plan, readHeaders);
-			Console.log(json ? report.stringifyPretty(2) : BtrEmuModListing.text(report));
+			Console.print(json ? report.stringifyPretty(2) : BtrEmuModListing.text(report));
 			return 0;
 		}
 		if (action == "layout") {
-			Console.log(BtrEmuModLayout.text(model, plan));
+			Console.print(BtrEmuModLayout.text(model, plan));
 			return 0;
 		}
 		if (action == "init") { return BtrEmuModLayout.create(model, plan); }

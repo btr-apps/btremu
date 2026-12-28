@@ -1,0 +1,363 @@
+//! Standalone pure-BTRC v2 native adaptive UI entrypoint (`btremu-ui`) for BTREmu:
+//! native `Library.UI` Library & Gameplay windows, `Library.Commands` + `MCPServer` stdio/socket bridge,
+//! headless 7-screen + Steam Deck `LayoutAudit`, and non-destructive `goals.toml` journey runner.
+
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.project;
+import BtrEmuUi.BtrEmuAdaptiveUi;
+import BtrEmuUi.BtrEmuCommands;
+import BtrEmuUi.BtrEmuLibraryDiscovery;
+import BtrEmuUi.BtrEmuUiState;
+import Library.Core.Text.UTF8;
+import Library.System.{StdioStream, Terminal};
+import Library.Testing.UI.{LayoutAudit, UIDriver};
+import Library.UI.ThemeCatalog;
+import Library.UI.Tree.Session;
+import Library.UI.View.{UI, Window};
+
+/// Non-destructive launch executor recording launch identity without spawning host emulators.
+public class BtrEmuSandboxLaunchExecutor implements IBtrEmuLaunchExecutor {
+	public i32 launchCount = 0;
+	public string lastSystem = "";
+	public string lastGamePath = "";
+	public i32 lastEmulatorIndex = 0;
+
+	public BtrEmuSandboxLaunchExecutor() {}
+
+	public BtrEmuLaunchOutcome launchGame(string system, string gamePath, i32 emulatorIndex) {
+		if (system.isEmpty || gamePath.isEmpty) {
+			return BtrEmuLaunchOutcome(false, "failed", "missing system or ROM path");
+		}
+		self.launchCount += 1;
+		self.lastSystem = system;
+		self.lastGamePath = gamePath;
+		self.lastEmulatorIndex = emulatorIndex;
+		return BtrEmuLaunchOutcome(true, "playing");
+	}
+}
+
+/// Live UI launch executor queuing validated `btremu launch` requests off the `@ui` command path.
+public class BtrEmuLiveLaunchExecutor implements IBtrEmuLaunchExecutor {
+	public string btremuBin;
+	public BtrEmuProject project;
+	public string settingsHome;
+	public string libraryRoot = "";
+	public string pendingSystem = "";
+	public string pendingGamePath = "";
+	public i32 pendingEmulatorIndex = 0;
+	public bool hasPending = false;
+
+	public BtrEmuLiveLaunchExecutor(string btremuBin, BtrEmuProject project, string settingsHome) {
+		self.btremuBin = btremuBin;
+		self.project = project;
+		self.settingsHome = settingsHome;
+	}
+
+	public BtrEmuLaunchOutcome launchGame(string system, string gamePath, i32 emulatorIndex) {
+		if (system.isEmpty || gamePath.isEmpty) {
+			return BtrEmuLaunchOutcome(false, "failed", "select a valid game before launching");
+		}
+		self.pendingSystem = system;
+		self.pendingGamePath = gamePath;
+		self.pendingEmulatorIndex = emulatorIndex;
+		self.hasPending = true;
+		return BtrEmuLaunchOutcome(true, "launching");
+	}
+
+	/// Executes any queued launch via `btremu launch` off the UI thread.
+	public i32 flushPendingLaunch() {
+		if (!self.hasPending) { return 0; }
+		self.hasPending = false;
+		if (self.btremuBin.isEmpty || !FileSystem.isFile(self.btremuBin)) {
+			Console.printError("btremu-ui: Missing btremu helper. Reinstall BTREmu or set BTREMU_ASSET_ROOT to a directory containing bin/btremu.");
+			return 1;
+		}
+		Vector<string> args = ["launch", "--system", self.pendingSystem, "--library-game", self.pendingGamePath, "--project", self.project.configRoot];
+		if (!self.settingsHome.isEmpty) {
+			args.push("--btremu-home");
+			args.push(self.settingsHome);
+		}
+		if (!self.libraryRoot.isEmpty) {
+			JSONValue overlay = JSONValue.makeObject();
+			JSONValue paths = JSONValue.makeObject();
+			paths.set("root", JSONValue.makeString(self.libraryRoot));
+			overlay.set("paths", paths);
+			args.push("--settings-json");
+			args.push(overlay.stringify());
+		}
+		ExecResult result = ChildProcess.run(self.btremuBin, args, self.project.root);
+		if (!result.ok()) {
+			string detail = result.stderr().trim();
+			Console.printError(detail.isEmpty ? f"btremu-ui: btremu exited with status {result.code}" : detail);
+		}
+		return result.code;
+	}
+}
+
+/// Command-line driver for `btremu-ui`.
+public class BtrEmuUiCli {
+	public BtrEmuUiCli() {}
+
+	private static string usageText() {
+		return "usage: btremu-ui [--audit] [--mcp-stdio] [--mcp-socket PATH] [--mode library|gameplay]\n"
+			+ "                 [--theme native|studio-dark] [--project DIR] [--goals-manifest FILE]\n"
+			+ "                 [--library-index FILE] [--library-fixture FILE] [--btremu-home DIR]\n"
+			+ "                 [--viewport WxH] [--play-goal ID] [--sandbox-launch]\n";
+	}
+
+	private static string resolveBtremuBin(string projectRoot, string argv0) {
+		string assetRoot = Environment.get("BTREMU_ASSET_ROOT", "");
+		if (!assetRoot.isEmpty) {
+			string bundled = PathTools.join(assetRoot, "bin/btremu");
+			if (FileSystem.isFile(bundled)) { return bundled; }
+		}
+		if (!argv0.isEmpty && argv0.contains("/")) {
+			string helper = PathTools.join(PathTools.dirname(FileSystem.absolutePath(argv0)), "btremu");
+			if (FileSystem.isFile(helper)) { return helper; }
+		}
+		string candidate = PathTools.join(projectRoot, "build/bin/btremu");
+		if (FileSystem.isFile(candidate)) { return candidate; }
+		return "";
+	}
+
+	private static i32 runAudit(BtrEmuAdaptiveUi adaptiveUi) {
+		BtrEmuLayoutAuditSummary gameplayReport = adaptiveUi.auditMode("gameplay");
+		BtrEmuLayoutAuditSummary libraryReport = adaptiveUi.auditMode("library");
+		bool passed = gameplayReport.passed() && libraryReport.passed();
+
+		Console.print(f"btremu-ui audit [src/ui/btremu.ui.toml]: {(gameplayReport.passed() ? "PASS" : "FAIL")} ({gameplayReport.passedChecks}/{gameplayReport.totalChecks} checks)");
+		for violation in gameplayReport.violations { Console.printError(f"  {violation}"); }
+		Console.print(f"btremu-ui audit [src/ui/library.ui.toml]: {(libraryReport.passed() ? "PASS" : "FAIL")} ({libraryReport.passedChecks}/{libraryReport.totalChecks} checks)");
+		for violation in libraryReport.violations { Console.printError(f"  {violation}"); }
+		return passed ? 0 : 1;
+	}
+
+	private static i32 inspectViewport(BtrEmuAdaptiveUi adaptiveUi, string mode, string viewportSpec) {
+		Vector<string> parts = Strings.split(viewportSpec.toLowerASCII().trim(), "x");
+		if (parts.length != 2) {
+			Console.printError(f"btremu-ui: --viewport expects WxH (e.g. 1280x800), got '{viewportSpec}'");
+			return 2;
+		}
+		i32 width = Strings.toInt(parts[0]);
+		i32 height = Strings.toInt(parts[1]);
+		if (width < 240 || height < 240) {
+			Console.printError(f"btremu-ui: --viewport dimensions must be >= 240x240, got '{viewportSpec}'");
+			return 2;
+		}
+		UISession session = UISession.headless(i64(width), i64(height), 60.0, ThemeMode.Dark, 1.0);
+		try {
+			Window win = mode == "gameplay" ? adaptiveUi.buildGameplayWindow() : adaptiveUi.buildLibraryWindow();
+			win.mount(session.host);
+			session.sync();
+			LayoutAuditReport report = LayoutAudit.audit(session, f64(width), f64(height));
+			Console.print(f"mode={mode} viewport={width}x{height} nodes={report.nodeCount} interactive={report.interactiveCount} passed={(report.passed ? "true" : "false")}");
+			for v in report.violations {
+				if (v.failsGate) { Console.printError(f"  [{v.code}] {v.message}"); }
+			}
+			win.unmount(session.host);
+			return report.passed ? 0 : 1;
+		} finally {
+			session.close();
+		}
+	}
+
+	private static i32 serveStdio(BtrEmuAdaptiveUi adaptiveUi) {
+		StdioStream stream = Stdio.stream();
+		try {
+			MemoryRange<u8> chunk = MemoryRange.allocate<u8>(8192);
+			string buffer = "";
+			i64 got = stream.read(chunk);
+			while (got > 0) {
+				buffer = buffer + UTF8.decodeLossy(chunk.subrange(0, got));
+				i64 nl = buffer.indexOf("\n");
+				while (nl >= 0) {
+					string line = buffer.slice(0, nl).trim();
+					buffer = buffer.sliceFrom(nl + 1);
+					if (!line.isEmpty) {
+						string reply = adaptiveUi.app.handleMcpText(line);
+						if (!reply.isEmpty) { stream.writeText(reply + "\n"); }
+					}
+					nl = buffer.indexOf("\n");
+				}
+				got = stream.read(chunk);
+			}
+			string tail = buffer.trim();
+			if (!tail.isEmpty) {
+				string reply = adaptiveUi.app.handleMcpText(tail);
+				if (!reply.isEmpty) { stream.writeText(reply + "\n"); }
+			}
+			return 0;
+		} finally {
+			stream.close();
+		}
+	}
+
+	private static i32 playGoal(BtrEmuAdaptiveUi adaptiveUi, string targetId, string projectRoot) {
+		string fixtureJson = PathTools.join(projectRoot, "tests/fixtures/goals/sample-library/library.json");
+		adaptiveUi.app.setLaunchExecutor(BtrEmuSandboxLaunchExecutor());
+		if (FileSystem.isFile(fixtureJson)) {
+			adaptiveUi.state.loadFromFixtureJson(fixtureJson);
+		}
+		BtrEmuGoalPlayResult res = adaptiveUi.app.goalPlayer.play(targetId);
+		Console.print(f"goals play '{targetId}': {(res.succeeded() ? "PASS" : "FAIL")} ({res.stepsPassed}/{res.stepsRun} steps)");
+		if (!res.succeeded() && !res.error.isEmpty) { Console.printError(f"  {res.error}"); }
+		return res.succeeded() ? 0 : 1;
+	}
+
+	public i32 run(Vector<string> arguments) {
+		bool auditFlag = false;
+		bool mcpStdioFlag = false;
+		bool sandboxLaunchFlag = false;
+		string mode = "library";
+		string theme = "native";
+		string projectOpt = "";
+		string manifestOpt = "";
+		string indexOpt = "";
+		string fixtureOpt = "";
+		string homeOpt = "";
+		string mcpSocketOpt = "";
+		string viewportOpt = "";
+		string playGoalOpt = "";
+
+		string argv0 = !arguments.isEmpty ? arguments[0] : "";
+		i64 idx = 1;
+		while (idx < arguments.length) {
+			string arg = arguments[idx];
+			if (arg == "--help" || arg == "-h") {
+				Console.print(BtrEmuUiCli.usageText());
+				return 0;
+			} else if (arg == "--audit") {
+				auditFlag = true;
+			} else if (arg == "--mcp-stdio") {
+				mcpStdioFlag = true;
+			} else if (arg == "--live" || arg == "--new-window") {
+				// accepted no-op flags
+			} else if (arg == "--sandbox-launch") {
+				sandboxLaunchFlag = true;
+			} else if ((arg == "--mode" || arg == "-m") && idx + 1 < arguments.length) {
+				idx += 1;
+				mode = arguments[idx].trim().toLowerASCII();
+			} else if (arg == "--theme" && idx + 1 < arguments.length) {
+				idx += 1;
+				theme = arguments[idx].trim().toLowerASCII();
+			} else if ((arg == "--project" || arg == "-p") && idx + 1 < arguments.length) {
+				idx += 1;
+				projectOpt = arguments[idx].trim();
+			} else if (arg == "--goals-manifest" && idx + 1 < arguments.length) {
+				idx += 1;
+				manifestOpt = arguments[idx].trim();
+			} else if (arg == "--telemetry-db" && idx + 1 < arguments.length) {
+				idx += 1;
+			} else if (arg == "--library-index" && idx + 1 < arguments.length) {
+				idx += 1;
+				indexOpt = arguments[idx].trim();
+			} else if (arg == "--library-fixture" && idx + 1 < arguments.length) {
+				idx += 1;
+				fixtureOpt = arguments[idx].trim();
+			} else if (arg == "--btremu-home" && idx + 1 < arguments.length) {
+				idx += 1;
+				homeOpt = arguments[idx].trim();
+			} else if (arg == "--mcp-socket" && idx + 1 < arguments.length) {
+				idx += 1;
+				mcpSocketOpt = arguments[idx].trim();
+			} else if (arg == "--viewport" && idx + 1 < arguments.length) {
+				idx += 1;
+				viewportOpt = arguments[idx].trim();
+			} else if (arg == "--play-goal" && idx + 1 < arguments.length) {
+				idx += 1;
+				playGoalOpt = arguments[idx].trim();
+			} else if ((arg == "--variant" || arg == "--pace-ms") && idx + 1 < arguments.length) {
+				idx += 1;
+			} else {
+				Console.printError(f"btremu-ui: unknown option '{arg}'");
+				return 2;
+			}
+			idx += 1;
+		}
+
+		if (mode != "library" && mode != "gameplay") {
+			Console.printError(f"btremu-ui: unsupported --mode '{mode}' (expected 'library' or 'gameplay')");
+			return 2;
+		}
+		if (theme != "native" && theme != "studio-dark") {
+			Console.printError(f"btremu-ui: unsupported --theme '{theme}' (expected 'native' or 'studio-dark')");
+			return 2;
+		}
+
+		string execPath = BtrEmuProject.executable(argv0);
+		BtrEmuProject project = BtrEmuProject(projectOpt, execPath);
+		string projectRoot = project.root;
+		string manifestPath = manifestOpt.isEmpty ? PathTools.join(projectRoot, "goals.toml") : manifestOpt;
+		BtrEmuGoalManifest? manifest = BtrEmuCommandApp.loadManifestOrNull(manifestPath);
+		string settingsHome = homeOpt.isEmpty ? Environment.get("BTREMU_HOME", "") : homeOpt;
+		BtrEmuLiveLaunchExecutor liveLauncher = BtrEmuLiveLaunchExecutor(BtrEmuUiCli.resolveBtremuBin(projectRoot, execPath), project, settingsHome);
+		IBtrEmuLaunchExecutor activeLauncher = liveLauncher;
+		if (sandboxLaunchFlag) { activeLauncher = BtrEmuSandboxLaunchExecutor(); }
+
+		try {
+			BtrEmuAdaptiveUi adaptiveUi = BtrEmuAdaptiveUi(projectRoot, manifest, activeLauncher);
+			try {
+				adaptiveUi.setThemedMode(theme == "studio-dark");
+				adaptiveUi.esDeBinary = BtrEmuLibraryDiscovery.findEsDeBinary(execPath);
+				if (!settingsHome.isEmpty) { adaptiveUi.state.loadSettingsFromHome(FileSystem.absolutePath(settingsHome)); }
+				if (!indexOpt.isEmpty) { adaptiveUi.state.loadFromLibraryIndex(FileSystem.absolutePath(indexOpt)); }
+				if (!fixtureOpt.isEmpty) { adaptiveUi.state.loadFromFixtureJson(FileSystem.absolutePath(fixtureOpt)); }
+
+				if (auditFlag) { return BtrEmuUiCli.runAudit(adaptiveUi); }
+				if (!playGoalOpt.isEmpty) { return BtrEmuUiCli.playGoal(adaptiveUi, playGoalOpt, projectRoot); }
+				if (!viewportOpt.isEmpty) { return BtrEmuUiCli.inspectViewport(adaptiveUi, mode, viewportOpt); }
+
+				if (indexOpt.isEmpty && fixtureOpt.isEmpty) {
+					i32 discovered = BtrEmuLibraryDiscovery.loadDefaultLibrary(adaptiveUi.state);
+					liveLauncher.libraryRoot = adaptiveUi.state.libraryRoot;
+					if (discovered == 0) {
+						adaptiveUi.state.libraryTitle.value = "Game Library — Open Settings to Choose ROM Folder";
+					}
+				}
+				if (mcpStdioFlag) { return BtrEmuUiCli.serveStdio(adaptiveUi); }
+
+				string mcpSocket = mcpSocketOpt.isEmpty ? Environment.get("BTREMU_MCP_SOCKET", "") : mcpSocketOpt;
+				if (!mcpSocket.isEmpty) {
+					UISession headless = UISession.headless(1280, 800, 60.0, ThemeMode.Dark, 1.0);
+					try {
+						Window win = mode == "gameplay" ? adaptiveUi.buildGameplayWindow() : adaptiveUi.buildLibraryWindow();
+						win.mount(headless.host);
+						headless.sync();
+						UIDriver driver = UIDriver.bind(mcpSocket, headless, goals = adaptiveUi.app.goalRegistry);
+						try {
+							driver.serveLoop();
+						} finally {
+							driver.close();
+						}
+						win.unmount(headless.host);
+					} finally {
+						headless.close();
+					}
+					return 0;
+				}
+
+				UI.run(
+					(_cmds) => [mode == "gameplay" ? adaptiveUi.buildGameplayWindow() : adaptiveUi.buildLibraryWindow()],
+					atEnd = () => { adaptiveUi.state.flushSettings(); },
+					theme = adaptiveUi.activeTheme(),
+					gamepad = true,
+				);
+				if (adaptiveUi.openEsDeRequested && !adaptiveUi.esDeBinary.isEmpty) {
+					return ChildProcess.run(adaptiveUi.esDeBinary, []).code;
+				}
+				if (liveLauncher.hasPending) { return liveLauncher.flushPendingLaunch(); }
+				return 0;
+			} finally {
+				adaptiveUi.close();
+			}
+		} catch (IError err) {
+			Console.printError(f"btremu-ui: {err.message()}");
+			return 1;
+		}
+	}
+}
+
+i32 main(Vector<string> arguments) {
+	return BtrEmuUiCli().run(arguments);
+}

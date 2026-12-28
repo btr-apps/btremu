@@ -2,38 +2,38 @@
 // #reference chain first and the referencing file's values last (video_shader_parse), the first
 // assignment inside one file kept (config_file), textures made absolute, parameter defaults from
 // the shader tree's own #pragma parameter lines.
-import Library.System.Terminal.Console;
-import Library.System.FileSystem;
-import Library.System.Platform;
 
-import ../lib/paths.btrc;
 
-class BezelPaths {
-	class string normalize(string path) { return BtrEmuPaths.normalize(path); }  // lexical, shared with the owned-path checks
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
 
-	class string resolve(string from, string relative) {  // a preset's reference, relative to its own directory
+public class BezelPaths {
+	public static string normalize(string path) { return BtrEmuPaths.normalize(path); }  // lexical, shared with the owned-path checks
+
+	public static string resolve(string from, string relative) {  // a preset's reference, relative to its own directory
 		if (relative.startsWith("/")) { return BezelPaths.normalize(relative); }
 		return BezelPaths.normalize(PathTools.join(PathTools.dirname(from), relative));
 	}
 
-	class string unquote(string text) {
+	public static string unquote(string text) {
 		string value = text.trim();
-		if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) { return value.substring(1, value.length - 2); }
+		if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) { return Strings.sub(value, 1, value.length - 2); }
 		return value;
 	}
 
-	class bool isImage(string value) {
-		string lower = value.toLower();
+	public static bool isImage(string value) {
+		string lower = value.toLowerASCII();
 		return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg");
 	}
 }
 
-class MegaBezelTree {  // the pinned slang tree and packs, as the bezel-tree package lays them out
+public class MegaBezelTree {  // the pinned slang tree and packs, as the bezel-tree package lays them out
 	public string configRoot;
 	public string root;  // shaders_slang plus Mega_Bezel_Packs/<pack>
 	public string slang;
 	public Map<string, string> upstreams;  // manifest name -> pack directory
-	public Map<string, double> defaults;   // pragma defaults by parameter name
+	public Map<string, f64> defaults;   // pragma defaults by parameter name
 	public bool ready;
 	public string failure;
 
@@ -41,20 +41,20 @@ class MegaBezelTree {  // the pinned slang tree and packs, as the bezel-tree pac
 		self.configRoot = configRoot;
 		self.root = root;
 		self.slang = PathTools.join(root, "shaders_slang");
-		self.upstreams = {};
-		self.defaults = {};
+		self.upstreams = Map<string, string>();
+		self.defaults = Map<string, f64>();
 		self.ready = false;
 		self.failure = "";
-		if (root.isEmpty() || !FileSystem.isDir(root)) { self.failure = "no bezel tree (build it with `btrc-build task bezel-tree` or set BTREMU_BEZEL_TREE)"; return; }
-		JSONValue manifest = Path.readJSON(PathTools.join(configRoot, "assets/bezels.json"));
-		JSONValue? sources = manifest == null ? null : manifest.get("upstreams");
-		if (sources == null || !sources.isObject()) { self.failure = "resources/assets/bezels.json has no upstreams"; return; }
+		if (root.isEmpty || !FileSystem.isDir(root)) { self.failure = "no bezel tree (build it with `btrc-build task bezel-tree` or set BTREMU_BEZEL_TREE)"; return; }
+		JSONValue manifest = BtrEmuJson.readFile(PathTools.join(configRoot, "assets/bezels.json"));
+		JSONValue sources = manifest.get("upstreams");
+		if (!sources.isObject()) { self.failure = "resources/assets/bezels.json has no upstreams"; return; }
 		for name in sources.keys() {
 			string pack = BtrEmuJsonText.at(sources.get(name), "pack");
-			if (pack.isEmpty()) { continue; }
+			if (pack.isEmpty) { continue; }
 			string directory = PathTools.join(PathTools.join(root, "Mega_Bezel_Packs"), pack);
 			if (!FileSystem.isDir(directory)) { self.failure = f"the bezel tree has no pack {pack} for {name}"; return; }
-			self.upstreams.put(name, directory);
+			self.upstreams[name] = directory;
 		}
 		if (!FileSystem.isDir(PathTools.join(self.slang, "bezel/Mega_Bezel"))) { self.failure = "no Mega Bezel shader tree at " + self.slang; return; }
 		MegaBezelTree.pragmaDefaults(PathTools.join(self.slang, "bezel/Mega_Bezel/shaders"), self.defaults, 0);
@@ -62,88 +62,95 @@ class MegaBezelTree {  // the pinned slang tree and packs, as the bezel-tree pac
 		self.ready = true;
 	}
 
-	class string locate(string configRoot, string assetRoot) {  // BTREMU_BEZEL_TREE, then the bundle, then the checkout's build link
+	public static string locate(string configRoot, string assetRoot) {  // BTREMU_BEZEL_TREE, then the bundle, then the checkout's build link
 		string explicit = Environment.get("BTREMU_BEZEL_TREE", "");
-		if (!explicit.isEmpty()) { return explicit; }
+		if (!explicit.isEmpty) { return explicit; }
 		string bundled = PathTools.join(assetRoot, "share/btremu/bezel/shaders");
-		if (!assetRoot.isEmpty() && FileSystem.isDir(bundled)) { return bundled; }
+		if (!assetRoot.isEmpty && FileSystem.isDir(bundled)) { return bundled; }
 		string checkout = PathTools.join(PathTools.dirname(configRoot), "build/bezel-tree/share/btremu/bezel/shaders");
 		return FileSystem.isDir(checkout) ? checkout : "";
 	}
 
-	class string packFile(string configRoot, string treeRoot, string upstream, string relative) {  // one upstream file, for callers without a loaded tree
-		JSONValue manifest = Path.readJSON(PathTools.join(configRoot, "assets/bezels.json"));
-		JSONValue? sources = manifest == null ? null : manifest.get("upstreams");
-		string pack = sources == null ? "" : BtrEmuJsonText.at(sources.get(upstream), "pack");
-		if (treeRoot.isEmpty() || pack.isEmpty()) { return ""; }
+	public static string packFile(string configRoot, string treeRoot, string upstream, string relative) {  // one upstream file, for callers without a loaded tree
+		JSONValue manifest = BtrEmuJson.readFile(PathTools.join(configRoot, "assets/bezels.json"));
+		JSONValue sources = manifest.get("upstreams");
+		string pack = BtrEmuJsonText.at(sources.get(upstream), "pack");
+		if (treeRoot.isEmpty || pack.isEmpty) { return ""; }
 		string path = PathTools.join(PathTools.join(PathTools.join(treeRoot, "Mega_Bezel_Packs"), pack), relative);
 		return FileSystem.isFile(path) ? path : "";
 	}
 
-	public string presetPath(string source, string preset) { return self.upstreams.has(source) ? PathTools.join(self.upstreams.get(source), preset) : ""; }
+	public string presetPath(string source, string preset) {
+		string? dir = self.upstreams[source];
+		return dir != null ? PathTools.join(dir, preset) : "";
+	}
 
 	public string packagePreset(JSONValue package) {  // upstream.source names the pack, upstream.preset the file inside it
-		JSONValue? upstream = package == null ? null : package.get("upstream");
+		JSONValue upstream = package.get("upstream");
 		return self.presetPath(BtrEmuJsonText.at(upstream, "source"), BtrEmuJsonText.at(upstream, "preset"));
 	}
 
 	public string reference(string path) {  // pack path -> "upstream:relative", else "btremu:config-relative", else the path itself
 		for name in self.upstreams.keys() {
-			string root = self.upstreams.get(name) + "/";
-			if (path.startsWith(root)) { return name + ":" + path.substring(root.length, path.length - root.length); }
+			string? dir = self.upstreams[name];
+			if (dir == null) { continue; }
+			string root = dir + "/";
+			if (path.startsWith(root)) { return name + ":" + Strings.sub(path, root.length, path.length - root.length); }
 		}
 		string config = self.configRoot + "/";
-		if (path.startsWith(config)) { return "btremu:" + path.substring(config.length, path.length - config.length); }
+		if (path.startsWith(config)) { return "btremu:" + Strings.sub(path, config.length, path.length - config.length); }
 		return path;
 	}
 
 	public string absolute(string reference) {
-		int colon = Strings.find(reference, ":", 0);
+		i32 colon = Strings.find(reference, ":", 0);
 		if (colon <= 0) { return reference; }
-		string name = reference.substring(0, colon);
-		string rest = reference.substring(colon + 1, reference.length - colon - 1);
+		string name = Strings.sub(reference, 0, i64(colon));
+		string rest = Strings.sub(reference, i64(colon) + 1, reference.length - i64(colon) - 1);
 		if (name == "btremu") { return PathTools.join(self.configRoot, rest); }
-		return self.upstreams.has(name) ? PathTools.join(self.upstreams.get(name), rest) : reference;
+		string? dir = self.upstreams[name];
+		return dir != null ? PathTools.join(dir, rest) : reference;
 	}
 
-	class void pragmaDefaults(string directory, Map<string, double> into, int depth) {  // "#pragma parameter NAME "label" default min max step"
+	public static void pragmaDefaults(string directory, Map<string, f64> into, i32 depth) {  // "#pragma parameter NAME "label" default min max step"
 		if (depth > 8 || !FileSystem.isDir(directory)) { return; }
-		for name in FileSystem.listDir(directory).sorted() {
+		for name in Strings.sorted(FileSystem.listDir(directory)) {
 			string path = PathTools.join(directory, name);
 			if (FileSystem.isDir(path)) { MegaBezelTree.pragmaDefaults(path, into, depth + 1); continue; }
 			if (!(name.endsWith(".inc") || name.endsWith(".slang"))) { continue; }
 			for line in Strings.split(FileSystem.readText(path), "\n") {
 				string text = line.trim();
 				if (!text.startsWith("#pragma")) { continue; }
-				int parameter = Strings.find(text, "parameter", 0);
+				i32 parameter = Strings.find(text, "parameter", 0);
 				if (parameter < 0) { continue; }
-				string rest = text.substring(parameter + 9, text.length - parameter - 9).trim();
-				int space = Strings.find(rest, " ", 0);
-				int tab = Strings.find(rest, "\t", 0);
+				string rest = Strings.sub(text, i64(parameter) + 9, text.length - i64(parameter) - 9).trim();
+				i32 space = Strings.find(rest, " ", 0);
+				i32 tab = Strings.find(rest, "\t", 0);
 				if (tab >= 0 && (space < 0 || tab < space)) { space = tab; }
 				if (space <= 0) { continue; }
-				string parameterName = rest.substring(0, space);
-				int quote = Strings.find(rest, "\"", 0);
-				int closing = quote < 0 ? -1 : Strings.find(rest, "\"", quote + 1);
+				string parameterName = Strings.sub(rest, 0, i64(space));
+				i32 quote = Strings.find(rest, "\"", 0);
+				i32 closing = quote < 0 ? -1 : Strings.find(rest, "\"", quote + 1);
 				if (closing < 0 || into.has(parameterName)) { continue; }
 				Vector<string> numbers = [];
-				for token in Strings.split(rest.substring(closing + 1, rest.length - closing - 1).trim(), " ") { if (!token.trim().isEmpty()) { numbers.push(token.trim()); } }
+				for token in Strings.split(Strings.sub(rest, i64(closing) + 1, rest.length - i64(closing) - 1).trim(), " ") { if (!token.trim().isEmpty) { numbers.push(token.trim()); } }
 				if (numbers.length == 0) { continue; }
 				JSONValue number = JSONValue.parse(numbers[0]);
-				if (number != null && number.isNumber()) { into.put(parameterName, number.asFloat()); }
+				if (number.isNumber()) { into[parameterName] = number.asFloat(); }
 			}
 		}
 	}
 }
 
-class BtrEmuJsonText {
-	class string at(JSONValue? object, string key) {
-		JSONValue? value = object == null ? null : object.get(key);
-		return value != null && value.isString() ? value.asString() : "";
+public class BtrEmuJsonText {
+	public static string at(JSONValue? object, string key) {
+		if (object == null) { return ""; }
+		JSONValue value = object.get(key);
+		return value.isString() ? value.asString() : "";
 	}
 }
 
-class MegaBezelPreset {  // one preset with its chain flattened
+public class MegaBezelPreset {  // one preset with its chain flattened
 	public string path;
 	public Vector<string> chain;
 	public Map<string, string> values;
@@ -153,51 +160,61 @@ class MegaBezelPreset {  // one preset with its chain flattened
 	public MegaBezelPreset(string path) {
 		self.path = path;
 		self.chain = [];
-		self.values = {};
-		self.textures = {};
+		self.values = Map<string, string>();
+		self.textures = Map<string, string>();
 		self.missing = [];
 		MegaBezelPreset.gather(path, 0, self.chain);
 		for file in self.chain {
 			Map<string, string> found = MegaBezelPreset.fileValues(file);
 			for key in found.keys() {
-				string value = found.get(key);
-				if (BezelPaths.isImage(value)) { self.textures.put(key, BezelPaths.resolve(file, value)); } else { self.values.put(key, value); }
+				string? value = found[key];
+				if (value == null) { continue; }
+				if (BezelPaths.isImage(value)) { self.textures[key] = BezelPaths.resolve(file, value); } else { self.values[key] = value; }
 			}
 		}
-		for key in self.textures.keys() { if (!FileSystem.isFile(self.textures.get(key))) { self.missing.push(key + ": " + self.textures.get(key)); } }
+		for key in self.textures.keys() {
+			string? texPath = self.textures[key];
+			if (texPath != null && !FileSystem.isFile(texPath)) { self.missing.push(key + ": " + texPath); }
+		}
 	}
 
-	class void gather(string path, int depth, Vector<string> into) {  // video_shader_gather_reference_path_list
+	public static void gather(string path, i32 depth, Vector<string> into) {  // video_shader_gather_reference_path_list
 		if (depth > 16 || !FileSystem.isFile(path)) { return; }
 		for line in Strings.split(FileSystem.readText(path), "\n") {
 			string text = line.trim();
 			if (!text.startsWith("#reference")) { continue; }
-			string target = BezelPaths.unquote(text.substring(10, text.length - 10));
+			string target = BezelPaths.unquote(Strings.sub(text, 10, text.length - 10));
 			MegaBezelPreset.gather(BezelPaths.resolve(path, target), depth + 1, into);
 		}
 		into.push(path);
 	}
 
-	class Map<string, string> fileValues(string path) {  // config_file keeps the first entry for a key
-		Map<string, string> found = {};
+	public static Map<string, string> fileValues(string path) {  // config_file keeps the first entry for a key
+		Map<string, string> found = Map<string, string>();
 		for raw in Strings.split(FileSystem.readText(path), "\n") {
 			string line = raw;
-			int comment = Strings.find(line, "//", 0);
-			if (comment >= 0) { line = line.substring(0, comment); }
+			i32 comment = Strings.find(line, "//", 0);
+			if (comment >= 0) { line = Strings.sub(line, 0, i64(comment)); }
 			line = line.trim();
-			if (line.isEmpty() || line.startsWith("#")) { continue; }
-			int equals = Strings.find(line, "=", 0);
+			if (line.isEmpty || line.startsWith("#")) { continue; }
+			i32 equals = Strings.find(line, "=", 0);
 			if (equals <= 0) { continue; }
-			string key = line.substring(0, equals).trim();
-			if (key.isEmpty() || found.has(key)) { continue; }
-			found.put(key, BezelPaths.unquote(line.substring(equals + 1, line.length - equals - 1)));
+			string key = Strings.sub(line, 0, i64(equals)).trim();
+			if (key.isEmpty || found.has(key)) { continue; }
+			found[key] = BezelPaths.unquote(Strings.sub(line, i64(equals) + 1, line.length - i64(equals) - 1));
 		}
 		return found;
 	}
 
 	public bool has(string key) { return self.values.has(key); }
 
-	public string value(string key) { return self.values.has(key) ? self.values.get(key) : ""; }
+	public string value(string key) {
+		string? val = self.values[key];
+		return val != null ? val : "";
+	}
 
-	public string texture(string key) { return self.textures.has(key) ? self.textures.get(key) : ""; }
+	public string texture(string key) {
+		string? val = self.textures[key];
+		return val != null ? val : "";
+	}
 }

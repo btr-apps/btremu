@@ -1,203 +1,108 @@
-import Library.System.Terminal.Console;
+import BtrEmu.lib.compat;
+import BtrEmu.native.OSNative;
+import Library.Core.Time.Clock;
 
-#include <arpa/inet.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <signal.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/socket.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
+public const i32 BTREMU_POLL_MS = 10;
+public const i32 BTREMU_GRACEFUL_QUIT_MS = 1500;
+public const i32 BTREMU_TERMINATE_GRACE_MS = 5000;
 
-#define BTREMU_POLL_MS 10
-#define BTREMU_GRACEFUL_QUIT_MS 1500
-#define BTREMU_TERMINATE_GRACE_MS 5000
+public const i32 BTREMU_SIG_INT = 2;
+public const i32 BTREMU_SIG_KILL = 9;
+public const i32 BTREMU_SIG_TERM = 15;
+public const i32 BTREMU_SIG_CONT = 18;
+public const i32 BTREMU_SIG_STOP = 19;
 
-volatile sig_atomic_t btremuStopSignal = 0;
-
-void btremuOnStopSignal(int signalNumber) { btremuStopSignal = signalNumber; }
-
-class BtrEmuStopSignals {  // a killed launcher must take its emulator with it
-	class void install() {
-		int term = SIGTERM;
-		int interrupt = SIGINT;
-		int hangup = SIGHUP;
-		signal(term, btremuOnStopSignal);
-		signal(interrupt, btremuOnStopSignal);
-		signal(hangup, btremuOnStopSignal);
+public class BtrEmuStopSignals {
+	public static void install() {
+		btremu_os_install_stop_signals();
 	}
 
-	class int pending() { return (int)btremuStopSignal; }
-}
-
-class BtrEmuClock {
-	class long long microseconds() {
-		struct timespec now;
-		clock_gettime(CLOCK_MONOTONIC, &now);
-		return (long long)now.tv_sec * 1000000LL + (long long)(now.tv_nsec / 1000L);
-	}
-
-	class long long milliseconds() {
-		struct timespec now;
-		clock_gettime(CLOCK_MONOTONIC, &now);
-		return (long long)now.tv_sec * 1000LL + (long long)(now.tv_nsec / 1000000L);
+	public static i32 pending() {
+		return btremu_os_stop_signal_pending();
 	}
 }
 
-int BtrEmuCommandPortHandle = -1;  // one UDP socket for the launch, opened at the first command
-
-class BtrEmuCommandPort {  // one loopback UDP datagram, e.g. RetroArch's network commands
-	class int handle() {
-		if (BtrEmuCommandPortHandle < 0) {
-			BtrEmuCommandPortHandle = socket(AF_INET, SOCK_DGRAM, 0);
-			if (BtrEmuCommandPortHandle >= 0) { fcntl(BtrEmuCommandPortHandle, F_SETFD, FD_CLOEXEC); }  // emulators spawned later never inherit it
-		}
-		return BtrEmuCommandPortHandle;
+public class BtrEmuClock {
+	public static i64 microseconds() {
+		return Clock.monotonicNanos() / 1000;
 	}
 
-	class bool send(int port, string command) {
-		if (port <= 0 || port > 65535 || command.isEmpty()) { return false; }
-		int handle = BtrEmuCommandPort.handle();
-		if (handle < 0) { return false; }
-		struct sockaddr_in target;
-		memset(&target, 0, sizeof(target));
-		target.sin_family = AF_INET;
-		target.sin_port = htons((unsigned short)port);
-		target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		char buffer[64];
-		int length = command.length < 63 ? command.length : 63;
-		for (int index = 0; index < length; index++) { buffer[index] = command.charAt(index); }
-		buffer[length] = 0;
-		size_t targetSize = sizeof(target);
-		ssize_t sent = sendto(handle, buffer, (size_t)length, 0, (struct sockaddr*)&target, targetSize);
-		if (sent != (ssize_t)length) {  // a broken socket is replaced once, never retried forever
-			close(handle);
-			BtrEmuCommandPortHandle = -1;
-			handle = BtrEmuCommandPort.handle();
-			if (handle < 0) { return false; }
-			sent = sendto(handle, buffer, (size_t)length, 0, (struct sockaddr*)&target, targetSize);
-		}
-		return sent == (ssize_t)length;
+	public static i64 milliseconds() {
+		return Clock.monotonicMillis();
 	}
 }
 
-class BtrEmuProcessGroup {  // process-group spawning, supervision and the bounded group kill
-	class char** cStrings(Vector<string> values) {
-		int slots = values.length + 1;
-		char** result = (char**)calloc((size_t)slots, sizeof(char*));
-		for (int index = 0; index < values.length; index++) {
-			string value = values.get(index);
-			result[index] = strdup(value);
-		}
-		return result;
+public class BtrEmuCommandPort {
+	public static bool send(i32 port, string command) {
+		if (port <= 0 || port > 65535 || command.isEmpty) { return false; }
+		return btremu_os_udp_send_loopback(port, command) != 0;
+	}
+}
+
+public class BtrEmuProcessGroup {
+	private static i32 sigCont() { return Platform.isMacOS() ? 19 : 18; }
+	private static i32 sigStop() { return Platform.isMacOS() ? 17 : 19; }
+
+	public static i32 start(Vector<string> argv, Vector<string> environment) {
+		return btremu_os_spawn_group(argv, environment);
 	}
 
-	class void freeCStrings(char** values) {
-		if (values == null) { return; }
-		for (int index = 0; values[index] != null; index++) { free(values[index]); }
-		free(values);
+	public static (i32, bool) reapStatus(i32 child) {
+		var (code, exited) = btremu_os_poll_exit(child);
+		return (code, exited != 0);
 	}
 
-	class int start(Vector<string> argv, Vector<string> environment) {  // child leads its own process group
-		char** arguments = BtrEmuProcessGroup.cStrings(argv);
-		int child = (int)fork();
-		if (child < 0) {
-			BtrEmuProcessGroup.freeCStrings(arguments);
-			return -1;
-		}
-		if (child == 0) {
-			setpgid(0, 0);
-			for (int index = 0; index < environment.length; index++) {
-				string assignment = environment.get(index);
-				char* copy = strdup(assignment);
-				putenv(copy);
-			}
-			char* program = arguments[0];
-			execvp(program, arguments);
-			_exit(127);
-		}
-		pid_t pid = (pid_t)child;
-		setpgid(pid, pid);
-		BtrEmuProcessGroup.freeCStrings(arguments);
-		return child;
+	public static bool groupAlive(i32 child) {
+		return btremu_os_group_alive(child) != 0;
 	}
 
-	class int reap(int child, bool* exited) {  // returns exit status once the child is gone
-		int status = 0;
-		pid_t pid = (pid_t)child;
-		pid_t waited = waitpid(pid, &status, WNOHANG);
-		if (waited == pid) {
-			*exited = true;
-			if (WIFEXITED(status)) { return WEXITSTATUS(status); }
-			if (WIFSIGNALED(status)) { return 128 + WTERMSIG(status); }
-			return 1;
-		}
-		*exited = false;
-		return 0;
+	public static void reapGroup(i32 child) {
+		btremu_os_reap_group(child);
 	}
 
-	class bool groupAlive(int child) {
-		pid_t group = (pid_t)(-child);
-		return !(kill(group, 0) != 0 && errno == ESRCH);
+	public static i32 signalNumber(string name) {
+		if (name == "SIGINT" || name == "sigint") { return BTREMU_SIG_INT; }
+		return BTREMU_SIG_TERM;
 	}
 
-	class void reapGroup(int child) {
-		int status = 0;
-		pid_t group = (pid_t)(-child);
-		pid_t reaped = waitpid(group, &status, WNOHANG);
-		while (reaped > (pid_t)0) { reaped = waitpid(group, &status, WNOHANG); }
-	}
-
-	class int signalNumber(string name) {
-		if (name == "SIGINT" || name == "sigint") { return SIGINT; }
-		return SIGTERM;
-	}
-
-	class void suspend(int child) {  // pause an emulator process group lacking a native pause hotkey
+	public static void suspend(i32 child) {
 		if (child <= 0) { return; }
-		pid_t group = (pid_t)(-child);
-		kill(group, SIGSTOP);
+		btremu_os_signal_group(child, BtrEmuProcessGroup.sigStop());
 	}
 
-	class void resume(int child) {  // resume a paused process group before gameplay or graceful shutdown
+	public static void resume(i32 child) {
 		if (child <= 0) { return; }
-		pid_t group = (pid_t)(-child);
-		kill(group, SIGCONT);
+		btremu_os_signal_group(child, BtrEmuProcessGroup.sigCont());
 	}
 
-	class void terminateWith(int child, int stopSignal) {  // graceful signal first so memory cards/NAND/caches flush, KILL only after 5000 ms
-		pid_t group = (pid_t)(-child);
-		kill(group, SIGCONT);
-		int signalCode = stopSignal > 0 ? stopSignal : SIGTERM;
-		kill(group, signalCode);
-		long long deadline = BtrEmuClock.milliseconds() + (long long)BTREMU_TERMINATE_GRACE_MS;
+	public static void terminateWith(i32 child, i32 stopSignal) {
+		btremu_os_signal_group(child, BtrEmuProcessGroup.sigCont());
+		i32 signalCode = stopSignal > 0 ? stopSignal : BTREMU_SIG_TERM;
+		btremu_os_signal_group(child, signalCode);
+		i64 deadline = BtrEmuClock.milliseconds() + i64(BTREMU_TERMINATE_GRACE_MS);
 		while (BtrEmuClock.milliseconds() < deadline) {
 			BtrEmuProcessGroup.reapGroup(child);
 			if (!BtrEmuProcessGroup.groupAlive(child)) { break; }
-			usleep(10000);
+			btremu_os_sleep_ms(10);
 		}
-		if (BtrEmuProcessGroup.groupAlive(child)) { kill(group, SIGKILL); }
+		if (BtrEmuProcessGroup.groupAlive(child)) { btremu_os_signal_group(child, BTREMU_SIG_KILL); }
 		BtrEmuProcessGroup.reapGroup(child);
 	}
 
-	class void terminate(int child) { BtrEmuProcessGroup.terminateWith(child, SIGTERM); }
+	public static void terminate(i32 child) { BtrEmuProcessGroup.terminateWith(child, BTREMU_SIG_TERM); }
 
-	class bool awaitExit(int child, int timeoutMs) {  // true once the direct child exits in time
+	public static bool awaitExit(i32 child, i32 timeoutMs) {
 		bool exited = false;
-		long long deadline = BtrEmuClock.milliseconds() + (long long)timeoutMs;
+		i64 deadline = BtrEmuClock.milliseconds() + i64(timeoutMs);
 		while (!exited && BtrEmuClock.milliseconds() < deadline) {
-			BtrEmuProcessGroup.reap(child, &exited);
-			if (!exited) { usleep(10000); }
+			var (_, done) = BtrEmuProcessGroup.reapStatus(child);
+			exited = done;
+			if (!exited) { btremu_os_sleep_ms(10); }
 		}
 		return exited;
 	}
 
-	class bool stopWith(int child, int commandPort, int stopSignal) {  // polite QUIT first so saves flush; true when honoured
+	public static bool stopWith(i32 child, i32 commandPort, i32 stopSignal) {
 		bool graceful = false;
 		if (commandPort > 0 && BtrEmuCommandPort.send(commandPort, "QUIT")) {
 			graceful = BtrEmuProcessGroup.awaitExit(child, BTREMU_GRACEFUL_QUIT_MS);
@@ -206,26 +111,28 @@ class BtrEmuProcessGroup {  // process-group spawning, supervision and the bound
 		return graceful;
 	}
 
-	class bool stop(int child, int commandPort) { return BtrEmuProcessGroup.stopWith(child, commandPort, SIGTERM); }
+	public static bool stop(i32 child, i32 commandPort) { return BtrEmuProcessGroup.stopWith(child, commandPort, BTREMU_SIG_TERM); }
 
-	class void finish(int child) {  // the child exited: no orphan survives it
+	public static void finish(i32 child) {
 		if (BtrEmuProcessGroup.groupAlive(child)) { BtrEmuProcessGroup.terminate(child); }
 		BtrEmuProcessGroup.reapGroup(child);
 	}
 
-	class int supervise(int child) {  // waits for the child to exit or a stop signal
-		int exitCode = 0;
-		bool exited = false;
+	public static i32 supervise(i32 child) {
+		i32 exitCode = 0;
 		BtrEmuStopSignals.install();
 		while (true) {
-			exitCode = BtrEmuProcessGroup.reap(child, &exited);
-			if (exited) { break; }
+			var (code, done) = BtrEmuProcessGroup.reapStatus(child);
+			if (done) {
+				exitCode = code;
+				break;
+			}
 			if (BtrEmuStopSignals.pending() != 0) {
 				BtrEmuProcessGroup.terminate(child);
 				exitCode = 128 + BtrEmuStopSignals.pending();
 				break;
 			}
-			usleep(BTREMU_POLL_MS * 1000);
+			btremu_os_sleep_ms(BTREMU_POLL_MS);
 		}
 		BtrEmuProcessGroup.finish(child);
 		return exitCode;

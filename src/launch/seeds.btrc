@@ -1,19 +1,19 @@
 // Seeds: keys, firmware and system files copied from the read-only library into an emulator's state before
 // it starts. Never overwrite, never write the library.
 
-import Library.System.FileSystem;
-import Library.System.Process;
 
-import ../lib/json.btrc;
-import ../lib/paths.btrc;
-import ../resolve.btrc;
-import ./plan.btrc;
 
-class BtrEmuSeeds {
+import BtrEmu.launch.plan;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.lib.paths;
+import BtrEmu.resolve;
+
+public class BtrEmuSeeds {
 	// A seed appears whole or not at all: copied beside the target first, then renamed into place.
 	// An interrupted copy leaves only the .btremu-partial sibling, which the next launch replaces;
 	// a partial target would otherwise count as seeded forever.
-	class bool copyWhole(string source, string target, string flags, BtrEmuLaunchPlan launch) {
+	public static bool copyWhole(string source, string target, string flags, BtrEmuLaunchPlan launch) {
 		string partial = target + ".btremu-partial";
 		BtrEmuPaths.prepareDirectory(PathTools.dirname(target));
 		if (FileSystem.exists(partial) || FileSystem.isSymlink(partial)) { ChildProcess.run("rm", ["-rf", partial]); }
@@ -28,7 +28,7 @@ class BtrEmuSeeds {
 		return true;
 	}
 
-	class bool copyMissing(string source, string target, BtrEmuLaunchPlan launch) {  // adds what the target lacks, never replaces; links are copied as their contents
+	public static bool copyMissing(string source, string target, BtrEmuLaunchPlan launch) {  // adds what the target lacks, never replaces; links are copied as their contents
 		if (!FileSystem.exists(target) && !FileSystem.isSymlink(target)) {  // nothing there yet: one copy of the whole tree cannot replace anything
 			return BtrEmuSeeds.copyWhole(source, target, "-RpL", launch);
 		}
@@ -46,16 +46,16 @@ class BtrEmuSeeds {
 		return true;
 	}
 
-	class bool seed(BtrEmuPlan plan, JSONValue platform, BtrEmuLaunchPlan launch) {  // copy keys, firmware and system files into state; never overwrite, never write the library
+	public static bool seed(BtrEmuPlan plan, JSONValue platform, BtrEmuLaunchPlan launch) {  // copy keys, firmware and system files into state; never overwrite, never write the library
 		JSONValue seeds = BtrEmuJson.get(platform, "state.seeds");
-		if (seeds == null || !seeds.isArray()) { return true; }
+		if (!seeds.isArray()) { return true; }
 		string stateRoot = plan.path("state_root");
-		for (int index = 0; index < seeds.length; index++) {
+		for (i32 index = 0; index < seeds.length; index += 1) {
 			JSONValue seed = seeds.at(index);
 			string target = plan.tokens.resolve(BtrEmuJson.textAt(seed, "target"));
 			string mode = BtrEmuJson.textAt(seed, "copy");  // once_if_target_absent, or missing_files: add what a directory lacks on every launch
 			bool declared = (mode == "once_if_target_absent" || mode == "missing_files") && BtrEmuJson.textAt(seed, "source_access") == "read_only" && !BtrEmuJson.boolAt(seed, "overwrite", true);
-			bool contained = !stateRoot.isEmpty() && BtrEmuPaths.inside(stateRoot, target) && !FileSystem.isSymlink(target) && BtrEmuPaths.ancestorsAreRealDirectories(stateRoot, target);
+			bool contained = !stateRoot.isEmpty && BtrEmuPaths.inside(stateRoot, target) && !FileSystem.isSymlink(target) && BtrEmuPaths.ancestorsAreRealDirectories(stateRoot, target);
 			if (!declared || !contained) {
 				launch.error = f"seed {index} must copy from read-only sources, without overwriting, into a real path under {stateRoot}: {target}";
 				return false;

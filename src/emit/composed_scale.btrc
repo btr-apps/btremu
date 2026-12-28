@@ -1,130 +1,124 @@
-// The whole multiple of a system's first screen that the compositor draws on this target's display, from the
-// launch's own render environment and the compositor's arithmetic without GL: a fixed bezel's canvas contained
-// (or covered while every opening stays on screen), the picture fitted to its rectangle, the step the
-// placement takes (two screens in a shell: RendererDualShell's whole step); without a fixed bezel the whole-step
-// layout of all screens. An emulator rendering at this internal resolution matches what is shown: finer is
-// thrown away, coarser is blurred up.
+// The whole multiple of a system's first screen that the compositor draws on this target's display.
 
-import ../lib/json.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
-import ./rendering.btrc;
-#include <math.h>
-#include <stdlib.h>
+import BtrEmu.emit.rendering;
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.model;
+import BtrEmu.resolve;
 
-class BtrEmuComposedScale {
-	class string entry(Vector<string> environment, string name) {  // NAME's value, else ""
+public class BtrEmuComposedScale {
+	public static string entry(Vector<string> environment, string name) {
 		string prefix = name + "=";
-		for line in environment { if (line.startsWith(prefix)) { return line.substring(prefix.length, line.length - prefix.length); } }
+		for line in environment { if (line.startsWith(prefix)) { return line.sliceFrom(prefix.length); } }
 		return "";
 	}
 
-	class Vector<double> numbers(string value, string separator) {
-		Vector<double> result = [];
-		for part in Strings.split(value, separator) { if (!part.isEmpty()) { result.push(atof(part)); } }
+	public static Vector<f64> numbers(string value, string separator) {
+		Vector<f64> result = [];
+		for part in Strings.split(value, separator) { if (!part.isEmpty) { result.push(Strings.toDouble(part)); } }
 		return result;
 	}
 
-	class int whole(double steps) { return steps < 1.0 ? 1 : (int)floor(steps + 0.0001); }  // never below 1, and 2.9999 from float noise is 3
+	public static i32 whole(f64 steps) { return steps < 1.0 ? 1 : i32(Math.floor(steps + 0.0001)); }
 
-	class bool tubesOnScreen(Vector<string> environment, int count, double width, double height, double areaWidth, double areaHeight) {  // coverKeepingTubes: a covered canvas keeps every opening on screen
-		double left = (areaWidth - width) * 0.5;
-		double top = (areaHeight - height) * 0.5;
-		for (int index = 0; index < count && index < 2; index++) {
-			Vector<double> tube = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, f"BTREMU_RENDER_SCREEN_{index}"), ",");
+	public static bool tubesOnScreen(Vector<string> environment, i32 count, f64 width, f64 height, f64 areaWidth, f64 areaHeight) {
+		f64 left = (areaWidth - width) * 0.5;
+		f64 top = (areaHeight - height) * 0.5;
+		for (i32 index = 0; index < count && index < 2; index += 1) {
+			Vector<f64> tube = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, f"BTREMU_RENDER_SCREEN_{index}"), ",");
 			if (tube.length != 4) { continue; }
-			double openingLeft = left + tube[0] * width;
-			double openingTop = top + tube[1] * height;
+			f64 openingLeft = left + tube[0] * width;
+			f64 openingTop = top + tube[1] * height;
 			if (openingLeft < 0.0 || openingTop < 0.0 || openingLeft + tube[2] * width > areaWidth || openingTop + tube[3] * height > areaHeight) { return false; }
 		}
 		return true;
 	}
 
-	class Vector<double> fitted(Vector<string> environment, int index, Vector<double> canvas, Vector<double> native) {  // RendererDualShell.picture: the screen's picture rectangle in canvas pixels, its native shape centred inside; empty without one
-		Vector<double> image = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, f"BTREMU_RENDER_SCREEN_{index}_IMAGE"), ",");
+	public static Vector<f64> fitted(Vector<string> environment, i32 index, Vector<f64> canvas, Vector<f64> native) {
+		Vector<f64> image = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, f"BTREMU_RENDER_SCREEN_{index}_IMAGE"), ",");
 		if (image.length != 4) { image = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, f"BTREMU_RENDER_SCREEN_{index}"), ","); }
-		if (image.length != 4 || native.length != 2 || native[1] < 1.0) { Vector<double> none = []; return none; }
-		double left = image[0] * canvas[0];
-		double top = image[1] * canvas[1];
-		double width = image[2] * canvas[0];
-		double height = image[3] * canvas[1];
-		double shape = native[0] / native[1];
+		if (image.length != 4 || native.length != 2 || native[1] < 1.0) { Vector<f64> none = []; return none; }
+		f64 left = image[0] * canvas[0];
+		f64 top = image[1] * canvas[1];
+		f64 width = image[2] * canvas[0];
+		f64 height = image[3] * canvas[1];
+		f64 shape = native[0] / native[1];
 		if (width / height > shape) { left = left + (width - height * shape) * 0.5; width = height * shape; } else { top = top + (height - width / shape) * 0.5; height = width / shape; }
 		return [left, top, width, height];
 	}
 
-	class int dual(Vector<string> environment, Vector<double> canvas, Vector<double> native, double areaWidth, double areaHeight, string placement) {  // RendererDualShell's main step: the whole shell on screen, or for game both screens at the shell's spacing
-		Vector<double> second = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SURFACE_1_NATIVE"), "x");
-		Vector<double> main = BtrEmuComposedScale.fitted(environment, 0, canvas, native);
-		Vector<double> other = BtrEmuComposedScale.fitted(environment, 1, canvas, second);
-		if (main.length != 4 || other.length != 4 || second[1] < 1.0) { return 0; }
-		Vector<double> shell = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_CANVAS_SHELL"), ",");  // the device's silhouette, else the whole canvas
-		double shellWidth = shell.length == 4 ? shell[2] * canvas[0] : canvas[0];
-		double shellHeight = shell.length == 4 ? shell[3] * canvas[1] : canvas[1];
-		int bezel = 0;
-		while (bezel < 64 && shellWidth * (double)(bezel + 1) * native[1] / main[3] <= areaWidth * 1.01 && shellHeight * (double)(bezel + 1) * native[1] / main[3] <= areaHeight * 1.01) { bezel++; }
-		if (!placement.startsWith("game")) { return bezel; }  // the bezel states keep the whole shell; the fractional ones floor to the step below
-		for (int step = (int)(areaHeight / native[1]); step > bezel; step--) {
-			double gain = (double)step * native[1] / main[3];
-			double held = fmin(other[2] * gain / second[0], other[3] * gain / second[1]);
-			double otherStep = floor(held * 1.01) >= 1.0 ? floor(held * 1.01) : (held >= 0.5 ? 1.0 : 0.0);  // below 1x the nearest, under half of it the rectangle itself
-			double otherWidth = otherStep >= 1.0 ? otherStep * second[0] : other[2] * gain;
-			double otherHeight = otherStep >= 1.0 ? otherStep * second[1] : other[3] * gain;
-			double left = fmin((main[0] + main[2] * 0.5) * gain - (double)step * native[0] * 0.5, (other[0] + other[2] * 0.5) * gain - otherWidth * 0.5);
-			double right = fmax((main[0] + main[2] * 0.5) * gain + (double)step * native[0] * 0.5, (other[0] + other[2] * 0.5) * gain + otherWidth * 0.5);
-			double top = fmin((main[1] + main[3] * 0.5) * gain - (double)step * native[1] * 0.5, (other[1] + other[3] * 0.5) * gain - otherHeight * 0.5);
-			double bottom = fmax((main[1] + main[3] * 0.5) * gain + (double)step * native[1] * 0.5, (other[1] + other[3] * 0.5) * gain + otherHeight * 0.5);
+	public static i32 dual(Vector<string> environment, Vector<f64> canvas, Vector<f64> native, f64 areaWidth, f64 areaHeight, string placement) {
+		Vector<f64> second = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SURFACE_1_NATIVE"), "x");
+		Vector<f64> primary = BtrEmuComposedScale.fitted(environment, 0, canvas, native);
+		Vector<f64> other = BtrEmuComposedScale.fitted(environment, 1, canvas, second);
+		if (primary.length != 4 || other.length != 4 || second[1] < 1.0) { return 0; }
+		Vector<f64> shell = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_CANVAS_SHELL"), ",");
+		f64 shellWidth = shell.length == 4 ? shell[2] * canvas[0] : canvas[0];
+		f64 shellHeight = shell.length == 4 ? shell[3] * canvas[1] : canvas[1];
+		i32 bezel = 0;
+		while (bezel < 64 && shellWidth * f64(bezel + 1) * native[1] / primary[3] <= areaWidth * 1.01 && shellHeight * f64(bezel + 1) * native[1] / primary[3] <= areaHeight * 1.01) { bezel += 1; }
+		if (!placement.startsWith("game")) { return bezel; }
+		for (i32 step = i32(areaHeight / native[1]); step > bezel; step -= 1) {
+			f64 gain = f64(step) * native[1] / primary[3];
+			f64 held = Math.min(other[2] * gain / second[0], other[3] * gain / second[1]);
+			f64 otherStep = Math.floor(held * 1.01) >= 1.0 ? Math.floor(held * 1.01) : (held >= 0.5 ? 1.0 : 0.0);
+			f64 otherWidth = otherStep >= 1.0 ? otherStep * second[0] : other[2] * gain;
+			f64 otherHeight = otherStep >= 1.0 ? otherStep * second[1] : other[3] * gain;
+			f64 left = Math.min((primary[0] + primary[2] * 0.5) * gain - f64(step) * native[0] * 0.5, (other[0] + other[2] * 0.5) * gain - otherWidth * 0.5);
+			f64 right = Math.max((primary[0] + primary[2] * 0.5) * gain + f64(step) * native[0] * 0.5, (other[0] + other[2] * 0.5) * gain + otherWidth * 0.5);
+			f64 top = Math.min((primary[1] + primary[3] * 0.5) * gain - f64(step) * native[1] * 0.5, (other[1] + other[3] * 0.5) * gain - otherHeight * 0.5);
+			f64 bottom = Math.max((primary[1] + primary[3] * 0.5) * gain + f64(step) * native[1] * 0.5, (other[1] + other[3] * 0.5) * gain + otherHeight * 0.5);
 			if (right - left <= areaWidth + 0.01 && bottom - top <= areaHeight + 0.01) { return step; }
 		}
 		return bezel;
 	}
 
-	class int bezelled(Vector<string> environment, int count, Vector<double> native, double shown, double areaWidth, double areaHeight, string placement) {
-		Vector<double> canvas = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_CANVAS"), ",");
-		if (count == 2 && canvas.length == 2 && canvas[0] >= 1.0 && canvas[1] >= 1.0) { return BtrEmuComposedScale.dual(environment, canvas, native, areaWidth, areaHeight, placement); }  // a DS or 3DS shell: whole steps in every Fit state
-		Vector<double> picture = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SCREEN_0_IMAGE"), ",");
+	public static i32 bezelled(Vector<string> environment, i32 count, Vector<f64> native, f64 shown, f64 areaWidth, f64 areaHeight, string placement) {
+		Vector<f64> canvas = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_CANVAS"), ",");
+		if (count == 2 && canvas.length == 2 && canvas[0] >= 1.0 && canvas[1] >= 1.0) { return BtrEmuComposedScale.dual(environment, canvas, native, areaWidth, areaHeight, placement); }
+		Vector<f64> picture = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SCREEN_0_IMAGE"), ",");
 		if (picture.length != 4) { picture = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SCREEN_0"), ","); }
 		if (canvas.length != 2 || picture.length != 4 || canvas[0] < 1.0 || canvas[1] < 1.0) { return 0; }
-		double scale = fmin(areaWidth / canvas[0], areaHeight / canvas[1]);
-		double cover = fmax(areaWidth / canvas[0], areaHeight / canvas[1]);
+		f64 scale = Math.min(areaWidth / canvas[0], areaHeight / canvas[1]);
+		f64 cover = Math.max(areaWidth / canvas[0], areaHeight / canvas[1]);
 		if (BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_CANVAS_FIT") == "cover" && BtrEmuComposedScale.tubesOnScreen(environment, count, canvas[0] * cover, canvas[1] * cover, areaWidth, areaHeight)) { scale = cover; }
-		double width = picture[2] * canvas[0] * scale;
-		double height = picture[3] * canvas[1] * scale;
+		f64 width = picture[2] * canvas[0] * scale;
+		f64 height = picture[3] * canvas[1] * scale;
 		if (width / height > shown) { width = height * shown; } else { height = width / shown; }
-		if (count == 1 && placement.startsWith("game")) { return BtrEmuComposedScale.whole(fmin(areaHeight / native[1], areaWidth / (native[1] * shown))); }  // game: the largest step the screen holds
-		if (count == 1 && placement.startsWith("bezel")) { return BtrEmuComposedScale.whole(height * BtrEmuComposedScale.shellRoom(environment, canvas, scale, areaWidth, areaHeight) * 1.01 / native[1]); }  // one screen in bezel: the renderer's step, its shell on screen within 1%; two screens stay contained
+		if (count == 1 && placement.startsWith("game")) { return BtrEmuComposedScale.whole(Math.min(areaHeight / native[1], areaWidth / (native[1] * shown))); }
+		if (count == 1 && placement.startsWith("bezel")) { return BtrEmuComposedScale.whole(height * BtrEmuComposedScale.shellRoom(environment, canvas, scale, areaWidth, areaHeight) * 1.01 / native[1]); }
 		return BtrEmuComposedScale.whole(height / native[1]);
 	}
 
-	class double shellRoom(Vector<string> environment, Vector<double> canvas, double scale, double areaWidth, double areaHeight) {  // RendererPlacement.shellRoom: how far the canvas grows before its shell meets the screen's edge
-		Vector<double> shell = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_CANVAS_SHELL"), ",");
+	public static f64 shellRoom(Vector<string> environment, Vector<f64> canvas, f64 scale, f64 areaWidth, f64 areaHeight) {
+		Vector<f64> shell = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_CANVAS_SHELL"), ",");
 		if (shell.length != 4 || shell[2] <= 0.0 || shell[3] <= 0.0) { return 1.0; }
-		return fmin(areaWidth / (shell[2] * canvas[0] * scale), areaHeight / (shell[3] * canvas[1] * scale));
+		return Math.min(areaWidth / (shell[2] * canvas[0] * scale), areaHeight / (shell[3] * canvas[1] * scale));
 	}
 
-	class int computed(Vector<string> environment, int count, Vector<double> native, double shown, double areaWidth, double areaHeight) {  // whole steps of every screen, stacked unless the layout sets them side by side
-		if (count < 2) { return BtrEmuComposedScale.whole(fmin(areaHeight / native[1], areaWidth / (native[1] * shown))); }
-		Vector<double> second = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SURFACE_1_NATIVE"), "x");
-		if (second.length != 2) { return BtrEmuComposedScale.whole(fmin(areaHeight / native[1], areaWidth / native[0])); }
-		double gap = floor(atof(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_DUAL_GAP")) * areaWidth + 0.5);
+	public static i32 computed(Vector<string> environment, i32 count, Vector<f64> native, f64 shown, f64 areaWidth, f64 areaHeight) {
+		if (count < 2) { return BtrEmuComposedScale.whole(Math.min(areaHeight / native[1], areaWidth / (native[1] * shown))); }
+		Vector<f64> second = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SURFACE_1_NATIVE"), "x");
+		if (second.length != 2) { return BtrEmuComposedScale.whole(Math.min(areaHeight / native[1], areaWidth / native[0])); }
+		f64 gap = Math.floor(Strings.toDouble(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_DUAL_GAP")) * areaWidth + 0.5);
 		string layout = BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_LAYOUT");
-		bool stacked = layout.isEmpty() || layout == "fixed" || layout == "stacked";
-		if (stacked) { return BtrEmuComposedScale.whole(fmin(areaWidth / fmax(native[0], second[0]), (areaHeight - gap) / (native[1] + second[1]))); }
-		return BtrEmuComposedScale.whole(fmin((areaWidth - gap) / (native[0] + second[0]), areaHeight / fmax(native[1], second[1])));
+		bool stacked = layout.isEmpty || layout == "fixed" || layout == "stacked";
+		if (stacked) { return BtrEmuComposedScale.whole(Math.min(areaWidth / Math.max(native[0], second[0]), (areaHeight - gap) / (native[1] + second[1]))); }
+		return BtrEmuComposedScale.whole(Math.min((areaWidth - gap) / (native[0] + second[0]), areaHeight / Math.max(native[1], second[1])));
 	}
 
-	class int of(BtrEmuPlan plan, BtrEmuSystem system, string emulatorId) {
+	public static i32 of(BtrEmuPlan plan, BtrEmuSystem? system, string emulatorId) {
 		if (system == null) { return 1; }
 		Vector<string> environment = BtrEmuRenderEnvironment.compile(plan, system, emulatorId, "", BtrEmuDiagnostics());
-		double areaWidth = (double)BtrEmuJson.intAt(plan.settings, "visual.display.width", 1280);
-		double areaHeight = (double)BtrEmuJson.intAt(plan.settings, "visual.display.height", 800);
-		Vector<double> native = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SURFACE_0_NATIVE"), "x");
+		f64 areaWidth = f64(BtrEmuJson.intAt(plan.settings, "visual.display.width", 1280));
+		f64 areaHeight = f64(BtrEmuJson.intAt(plan.settings, "visual.display.height", 800));
+		Vector<f64> native = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SURFACE_0_NATIVE"), "x");
 		if (native.length != 2 || native[0] < 1.0 || native[1] < 1.0 || areaWidth < 1.0 || areaHeight < 1.0) { return 1; }
-		int count = Strings.toInt(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SURFACE_COUNT"));
-		Vector<double> aspect = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_ASPECT"), ":");
-		double shown = count == 1 && aspect.length == 2 && aspect[1] > 0.0 ? aspect[0] / aspect[1] : native[0] / native[1];  // one screen shows at its declared aspect
+		i32 count = Strings.toInt(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_SURFACE_COUNT"));
+		Vector<f64> aspect = BtrEmuComposedScale.numbers(BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_ASPECT"), ":");
+		f64 shown = count == 1 && aspect.length == 2 && aspect[1] > 0.0 ? aspect[0] / aspect[1] : native[0] / native[1];
 		bool fixed = BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_BEZELS") == "1" && BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_LAYOUT") == "fixed";
-		int framed = fixed ? BtrEmuComposedScale.bezelled(environment, count, native, shown, areaWidth, areaHeight, BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_PLACEMENT")) : 0;
+		i32 framed = fixed ? BtrEmuComposedScale.bezelled(environment, count, native, shown, areaWidth, areaHeight, BtrEmuComposedScale.entry(environment, "BTREMU_RENDER_PLACEMENT")) : 0;
 		return framed > 0 ? framed : BtrEmuComposedScale.computed(environment, count, native, shown, areaWidth, areaHeight);
 	}
 }

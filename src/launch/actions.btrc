@@ -1,28 +1,20 @@
-import Library.System.Terminal.Console;
+import BtrEmu.launch.controller_layouts;
+import BtrEmu.launch.game_restart;
+import BtrEmu.launch.input_filters;
+import BtrEmu.launch.input_state;
+import BtrEmu.launch.journal;
+import BtrEmu.launch.paced_keys;
+import BtrEmu.launch.plan;
+import BtrEmu.launch.players_page;
+import BtrEmu.launch.process;
+import BtrEmu.launch.system_reset;
+import BtrEmu.launch.visual_cycle;
+import BtrEmu.lib.action_codes;
+import BtrEmu.lib.compat;
+import BtrEmu.native.OSNative;
 
-#include <fcntl.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
-#include "btremu_evdev.h"
-#include "btremu_pine.h"
-import ../renderer/action_abi.btrc;
-import ./input_state.btrc;
-import ./input_filters.btrc;
-import ./journal.btrc;
-import ./process.btrc;
-import ./plan.btrc;
-import ./visual_cycle.btrc;
-import ./system_reset.btrc;
-import ./paced_keys.btrc;
-import ./controller_layouts.btrc;
-import ./players_page.btrc;
-import ./game_restart.btrc;
-
-class BtrEmuActionRouter {  // where an action goes: the renderer, the emulator, or the process group
-	class string retroarchCommand(string action) {  // saves and loads name BTREmu's slot; RetroArch's counter stays
+public class BtrEmuActionRouter {
+	public static string retroarchCommand(string action) {
 		if (action == "state.save") { return "SAVE_STATE_SLOT"; }
 		if (action == "state.load") { return "LOAD_STATE_SLOT"; }
 		if (action == "ui.screenshot") { return "SCREENSHOT"; }
@@ -33,260 +25,262 @@ class BtrEmuActionRouter {  // where an action goes: the renderer, the emulator,
 		return "";
 	}
 
-	class string retroarchMessage(string command, int slotNumber) {  // slot commands carry the slot as RetroArch numbers it
-		return command.endsWith("_SLOT") ? command + " " + Strings.fromInt(slotNumber) : command;
+	public static string retroarchMessage(string command, i32 slotNumber) {
+		return command.endsWith("_SLOT") ? command + " " + Strings.fromInt(i64(slotNumber)) : command;
 	}
 
-	class bool btremuOwned(string action) {
-		return action.startsWith("ui.menu") || action == "app.quit" || action.startsWith("visual.") || action == "system.reset" || action == "system.restart" || action.startsWith("controller.") || action.contains(".controller.") || action == "ui.players";  // layouts and players: BTREmu switches them
+	public static bool btremuOwned(string action) {
+		return action.startsWith("ui.menu") || action == "app.quit" || action.startsWith("visual.") || action == "system.reset" || action == "system.restart" || action.startsWith("controller.") || action.contains(".controller.") || action == "ui.players";
 	}
 
-	class string route(string action, bool retroarch, bool fromKeyboard) {  // "btremu" | "udp:<COMMAND>" | "inject" | "none"
+	public static string route(string action, bool retroarch, bool fromKeyboard) {
 		if (BtrEmuActionRouter.btremuOwned(action)) { return "btremu"; }
 		if (retroarch) {
 			string command = BtrEmuActionRouter.retroarchCommand(action);
-			return command.isEmpty() ? "none" : "udp:" + command;
+			return command.isEmpty ? "none" : "udp:" + command;
 		}
-		return fromKeyboard ? "none" : "inject";  // a keyboard chord already reached the emulator's own hotkey table
+		return fromKeyboard ? "none" : "inject";
 	}
 
-	class string routeFor(string action, bool retroarch, bool fromKeyboard, bool nativeKey) {  // nativeKey: BTREmu types the emulator's own key, any source
+	public static string routeFor(string action, bool retroarch, bool fromKeyboard, bool nativeKey) {
 		if (nativeKey && !retroarch && !BtrEmuActionRouter.btremuOwned(action)) { return "inject"; }
 		return BtrEmuActionRouter.route(action, retroarch, fromKeyboard);
 	}
 
-	class int journalCode(string action) {  // each action journals as itself; none when the ABI lacks it
+	public static i32 journalCode(string action) {
 		if (action.startsWith("state.") || action == "ui.screenshot" || action == "speed.rewind") { return BtrEmuActions.code(action); }
 		return BtrEmuActions.none();
 	}
 }
 
-class BtrEmuVirtualKeyboard {  // types an action's chord into whatever emulator has focus
-	class bool open() { return BtrEmuUinputKeyboard.open(); }  // one virtual keyboard, shared with the paced typer
+public class BtrEmuVirtualKeyboard {
+	public static bool open(BtrEmuSupervisorState rt) { return BtrEmuUinputKeyboard.open(rt); }
 
-	class void emit(int type, int code, int value) { BtrEmuUinputKeyboard.emit(type, code, value); }
-
-	class Vector<BtrEmuKeyStep> steps(Vector<int> codes) {  // press in order and release in reverse at 15 ms steps
+	public static Vector<BtrEmuKeyStep> steps(Vector<i32> codes) {
 		Vector<BtrEmuKeyStep> result = [];
-		int offset = 0;
-		for (int index = 0; index < codes.length; index++) {
-			result.push(BtrEmuKeyStep(offset, codes.get(index), true));
+		i32 offset = 0;
+		for (i64 index = 0; index < codes.length; index += 1) {
+			result.push(BtrEmuKeyStep(offset, codes[index], true));
 			offset = offset + 15;
 		}
-		for (int index = codes.length - 1; index >= 0; index--) {
-			result.push(BtrEmuKeyStep(offset, codes.get(index), false));
+		for (i64 index = codes.length - 1; index >= 0; index -= 1) {
+			result.push(BtrEmuKeyStep(offset, codes[index], false));
 			offset = offset + 15;
 		}
 		return result;
 	}
 
-	class bool record(Vector<int> codes) {  // contracts seam: records chord edges into BtrEmuTypedSteps without typing
+	public static bool record(BtrEmuSupervisorState rt, Vector<i32> codes) {
+		BtrEmuTypedLog log = rt.typedSteps;
 		Vector<BtrEmuKeyStep> timeline = BtrEmuVirtualKeyboard.steps(codes);
 		for step in timeline {
-			if (BtrEmuTypedSteps.count >= BTREMU_TYPED_STEPS) { break; }
-			BtrEmuTypedSteps.offset_ms[BtrEmuTypedSteps.count] = step.offsetMs;
-			BtrEmuTypedSteps.code[BtrEmuTypedSteps.count] = step.code;
-			BtrEmuTypedSteps.down[BtrEmuTypedSteps.count] = step.down ? 1 : 0;
-			BtrEmuTypedSteps.count++;
+			if (log.code.length >= i64(BTREMU_TYPED_STEPS)) { break; }
+			log.offsetMs.push(step.offsetMs);
+			log.code.push(step.code);
+			log.down.push(step.down ? 1 : 0);
 		}
-		BtrEmuKeyEcho.expect(codes, BtrEmuClock.milliseconds() + (long long)BTREMU_ECHO_MS);
+		BtrEmuKeyEcho.expect(rt, codes, BtrEmuClock.milliseconds() + i64(BTREMU_ECHO_MS));
 		return true;
 	}
 
-	class bool type(Vector<int> codes) {  // schedules non-blocking key press/release edges into the supervisor poll loop
-		if (codes.isEmpty()) { return false; }
-		if (BtrEmuTypedSteps.recording != 0) { return BtrEmuVirtualKeyboard.record(codes); }
-		bool xTestReady = BtrEmuXTest.ready();  // prefer XTest on the game's display over host uinput
-		if (!xTestReady && !BtrEmuVirtualKeyboard.open()) { return false; }
-		return BtrEmuKeyScheduler.enqueue(BtrEmuVirtualKeyboard.steps(codes), xTestReady, BtrEmuClock.milliseconds());
+	public static bool type(BtrEmuSupervisorState rt, Vector<i32> codes) {
+		if (codes.isEmpty) { return false; }
+		if (rt.typedSteps.recording) { return BtrEmuVirtualKeyboard.record(rt, codes); }
+		bool xTestReady = BtrEmuXTest.ready(rt);
+		if (!xTestReady && !BtrEmuVirtualKeyboard.open(rt)) { return false; }
+		return BtrEmuKeyScheduler.enqueue(rt, BtrEmuVirtualKeyboard.steps(codes), xTestReady, BtrEmuClock.milliseconds());
 	}
 
-	class void removeDevice() {  // removes the virtual device at session end
-		if (BtrEmuSupervisorRuntime.uinput_descriptor <= 0) { return; }
-		unsigned long deviceDestroy = (unsigned long)UI_DEV_DESTROY;
-		ioctl(BtrEmuSupervisorRuntime.uinput_descriptor, deviceDestroy);
-		close(BtrEmuSupervisorRuntime.uinput_descriptor);
-		BtrEmuSupervisorRuntime.uinput_descriptor = 0;
+	public static void removeDevice(BtrEmuSupervisorState rt) {
+		if (rt.uinputDescriptor <= 0) { return; }
+		btremu_os_uinput_destroy(rt.uinputDescriptor);
+		rt.uinputDescriptor = 0;
 	}
 }
 
-class BtrEmuPine {  // btremu_pine.h, called where no managed value is alive
-	class int state(int port, bool save, int slot) { return (int)btremu_pine_state(port, save ? 9 : 10, slot, 250); }  // 1 done, 0 refused, -1 no answer
-
-	class int status(int port) { return (int)btremu_pine_status(port, 250); }  // 0 running, 1 paused, 2 shutdown, -1 no answer
+public class BtrEmuPine {
+	public static i32 state(i32 port, bool save, i32 slot) { return btremu_os_pine_state(port, save ? 9 : 10, slot, 250); }
+	public static i32 status(i32 port) { return btremu_os_pine_status(port, 250); }
 }
 
-class BtrEmuActionExecutor {  // execution of one action id (BtrEmuActions is the renderer's code table)
-	class string chordFor(BtrEmuLaunchPlan launch, string action) {
+public class BtrEmuActionExecutor {
+	public static string chordFor(BtrEmuLaunchPlan launch, string action) {
 		for entry in launch.actionChords {
-			if (entry.startsWith(action + "=")) { return entry.substring(action.length + 1, entry.length - action.length - 1); }
+			if (entry.startsWith(action + "=")) { return entry.sliceFrom(action.length + 1); }
 		}
 		return "";
 	}
 
-	class string nativeChordFor(BtrEmuLaunchPlan launch, string action) {  // the emulator's own key, empty when it binds BTREmu's
+	public static string nativeChordFor(BtrEmuLaunchPlan launch, string action) {
 		for entry in launch.nativeChords {
-			if (entry.startsWith(action + "=")) { return entry.substring(action.length + 1, entry.length - action.length - 1); }
+			if (entry.startsWith(action + "=")) { return entry.sliceFrom(action.length + 1); }
 		}
 		return "";
 	}
 
-	class void toEmulator(BtrEmuLaunchPlan launch, string action, bool fromKeyboard) {  // only what the emulator declares moves a slot or journals
+	public static void toEmulator(BtrEmuLaunchPlan launch, string action, bool fromKeyboard) {
+		BtrEmuSupervisorState rt = launch.runtime;
 		if (!launch.emulatorActions.contains(action)) {
-			if (getenv("BTREMU_RENDER_DEBUG") != null) { Console.error("btremu: " + launch.emulator + " does not declare " + action); }
+			if (Environment.has("BTREMU_RENDER_DEBUG")) { Console.printError("btremu: " + launch.emulator + " does not declare " + action); }
 			return;
 		}
-		if (launch.pineSlot > 0 && (action == "state.save" || action == "state.load")) {  // PCSX2 answers over PINE: no typed keys, and a refusal is never toasted as done
-			int answered = BtrEmuPine.state(launch.pineSlot, action == "state.save", launch.firstSlot + BtrEmuSupervisorRuntime.slot);
+		if (launch.pineSlot > 0 && (action == "state.save" || action == "state.load")) {
+			i32 answered = BtrEmuPine.state(launch.pineSlot, action == "state.save", launch.firstSlot + rt.slot);
 			if (answered >= 0) {
-				if (answered == 1) { BtrEmuActionJournal.append(launch, BtrEmuActionRouter.journalCode(action), BtrEmuSupervisorRuntime.slot); }
-				else { Console.error("btremu: " + launch.emulator + " refused " + action); }
+				if (answered == 1) { BtrEmuActionJournal.append(launch, BtrEmuActionRouter.journalCode(action), rt.slot); }
+				else { Console.printError("btremu: " + launch.emulator + " refused " + action); }
 				return;
 			}
 		}
 		string native = BtrEmuActionExecutor.nativeChordFor(launch, action);
-		string route = BtrEmuActionRouter.routeFor(action, launch.retroarchPort > 0, fromKeyboard, !native.isEmpty());
+		string route = BtrEmuActionRouter.routeFor(action, launch.retroarchPort > 0, fromKeyboard, !native.isEmpty);
 		bool stateRequest = action == "state.save" || action == "state.load";
-		if (action == "state.save") { launch.saveReceipt.request(launch.rom, BtrEmuSupervisorRuntime.slot, BtrEmuClock.milliseconds()); }
+		if (action == "state.save") { launch.saveReceipt.request(launch.rom, rt.slot, BtrEmuClock.milliseconds()); }
 		bool delivered = true;
 		if (route.startsWith("udp:")) {
-			string command = route.substring(4, route.length - 4);
-			delivered = BtrEmuCommandPort.send(launch.retroarchPort, BtrEmuActionRouter.retroarchMessage(command, launch.firstSlot + BtrEmuSupervisorRuntime.slot));
+			string command = route.sliceFrom(4);
+			delivered = BtrEmuCommandPort.send(launch.retroarchPort, BtrEmuActionRouter.retroarchMessage(command, launch.firstSlot + rt.slot));
 		} else if (route == "inject") {
-			Vector<int> codes = BtrEmuKeyNames.chord(native.isEmpty() ? BtrEmuActionExecutor.chordFor(launch, action) : native);
-			delivered = BtrEmuVirtualKeyboard.type(codes);
+			Vector<i32> codes = BtrEmuKeyNames.chord(native.isEmpty ? BtrEmuActionExecutor.chordFor(launch, action) : native);
+			delivered = BtrEmuVirtualKeyboard.type(rt, codes);
 		}
-		if (!delivered && getenv("BTREMU_RENDER_DEBUG") != null) { Console.error("btremu: could not send " + action); }
+		if (!delivered && Environment.has("BTREMU_RENDER_DEBUG")) { Console.printError("btremu: could not send " + action); }
 		if (stateRequest) {
 			if (!delivered) {
 				if (action == "state.save") { launch.saveReceipt.expected = ""; }
 				return;
 			}
-			BtrEmuActionJournal.appendWith(launch, BtrEmuActionRouter.journalCode(action), BtrEmuSupervisorRuntime.slot, BtrEmuActions.stateRequested());
+			BtrEmuActionJournal.appendWith(launch, BtrEmuActionRouter.journalCode(action), rt.slot, BtrEmuActions.stateRequested());
 			return;
 		}
-		if (action == "state.next") { BtrEmuSupervisorRuntime.slot = BtrEmuSlotCounter.step(BtrEmuSupervisorRuntime.slot, launch.stateSlots, 1); }  // wraps as the emulator does
-		if (action == "state.prev") { BtrEmuSupervisorRuntime.slot = BtrEmuSlotCounter.step(BtrEmuSupervisorRuntime.slot, launch.stateSlots, -1); }
-		int journal = BtrEmuActionRouter.journalCode(action);
-		BtrEmuActionJournal.append(launch, journal, action.startsWith("state.") ? BtrEmuSupervisorRuntime.slot : 0);
+		if (action == "state.next") { rt.slot = BtrEmuSlotCounter.step(rt.slot, launch.stateSlots, 1); }
+		if (action == "state.prev") { rt.slot = BtrEmuSlotCounter.step(rt.slot, launch.stateSlots, -1); }
+		i32 journal = BtrEmuActionRouter.journalCode(action);
+		BtrEmuActionJournal.append(launch, journal, action.startsWith("state.") ? rt.slot : 0);
 	}
 
-	class void openMenu(BtrEmuLaunchPlan launch) {
-		if (BtrEmuSupervisorRuntime.menu_visible != 0) { return; }
-		if (!launch.menuDrawn) {  // no compositor here: an unseen menu would freeze the game
-			if (getenv("BTREMU_RENDER_DEBUG") != null) { Console.error("btremu: no BTREmu menu over " + launch.emulator + " on this platform"); }
+	public static void openMenu(BtrEmuLaunchPlan launch) {
+		BtrEmuSupervisorState rt = launch.runtime;
+		if (rt.menuVisible != 0) { return; }
+		if (!launch.menuDrawn) {
+			if (Environment.has("BTREMU_RENDER_DEBUG")) { Console.printError("btremu: no BTREmu menu over " + launch.emulator + " on this platform"); }
 			return;
 		}
-		BtrEmuSupervisorRuntime.menu_visible = 1;
-		BtrEmuSupervisorRuntime.menu_selected = 0;
+		rt.menuVisible = 1;
+		rt.menuSelected = 0;
 		BtrEmuActionJournal.append(launch, BtrEmuActions.menuToggle(), 0);
 		if (launch.pauseAction == "process.pause") {
-			if (BtrEmuSupervisorRuntime.child_pid > 0 && BtrEmuSupervisorRuntime.process_paused == 0) {
-				BtrEmuProcessGroup.suspend(BtrEmuSupervisorRuntime.child_pid);
-				BtrEmuSupervisorRuntime.process_paused = 1;
+			if (rt.childPid > 0 && rt.processPaused == 0) {
+				BtrEmuProcessGroup.suspend(rt.childPid);
+				rt.processPaused = 1;
 			}
-		} else if (!launch.pauseAction.isEmpty()) {
+		} else if (!launch.pauseAction.isEmpty) {
 			BtrEmuActionExecutor.toEmulator(launch, launch.pauseAction, false);
 		}
 	}
 
-	class void closeMenu(BtrEmuLaunchPlan launch) {
-		if (BtrEmuSupervisorRuntime.menu_visible == 0) { return; }
-		BtrEmuSupervisorRuntime.menu_visible = 0;
-		launch.players.pageOpen = false;  // the menu opens on its first page next time
+	public static void closeMenu(BtrEmuLaunchPlan launch) {
+		BtrEmuSupervisorState rt = launch.runtime;
+		if (rt.menuVisible == 0) { return; }
+		rt.menuVisible = 0;
+		launch.players.pageOpen = false;
 		BtrEmuActionJournal.append(launch, BtrEmuActions.menuBack(), 0);
 		if (launch.pauseAction == "process.pause") {
-			if (BtrEmuSupervisorRuntime.child_pid > 0 && BtrEmuSupervisorRuntime.process_paused != 0) {
-				BtrEmuProcessGroup.resume(BtrEmuSupervisorRuntime.child_pid);
-				BtrEmuSupervisorRuntime.process_paused = 0;
+			if (rt.childPid > 0 && rt.processPaused != 0) {
+				BtrEmuProcessGroup.resume(rt.childPid);
+				rt.processPaused = 0;
 			}
-		} else if (!launch.pauseAction.isEmpty()) {
+		} else if (!launch.pauseAction.isEmpty) {
 			BtrEmuActionExecutor.toEmulator(launch, launch.pauseAction, false);
 		}
 	}
 
-	class void confirm(BtrEmuLaunchPlan launch) {  // runs the selected menu item
-		if (BtrEmuSupervisorRuntime.menu_visible == 0) { return; }
-		if (!launch.players.pageOpen && BtrEmuSupervisorRuntime.menu_selected >= launch.menuActions.length) { return; }
-		string item = launch.players.pageOpen ? "" : launch.menuActions.get(BtrEmuSupervisorRuntime.menu_selected);
+	public static void confirm(BtrEmuLaunchPlan launch) {
+		BtrEmuSupervisorState rt = launch.runtime;
+		if (rt.menuVisible == 0) { return; }
+		if (!launch.players.pageOpen && i64(rt.menuSelected) >= launch.menuActions.length) { return; }
+		string item = launch.players.pageOpen ? "" : launch.menuActions[i64(rt.menuSelected)];
 		if (launch.players.pageOpen) {
-			BtrEmuPlayersPage.confirm(launch);  // a player row, RESTART GAME or BACK
+			BtrEmuPlayersPage.confirm(launch);
 		} else if (item.startsWith("visual.")) {
-			BtrEmuVisualCycle.execute(launch, item);  // a value row steps on; the menu stays open
+			BtrEmuVisualCycle.execute(launch, item);
 		} else if (item == "controller.layout.next") {
-			BtrEmuControllerLayouts.next(launch);  // player 1's next layout; the menu stays open
+			BtrEmuControllerLayouts.next(launch);
 		} else if (item == "ui.players") {
 			BtrEmuPlayersPage.open(launch);
 		} else if (item == "system.restart") {
-			BtrEmuGameRestart.execute(launch);  // restarts once when something waits; the menu stays open otherwise
+			BtrEmuGameRestart.execute(launch);
 		} else if (item == "system.reset") {
-			BtrEmuSystemReset.execute(launch, BtrEmuClock.milliseconds());  // asks for a second press; the menu stays open
+			BtrEmuSystemReset.execute(launch, BtrEmuClock.milliseconds());
 		} else if (item == "app.quit") {
-			BtrEmuSupervisorRuntime.quit = 1;
+			rt.quit = 1;
 		} else {
-			BtrEmuActionExecutor.closeMenu(launch);  // resume first so the emulator can act
+			BtrEmuActionExecutor.closeMenu(launch);
 			if (item != "ui.menu.back") { BtrEmuActionExecutor.toEmulator(launch, item, false); }
 		}
 	}
 
-	class void menuStep(BtrEmuLaunchPlan launch, int delta) {  // left and right: a player's layout on the players page, the CONTROLLER row, or a visual value row
-		if (BtrEmuSupervisorRuntime.menu_visible == 0) { return; }
+	public static void menuStep(BtrEmuLaunchPlan launch, i32 delta) {
+		BtrEmuSupervisorState rt = launch.runtime;
+		if (rt.menuVisible == 0) { return; }
 		if (launch.players.pageOpen) {
 			BtrEmuPlayersPage.step(launch, delta);
 			return;
 		}
-		int selected = BtrEmuSupervisorRuntime.menu_selected;
-		if (selected < launch.menuActions.length && launch.menuActions.get(selected) == "controller.layout.next") {
+		i32 selected = rt.menuSelected;
+		if (i64(selected) < launch.menuActions.length && launch.menuActions[i64(selected)] == "controller.layout.next") {
 			BtrEmuControllerLayouts.step(launch, 0, delta);
 			return;
 		}
 		BtrEmuVisualCycle.menuStep(launch, delta);
 	}
 
-	class void players(BtrEmuLaunchPlan launch) {  // the radial's Players: the menu on its players page, or the toast that the game takes one player
+	public static void players(BtrEmuLaunchPlan launch) {
+		BtrEmuSupervisorState rt = launch.runtime;
 		if (!launch.players.playersAvailable()) {
 			BtrEmuPlayersPage.open(launch);
 			return;
 		}
-		if (BtrEmuSupervisorRuntime.menu_visible == 0) { BtrEmuActionExecutor.openMenu(launch); }
-		if (BtrEmuSupervisorRuntime.menu_visible != 0 && !launch.players.pageOpen) { BtrEmuPlayersPage.open(launch); }
+		if (rt.menuVisible == 0) { BtrEmuActionExecutor.openMenu(launch); }
+		if (rt.menuVisible != 0 && !launch.players.pageOpen) { BtrEmuPlayersPage.open(launch); }
 	}
 
-	class void fromDevice(BtrEmuLaunchPlan launch, string action, struct BtrEmuInputDevice* device) {  // a device's press: its source routes, its identity deduplicates
-		BtrEmuActionExecutor.dispatch(launch, action, device->source, device->identity != 0 ? device->identity : device->source);
+	public static void fromDevice(BtrEmuLaunchPlan launch, string action, BtrEmuInputDevice device) {
+		BtrEmuActionExecutor.dispatch(launch, action, device.source, device.identity != 0 ? device.identity : device.source);
 	}
 
-	class void execute(BtrEmuLaunchPlan launch, string action, int source) {  // BTREMU_SOURCE_*, deduplicated as that source
+	public static void execute(BtrEmuLaunchPlan launch, string action, i32 source) {
 		BtrEmuActionExecutor.dispatch(launch, action, source, source);
 	}
 
-	class void dispatch(BtrEmuLaunchPlan launch, string action, int source, int identity) {  // the same chord from two inputs within the window runs once
-		if (action.isEmpty()) { return; }
+	public static void dispatch(BtrEmuLaunchPlan launch, string action, i32 source, i32 identity) {
+		if (action.isEmpty) { return; }
+		BtrEmuSupervisorState rt = launch.runtime;
 		bool fromKeyboard = source != BTREMU_SOURCE_GAMEPAD;
-		bool debug = getenv("BTREMU_RENDER_DEBUG") != null;
-		if (!BtrEmuActionDedupe.accept(action, identity, BtrEmuClock.milliseconds())) {
-			if (debug) { Console.error("btremu: " + action + " already ran from another input source"); }
+		bool debug = Environment.has("BTREMU_RENDER_DEBUG");
+		if (!BtrEmuActionDedupe.accept(rt, action, identity, BtrEmuClock.milliseconds())) {
+			if (debug) { Console.printError("btremu: " + action + " already ran from another input source"); }
 			return;
 		}
-		if (debug) { Console.error("btremu: action " + action + (fromKeyboard ? " (keyboard)" : " (gamepad)")); }
+		if (debug) { Console.printError("btremu: action " + action + (fromKeyboard ? " (keyboard)" : " (gamepad)")); }
 		if (action == "app.quit") {
-			BtrEmuSupervisorRuntime.quit = 1;
+			rt.quit = 1;
 		} else if (action == "ui.menu") {
-			if (BtrEmuSupervisorRuntime.menu_visible != 0) { BtrEmuActionExecutor.closeMenu(launch); } else { BtrEmuActionExecutor.openMenu(launch); }
+			if (rt.menuVisible != 0) { BtrEmuActionExecutor.closeMenu(launch); } else { BtrEmuActionExecutor.openMenu(launch); }
 		} else if ((action == "ui.menu.back" || action == "ui.escape") && launch.players.pageOpen) {
-			BtrEmuPlayersPage.back(launch);  // the page returns to the menu
+			BtrEmuPlayersPage.back(launch);
 		} else if (action == "ui.menu.back" || action == "ui.escape") {
 			BtrEmuActionExecutor.closeMenu(launch);
 		} else if (action == "ui.menu.up" || action == "ui.menu.down") {
-			if (BtrEmuSupervisorRuntime.menu_visible == 0) { return; }
-			int count = launch.menuActions.length > 0 ? launch.menuActions.length : 1;
+			if (rt.menuVisible == 0) { return; }
+			i32 count = launch.menuActions.length > 0 ? i32(launch.menuActions.length) : 1;
 			if (launch.players.pageOpen) { count = BtrEmuPlayersPage.rowCount(launch.players); }
-			BtrEmuSupervisorRuntime.menu_selected = (BtrEmuSupervisorRuntime.menu_selected + (action == "ui.menu.up" ? count - 1 : 1)) % count;
+			rt.menuSelected = (rt.menuSelected + (action == "ui.menu.up" ? count - 1 : 1)) % count;
 			BtrEmuActionJournal.append(launch, action == "ui.menu.up" ? BtrEmuActions.menuUp() : BtrEmuActions.menuDown(), 0);
 		} else if (action == "ui.menu.confirm") {
 			BtrEmuActionExecutor.confirm(launch);
 		} else if (action == "ui.menu.left" || action == "ui.menu.right") {
-			BtrEmuActionExecutor.menuStep(launch, action == "ui.menu.right" ? 1 : -1);  // only the value rows step
+			BtrEmuActionExecutor.menuStep(launch, action == "ui.menu.right" ? 1 : -1);
 		} else if (action.startsWith("visual.")) {
 			BtrEmuVisualCycle.execute(launch, action);
 		} else if (action == "system.reset") {
@@ -296,7 +290,7 @@ class BtrEmuActionExecutor {  // execution of one action id (BtrEmuActions is th
 		} else if (action == "controller.layout.next") {
 			BtrEmuControllerLayouts.next(launch);
 		} else if (action.contains(".controller.")) {
-			BtrEmuControllerLayouts.pick(launch, action);  // a held layer's slot: that layout for player 1
+			BtrEmuControllerLayouts.pick(launch, action);
 		} else if (action == "ui.players") {
 			BtrEmuActionExecutor.players(launch);
 		} else {

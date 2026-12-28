@@ -1,280 +1,188 @@
-// An optional key adapter beside evdev for the environment Steam actually uses: in Game Mode its
-// radial keys arrive only as XTest in the game's Xwayland. The supervisor reads XInput2 raw key
-// events on the emulator's own display through libxcb, loaded at run time; never Xlib, whose I/O
-// error path exits. Without DISPLAY or the libraries it stays idle and evdev remains the contract.
+// Optional XInput2 raw key adapter beside evdev, backed by libxcb via OSNative (never Xlib).
 
-import Library.System.Terminal.Console;
-import Library.System.Platform;
+import BtrEmu.launch.input_state;
+import BtrEmu.lib.compat;
+import BtrEmu.native.OSNative;
+import Library.Core.Bytes.Bytes;
 
-#include <dlfcn.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-#include "btremu_x11.h"
-import ./input_state.btrc;
+public const i32 BTREMU_X11_EVENT_SIZE = 32;
+public const i32 BTREMU_X11_SEND_EVENT_BIT = 0x80;
+public const i32 BTREMU_X11_GENERIC_EVENT = 35;
+public const i32 BTREMU_X11_EVENT_EXTENSION = 1;
+public const i32 BTREMU_X11_EVENT_LENGTH = 4;
+public const i32 BTREMU_X11_EVENT_TYPE = 8;
+public const i32 BTREMU_X11_EVENT_DETAIL = 16;
+public const i32 BTREMU_X11_EVENT_FLAGS = 28;
+public const i32 BTREMU_X11_RAW_KEY_PRESS = 13;
+public const i32 BTREMU_X11_RAW_KEY_RELEASE = 14;
+public const u32 BTREMU_X11_KEY_REPEAT_FLAG = 0x10000;
+public const i32 BTREMU_X11_KEYCODE_OFFSET = 8;
+public const i32 BTREMU_X11_REPLY_PRESENT = 8;
+public const i32 BTREMU_X11_REPLY_OPCODE = 9;
+public const i32 BTREMU_X11_SETUP_LENGTH = 6;
+public const i32 BTREMU_X11_SETUP_VENDOR_LENGTH = 24;
+public const i32 BTREMU_X11_SETUP_ROOTS = 28;
+public const i32 BTREMU_X11_SETUP_FORMATS = 29;
+public const i32 BTREMU_X11_SETUP_FIXED = 40;
+public const i32 BTREMU_X11_SCREEN_DEPTHS = 39;
+public const i32 BTREMU_X11_SCREEN_FIXED = 40;
+public const i32 BTREMU_X11_DEPTH_VISUALS = 2;
+public const i32 BTREMU_X11_DEPTH_FIXED = 8;
+public const i32 BTREMU_X11_VISUAL_SIZE = 24;
+public const i32 BTREMU_X11_ALL_MASTER_DEVICES = 1;
+public const u32 BTREMU_X11_RAW_KEY_MASK = (1 << 13) | (1 << 14);
 
-struct BtrEmuX11Runtime {  // libxcb entry points, resolved once per process
-	int attempted;
-	int ready;
-	int reported;  // the first connection failure is logged once
-	void* connect;  // xcb_connect
-	void* hasError;  // xcb_connection_has_error
-	void* fileDescriptor;  // xcb_get_file_descriptor
-	void* setup;  // xcb_get_setup
-	void* extensionData;  // xcb_get_extension_data
-	void* inputExtension;  // &xcb_input_id, a data symbol
-	void* queryVersion;  // xcb_input_xi_query_version
-	void* queryVersionReply;  // xcb_input_xi_query_version_reply
-	void* selectEvents;  // xcb_input_xi_select_events
-	void* flush;  // xcb_flush
-	void* pollEvent;  // xcb_poll_for_event
-	void* disconnect;  // xcb_disconnect
-};
-
-struct BtrEmuX11Runtime BtrEmuX11Loaded;
-
-class BtrEmuX11Events {  // pure readers of X wire bytes, shared by the adapter and the contracts
-	class int word(unsigned char* bytes, int offset) {  // a native-order u16
-		unsigned short value = 0;
-		memcpy(&value, bytes + offset, sizeof(value));
-		return (int)value;
+public class BtrEmuX11Events {
+	public static i32 word(const MemoryRange<u8> bytes, i64 offset) {
+		return i32(Bytes.readU16LE(bytes, offset));
 	}
 
-	class unsigned int longWord(unsigned char* bytes, int offset) {  // a native-order u32
-		unsigned int value = 0u;
-		memcpy(&value, bytes + offset, sizeof(value));
-		return value;
+	public static u32 longWord(const MemoryRange<u8> bytes, i64 offset) {
+		return Bytes.readU32LE(bytes, offset);
 	}
 
-	class int opcode(unsigned char* reply) {  // the extension's major opcode, -1 when absent
-		if (reply == null || reply[(int)BTREMU_X11_REPLY_PRESENT] == 0) { return -1; }
-		return (int)reply[(int)BTREMU_X11_REPLY_OPCODE];
+	public static i32 opcode(const MemoryRange<u8> reply) {
+		if (reply.length <= i64(BTREMU_X11_REPLY_OPCODE) || reply[i64(BTREMU_X11_REPLY_PRESENT)] == 0) { return -1; }
+		return i32(reply[i64(BTREMU_X11_REPLY_OPCODE)]);
 	}
 
-	class unsigned int rootWindow(unsigned char* setup, int screen) {  // the screen's root window from the connection setup; 0 when malformed
-		if (setup == null || screen < 0 || screen >= (int)setup[(int)BTREMU_X11_SETUP_ROOTS]) { return 0u; }
-		int total = 8 + 4 * BtrEmuX11Events.word(setup, BTREMU_X11_SETUP_LENGTH);
-		int vendor = BtrEmuX11Events.word(setup, BTREMU_X11_SETUP_VENDOR_LENGTH);
-		int offset = (int)BTREMU_X11_SETUP_FIXED + ((vendor + 3) / 4) * 4 + 8 * (int)setup[(int)BTREMU_X11_SETUP_FORMATS];
-		for (int skipped = 0; skipped < screen; skipped++) {
-			if (offset + BTREMU_X11_SCREEN_FIXED > total) { return 0u; }
-			int depths = (int)setup[offset + (int)BTREMU_X11_SCREEN_DEPTHS];
+	public static u32 rootWindow(const MemoryRange<u8> setup, i32 screen) {
+		if (setup.length < i64(BTREMU_X11_SETUP_FIXED) || screen < 0 || screen >= i32(setup[i64(BTREMU_X11_SETUP_ROOTS)])) { return 0; }
+		i32 total = 8 + 4 * BtrEmuX11Events.word(setup, i64(BTREMU_X11_SETUP_LENGTH));
+		if (i64(total) > setup.length) { total = i32(setup.length); }
+		i32 vendor = BtrEmuX11Events.word(setup, i64(BTREMU_X11_SETUP_VENDOR_LENGTH));
+		i32 offset = BTREMU_X11_SETUP_FIXED + ((vendor + 3) / 4) * 4 + 8 * i32(setup[i64(BTREMU_X11_SETUP_FORMATS)]);
+		for (i32 skipped = 0; skipped < screen; skipped += 1) {
+			if (offset + BTREMU_X11_SCREEN_FIXED > total) { return 0; }
+			i32 depths = i32(setup[i64(offset + BTREMU_X11_SCREEN_DEPTHS)]);
 			offset += BTREMU_X11_SCREEN_FIXED;
-			for (int depth = 0; depth < depths; depth++) {
-				if (offset + BTREMU_X11_DEPTH_FIXED > total) { return 0u; }
-				int visuals = BtrEmuX11Events.word(setup, offset + BTREMU_X11_DEPTH_VISUALS);
-				offset += (int)BTREMU_X11_DEPTH_FIXED + (int)BTREMU_X11_VISUAL_SIZE * visuals;
+			for (i32 depth = 0; depth < depths; depth += 1) {
+				if (offset + BTREMU_X11_DEPTH_FIXED > total) { return 0; }
+				i32 visuals = BtrEmuX11Events.word(setup, i64(offset + BTREMU_X11_DEPTH_VISUALS));
+				offset += BTREMU_X11_DEPTH_FIXED + BTREMU_X11_VISUAL_SIZE * visuals;
 			}
 		}
-		if (offset + 4 > total) { return 0u; }
-		return BtrEmuX11Events.longWord(setup, offset);
+		if (offset + 4 > total) { return 0; }
+		return BtrEmuX11Events.longWord(setup, i64(offset));
 	}
 
-	class int size(unsigned char* event) {  // bytes one event occupies on the wire
-		if (((int)event[0] & ~(int)BTREMU_X11_SEND_EVENT_BIT) != BTREMU_X11_GENERIC_EVENT) { return BTREMU_X11_EVENT_SIZE; }
-		return (int)BTREMU_X11_EVENT_SIZE + 4 * (int)BtrEmuX11Events.longWord(event, (int)BTREMU_X11_EVENT_LENGTH);
+	public static i32 size(const MemoryRange<u8> event) {
+		if (event.length < i64(BTREMU_X11_EVENT_SIZE)) { return BTREMU_X11_EVENT_SIZE; }
+		if ((i32(event[0]) & (~BTREMU_X11_SEND_EVENT_BIT)) != BTREMU_X11_GENERIC_EVENT) { return BTREMU_X11_EVENT_SIZE; }
+		return BTREMU_X11_EVENT_SIZE + 4 * i32(BtrEmuX11Events.longWord(event, i64(BTREMU_X11_EVENT_LENGTH)));
 	}
 
-	class bool decode(unsigned char* event, int opcode, int* code, int* pressed) {  // an XI raw key event of our extension, as an evdev code
-		if (((int)event[0] & ~(int)BTREMU_X11_SEND_EVENT_BIT) != BTREMU_X11_GENERIC_EVENT || (int)event[(int)BTREMU_X11_EVENT_EXTENSION] != opcode) { return false; }
-		int type = BtrEmuX11Events.word(event, BTREMU_X11_EVENT_TYPE);
-		if (type != BTREMU_X11_RAW_KEY_PRESS && type != BTREMU_X11_RAW_KEY_RELEASE) { return false; }
-		if (type == (int)BTREMU_X11_RAW_KEY_PRESS && (BtrEmuX11Events.longWord(event, BTREMU_X11_EVENT_FLAGS) & BTREMU_X11_KEY_REPEAT_FLAG) != 0u) { return false; }
-		unsigned int detail = BtrEmuX11Events.longWord(event, BTREMU_X11_EVENT_DETAIL);
-		if (detail < (unsigned int)BTREMU_X11_KEYCODE_OFFSET) { return false; }
-		*code = (int)(detail - (unsigned int)BTREMU_X11_KEYCODE_OFFSET);
-		*pressed = type == BTREMU_X11_RAW_KEY_PRESS ? 1 : 0;
-		return true;
+	public static (bool, i32, i32) decode(const MemoryRange<u8> event, i32 opcode) {
+		if (event.length < i64(BTREMU_X11_EVENT_SIZE)) { return (false, 0, 0); }
+		if ((i32(event[0]) & (~BTREMU_X11_SEND_EVENT_BIT)) != BTREMU_X11_GENERIC_EVENT || i32(event[i64(BTREMU_X11_EVENT_EXTENSION)]) != opcode) { return (false, 0, 0); }
+		i32 evType = BtrEmuX11Events.word(event, i64(BTREMU_X11_EVENT_TYPE));
+		if (evType != BTREMU_X11_RAW_KEY_PRESS && evType != BTREMU_X11_RAW_KEY_RELEASE) { return (false, 0, 0); }
+		if (evType == BTREMU_X11_RAW_KEY_PRESS && (BtrEmuX11Events.longWord(event, i64(BTREMU_X11_EVENT_FLAGS)) & BTREMU_X11_KEY_REPEAT_FLAG) != 0) { return (false, 0, 0); }
+		u32 detail = BtrEmuX11Events.longWord(event, i64(BTREMU_X11_EVENT_DETAIL));
+		if (detail < u32(BTREMU_X11_KEYCODE_OFFSET)) { return (false, 0, 0); }
+		return (true, i32(detail - u32(BTREMU_X11_KEYCODE_OFFSET)), evType == BTREMU_X11_RAW_KEY_PRESS ? 1 : 0);
 	}
 
-	class void rawKeyMask(unsigned char* masks) {  // one xcb_input_event_mask_t of eight bytes: all master devices, one word, raw press and release
-		unsigned short device = (unsigned short)BTREMU_X11_ALL_MASTER_DEVICES;
-		unsigned short words = (unsigned short)1;
-		unsigned int bits = BTREMU_X11_RAW_KEY_MASK;
-		memcpy(masks, &device, sizeof(device));
-		memcpy(masks + 2, &words, sizeof(words));
-		memcpy(masks + 4, &bits, sizeof(bits));
-	}
-}
-
-class BtrEmuX11Library {  // libxcb and libxcb-xinput through dlopen, as gamepad.btrc reaches GameController
-	class void* symbol(void* library, char* name) { return library == null ? null : dlsym(library, name); }
-
-	class bool load() {
-		if (BtrEmuX11Loaded.attempted != 0) { return BtrEmuX11Loaded.ready != 0; }
-		BtrEmuX11Loaded.attempted = 1;
-		int flags = (int)RTLD_NOW | (int)RTLD_LOCAL;
-		void* core = dlopen((char*)BTREMU_XCB_LIBRARY, flags);
-		void* input = core == null ? null : dlopen((char*)BTREMU_XCB_INPUT_LIBRARY, flags);
-		BtrEmuX11Loaded.connect = BtrEmuX11Library.symbol(core, "xcb_connect");
-		BtrEmuX11Loaded.hasError = BtrEmuX11Library.symbol(core, "xcb_connection_has_error");
-		BtrEmuX11Loaded.fileDescriptor = BtrEmuX11Library.symbol(core, "xcb_get_file_descriptor");
-		BtrEmuX11Loaded.setup = BtrEmuX11Library.symbol(core, "xcb_get_setup");
-		BtrEmuX11Loaded.extensionData = BtrEmuX11Library.symbol(core, "xcb_get_extension_data");
-		BtrEmuX11Loaded.flush = BtrEmuX11Library.symbol(core, "xcb_flush");
-		BtrEmuX11Loaded.pollEvent = BtrEmuX11Library.symbol(core, "xcb_poll_for_event");
-		BtrEmuX11Loaded.disconnect = BtrEmuX11Library.symbol(core, "xcb_disconnect");
-		BtrEmuX11Loaded.inputExtension = BtrEmuX11Library.symbol(input, "xcb_input_id");
-		BtrEmuX11Loaded.queryVersion = BtrEmuX11Library.symbol(input, "xcb_input_xi_query_version");
-		BtrEmuX11Loaded.queryVersionReply = BtrEmuX11Library.symbol(input, "xcb_input_xi_query_version_reply");
-		BtrEmuX11Loaded.selectEvents = BtrEmuX11Library.symbol(input, "xcb_input_xi_select_events");
-		bool complete = BtrEmuX11Loaded.connect != null && BtrEmuX11Loaded.hasError != null && BtrEmuX11Loaded.fileDescriptor != null && BtrEmuX11Loaded.setup != null && BtrEmuX11Loaded.extensionData != null && BtrEmuX11Loaded.flush != null && BtrEmuX11Loaded.pollEvent != null && BtrEmuX11Loaded.disconnect != null && BtrEmuX11Loaded.inputExtension != null && BtrEmuX11Loaded.queryVersion != null && BtrEmuX11Loaded.queryVersionReply != null && BtrEmuX11Loaded.selectEvents != null;
-		if (!complete && Environment.get("BTREMU_RENDER_DEBUG", "").length > 0) { Console.error("btremu: no X key adapter: libxcb or libxcb-xinput did not load"); }
-		BtrEmuX11Loaded.ready = complete ? 1 : 0;
-		return complete;
-	}
-
-	class int failed(void* connection) {
-		__fn_ptr<int, void*> call;
-		memcpy(&call, &BtrEmuX11Loaded.hasError, sizeof(call));
-		return call(connection);
-	}
-
-	class void hangUp(void* connection) {
-		__fn_ptr<void, void*> call;
-		memcpy(&call, &BtrEmuX11Loaded.disconnect, sizeof(call));
-		call(connection);
-	}
-
-	class unsigned char* next(void* connection) {  // one queued event or reply error, malloc'd by xcb
-		__fn_ptr<void*, void*> call;
-		memcpy(&call, &BtrEmuX11Loaded.pollEvent, sizeof(call));
-		return (unsigned char*)call(connection);
-	}
-
-	class bool supportsInputTwo(void* connection) {  // announces XI 2.2, which raw key events require
-		__fn_ptr<unsigned int, void*, unsigned short, unsigned short> query;
-		memcpy(&query, &BtrEmuX11Loaded.queryVersion, sizeof(query));
-		unsigned int cookie = query(connection, (unsigned short)2, (unsigned short)2);
-		__fn_ptr<void*, void*, unsigned int, void**> answer;
-		memcpy(&answer, &BtrEmuX11Loaded.queryVersionReply, sizeof(answer));
-		unsigned char* reply = (unsigned char*)answer(connection, cookie, null);
-		if (reply == null) { return false; }
-		bool supported = BtrEmuX11Events.word(reply, 8) >= 2;
-		free(reply);
-		return supported;
-	}
-
-	class void selectRawKeys(void* connection, unsigned int root) {  // selects the raw key mask on the root window
-		unsigned char masks[8];
-		BtrEmuX11Events.rawKeyMask(masks);
-		__fn_ptr<unsigned int, void*, unsigned int, unsigned short, void*> selection;
-		memcpy(&selection, &BtrEmuX11Loaded.selectEvents, sizeof(selection));
-		selection(connection, root, (unsigned short)1, (void*)masks);
-		__fn_ptr<int, void*> flusher;
-		memcpy(&flusher, &BtrEmuX11Loaded.flush, sizeof(flusher));
-		flusher(connection);
+	public static MemoryRange<u8> rawKeyMask() {
+		MemoryRange<u8> masks = MemoryRange.allocate<u8>(8);
+		u16 device = u16(BTREMU_X11_ALL_MASTER_DEVICES);
+		u16 words = 1;
+		u32 bits = BTREMU_X11_RAW_KEY_MASK;
+		masks[0] = u8(device & 255);
+		masks[1] = u8((device >> 8) & 255);
+		masks[2] = u8(words & 255);
+		masks[3] = u8((words >> 8) & 255);
+		masks[4] = u8(bits & 255);
+		masks[5] = u8((bits >> 8) & 255);
+		masks[6] = u8((bits >> 16) & 255);
+		masks[7] = u8((bits >> 24) & 255);
+		return masks;
 	}
 }
 
-class BtrEmuX11KeyListener {  // the supervisor's X key source: connect, yield decoded keys, disconnect
-	class bool active(struct BtrEmuKeySource* source) { return source->kind != 0 && source->descriptor >= 0; }
+public class BtrEmuX11KeyListener {
+	public static bool active(BtrEmuKeySource source) { return source.kind != 0 && source.descriptor >= 0; }
 
-	class void report(string reason) {  // the first failure only, so a missing server is not logged every rescan
-		if (BtrEmuX11Loaded.reported != 0 || Environment.get("BTREMU_RENDER_DEBUG", "").length == 0) { return; }
-		BtrEmuX11Loaded.reported = 1;
-		Console.error("btremu: no X key adapter: " + reason);
+	public static void report(BtrEmuSupervisorState runtime, string reason) {
+		if (runtime.x11Reported || !Environment.has("BTREMU_RENDER_DEBUG")) { return; }
+		runtime.x11Reported = true;
+		Console.printError("btremu: no X key adapter: " + reason);
 	}
 
-	class bool settled(struct BtrEmuKeySource* source, string display) {  // nothing to connect: already connected, or no X display to read
-		return BtrEmuX11KeyListener.active(source) || display.isEmpty();
+	public static bool settled(BtrEmuKeySource source, string display) {
+		return BtrEmuX11KeyListener.active(source) || display.isEmpty;
 	}
 
-	class bool connect(struct BtrEmuKeySource* source) {  // the inherited DISPLAY is the emulator's own; idle without it
+	public static bool connect(BtrEmuSupervisorState runtime, BtrEmuKeySource source) {
 		string display = Environment.get("DISPLAY", "");
-		if (BtrEmuX11KeyListener.settled(source, display) || !BtrEmuX11Library.load()) { return false; }
-		int screen = 0;
-		__fn_ptr<void*, void*, int*> connector;
-		memcpy(&connector, &BtrEmuX11Loaded.connect, sizeof(connector));
-		void* connection = connector(null, &screen);
-		if (connection == null) { return false; }
-		if (BtrEmuX11Library.failed(connection) != 0) {
-			BtrEmuX11Library.hangUp(connection);
-			BtrEmuX11KeyListener.report("cannot connect to X display " + display);
+		if (BtrEmuX11KeyListener.settled(source, display)) { return false; }
+		if (btremu_os_x11_open(display) == 0) {
+			BtrEmuX11KeyListener.report(runtime, "cannot connect to X display " + display);
 			return false;
 		}
-		__fn_ptr<void*, void*, void*> extension;
-		memcpy(&extension, &BtrEmuX11Loaded.extensionData, sizeof(extension));
-		int opcode = BtrEmuX11Events.opcode((unsigned char*)extension(connection, BtrEmuX11Loaded.inputExtension));
-		__fn_ptr<void*, void*> setup;
-		memcpy(&setup, &BtrEmuX11Loaded.setup, sizeof(setup));
-		unsigned int root = BtrEmuX11Events.rootWindow((unsigned char*)setup(connection), screen);
-		if (opcode < 0 || root == 0u || !BtrEmuX11Library.supportsInputTwo(connection)) {
-			BtrEmuX11Library.hangUp(connection);
-			BtrEmuX11KeyListener.report("X display " + display + " has no XInput 2");
-			return false;
-		}
-		BtrEmuX11Library.selectRawKeys(connection, root);
-		__fn_ptr<int, void*> descriptor;
-		memcpy(&descriptor, &BtrEmuX11Loaded.fileDescriptor, sizeof(descriptor));
-		source->descriptor = descriptor(connection);
-		source->kind = BTREMU_KEY_SOURCE_XCB;
-		source->opcode = opcode;
-		source->connection = connection;
-		source->buffered = 0;
-		if (Environment.get("BTREMU_RENDER_DEBUG", "").length > 0) { Console.error("btremu: listening for keys on X display " + display); }
+		source.descriptor = btremu_os_x11_fd();
+		source.kind = BTREMU_KEY_SOURCE_XCB;
+		source.buffered = 0;
+		if (Environment.has("BTREMU_RENDER_DEBUG")) { Console.printError("btremu: listening for keys on X display " + display); }
 		return true;
 	}
 
-	class void attachWire(struct BtrEmuKeySource* source, int descriptor, int opcode) {  // raw X event bytes on a descriptor: the contracts' seam
-		int flags = fcntl(descriptor, F_GETFL, 0);
-		fcntl(descriptor, F_SETFL, flags | (int)O_NONBLOCK);
-		source->descriptor = descriptor;
-		source->kind = BTREMU_KEY_SOURCE_WIRE;
-		source->opcode = opcode;
-		source->connection = null;
-		source->buffered = 0;
+	public static void attachWire(BtrEmuKeySource source, i32 descriptor, i32 opcode) {
+		btremu_os_fd_set_nonblock(descriptor);
+		source.descriptor = descriptor;
+		source.kind = BTREMU_KEY_SOURCE_WIRE;
+		source.opcode = opcode;
+		source.buffered = 0;
 	}
 
-	class void disconnect(struct BtrEmuKeySource* source) {  // the next rescan connects again
-		if (source->kind == BTREMU_KEY_SOURCE_XCB && source->connection != null) { BtrEmuX11Library.hangUp(source->connection); }
-		if (source->kind == BTREMU_KEY_SOURCE_WIRE && source->descriptor >= 0) { close(source->descriptor); }
-		source->descriptor = -1;
-		source->kind = 0;
-		source->connection = null;
-		source->buffered = 0;
+	public static void disconnect(BtrEmuKeySource source) {
+		if (source.kind == BTREMU_KEY_SOURCE_XCB) { btremu_os_x11_close(); }
+		if (source.kind == BTREMU_KEY_SOURCE_WIRE && source.descriptor >= 0) { btremu_os_fd_close(source.descriptor); }
+		source.reset();
 	}
 
-	class bool nextWire(struct BtrEmuKeySource* source, int* code, int* pressed) {
+	public static (bool, i32, i32) nextWire(BtrEmuKeySource source) {
 		while (true) {
-			while (source->buffered >= (int)BTREMU_X11_EVENT_SIZE) {
-				int size = BtrEmuX11Events.size(source->buffer);
-				if (size > (int)BTREMU_X11_BUFFER) {  // larger than any key event: drop the stream's buffer
-					source->buffered = 0;
+			while (source.buffered >= BTREMU_X11_EVENT_SIZE) {
+				i32 packetSize = BtrEmuX11Events.size(source.buffer.subrange(0, i64(source.buffered)));
+				if (packetSize > BTREMU_X11_BUFFER || packetSize < BTREMU_X11_EVENT_SIZE) {
+					source.buffered = 0;
 					break;
 				}
-				if (source->buffered < size) { break; }
-				bool key = BtrEmuX11Events.decode(source->buffer, source->opcode, code, pressed);
-				source->buffered -= size;
-				memmove(source->buffer, source->buffer + size, (size_t)source->buffered);
-				if (key) { return true; }
+				if (source.buffered < packetSize) { break; }
+				var (key, code, pressed) = BtrEmuX11Events.decode(source.buffer.subrange(0, i64(packetSize)), source.opcode);
+				i32 remaining = source.buffered - packetSize;
+				for (i32 pos = 0; pos < remaining; pos += 1) {
+					source.buffer[i64(pos)] = source.buffer[i64(packetSize + pos)];
+				}
+				source.buffered = remaining;
+				if (key) { return (true, code, pressed); }
 			}
-			ssize_t got = read(source->descriptor, source->buffer + source->buffered, (size_t)((int)BTREMU_X11_BUFFER - source->buffered));
-			if (got <= (ssize_t)0) { return false; }
-			source->buffered += (int)got;
+			i32 room = BTREMU_X11_BUFFER - source.buffered;
+			if (room <= 0) { return (false, 0, 0); }
+			MemoryRange<u8> chunk = MemoryRange.allocate<u8>(i64(room));
+			i32 got = btremu_os_fd_read(source.descriptor, chunk);
+			if (got <= 0) { return (false, 0, 0); }
+			for (i32 pos = 0; pos < got; pos += 1) {
+				source.buffer[i64(source.buffered + pos)] = chunk[i64(pos)];
+			}
+			source.buffered += got;
 		}
-		return false;
+		return (false, 0, 0);
 	}
 
-	class bool nextConnection(struct BtrEmuKeySource* source, int* code, int* pressed) {
-		while (true) {
-			unsigned char* event = BtrEmuX11Library.next(source->connection);
-			if (event == null) {
-				if (BtrEmuX11Library.failed(source->connection) != 0) { BtrEmuX11KeyListener.disconnect(source); }
-				return false;
-			}
-			bool key = BtrEmuX11Events.decode(event, source->opcode, code, pressed);
-			free(event);
-			if (key) { return true; }
+	public static (bool, i32, i32) nextConnection(BtrEmuKeySource source) {
+		var (rc, code, pressed) = btremu_os_x11_poll_key();
+		if (rc < 0) {
+			BtrEmuX11KeyListener.disconnect(source);
+			return (false, 0, 0);
 		}
-		return false;
+		return (rc > 0, code, pressed);
 	}
 
-	class bool next(struct BtrEmuKeySource* source, int* code, int* pressed) {  // the next raw key, false once nothing is queued
-		if (!BtrEmuX11KeyListener.active(source)) { return false; }
-		if (source->kind == BTREMU_KEY_SOURCE_WIRE) { return BtrEmuX11KeyListener.nextWire(source, code, pressed); }
-		return BtrEmuX11KeyListener.nextConnection(source, code, pressed);
+	public static (bool, i32, i32) next(BtrEmuKeySource source) {
+		if (!BtrEmuX11KeyListener.active(source)) { return (false, 0, 0); }
+		if (source.kind == BTREMU_KEY_SOURCE_WIRE) { return BtrEmuX11KeyListener.nextWire(source); }
+		return BtrEmuX11KeyListener.nextConnection(source);
 	}
 }

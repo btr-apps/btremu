@@ -5,131 +5,138 @@
 // player 1 holds the target's default pad exactly as device_identities name it and the others none.
 // Player 1 always plays: with no pad assigned it keeps that default pad.
 
-import ../lib/json.btrc;
-import ../model.btrc;
-import ../resolve.btrc;
 
-class BtrEmuPlayers {
-	class int maximum(JSONValue definition) {  // players.max, at least 1
-		int declared = BtrEmuJson.intAt(definition, "players.max", 1);
+import BtrEmu.lib.compat;
+import BtrEmu.lib.json;
+import BtrEmu.model;
+import BtrEmu.resolve;
+
+public class BtrEmuPlayers {
+	public static i32 maximum(JSONValue definition) {  // players.max, at least 1
+		i32 declared = BtrEmuJson.intAt(definition, "players.max", 1);
 		return declared < 1 ? 1 : declared;
 	}
 
-	class int count(BtrEmuSystem? system, BtrEmuEmulator? emulator) {  // the smaller of the system's and the emulator's
+	public static i32 count(BtrEmuSystem? system, BtrEmuEmulator? emulator) {  // the smaller of the system's and the emulator's
 		if (system == null || emulator == null) { return 1; }
-		int systemMaximum = BtrEmuPlayers.maximum(system.definition);
-		int emulatorMaximum = BtrEmuPlayers.maximum(emulator.definition);
+		i32 systemMaximum = BtrEmuPlayers.maximum(system.definition);
+		i32 emulatorMaximum = BtrEmuPlayers.maximum(emulator.definition);
 		return systemMaximum < emulatorMaximum ? systemMaximum : emulatorMaximum;
 	}
 
-	class JSONValue layouts(BtrEmuSystem? system) {  // controllers.layouts, an empty array for a system without
+	public static JSONValue layouts(BtrEmuSystem? system) {  // controllers.layouts, an empty array for a system without
 		JSONValue? declared = system == null ? null : BtrEmuJson.get(system.definition, "controllers.layouts");
 		return declared != null && declared.isArray() ? declared : JSONValue.makeArray();
 	}
 
-	class int layoutIndex(BtrEmuSystem? system, string layout) {
+	public static i32 layoutIndex(BtrEmuSystem? system, string layout) {
 		JSONValue declared = BtrEmuPlayers.layouts(system);
-		for (int index = 0; index < declared.length; index++) {
-			if (!layout.isEmpty() && BtrEmuJson.textAt(declared.at(index), "id") == layout) { return index; }
+		for (i32 index = 0; index < declared.length; index += 1) {
+			if (!layout.isEmpty && BtrEmuJson.textAt(declared.at(index), "id") == layout) { return index; }
 		}
 		return -1;
 	}
 
-	class string defaultLayout(BtrEmuSystem? system) {  // controllers.default, else the first layout, else none
+	public static string defaultLayout(BtrEmuSystem? system) {  // controllers.default, else the first layout, else none
 		string declared = system == null ? "" : BtrEmuJson.textAt(system.definition, "controllers.default");
 		if (BtrEmuPlayers.layoutIndex(system, declared) >= 0) { return declared; }
 		JSONValue declaredLayouts = BtrEmuPlayers.layouts(system);
 		return declaredLayouts.length > 0 ? BtrEmuJson.textAt(declaredLayouts.at(0), "id") : "";
 	}
 
-	class string settingPath(string systemId, int player, string field) { return "input.systems." + systemId + ".players." + Strings.fromInt(player) + "." + field; }
+	public static string settingPath(string systemId, i32 player, string field) { return "input.systems." + systemId + ".players." + Strings.fromInt(player) + "." + field; }
 
-	class string layoutOf(JSONValue settings, BtrEmuSystem? system, int player) {  // the player's saved layout, else the system's default
+	public static string layoutOf(JSONValue settings, BtrEmuSystem? system, i32 player) {  // the player's saved layout, else the system's default
 		if (system == null) { return ""; }
 		string saved = BtrEmuJson.textAt(settings, BtrEmuPlayers.settingPath(system.id, player, "layout"));
 		return BtrEmuPlayers.layoutIndex(system, saved) >= 0 ? saved : BtrEmuPlayers.defaultLayout(system);
 	}
 
-	class bool known(BtrEmuPlan? plan) { return plan != null && plan.pads != null && plan.pads.isArray(); }  // a roster was taken at this launch
+	public static bool known(BtrEmuPlan? plan) {
+		if (plan == null) { return false; }
+		JSONValue? pads = plan.pads;
+		return pads != null && pads.isArray();
+	}  // a roster was taken at this launch
 
-	class Vector<int> assign(JSONValue settings, string systemId, int count, int padCount) {  // each player's pad, -1 for none: saved choices first, then the lowest free pad
-		Vector<int> result = [];
-		Vector<int> used = [];
-		for (int player = 1; player <= count; player++) {
+	public static Vector<i32> assign(JSONValue settings, string systemId, i32 count, i32 padCount) {  // each player's pad, -1 for none: saved choices first, then the lowest free pad
+		Vector<i32> result = [];
+		Vector<i32> used = [];
+		for (i32 player = 1; player <= count; player += 1) {
 			JSONValue saved = BtrEmuJson.get(settings, BtrEmuPlayers.settingPath(systemId, player, "pad"));
-			int pad = saved != null && saved.isInt() ? saved.asInt() : -2;
+			i32 pad = saved.isInt() ? saved.asInt() : -2;
 			if (pad >= padCount || used.contains(pad) || (pad == -1 && player == 1)) { pad = -2; }  // gone, taken, or player 1 without a pad
 			if (pad >= 0) { used.push(pad); }
 			result.push(pad);
 		}
-		for (int player = 1; player <= count; player++) {
-			if (result.get(player - 1) != -2) { continue; }
-			int free = -1;
-			for (int pad = 0; pad < padCount && free < 0; pad++) { if (!used.contains(pad)) { free = pad; } }
+		for (i32 player = 1; player <= count; player += 1) {
+			if (result[i64(player - 1)] != -2) { continue; }
+			i32 free = -1;
+			for (i32 pad = 0; pad < padCount && free < 0; pad += 1) { if (!used.contains(pad)) { free = pad; } }
 			if (free >= 0) { used.push(free); }
-			result.set(player - 1, free);
+			result[i64(player - 1)] = free;
 		}
 		return result;
 	}
 
-	class string fill(string template, JSONValue row, JSONValue device) {  // ${field} from the row, ${device.key} from device_identities
+	public static string fill(string template, JSONValue row, JSONValue device) {  // ${field} from the row, ${device.key} from device_identities
 		string result = template;
 		for key in row.keys() { result = result.replace("${" + key + "}", BtrEmuJson.text(row.get(key))); }
-		if (device != null && device.isObject()) {
+		if (device.isObject()) {
 			for key in device.keys() { result = result.replace("${device." + key + "}", BtrEmuJson.text(device.get(key))); }
 		}
 		return result;
 	}
 
-	class void merge(JSONValue row, JSONValue fields) {  // string fields laid over the row
-		if (fields == null || !fields.isObject()) { return; }
+	public static void merge(JSONValue row, JSONValue fields) {  // string fields laid over the row
+		if (!fields.isObject()) { return; }
 		for key in fields.keys() { row.set(key, JSONValue.makeString(BtrEmuJson.text(fields.get(key)))); }
 	}
 
-	class JSONValue? layoutRow(BtrEmuEmulator? emulator, string layout) {  // the emulator's controller_layouts row for LAYOUT, else null
+	public static JSONValue? layoutRow(BtrEmuEmulator? emulator, string layout) {  // the emulator's controller_layouts row for LAYOUT, else null
 		JSONValue? rows = emulator == null ? null : BtrEmuJson.get(emulator.profile, "controller_layouts");
-		for (int index = 0; rows != null && rows.isArray() && index < rows.length; index++) {
+		for (i64 index = 0; rows != null && rows.isArray() && index < rows.length; index += 1) {
 			if (BtrEmuJson.textAt(rows.at(index), "layout") == layout) { return rows.at(index); }
 		}
 		return null;
 	}
 
-	class void padFields(JSONValue row, JSONValue pad) {  // what the roster knows of the pad a player holds
+	public static void padFields(JSONValue row, JSONValue pad) {  // what the roster knows of the pad a player holds
 		for key in ["name", "same_name_index", "guid", "same_guid_index", "ryujinx_guid", "same_ryujinx_index"] {
 			row.set(key == "name" ? "pad_name" : (key == "guid" ? "sdl_guid" : key), JSONValue.makeString(BtrEmuJson.textAt(pad, key)));
 		}
 		row.set("pad_index", JSONValue.makeString(BtrEmuJson.textAt(pad, "index")));
 	}
 
-	class void identities(JSONValue row, JSONValue definition, int player, bool fallback, bool connected) {  // players.identities per pad; players.first or players.others by seat
+	public static void identities(JSONValue row, JSONValue definition, i32 player, bool fallback, bool connected) {  // players.identities per pad; players.first or players.others by seat
 		JSONValue device = BtrEmuJson.get(definition, "device_identities");
 		JSONValue templates = BtrEmuJson.get(definition, "players.identities");
 		Vector<string> keys = [];
-		if (templates != null && templates.isObject()) { keys = templates.keys(); }
+		if (templates.isObject()) { keys = templates.keys(); }
 		for key in keys {
 			string value = connected ? BtrEmuPlayers.fill(BtrEmuJson.text(templates.get(key)), row, device) : "";
-			if (fallback && device != null && device.isObject() && device.has(key)) { value = BtrEmuJson.text(device.get(key)); }  // the target's own default pad, exactly as named
+			if (fallback && device.isObject() && device.has(key)) { value = BtrEmuJson.text(device.get(key)); }  // the target's own default pad, exactly as named
 			row.set(key, JSONValue.makeString(value));
 		}
 		JSONValue seat = BtrEmuJson.get(definition, player == 1 ? "players.first" : "players.others");
 		Vector<string> seated = [];
-		if (connected && seat != null && seat.isObject()) { seated = seat.keys(); }
+		if (connected && seat.isObject()) { seated = seat.keys(); }
 		for key in seated {
 			row.set(key, JSONValue.makeString(BtrEmuPlayers.fill(BtrEmuJson.text(seat.get(key)), row, device)));
 		}
 	}
 
-	class JSONValue rows(BtrEmuPlan plan, BtrEmuSystem? system, BtrEmuEmulator? emulator) {  // one object of string fields per player
+	public static JSONValue rows(BtrEmuPlan plan, BtrEmuSystem? system, BtrEmuEmulator? emulator) {  // one object of string fields per player
 		JSONValue result = JSONValue.makeArray();
-		int count = BtrEmuPlayers.count(system, emulator);
+		i32 count = BtrEmuPlayers.count(system, emulator);
 		JSONValue? roster = plan.pads;  // the roster a launch took, null otherwise
 		bool known = BtrEmuPlayers.known(plan);
-		int padCount = roster != null && roster.isArray() ? roster.length : 0;
+		i32 padCount = roster != null && roster.isArray() ? i32(roster.length) : 0;
 		string systemId = system == null ? "" : system.id;
-		Vector<int> pads = BtrEmuPlayers.assign(plan.settings, systemId, count, padCount);
-		JSONValue definition = plan.input == null ? JSONValue.makeObject() : plan.input.definition;
-		for (int player = 1; player <= count; player++) {
-			int pad = known ? pads.get(player - 1) : -1;
+		Vector<i32> pads = BtrEmuPlayers.assign(plan.settings, systemId, count, padCount);
+		BtrEmuInput? planInput = plan.input;
+		JSONValue definition = planInput == null ? JSONValue.makeObject() : planInput.definition;
+		for (i32 player = 1; player <= count; player += 1) {
+			i32 pad = known ? pads.get(player - 1) : -1;
 			bool connected = player == 1 || pad >= 0;
 			JSONValue row = JSONValue.makeObject();
 			row.set("player", JSONValue.makeString(Strings.fromInt(player)));
@@ -143,7 +150,7 @@ class BtrEmuPlayers {
 			if (pad >= 0 && roster != null) {
 				BtrEmuPlayers.padFields(row, roster.at(pad));
 			} else {
-				int spare = (padCount > 0 ? padCount : 1) + player - 1;  // an index no present pad has, so the emulator's own default never doubles a pad
+				i32 spare = (padCount > 0 ? padCount : 1) + player - 1;  // an index no present pad has, so the emulator's own default never doubles a pad
 				row.set("pad_index", JSONValue.makeString(Strings.fromInt(connected ? 0 : (spare > 15 ? 15 : spare))));
 				row.set("pad_name", JSONValue.makeString(connected ? BtrEmuJson.textAt(definition, "players.pad_name") : ""));
 				for key in ["same_name_index", "same_guid_index", "same_ryujinx_index"] { row.set(key, JSONValue.makeString("0")); }
@@ -161,14 +168,14 @@ class BtrEmuPlayers {
 		return result;
 	}
 
-	class JSONValue layoutRows(BtrEmuPlan plan, BtrEmuSystem? system, BtrEmuEmulator? emulator) {  // each connected player with each layout the emulator switches live
+	public static JSONValue layoutRows(BtrEmuPlan plan, BtrEmuSystem? system, BtrEmuEmulator? emulator) {  // each connected player with each layout the emulator switches live
 		JSONValue result = JSONValue.makeArray();
 		JSONValue players = BtrEmuPlayers.rows(plan, system, emulator);
 		JSONValue declared = BtrEmuPlayers.layouts(system);
-		for (int index = 0; index < players.length; index++) {
+		for (i32 index = 0; index < players.length; index += 1) {
 			JSONValue player = players.at(index);
-			if (BtrEmuJson.textAt(player, "connected").isEmpty()) { continue; }
-			for (int layout = 0; layout < declared.length; layout++) {
+			if (BtrEmuJson.textAt(player, "connected").isEmpty) { continue; }
+			for (i32 layout = 0; layout < declared.length; layout += 1) {
 				JSONValue? fields = BtrEmuPlayers.layoutRow(emulator, BtrEmuJson.textAt(declared.at(layout), "id"));
 				if (fields == null || BtrEmuJson.textAt(fields, "apply") != "live") { continue; }
 				JSONValue row = JSONValue.parse(player.stringify());
